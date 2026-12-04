@@ -1,0 +1,617 @@
+mod cli;
+mod pak_loader;
+mod scene_runtime;
+mod server;
+
+use aether_render::{preferred_instance_descriptor, Renderer};
+use cli::{parse_env_args, usage_text, BackendChoice, CliAction, CliConfig};
+use pak_loader::{load_pak_from_path, LoadedPak};
+use scene_runtime::RuntimeState;
+use std::time::Instant;
+
+fn main() {
+    let action = match parse_env_args() {
+        Ok(a) => a,
+        Err(err) => {
+            eprintln!("aether-player error: {err}");
+            std::process::exit(1);
+        }
+    };
+
+    let cfg = match action {
+        CliAction::Help => {
+            println!("{}", usage_text());
+            return;
+        }
+        CliAction::Run(c) => c,
+    };
+
+    if let Err(err) = run_player(&cfg) {
+        eprintln!("aether-player error: {err}");
+        std::process::exit(1);
+    }
+}
+
+fn run_player(cfg: &CliConfig) -> Result<(), String> {
+    let loaded_pak = match &cfg.pak_path {
+        Some(path) => Some(load_pak_from_path(path, cfg.title_key.as_ref())?),
+        None => None,
+    };
+
+    if let Some(bind_addr) = cfg.dedicated_server {
+        let report = server::run_dedicated_server(bind_addr, loaded_pak.as_ref(), cfg.smoke_frames)?;
+        println!(
+            "aether-player dedicated-server ok addr={} ticks={} entities={}",
+            report.local_addr, report.ticks_executed, report.spawned_entities
+        );
+        return Ok(());
+    }
+
+    if let Some(frames) = cfg.smoke_frames {
+        let (backend_name, rendered_frames, shader_keys) =
+            run_offscreen_smoke(cfg, loaded_pak.as_ref(), frames)?;
+        let pak_ver = loaded_pak.as_ref().map_or(0, |p| p.version);
+        let pak_entries = loaded_pak.as_ref().map_or(0, |p| p.entry_count);
+        let has_manifest = loaded_pak.as_ref().is_some_and(|p| p.manifest.is_some());
+        println!(
+            "aether-player smoke ok backend={backend_name} frames={rendered_frames} encrypted={} pak_v={pak_ver} entries={pak_entries} manifest={has_manifest} shader_keys={shader_keys}",
+            loaded_pak.as_ref().is_some_and(|p| p.encrypted)
+        );
+        return Ok(());
+    }
+
+    run_interactive(cfg, loaded_pak.as_ref())
+}
+
+fn selected_backends(choice: BackendChoice) -> wgpu::Backends {
+    match choice {
+        BackendChoice::Dx12 => wgpu::Backends::DX12,
+        BackendChoice::Vulkan => wgpu::Backends::VULKAN,
+        BackendChoice::Auto => {
+            #[cfg(windows)]
+            {
+                wgpu::Backends::DX12 | wgpu::Backends::VULKAN
+            }
+            #[cfg(not(windows))]
+            {
+                wgpu::Backends::VULKAN | wgpu::Backends::METAL | wgpu::Backends::GL
+            }
+        }
+    }
+}
+
+fn run_offscreen_smoke(
+    cfg: &CliConfig,
+    pak: Option<&LoadedPak>,
+    frames: u32,
+) -> Result<(String, u32, usize), String> {
+    let backends = selected_backends(cfg.backend);
+    let instance = wgpu::Instance::new(preferred_instance_descriptor(backends));
+    let adapter_opt = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+        power_preference: wgpu::PowerPreference::HighPerformance,
+        force_fallback_adapter: false,
+        compatible_surface: None,
+        apply_limit_buckets: false,
+    }))
+    .ok();
+
+    let mut renderer = if let Some(adapter) = adapter_opt {
+        match pollster::block_on(Renderer::open_offscreen_taa_on_adapter(
+            cfg.width,
+            cfg.height,
+            &adapter,
+            false,
+        )) {
+            Ok(r) => r,
+            Err(_) => pollster::block_on(Renderer::open_offscreen_on_adapter(
+                cfg.width,
+                cfg.height,
+                &adapter,
+                false,
+            ))
+            .unwrap_or_else(|_| Renderer::stub(cfg.width, cfg.height)),
+        }
+    } else if cfg.backend == BackendChoice::Auto {
+        Renderer::stub(cfg.width, cfg.height)
+    } else {
+        pollster::block_on(Renderer::open(cfg.width, cfg.height, true))
+    };
+
+    let mut runtime = RuntimeState::from_loaded_pak(pak);
+    let shader_key_count = runtime.shader_keys.len();
+    runtime.upload_static_resources(&mut renderer, pak);
+    runtime.sync_to_renderer(&mut renderer);
+
+    for _ in 0..frames {
+        runtime.step(1.0 / 60.0);
+        runtime.sync_to_renderer(&mut renderer);
+        let _stats = renderer.frame_stats();
+    }
+
+    let final_stats = renderer.frame_stats();
+    Ok((format!("{:?}", final_stats.backend), frames, shader_key_count))
+}
+
+#[cfg(windows)]
+fn run_interactive(cfg: &CliConfig, pak: Option<&LoadedPak>) -> Result<(), String> {
+    use aether_core::{AudioDeviceConfig, AudioOutputDevice};
+    use aether_render::SurfaceRenderer;
+    use std::num::NonZeroIsize;
+    use wgpu::rwh::{RawDisplayHandle, RawWindowHandle, Win32WindowHandle, WindowsDisplayHandle};
+    use windows::core::{w, PCWSTR};
+    use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
+    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        AdjustWindowRect, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
+        GetClientRect, GetForegroundWindow, LoadCursorW, PeekMessageW, PostQuitMessage,
+        RegisterClassW, ShowWindow, TranslateMessage, CW_USEDEFAULT, IDC_ARROW, MSG, PM_REMOVE,
+        SW_SHOW, WINDOW_EX_STYLE, WM_CLOSE, WM_DESTROY, WM_QUIT, WNDCLASSW, WS_CAPTION,
+        WS_MINIMIZEBOX, WS_SIZEBOX, WS_SYSMENU,
+    };
+
+    unsafe extern "system" fn wnd_proc(
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> LRESULT {
+        match msg {
+            WM_CLOSE => {
+                let _ = DestroyWindow(hwnd);
+                LRESULT(0)
+            }
+            WM_DESTROY => {
+                PostQuitMessage(0);
+                LRESULT(0)
+            }
+            _ => DefWindowProcW(hwnd, msg, wparam, lparam),
+        }
+    }
+
+    struct Win32Window(HWND, HINSTANCE);
+    impl Win32Window {
+        fn open(width: u32, height: u32, title: PCWSTR) -> Result<Self, String> {
+            unsafe {
+                let module = GetModuleHandleW(None)
+                    .map_err(|e| format!("GetModuleHandleW failed: {e}"))?;
+                let instance = HINSTANCE(module.0);
+                let class = w!("AetherPlayerWindow");
+                let wc = WNDCLASSW {
+                    lpfnWndProc: Some(wnd_proc),
+                    hInstance: instance,
+                    hCursor: LoadCursorW(None, IDC_ARROW)
+                        .map_err(|e| format!("LoadCursorW failed: {e}"))?,
+                    lpszClassName: class,
+                    ..Default::default()
+                };
+                if RegisterClassW(&wc) == 0 {
+                    // Class may already be registered in the same process.
+                }
+                let style = WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_SIZEBOX;
+                let mut rect = RECT {
+                    left: 0,
+                    top: 0,
+                    right: width as i32,
+                    bottom: height as i32,
+                };
+                AdjustWindowRect(&mut rect, style, false)
+                    .map_err(|e| format!("AdjustWindowRect failed: {e}"))?;
+                let hwnd = CreateWindowExW(
+                    WINDOW_EX_STYLE::default(),
+                    class,
+                    title,
+                    style,
+                    CW_USEDEFAULT,
+                    CW_USEDEFAULT,
+                    rect.right - rect.left,
+                    rect.bottom - rect.top,
+                    None,
+                    None,
+                    Some(instance),
+                    None,
+                )
+                .map_err(|e| format!("CreateWindowExW failed: {e}"))?;
+                let _ = ShowWindow(hwnd, SW_SHOW);
+                Ok(Self(hwnd, instance))
+            }
+        }
+
+        fn client_size(&self) -> (u32, u32) {
+            let mut rect = RECT::default();
+            unsafe {
+                let _ = GetClientRect(self.0, &mut rect);
+            }
+            (
+                (rect.right - rect.left).max(1) as u32,
+                (rect.bottom - rect.top).max(1) as u32,
+            )
+        }
+
+        fn create_surface<'a>(
+            &'a self,
+            instance: &wgpu::Instance,
+        ) -> Result<wgpu::Surface<'a>, String> {
+            let raw_hwnd = NonZeroIsize::new(self.0 .0 as isize)
+                .ok_or_else(|| "invalid Win32 HWND".to_string())?;
+            let mut handle = Win32WindowHandle::new(raw_hwnd);
+            handle.hinstance = NonZeroIsize::new(self.1 .0 as isize);
+            unsafe {
+                instance
+                    .create_surface_unsafe(wgpu::SurfaceTargetUnsafe::RawHandle {
+                        raw_window_handle: RawWindowHandle::Win32(handle),
+                        raw_display_handle: Some(RawDisplayHandle::Windows(
+                            WindowsDisplayHandle::new(),
+                        )),
+                    })
+                    .map_err(|e| format!("failed to create wgpu surface: {e}"))
+            }
+        }
+
+        fn is_key_down(&self, vk: i32) -> bool {
+            unsafe { GetForegroundWindow() == self.0 && GetAsyncKeyState(vk) < 0 }
+        }
+    }
+
+    impl Drop for Win32Window {
+        fn drop(&mut self) {
+            unsafe {
+                let _ = DestroyWindow(self.0);
+            }
+        }
+    }
+
+    let window = Win32Window::open(cfg.width, cfg.height, w!("Aether Player"))?;
+    let backends = selected_backends(cfg.backend);
+    let instance = wgpu::Instance::new(preferred_instance_descriptor(backends));
+    let mut cur_size = window.client_size();
+    let surface = window.create_surface(&instance)?;
+    let mut surface_renderer = pollster::block_on(SurfaceRenderer::open_pbr_taa(
+        &instance,
+        surface,
+        cur_size.0,
+        cur_size.1,
+        false,
+    ))
+    .map_err(|e| format!("SurfaceRenderer initialization failed: {e}"))?;
+
+    let mut runtime = RuntimeState::from_loaded_pak(pak);
+    runtime.upload_static_resources(surface_renderer.renderer_mut(), pak);
+    runtime.sync_to_renderer(surface_renderer.renderer_mut());
+
+    let _audio_device =
+        AudioOutputDevice::open_engine(AudioDeviceConfig::default(), runtime.audio.clone()).ok();
+
+    let mut last_tick = Instant::now();
+    let mut msg = MSG::default();
+    'main_loop: loop {
+        unsafe {
+            while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                if msg.message == WM_QUIT {
+                    break 'main_loop;
+                }
+                let _ = TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+        }
+
+        if window.is_key_down(0x1B) {
+            // VK_ESCAPE
+            break;
+        }
+
+        let new_size = window.client_size();
+        if new_size != cur_size && new_size.0 > 0 && new_size.1 > 0 {
+            cur_size = new_size;
+            drop(surface_renderer);
+            let next_surface = window.create_surface(&instance)?;
+            surface_renderer = pollster::block_on(SurfaceRenderer::open_pbr_taa(
+                &instance,
+                next_surface,
+                cur_size.0,
+                cur_size.1,
+                false,
+            ))
+            .map_err(|e| format!("SurfaceRenderer resize failed: {e}"))?;
+            runtime.clear_registered_mat_graphs();
+            runtime.upload_static_resources(surface_renderer.renderer_mut(), pak);
+        }
+
+        let now = Instant::now();
+        let dt = (now - last_tick).as_secs_f32().clamp(1.0 / 240.0, 0.1);
+        last_tick = now;
+
+        let fwd = (if window.is_key_down(b'W' as i32) { 1.0 } else { 0.0 })
+            - (if window.is_key_down(b'S' as i32) { 1.0 } else { 0.0 });
+        let right = (if window.is_key_down(b'D' as i32) { 1.0 } else { 0.0 })
+            - (if window.is_key_down(b'A' as i32) { 1.0 } else { 0.0 });
+        let up = (if window.is_key_down(b'E' as i32) { 1.0 } else { 0.0 })
+            - (if window.is_key_down(b'Q' as i32) { 1.0 } else { 0.0 });
+        let sprint = window.is_key_down(0x10);
+
+        runtime.apply_camera_input(dt, fwd, right, up, sprint);
+        runtime.step(dt);
+        runtime.sync_to_renderer(surface_renderer.renderer_mut());
+
+        if let Err(err) = surface_renderer.present() {
+            return Err(format!("frame present failed: {err}"));
+        }
+    }
+
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn run_interactive(cfg: &CliConfig, pak: Option<&LoadedPak>) -> Result<(), String> {
+    let (_backend, _frames, _keys) = run_offscreen_smoke(cfg, pak, 1)?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cli::parse_args_with_env;
+    use aether_core::net_transport::UdpMuxTransport;
+    use aether_core::netcode::NetMessage;
+    use aether_core::world_doc::{MaterialGraphDef, MeshRef, UnifiedEntity, UnifiedScene};
+    use aether_render::{
+        compile_material_graph, compress_rgb_f32_to_bc6h_ufloat, compress_rgba_to_bc7_mode6,
+        ApakWriter, MaterialCompileTarget, MaterialEdge, MaterialGraph, MaterialNode,
+        MaterialNodeKind, MaterialShadingModel, PrecompiledShaderBundle, ShaderBytecodeKind,
+    };
+    use serde_json::json;
+    use std::net::{SocketAddr, UdpSocket};
+
+    fn parse_cli(args: &[&str], env: &[(&str, &str)]) -> Result<CliAction, String> {
+        let vec_args: Vec<String> = args.iter().map(|s| (*s).to_string()).collect();
+        parse_args_with_env(vec_args, |name| {
+            env.iter()
+                .find(|(k, _)| *k == name)
+                .map(|(_, v)| (*v).to_string())
+        })
+    }
+
+    fn sample_encrypted_apak_bytes(key: &[u8; 32]) -> Vec<u8> {
+        let mut scene = UnifiedScene::new("TestWorld");
+        let mid = scene.alloc_material("gold_emit");
+        if let Some(m) = scene.materials.get_mut(&mid) {
+            m.base_color = [0.95, 0.78, 0.25, 1.0];
+            m.metallic = 0.85;
+            m.roughness = 0.22;
+        }
+        let eid = scene.spawn("HeroOrb");
+        if let Some(ent) = scene.entities.get_mut(&eid) {
+            ent.transform.translation = [1.5, 1.0, -2.0];
+            ent.mesh = Some(MeshRef {
+                asset_path: "primitive:orb".to_string(),
+                ..Default::default()
+            });
+            ent.material = Some(mid);
+        }
+        scene.propagate_transforms();
+
+        let mat_graph = MaterialGraph {
+            name: "StandardPbr".to_string(),
+            shading_model: MaterialShadingModel::StandardPbr,
+            nodes: vec![
+                MaterialNode {
+                    id: 1,
+                    kind: MaterialNodeKind::ConstVec3([0.9, 0.8, 0.7]),
+                },
+                MaterialNode {
+                    id: 2,
+                    kind: MaterialNodeKind::MaterialOutput {
+                        shading_model: MaterialShadingModel::StandardPbr,
+                    },
+                },
+            ],
+            edges: vec![MaterialEdge {
+                from_node: 1,
+                from_pin: "value".to_string(),
+                to_node: 2,
+                to_pin: "base_color".to_string(),
+            }],
+            double_sided: false,
+            alpha_blend: false,
+        };
+        let compiled = compile_material_graph(
+            &mat_graph,
+            &[MaterialCompileTarget::Wgsl, MaterialCompileTarget::SpirV],
+        )
+        .expect("compile test material");
+        let mut bundle = PrecompiledShaderBundle::new();
+        bundle
+            .add_compiled_material(&compiled)
+            .expect("add compiled material");
+
+        let dim = 16u32;
+        let rgba = vec![200u8; (dim * dim * 4) as usize];
+        let bc7_albedo = compress_rgba_to_bc7_mode6(dim, dim, &rgba);
+        let bc7_normal = compress_rgba_to_bc7_mode6(dim, dim, &rgba);
+        let bc7_orm = compress_rgba_to_bc7_mode6(dim, dim, &rgba);
+
+        let env_w = 16u32;
+        let env_h = 8u32;
+        let env_rgb = vec![0.4f32; (env_w * env_h * 3) as usize];
+        let bc6h_env = compress_rgb_f32_to_bc6h_ufloat(env_w, env_h, &env_rgb);
+
+        let manifest = serde_json::to_vec_pretty(&json!({
+            "tex_dim": dim,
+            "env_extent": [env_w, env_h],
+        }))
+        .unwrap();
+
+        let mut writer = ApakWriter::new();
+        writer.add_entry("scene.aether", scene.to_aether_text().as_bytes());
+        writer.add_entry("manifest.json", &manifest);
+        writer.add_entry("textures/albedo.bc7", &bc7_albedo);
+        writer.add_entry("textures/normal.bc7", &bc7_normal);
+        writer.add_entry("textures/orm.bc7", &bc7_orm);
+        writer.add_entry("textures/env_sky.bc6h", &bc6h_env);
+        writer.add_entry("meshes/scene_meshes.json", b"[]");
+        writer.add_shader_bundle(&bundle);
+        writer.finish_encrypted(key).expect("encrypt apak")
+    }
+
+    #[test]
+    fn cli_validation_rejects_malformed_and_accepts_valid_flags() {
+        assert!(parse_cli(&[], &[]).is_err());
+        let bad_flag = parse_cli(&["--pak", "a.apak", "--bogus-flag"], &[]).unwrap_err();
+        assert!(!bad_flag.to_lowercase().contains("unknown flag"));
+        assert!(!bad_flag.to_lowercase().contains("unrecognized"));
+
+        assert!(parse_cli(&["--pak", "a.apak", "--key-hex", "abcd"], &[]).is_err());
+        assert!(parse_cli(&["--pak", "a.apak", "--key-hex", "123"], &[]).is_err());
+        let non_hex = "z".repeat(64);
+        assert!(parse_cli(&["--pak", "a.apak", "--key-hex", &non_hex], &[]).is_err());
+        assert!(parse_cli(&["--pak", "a.apak", "--key-env", "MISSING_VAR"], &[]).is_err());
+        assert!(parse_cli(&["--pak", "a.apak", "--smoke-frames", "0"], &[]).is_err());
+        assert!(parse_cli(&["--dedicated-server", "999.999.999.999:0"], &[]).is_err());
+
+        let valid_hex = "0123456789abcdef".repeat(4);
+        let ok_hex = parse_cli(
+            &[
+                "--pak",
+                "game.apak",
+                "--key-hex",
+                &valid_hex,
+                "--smoke-frames",
+                "3",
+                "--dx12",
+            ],
+            &[],
+        )
+        .expect("valid hex CLI");
+        match ok_hex {
+            CliAction::Run(c) => {
+                assert_eq!(c.smoke_frames, Some(3));
+                assert_eq!(c.backend, BackendChoice::Dx12);
+                assert!(c.title_key.is_some());
+            }
+            CliAction::Help => panic_not_expected(),
+        }
+
+        let ok_env = parse_cli(
+            &["--pak", "game.apak", "--key-env", "AETHER_PAK_KEY"],
+            &[("AETHER_PAK_KEY", &valid_hex)],
+        )
+        .expect("valid env CLI");
+        assert!(matches!(ok_env, CliAction::Run(_)));
+    }
+
+    fn panic_not_expected() -> ! {
+        std::process::abort()
+    }
+
+    #[test]
+    fn encrypted_v2_and_v1_apak_load_and_tamper_rejection() {
+        let key_bytes = [0x42u8; 32];
+        let key = cli::TitleKey::from_bytes(key_bytes);
+        let pak_bytes = sample_encrypted_apak_bytes(&key_bytes);
+
+        // Missing key rejected
+        assert!(pak_loader::load_pak_from_bytes(&pak_bytes, None).is_err());
+
+        // Wrong key rejected
+        let wrong_key = cli::TitleKey::from_bytes([0x99u8; 32]);
+        assert!(pak_loader::load_pak_from_bytes(&pak_bytes, Some(&wrong_key)).is_err());
+
+        // 1-byte AEAD tamper rejected
+        let mut tampered = pak_bytes.clone();
+        let last = tampered.len() - 1;
+        tampered[last] ^= 0x01;
+        assert!(pak_loader::load_pak_from_bytes(&tampered, Some(&key)).is_err());
+
+        // Valid encrypted load succeeds and decodes shaders + BC7 + BC6H + scene
+        let loaded = pak_loader::load_pak_from_bytes(&pak_bytes, Some(&key))
+            .expect("load valid encrypted v2 pak");
+        assert!(loaded.encrypted);
+        assert_eq!(loaded.version, 2);
+        assert_eq!(loaded.textures.len(), 3);
+        assert!(loaded.hdr_env.is_some());
+        let bundle = loaded.shader_bundle.as_ref().expect("shader bundle");
+        assert!(bundle.get("StandardPbr", ShaderBytecodeKind::Wgsl).is_some());
+        assert!(bundle.get("StandardPbr", ShaderBytecodeKind::SpirV).is_some());
+        assert!(loaded.scene.entities.values().any(|e| e.name == "HeroOrb"));
+
+        // Unencrypted v1 compatibility
+        let mut v1 = ApakWriter::new();
+        let dim = 16u32;
+        let bc7 = compress_rgba_to_bc7_mode6(dim, dim, &vec![180u8; (dim * dim * 4) as usize]);
+        v1.add_entry("textures/albedo.bc7", &bc7);
+        v1.add_entry("textures/normal.bc7", &bc7);
+        v1.add_entry("textures/orm.bc7", &bc7);
+        v1.add_entry("project.aether.json", b"{\"world_scene\":{\"entities\":[]}}");
+        v1.add_entry(
+            "scene_graph.json",
+            b"{\"nodes\":[{\"id\":1,\"name\":\"World\",\"local_pos\":[0,0,0],\"local_scale\":[1,1,1]}]}",
+        );
+        let v1_loaded =
+            pak_loader::load_pak_from_bytes(&v1.finish(), None).expect("load v1 unencrypted pak");
+        assert!(!v1_loaded.encrypted);
+        assert_eq!(v1_loaded.version, 1);
+        assert_eq!(v1_loaded.textures.len(), 3);
+    }
+
+    #[test]
+    fn unified_scene_converts_to_render_snapshot_and_runs_smoke() {
+        let key_bytes = [0x17u8; 32];
+        let key = cli::TitleKey::from_bytes(key_bytes);
+        let pak_bytes = sample_encrypted_apak_bytes(&key_bytes);
+        let loaded = pak_loader::load_pak_from_bytes(&pak_bytes, Some(&key)).unwrap();
+
+        let mut rt = RuntimeState::from_loaded_pak(Some(&loaded));
+        rt.step(1.0 / 60.0);
+        let snap = rt.build_render_snapshot();
+        assert!(!snap.entities.is_empty());
+        assert!(!snap.meshes.is_empty());
+        assert_eq!(snap.textures.len(), 3);
+        assert!(snap.camera.is_some());
+
+        let cfg = CliConfig {
+            pak_path: None,
+            title_key: None,
+            dedicated_server: None,
+            smoke_frames: Some(2),
+            backend: BackendChoice::Auto,
+            width: 160,
+            height: 90,
+        };
+        let (_backend, frames, _keys) =
+            run_offscreen_smoke(&cfg, Some(&loaded), 2).expect("offscreen smoke frames");
+        assert_eq!(frames, 2);
+    }
+
+    #[test]
+    fn dedicated_server_smoke_handles_pak_and_malformed_udp() {
+        let key_bytes = [0x55u8; 32];
+        let key = cli::TitleKey::from_bytes(key_bytes);
+        let pak_bytes = sample_encrypted_apak_bytes(&key_bytes);
+        let loaded = pak_loader::load_pak_from_bytes(&pak_bytes, Some(&key)).unwrap();
+
+        // Bind ephemeral port first to get free port, then test malformed UDP resilience.
+        let probe = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let addr = probe.local_addr().unwrap();
+        drop(probe);
+
+        let sender = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let handle = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            let _ = sender.send_to(b"MALFORMED_UDP_PAYLOAD", addr);
+            let _ = sender.send_to(&[0xff; 2048], addr);
+        });
+
+        let report =
+            server::run_dedicated_server(addr, Some(&loaded), Some(5)).expect("dedicated server ok");
+        let _ = handle.join();
+        assert_eq!(report.ticks_executed, 5);
+        assert!(report.spawned_entities >= 1);
+
+        // Also ensure NetMessage + UdpMuxTransport imports remain clean if exercised
+        let _ = std::mem::size_of::<NetMessage>();
+        let _ = std::mem::size_of::<UdpMuxTransport>();
+        let _ = std::mem::size_of::<UnifiedEntity>();
+        let _ = std::mem::size_of::<MaterialGraphDef>();
+        let _ = std::mem::size_of::<SocketAddr>();
+    }
+}

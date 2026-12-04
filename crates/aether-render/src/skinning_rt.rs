@@ -935,10 +935,8 @@ impl SkinningRtGpu {
         let mapped = slice.get_mapped_range().ok()?;
         let floats: &[f32] = cast_slice(&mapped);
         let mut out = Vec::with_capacity(entry.vertex_count as usize);
-        for chunk in floats.chunks_exact(12) {
-            let mut v = [0.0f32; 12];
-            v.copy_from_slice(chunk);
-            out.push(v);
+        for chunk in floats.as_chunks::<12>().0 {
+            out.push(*chunk);
         }
         drop(mapped);
         staging.unmap();

@@ -1,17 +1,46 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
 
 /**
- * Env: STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, STRIPE_PRICE_ID, STRIPE_PORTAL_RETURN_URL
+ * Env: STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET,
+ *      STRIPE_PRICE_ID_INDIE_PRO (fallback STRIPE_PRICE_ID),
+ *      STRIPE_PRICE_ID_STUDIO, STRIPE_PRICE_ID_ENTERPRISE,
+ *      STRIPE_PORTAL_RETURN_URL.
  * When unset → mock mode (local/dev without Stripe).
  */
+
+const mockCheckoutSessions = new Map()
 
 export function stripeConfig() {
   const secretKey = process.env.STRIPE_SECRET_KEY || ''
   const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET || ''
   const priceId = process.env.STRIPE_PRICE_ID || ''
+  const priceIds = {
+    indie_pro: process.env.STRIPE_PRICE_ID_INDIE_PRO || priceId || '',
+    studio: process.env.STRIPE_PRICE_ID_STUDIO || '',
+    enterprise: process.env.STRIPE_PRICE_ID_ENTERPRISE || '',
+  }
   const portalReturnUrl = process.env.STRIPE_PORTAL_RETURN_URL || ''
-  const mock = !secretKey || !priceId
-  return { secretKey, webhookSecret, priceId, portalReturnUrl, mock }
+  const hasAnyPrice = Boolean(priceId || priceIds.indie_pro || priceIds.studio || priceIds.enterprise)
+  const mock = !secretKey || !hasAnyPrice
+  return { secretKey, webhookSecret, priceId, priceIds, portalReturnUrl, mock }
+}
+
+export function priceIdForTier(tier, cfg = stripeConfig()) {
+  const key = String(tier || 'indie_pro').trim().toLowerCase()
+  if (key === 'enterprise') return cfg.priceIds.enterprise || cfg.priceId || ''
+  if (key === 'studio') return cfg.priceIds.studio || cfg.priceId || ''
+  if (key === 'starter') return ''
+  return cfg.priceIds.indie_pro || cfg.priceId || ''
+}
+
+export function tierForPriceId(priceId, cfg = stripeConfig()) {
+  const id = String(priceId || '').trim()
+  if (!id) return null
+  if (cfg.priceIds.enterprise && id === cfg.priceIds.enterprise) return 'enterprise'
+  if (cfg.priceIds.studio && id === cfg.priceIds.studio) return 'studio'
+  if (cfg.priceIds.indie_pro && id === cfg.priceIds.indie_pro) return 'indie_pro'
+  if (cfg.priceId && id === cfg.priceId) return 'indie_pro'
+  return null
 }
 
 /** @param {Record<string, string>} fields */
@@ -33,27 +62,42 @@ async function stripeForm(secretKey, path, fields) {
 }
 
 /**
- * @param {{ origin: string, customerEmail?: string }} opts
- * @returns {Promise<{ url: string, id: string, mock?: boolean }>}
+ * @param {{ origin: string, customerEmail?: string, tier?: string }} opts
+ * @returns {Promise<{ url: string, id: string, tier: string, mock?: boolean }>}
  */
 export async function createCheckoutSession(opts) {
   const cfg = stripeConfig()
+  const tier = String(opts.tier || 'indie_pro').trim().toLowerCase() || 'indie_pro'
   if (cfg.mock) {
-    const id = `cs_mock_${Date.now()}`
-    const url = `${opts.origin}/success?session_id=${id}&mock=1`
-    return { url, id, mock: true }
+    const id = `cs_mock_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
+    if (mockCheckoutSessions.size > 512) {
+      const oldestKey = mockCheckoutSessions.keys().next().value
+      mockCheckoutSessions.delete(oldestKey)
+    }
+    mockCheckoutSessions.set(id, {
+      tier,
+      email: opts.customerEmail || 'mock@aether.local',
+    })
+    const url = `${opts.origin}/success?session_id=${id}&mock=1&tier=${encodeURIComponent(tier)}`
+    return { url, id, tier, mock: true }
+  }
+  const chosenPrice = priceIdForTier(tier, cfg)
+  if (!chosenPrice) {
+    throw new Error(`missing Stripe price ID for tier '${tier}'`)
   }
   const fields = {
     mode: 'subscription',
     success_url: `${opts.origin}/success?session_id={CHECKOUT_SESSION_ID}`,
     cancel_url: `${opts.origin}/?canceled=1`,
-    'line_items[0][price]': cfg.priceId,
+    'line_items[0][price]': chosenPrice,
     'line_items[0][quantity]': '1',
+    'metadata[tier]': tier,
+    'subscription_data[metadata][tier]': tier,
     allow_promotion_codes: 'true',
   }
   if (opts.customerEmail) fields.customer_email = opts.customerEmail
   const session = await stripeForm(cfg.secretKey, 'checkout/sessions', fields)
-  return { url: session.url, id: session.id }
+  return { url: session.url, id: session.id, tier }
 }
 
 /**
@@ -80,19 +124,25 @@ export async function createPortalSession(opts) {
 
 export async function retrieveCheckoutSession(sessionId) {
   const cfg = stripeConfig()
-  if (cfg.mock || sessionId.startsWith('cs_mock_')) {
+  if (cfg.mock || String(sessionId).startsWith('cs_mock_')) {
+    const saved = mockCheckoutSessions.get(sessionId)
     return {
       id: sessionId,
-      customer: `cus_mock_${sessionId.slice(-8)}`,
-      subscription: `sub_mock_${sessionId.slice(-8)}`,
-      customer_details: { email: 'mock@aether.local' },
+      customer: `cus_mock_${String(sessionId).slice(-8)}`,
+      subscription: `sub_mock_${String(sessionId).slice(-8)}`,
+      customer_details: { email: saved?.email || 'mock@aether.local' },
+      metadata: { tier: saved?.tier || 'indie_pro' },
+      line_items: { data: [] },
       status: 'complete',
       mode: 'subscription',
     }
   }
-  const res = await fetch(`https://api.stripe.com/v1/checkout/sessions/${sessionId}`, {
-    headers: { Authorization: `Bearer ${cfg.secretKey}` },
-  })
+  const res = await fetch(
+    `https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(sessionId)}?expand[]=line_items`,
+    {
+      headers: { Authorization: `Bearer ${cfg.secretKey}` },
+    },
+  )
   const json = await res.json()
   if (!res.ok) throw new Error(json?.error?.message || 'session retrieve failed')
   return json

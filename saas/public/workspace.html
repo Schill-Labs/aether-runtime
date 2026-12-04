@@ -99,7 +99,7 @@
           document.cookie = `aether_key=${encodeURIComponent(key)}; Path=/; SameSite=Lax`
           gate.hidden = true
           bar.hidden = false
-          bar.textContent = `${data.plan || 'plan'} · ${data.apiKeyPrefix}… · ${data.status}`
+          bar.textContent = `${data.tier || data.plan || 'plan'} · ${data.apiKeyPrefix}… · ${data.status}`
           frame.hidden = false
           // Cookie auth: proxy /app → Vite runtime
           frame.src = '/app/'

@@ -560,7 +560,7 @@ fn build_minimal_glb_bytes() -> Vec<u8> {
         ]
     });
     let mut json_bytes = serde_json::to_vec(&gltf_json).unwrap();
-    while json_bytes.len() % 4 != 0 {
+    while !json_bytes.len().is_multiple_of(4) {
         json_bytes.push(b' ');
     }
     let total_len = (12 + 8 + json_bytes.len() + 8 + bin_chunk.len()) as u32;
@@ -1429,7 +1429,7 @@ fn build_textured_glb_bytes(rgba: [u8; 4]) -> Vec<u8> {
         ]
     });
     let mut json_bytes = serde_json::to_vec(&gltf_json).unwrap();
-    while json_bytes.len() % 4 != 0 {
+    while !json_bytes.len().is_multiple_of(4) {
         json_bytes.push(b' ');
     }
     let total_len = (12 + 8 + json_bytes.len() + 8 + bin_chunk.len()) as u32;
@@ -2079,4 +2079,522 @@ fn premature_asset_import_409_poll_timeout_error_and_safe_chat_rollback() {
     srv_handle.join().unwrap().unwrap();
     stop.store(true, Ordering::Relaxed);
     let _ = mock_thread.join();
+}
+
+fn build_skinned_glb_without_normal_texture_bytes() -> Vec<u8> {
+    let mut bin_chunk = Vec::with_capacity(304);
+    let positions: [f32; 9] = [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0];
+    let normals: [f32; 9] = [0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0];
+    let uvs: [f32; 6] = [0.0, 0.0, 1.0, 0.0, 0.0, 1.0];
+    let joints: [u16; 12] = [0, 1, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0];
+    let weights: [f32; 12] = [
+        0.75, 0.25, 0.0, 0.0, 0.5, 0.5, 0.0, 0.0, 0.25, 0.75, 0.0, 0.0,
+    ];
+    let indices: [u16; 3] = [0, 1, 2];
+    let ibm: [f32; 32] = [
+        1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+        1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+    ];
+
+    for f in positions {
+        bin_chunk.extend_from_slice(&f.to_le_bytes());
+    }
+    for f in normals {
+        bin_chunk.extend_from_slice(&f.to_le_bytes());
+    }
+    for f in uvs {
+        bin_chunk.extend_from_slice(&f.to_le_bytes());
+    }
+    for j in joints {
+        bin_chunk.extend_from_slice(&j.to_le_bytes());
+    }
+    for w in weights {
+        bin_chunk.extend_from_slice(&w.to_le_bytes());
+    }
+    for i in indices {
+        bin_chunk.extend_from_slice(&i.to_le_bytes());
+    }
+    bin_chunk.extend_from_slice(&[0u8, 0u8]);
+    let ibm_offset = bin_chunk.len();
+    for f in ibm {
+        bin_chunk.extend_from_slice(&f.to_le_bytes());
+    }
+
+    let gltf_json = json!({
+        "asset": {"version": "2.0", "generator": "aether-m33-skinned-no-norm"},
+        "scene": 0,
+        "scenes": [{"nodes": [0, 1]}],
+        "nodes": [
+            {"name": "SkinnedNoNormNode", "mesh": 0, "skin": 0},
+            {"name": "RootJoint", "children": [2]},
+            {"name": "TipJoint", "translation": [0.0, 1.0, 0.0]}
+        ],
+        "skins": [{
+            "inverseBindMatrices": 6,
+            "joints": [1, 2]
+        }],
+        "meshes": [{
+            "name": "SkinnedNoNormMesh",
+            "primitives": [{
+                "attributes": {
+                    "POSITION": 0,
+                    "NORMAL": 1,
+                    "TEXCOORD_0": 2,
+                    "JOINTS_0": 3,
+                    "WEIGHTS_0": 4
+                },
+                "indices": 5,
+                "material": 0,
+                "mode": 4
+            }]
+        }],
+        "materials": [{
+            "name": "SkinnedNoNormMat",
+            "pbrMetallicRoughness": {
+                "baseColorFactor": [0.3, 0.8, 0.5, 1.0],
+                "metallicFactor": 0.1,
+                "roughnessFactor": 0.6
+            }
+        }],
+        "buffers": [{"byteLength": bin_chunk.len()}],
+        "bufferViews": [
+            {"buffer": 0, "byteOffset": 0, "byteLength": 36, "target": 34962},
+            {"buffer": 0, "byteOffset": 36, "byteLength": 36, "target": 34962},
+            {"buffer": 0, "byteOffset": 72, "byteLength": 24, "target": 34962},
+            {"buffer": 0, "byteOffset": 96, "byteLength": 24, "target": 34962},
+            {"buffer": 0, "byteOffset": 120, "byteLength": 48, "target": 34962},
+            {"buffer": 0, "byteOffset": 168, "byteLength": 6, "target": 34963},
+            {"buffer": 0, "byteOffset": ibm_offset, "byteLength": 128}
+        ],
+        "accessors": [
+            {"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0.0, 0.0, 0.0], "max": [1.0, 1.0, 0.0]},
+            {"bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC3"},
+            {"bufferView": 2, "componentType": 5126, "count": 3, "type": "VEC2"},
+            {"bufferView": 3, "componentType": 5123, "count": 3, "type": "VEC4"},
+            {"bufferView": 4, "componentType": 5126, "count": 3, "type": "VEC4"},
+            {"bufferView": 5, "componentType": 5123, "count": 3, "type": "SCALAR"},
+            {"bufferView": 6, "componentType": 5126, "count": 2, "type": "MAT4"}
+        ]
+    });
+    let mut json_bytes = serde_json::to_vec(&gltf_json).unwrap();
+    while !json_bytes.len().is_multiple_of(4) {
+        json_bytes.push(b' ');
+    }
+    let total_len = (12 + 8 + json_bytes.len() + 8 + bin_chunk.len()) as u32;
+    let mut out = Vec::with_capacity(total_len as usize);
+    out.extend_from_slice(b"glTF");
+    out.extend_from_slice(&2u32.to_le_bytes());
+    out.extend_from_slice(&total_len.to_le_bytes());
+    out.extend_from_slice(&(json_bytes.len() as u32).to_le_bytes());
+    out.extend_from_slice(b"JSON");
+    out.extend_from_slice(&json_bytes);
+    out.extend_from_slice(&(bin_chunk.len() as u32).to_le_bytes());
+    out.extend_from_slice(b"BIN\x00");
+    out.extend_from_slice(&bin_chunk);
+    out
+}
+
+#[test]
+fn untracked_unified_scene_undo_redo_preserves_prior_aux_state() {
+    let dir = TempDirGuard::new("untracked_aux_preserve");
+    let mut core = HostCore::open_offline_with_paths(
+        AppConfig {
+            width: 128,
+            height: 72,
+            backend: wgpu::Backends::empty(),
+            ray_traced_shadows: false,
+            taa: false,
+        },
+        dir.path().join("vault.json"),
+        dir.path().join("cache"),
+    )
+    .expect("HostCore::open_offline_with_paths");
+
+    // 1. Tracked aux-only transaction adding a point light
+    let tx_pl = core.begin_tx("add_point_light").unwrap();
+    core.call_tool(
+        "native_set_point_lights",
+        json!({
+            "add": {
+                "position": [2.0, 3.0, -1.0],
+                "color": [1.0, 0.7, 0.3],
+                "intensity": 14.0,
+                "radius": 12.0
+            }
+        }),
+    )
+    .unwrap();
+    core.commit_tx(tx_pl).unwrap();
+    assert_eq!(
+        core.call_tool("native_render_status", json!({})).unwrap()["point_light_count"],
+        1
+    );
+
+    // 2. Direct untracked UnifiedScene mutation bypassing HostCore::begin_tx
+    {
+        let scene = &mut core.unified_mut().scene;
+        let direct_tx = scene.begin_tx("direct_spawn");
+        scene.spawn("DirectPlBox");
+        scene.commit(direct_tx).unwrap();
+    }
+    assert!(core
+        .unified()
+        .lookup_entity_by_name_or_id(None, Some("DirectPlBox"))
+        .is_some());
+
+    // 3. Undo must undo DirectPlBox WITHOUT wiping earlier point_light_count
+    let undo_1 = core.undo().unwrap();
+    assert_eq!(undo_1["applied"], true);
+    assert!(
+        core.unified()
+            .lookup_entity_by_name_or_id(None, Some("DirectPlBox"))
+            .is_none(),
+        "DirectPlBox must be undone"
+    );
+    assert_eq!(
+        core.call_tool("native_render_status", json!({})).unwrap()["point_light_count"],
+        1,
+        "undoing an untracked UnifiedScene edit must preserve prior point_light_count"
+    );
+
+    // 4. Redo DirectPlBox must also preserve point_light_count, and two undos reach 0 point lights
+    let redo_1 = core.redo().unwrap();
+    assert_eq!(redo_1["applied"], true);
+    assert!(core
+        .unified()
+        .lookup_entity_by_name_or_id(None, Some("DirectPlBox"))
+        .is_some());
+    assert_eq!(
+        core.call_tool("native_render_status", json!({})).unwrap()["point_light_count"],
+        1
+    );
+    core.undo().unwrap();
+    core.undo().unwrap();
+    assert_eq!(
+        core.call_tool("native_render_status", json!({})).unwrap()["point_light_count"],
+        0
+    );
+
+    // 5. Same preservation check for legacy_indexed_meshes_active
+    let tx_bldg = core.begin_tx("pbr_cabin").unwrap();
+    core.call_tool(
+        "native_generate_pbr_building",
+        json!({ "kind": "cabin", "upload_gpu": true, "texture_dim": 64 }),
+    )
+    .unwrap();
+    core.commit_tx(tx_bldg).unwrap();
+    assert!(core.session().legacy_indexed_meshes_active());
+
+    {
+        let scene = &mut core.unified_mut().scene;
+        let direct_tx = scene.begin_tx("direct_spawn_after_cabin");
+        scene.spawn("DirectCabinBox");
+        scene.commit(direct_tx).unwrap();
+    }
+    core.undo().unwrap();
+    assert!(core
+        .unified()
+        .lookup_entity_by_name_or_id(None, Some("DirectCabinBox"))
+        .is_none());
+    assert!(
+        core.session().legacy_indexed_meshes_active(),
+        "undoing untracked UnifiedScene edit must preserve legacy_indexed_meshes_active"
+    );
+}
+
+#[test]
+fn unified_redo_preserves_and_restores_legacy_indexed_meshes() {
+    let dir = TempDirGuard::new("redo_legacy_indexed");
+    let mut session = open_isolated_gpu_session(dir.path(), false);
+
+    session
+        .call_tool(
+            "native_scene_graph",
+            json!({
+                "action": "spawn",
+                "name": "BoxBeforeBuilding",
+                "pos": [0.0, 0.5, 0.0]
+            }),
+        )
+        .unwrap();
+    assert!(!session.legacy_indexed_meshes_active());
+    assert!(session.renderer().is_bindless_active());
+
+    let tx = session
+        .call_tool("begin_tx", json!({ "label": "cabin_gpu" }))
+        .unwrap()["tx_id"]
+        .as_u64()
+        .unwrap();
+    let cabin = session
+        .call_tool(
+            "native_generate_pbr_building",
+            json!({ "kind": "cabin", "upload_gpu": true, "texture_dim": 64 }),
+        )
+        .unwrap();
+    session
+        .call_tool("commit", json!({ "tx_id": tx }))
+        .unwrap();
+    let cabin_parts = cabin["parts"].as_u64().unwrap();
+    let cabin_tris = cabin["triangles"].as_u64().unwrap();
+    assert_eq!(cabin_parts, 3);
+    assert!(cabin_tris > 12);
+    assert!(session.legacy_indexed_meshes_active());
+    assert!(!session.renderer().is_bindless_active());
+
+    // Render, capture PNG, and run capture_diagnostic while cabin is active
+    let f1 = session
+        .call_tool("native_render_frame", json!({ "frames": 1 }))
+        .unwrap();
+    assert_eq!(f1["gpu"], true);
+    assert_eq!(f1["instances"], cabin_parts);
+    assert_eq!(f1["triangles"], cabin_tris);
+    assert!(session.legacy_indexed_meshes_active());
+    assert!(!session.renderer().is_bindless_active());
+
+    let cap1 = session
+        .call_tool("native_capture_png", json!({ "frames": 1 }))
+        .unwrap();
+    assert!(cap1["png_bytes"].as_u64().unwrap_or(0) > 0);
+    assert!(session.legacy_indexed_meshes_active());
+    assert!(!session.renderer().is_bindless_active());
+
+    let diag1 = session
+        .call_tool("capture_diagnostic", json!({ "mode": "beauty" }))
+        .unwrap();
+    assert_eq!(diag1["ok"], true);
+    assert!(diag1["png_bytes"].as_u64().unwrap_or(0) > 0);
+    assert!(session.legacy_indexed_meshes_active());
+    assert!(!session.renderer().is_bindless_active());
+
+    // Undo cabin -> legacy_indexed_meshes_active becomes false; BoxBeforeBuilding remains (12 tris)
+    let u1 = session.call_tool("unified_undo", json!({})).unwrap();
+    assert_eq!(u1["applied"], true);
+    assert!(!session.legacy_indexed_meshes_active());
+    assert!(session.renderer().is_bindless_active());
+    assert!(session
+        .unified_bridge()
+        .lookup_entity_by_name_or_id(None, Some("BoxBeforeBuilding"))
+        .is_some());
+    let f_box = session
+        .call_tool("native_render_frame", json!({ "frames": 1 }))
+        .unwrap();
+    assert_eq!(f_box["triangles"], 12);
+
+    // Undo BoxBeforeBuilding
+    let u2 = session.call_tool("unified_undo", json!({})).unwrap();
+    assert_eq!(u2["applied"], true);
+    assert!(session
+        .unified_bridge()
+        .lookup_entity_by_name_or_id(None, Some("BoxBeforeBuilding"))
+        .is_none());
+
+    // Redo BoxBeforeBuilding
+    let r1 = session.call_tool("unified_redo", json!({})).unwrap();
+    assert_eq!(r1["applied"], true);
+    assert!(session
+        .unified_bridge()
+        .lookup_entity_by_name_or_id(None, Some("BoxBeforeBuilding"))
+        .is_some());
+    assert!(!session.legacy_indexed_meshes_active());
+    assert!(session.renderer().is_bindless_active());
+
+    // Redo cabin -> legacy_indexed_meshes_active & GPU payload restored across render/capture/diag/inspect
+    let r2 = session.call_tool("unified_redo", json!({})).unwrap();
+    assert_eq!(r2["applied"], true);
+    assert!(
+        session.legacy_indexed_meshes_active(),
+        "unified_redo must preserve legacy_indexed_meshes_active and GPU payload"
+    );
+    assert!(!session.renderer().is_bindless_active());
+
+    session
+        .call_tool("native_scene_graph", json!({ "action": "inspect" }))
+        .unwrap();
+    assert!(session.legacy_indexed_meshes_active());
+    assert!(!session.renderer().is_bindless_active());
+
+    let f2 = session
+        .call_tool("native_render_frame", json!({ "frames": 1 }))
+        .unwrap();
+    assert_eq!(f2["gpu"], true);
+    assert_eq!(f2["instances"], cabin_parts);
+    assert_eq!(f2["triangles"], cabin_tris);
+    assert!(session.legacy_indexed_meshes_active());
+    assert!(!session.renderer().is_bindless_active());
+
+    let cap2 = session
+        .call_tool("native_capture_png", json!({ "frames": 1 }))
+        .unwrap();
+    assert!(cap2["png_bytes"].as_u64().unwrap_or(0) > 0);
+    assert!(session.legacy_indexed_meshes_active());
+    assert!(!session.renderer().is_bindless_active());
+
+    let diag2 = session
+        .call_tool("capture_diagnostic", json!({ "mode": "albedo" }))
+        .unwrap();
+    assert_eq!(diag2["ok"], true);
+    assert!(diag2["png_bytes"].as_u64().unwrap_or(0) > 0);
+    assert!(session.legacy_indexed_meshes_active());
+    assert!(!session.renderer().is_bindless_active());
+
+    // Transition from legacy mode back to UnifiedScene via native_scene_graph("spawn"), then undo/redo
+    session
+        .call_tool(
+            "native_scene_graph",
+            json!({
+                "action": "spawn",
+                "name": "BoxAfterBuilding",
+                "pos": [2.0, 0.5, 0.0]
+            }),
+        )
+        .unwrap();
+    assert!(!session.legacy_indexed_meshes_active());
+    assert!(session.renderer().is_bindless_active());
+
+    let u3 = session.call_tool("unified_undo", json!({})).unwrap();
+    assert_eq!(u3["applied"], true);
+    assert!(session.legacy_indexed_meshes_active());
+    assert!(!session.renderer().is_bindless_active());
+    let f3 = session
+        .call_tool("native_render_frame", json!({ "frames": 1 }))
+        .unwrap();
+    assert_eq!(f3["instances"], cabin_parts);
+    assert_eq!(f3["triangles"], cabin_tris);
+
+    let r3 = session.call_tool("unified_redo", json!({})).unwrap();
+    assert_eq!(r3["applied"], true);
+    assert!(!session.legacy_indexed_meshes_active());
+    assert!(session.renderer().is_bindless_active());
+}
+
+#[test]
+fn skinned_glb_without_normal_texture_registers_on_vulkan_gpu() {
+    let dir = TempDirGuard::new("skinned_no_norm");
+    let glb_path_a = dir.path().join("skinned_no_norm_a.glb");
+    let glb_path_b = dir.path().join("skinned_no_norm_b.glb");
+    let glb_bytes = build_skinned_glb_without_normal_texture_bytes();
+    fs::write(&glb_path_a, &glb_bytes).unwrap();
+    fs::write(&glb_path_b, &glb_bytes).unwrap();
+
+    let expected_joints: [[u16; 4]; 3] = [[0, 1, 0, 0], [0, 1, 0, 0], [1, 0, 0, 0]];
+    let expected_weights: [[f32; 4]; 3] = [
+        [0.75, 0.25, 0.0, 0.0],
+        [0.5, 0.5, 0.0, 0.0],
+        [0.25, 0.75, 0.0, 0.0],
+    ];
+
+    let mut session = open_isolated_gpu_session(dir.path(), false);
+    let rep_a = session
+        .import_generated_asset_to_scene(
+            "SkinNoNormA",
+            &glb_path_a.to_string_lossy(),
+            [-1.5, 0.0, 0.0],
+            vec!["rigged".into()],
+        )
+        .unwrap();
+    assert_eq!(rep_a["imported"], true);
+
+    let rep_b = session
+        .import_generated_asset_to_scene(
+            "SkinNoNormB",
+            &glb_path_b.to_string_lossy(),
+            [1.5, 0.0, 0.0],
+            vec!["rigged".into()],
+        )
+        .unwrap();
+    assert_eq!(rep_b["imported"], true);
+
+    let eid_a = session
+        .unified_bridge()
+        .lookup_entity_by_name_or_id(None, Some("SkinNoNormA"))
+        .expect("imported skinned entity A must exist");
+    let eid_b = session
+        .unified_bridge()
+        .lookup_entity_by_name_or_id(None, Some("SkinNoNormB"))
+        .expect("imported skinned entity B must exist");
+
+    for eid in [eid_a, eid_b] {
+        assert!(
+            session
+                .unified_bridge()
+                .scene
+                .get(eid)
+                .unwrap()
+                .skeleton_pose
+                .is_some(),
+            "imported entity must retain skeleton_pose"
+        );
+        assert!(
+            session
+                .unified_bridge()
+                .registered_skinned_snapshot()
+                .contains(&eid.0),
+            "skinned GLB without normalTexture must register in GPU skinning set"
+        );
+        let (joints, weights) = session
+            .unified_bridge()
+            .stashed_skinned_binding(eid.0)
+            .expect("stashed skinning weights must exist");
+        assert_eq!(joints, &expected_joints);
+        assert_eq!(weights, &expected_weights);
+    }
+
+    let frame1 = session
+        .call_tool("native_render_frame", json!({ "frames": 1 }))
+        .unwrap();
+    assert_eq!(frame1["gpu"], true);
+    assert_eq!(frame1["triangles"], 2);
+    assert_eq!(session.renderer().skinning_stats().active_skinned_meshes, 2);
+    assert_eq!(session.renderer().skinning_stats().skinned_vertices, 6);
+
+    // Undo both imports -> GPU skinned meshes unregistered cleanly
+    session.call_tool("unified_undo", json!({})).unwrap();
+    session.call_tool("unified_undo", json!({})).unwrap();
+    assert!(session
+        .unified_bridge()
+        .registered_skinned_snapshot()
+        .is_empty());
+    assert_eq!(session.renderer().skinning_stats().active_skinned_meshes, 0);
+
+    // Redo both imports -> exact 1-triangle meshes & real joints/weights restored (NOT 24-tri cube fallback!)
+    session.call_tool("unified_redo", json!({})).unwrap();
+    session.call_tool("unified_redo", json!({})).unwrap();
+    let frame2 = session
+        .call_tool("native_render_frame", json!({ "frames": 1 }))
+        .unwrap();
+    assert_eq!(frame2["gpu"], true);
+    assert_eq!(frame2["triangles"], 2);
+    assert_eq!(session.renderer().skinning_stats().active_skinned_meshes, 2);
+    assert_eq!(session.renderer().skinning_stats().skinned_vertices, 6);
+    for eid in [eid_a, eid_b] {
+        assert!(session
+            .unified_bridge()
+            .registered_skinned_snapshot()
+            .contains(&eid.0));
+        let (joints, weights) = session
+            .unified_bridge()
+            .stashed_skinned_binding(eid.0)
+            .expect("stashed skinning weights must survive undo/redo");
+        assert_eq!(joints, &expected_joints);
+        assert_eq!(weights, &expected_weights);
+    }
+
+    // boot_playable cleans up GPU skinned meshes, and unified_undo restores them cleanly from stash
+    session
+        .call_tool("boot_playable", json!({ "goal": "cleanup_check" }))
+        .unwrap();
+    assert!(session
+        .unified_bridge()
+        .registered_skinned_snapshot()
+        .is_empty());
+    assert_eq!(session.renderer().skinning_stats().active_skinned_meshes, 0);
+
+    session.call_tool("unified_undo", json!({})).unwrap();
+    let frame3 = session
+        .call_tool("native_render_frame", json!({ "frames": 1 }))
+        .unwrap();
+    assert_eq!(frame3["gpu"], true);
+    assert_eq!(frame3["triangles"], 2);
+    assert_eq!(session.renderer().skinning_stats().active_skinned_meshes, 2);
+    assert_eq!(session.renderer().skinning_stats().skinned_vertices, 6);
 }

@@ -4,11 +4,60 @@ use crate::{
     TemporalInstance, ToneMap,
 };
 
+/// Swapchain presentation mode preference for `SurfaceRenderer`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PresentModePreference {
+    #[default]
+    Auto,
+    Immediate,
+    Mailbox,
+    Fifo,
+}
+
+/// Negotiate the optimal `wgpu::PresentMode` against surface capabilities.
+pub fn negotiate_present_mode(
+    supported: &[wgpu::PresentMode],
+    pref: PresentModePreference,
+) -> wgpu::PresentMode {
+    let has = |m: wgpu::PresentMode| supported.contains(&m);
+    let fallback = || supported.first().copied().unwrap_or(wgpu::PresentMode::Fifo);
+    match pref {
+        PresentModePreference::Auto | PresentModePreference::Immediate => {
+            if has(wgpu::PresentMode::Immediate) {
+                wgpu::PresentMode::Immediate
+            } else if has(wgpu::PresentMode::Mailbox) {
+                wgpu::PresentMode::Mailbox
+            } else if has(wgpu::PresentMode::FifoRelaxed) {
+                wgpu::PresentMode::FifoRelaxed
+            } else if has(wgpu::PresentMode::Fifo) || supported.is_empty() {
+                wgpu::PresentMode::Fifo
+            } else {
+                fallback()
+            }
+        }
+        PresentModePreference::Mailbox => {
+            if has(wgpu::PresentMode::Mailbox) {
+                wgpu::PresentMode::Mailbox
+            } else if has(wgpu::PresentMode::Immediate) {
+                wgpu::PresentMode::Immediate
+            } else if has(wgpu::PresentMode::FifoRelaxed) {
+                wgpu::PresentMode::FifoRelaxed
+            } else if has(wgpu::PresentMode::Fifo) || supported.is_empty() {
+                wgpu::PresentMode::Fifo
+            } else {
+                fallback()
+            }
+        }
+        PresentModePreference::Fifo => wgpu::PresentMode::Fifo,
+    }
+}
+
 /// Fixed-size surface driven by the same device and queue as the PBR passes.
 pub struct SurfaceRenderer<'window> {
     renderer: Renderer,
     surface: wgpu::Surface<'window>,
     config: wgpu::SurfaceConfiguration,
+    supported_present_modes: Vec<wgpu::PresentMode>,
     adapter: wgpu::AdapterInfo,
     has_temporal_color: bool,
 }
@@ -31,12 +80,33 @@ impl<'window> SurfaceRenderer<'window> {
         height: u32,
         ray_traced_shadows: bool,
     ) -> Result<Self, RenderError> {
+        Self::open_pbr_with_present_mode(
+            instance,
+            surface,
+            width,
+            height,
+            ray_traced_shadows,
+            PresentModePreference::Auto,
+        )
+        .await
+    }
+
+    /// Present the PBR scene with optional hardware ray-traced sun shadows and explicit present mode preference.
+    pub async fn open_pbr_with_present_mode(
+        instance: &wgpu::Instance,
+        surface: wgpu::Surface<'window>,
+        width: u32,
+        height: u32,
+        ray_traced_shadows: bool,
+        present_mode: PresentModePreference,
+    ) -> Result<Self, RenderError> {
         Self::open_inner(
             instance,
             surface,
             [width, height],
             false,
             ray_traced_shadows,
+            present_mode,
             |_, _, output| Ok((output, ())),
         )
         .await
@@ -51,12 +121,33 @@ impl<'window> SurfaceRenderer<'window> {
         height: u32,
         ray_traced_shadows: bool,
     ) -> Result<Self, RenderError> {
+        Self::open_pbr_taa_with_present_mode(
+            instance,
+            surface,
+            width,
+            height,
+            ray_traced_shadows,
+            PresentModePreference::Auto,
+        )
+        .await
+    }
+
+    /// Present the PBR scene with native temporal antialiasing and explicit present mode preference.
+    pub async fn open_pbr_taa_with_present_mode(
+        instance: &wgpu::Instance,
+        surface: wgpu::Surface<'window>,
+        width: u32,
+        height: u32,
+        ray_traced_shadows: bool,
+        present_mode: PresentModePreference,
+    ) -> Result<Self, RenderError> {
         let (mut presentation, ()) = Self::open_inner(
             instance,
             surface,
             [width, height],
             true,
             ray_traced_shadows,
+            present_mode,
             |_, _, output| Ok((output, ())),
         )
         .await?;
@@ -72,12 +163,33 @@ impl<'window> SurfaceRenderer<'window> {
         height: u32,
         ray_traced_shadows: bool,
     ) -> Result<Self, RenderError> {
+        Self::open_temporal_pbr_with_present_mode(
+            instance,
+            surface,
+            width,
+            height,
+            ray_traced_shadows,
+            PresentModePreference::Auto,
+        )
+        .await
+    }
+
+    /// Open a temporal PBR surface renderer with explicit present mode preference.
+    pub async fn open_temporal_pbr_with_present_mode(
+        instance: &wgpu::Instance,
+        surface: wgpu::Surface<'window>,
+        width: u32,
+        height: u32,
+        ray_traced_shadows: bool,
+        present_mode: PresentModePreference,
+    ) -> Result<Self, RenderError> {
         Self::open_inner(
             instance,
             surface,
             [width, height],
             true,
             ray_traced_shadows,
+            present_mode,
             |_, _, output| Ok((output, ())),
         )
         .await
@@ -111,7 +223,16 @@ impl<'window> SurfaceRenderer<'window> {
         output: [u32; 2],
         setup: impl FnOnce(&wgpu::Device, &wgpu::Queue, [u32; 2]) -> Result<([u32; 2], T), RenderError>,
     ) -> Result<(Self, T), RenderError> {
-        Self::open_inner(instance, surface, output, true, false, setup).await
+        Self::open_inner(
+            instance,
+            surface,
+            output,
+            true,
+            false,
+            PresentModePreference::Auto,
+            setup,
+        )
+        .await
     }
 
     async fn open_inner<T>(
@@ -120,6 +241,7 @@ impl<'window> SurfaceRenderer<'window> {
         [width, height]: [u32; 2],
         temporal: bool,
         ray_traced_shadows: bool,
+        present_mode: PresentModePreference,
         setup: impl FnOnce(&wgpu::Device, &wgpu::Queue, [u32; 2]) -> Result<([u32; 2], T), RenderError>,
     ) -> Result<(Self, T), RenderError> {
         let (width, height) = (width.max(1), height.max(1));
@@ -135,13 +257,14 @@ impl<'window> SurfaceRenderer<'window> {
         let mut config = surface
             .get_default_config(&adapter, width, height)
             .ok_or(RenderError::Surface("adapter cannot present"))?;
-        config.format = surface
-            .get_capabilities(&adapter)
+        let caps = surface.get_capabilities(&adapter);
+        config.format = caps
             .formats
             .into_iter()
             .find(wgpu::TextureFormat::is_srgb)
             .ok_or(RenderError::Surface("no sRGB surface format"))?;
-        config.present_mode = wgpu::PresentMode::Fifo;
+        let supported_present_modes = caps.present_modes;
+        config.present_mode = negotiate_present_mode(&supported_present_modes, present_mode);
         let (device, queue) = Renderer::request_device(&adapter, ray_traced_shadows, false).await?;
         let (extent, consumer) = setup(&device, &queue, [width, height])?;
         if extent.contains(&0) {
@@ -154,6 +277,7 @@ impl<'window> SurfaceRenderer<'window> {
         let presentation = Self {
             renderer,
             config,
+            supported_present_modes,
             surface,
             adapter: adapter.get_info(),
             has_temporal_color: false,
@@ -168,6 +292,24 @@ impl<'window> SurfaceRenderer<'window> {
 
     pub fn format(&self) -> wgpu::TextureFormat {
         self.config.format
+    }
+
+    pub fn present_mode(&self) -> wgpu::PresentMode {
+        self.config.present_mode
+    }
+
+    pub fn supported_present_modes(&self) -> &[wgpu::PresentMode] {
+        &self.supported_present_modes
+    }
+
+    pub fn set_present_mode(
+        &mut self,
+        pref: PresentModePreference,
+    ) -> Result<wgpu::PresentMode, RenderError> {
+        let negotiated = negotiate_present_mode(&self.supported_present_modes, pref);
+        self.config.present_mode = negotiated;
+        self.configure()?;
+        Ok(negotiated)
     }
 
     pub fn device_queue(&self) -> (&wgpu::Device, &wgpu::Queue) {
@@ -463,5 +605,74 @@ impl<'window> SurfaceRenderer<'window> {
             return Err(RenderError::SurfaceConfiguration(error.to_string()));
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn negotiate_present_mode_handles_all_preferences_and_fallbacks() {
+        let full = [
+            wgpu::PresentMode::Fifo,
+            wgpu::PresentMode::FifoRelaxed,
+            wgpu::PresentMode::Mailbox,
+            wgpu::PresentMode::Immediate,
+        ];
+        assert_eq!(
+            negotiate_present_mode(&full, PresentModePreference::Auto),
+            wgpu::PresentMode::Immediate
+        );
+        assert_eq!(
+            negotiate_present_mode(&full, PresentModePreference::Immediate),
+            wgpu::PresentMode::Immediate
+        );
+        assert_eq!(
+            negotiate_present_mode(&full, PresentModePreference::Mailbox),
+            wgpu::PresentMode::Mailbox
+        );
+        assert_eq!(
+            negotiate_present_mode(&full, PresentModePreference::Fifo),
+            wgpu::PresentMode::Fifo
+        );
+
+        // Fallbacks when primary preference is absent
+        assert_eq!(
+            negotiate_present_mode(
+                &[wgpu::PresentMode::Fifo, wgpu::PresentMode::Mailbox],
+                PresentModePreference::Auto
+            ),
+            wgpu::PresentMode::Mailbox
+        );
+        assert_eq!(
+            negotiate_present_mode(
+                &[wgpu::PresentMode::Fifo, wgpu::PresentMode::FifoRelaxed],
+                PresentModePreference::Immediate
+            ),
+            wgpu::PresentMode::FifoRelaxed
+        );
+        assert_eq!(
+            negotiate_present_mode(
+                &[wgpu::PresentMode::Fifo, wgpu::PresentMode::Immediate],
+                PresentModePreference::Mailbox
+            ),
+            wgpu::PresentMode::Immediate
+        );
+        assert_eq!(
+            negotiate_present_mode(
+                &[wgpu::PresentMode::Fifo, wgpu::PresentMode::FifoRelaxed],
+                PresentModePreference::Mailbox
+            ),
+            wgpu::PresentMode::FifoRelaxed
+        );
+        assert_eq!(
+            negotiate_present_mode(&[wgpu::PresentMode::Fifo], PresentModePreference::Mailbox),
+            wgpu::PresentMode::Fifo
+        );
+        assert_eq!(
+            negotiate_present_mode(&[], PresentModePreference::Auto),
+            wgpu::PresentMode::Fifo
+        );
     }
 }

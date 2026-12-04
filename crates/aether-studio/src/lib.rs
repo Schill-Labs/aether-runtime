@@ -1,0 +1,47 @@
+pub mod ai_assistant;
+pub mod app;
+pub mod asset_browser;
+pub mod blueprint_editor;
+pub mod config;
+pub mod game_ui_editor;
+pub mod gizmo_ctrl;
+pub mod input_bridge;
+pub mod inspector;
+pub mod os_integration;
+pub mod outliner;
+pub mod pie;
+pub mod subsystems;
+pub mod ui;
+pub mod ui_renderer;
+pub mod viewport;
+pub mod win32_shell;
+
+pub use ai_assistant::{AiAssistantSubsystem, AiFocusField};
+pub use app::{
+    run_headless_ui_test, run_smoke_test, HeadlessFrameReport, HeadlessUiTestReport, StudioApp,
+    StudioSmokeReport,
+};
+pub use asset_browser::{AssetBrowserState, AssetEntry};
+pub use blueprint_editor::BlueprintSubsystem;
+pub use config::{BackendPreference, CliMode, CliOptions, PresentModePreference, StudioConfig};
+pub use game_ui_editor::{GameUiDocMode, GameUiSubsystem};
+pub use gizmo_ctrl::GizmoController;
+pub use input_bridge::{GamepadSnapshot, InputBridge, SyntheticInputOverride};
+pub use inspector::{euler_deg_to_quat, quat_to_euler_deg, InspectorState};
+pub use os_integration::{
+    enumerate_monitors, DropDispatchResult, DropQueue, DroppedAssetKind, FileFilter,
+    MockDialogBridge, MonitorInfo, OsDialogBridge, Win32ComDialogBridge,
+};
+pub use outliner::{OutlinerRow, OutlinerState, PrimitiveKind};
+pub use pie::{PieSubsystem, PieTelemetry};
+pub use subsystems::{
+    AiAssistantPanelState, BlueprintEditorState, EditorSubsystem, GameUiEditorState, PieCommand,
+    PieSessionState, StudioTab, SubsystemContext,
+};
+pub use ui::{PanelId, Rect, StudioLayout, StudioPalette, UiBuilder, UiHitRegion, UiInputState};
+pub use ui_renderer::{build_ascii_atlas_r8, UiDrawBatch, UiDrawList, UiQuadInstance, UiRenderer};
+pub use viewport::{
+    negotiate_present_mode, window_to_output_pixel, window_to_viewport_local,
+    SwapchainNegotiationReport, TearOffKind, TearOffViewport, ViewportCamera, ViewportManager,
+};
+pub use win32_shell::{enable_per_monitor_dpi_awareness, MouseButton, Win32Window, WindowEvent};

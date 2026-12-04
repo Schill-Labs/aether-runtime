@@ -70,6 +70,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "aether-player"
+version = "0.1.0"
+dependencies = [
+ "aether-core",
+ "aether-render",
+ "glam",
+ "pollster",
+ "serde",
+ "serde_json",
+ "wgpu",
+ "windows",
+]
+
+[[package]]
 name = "aether-render"
 version = "0.1.0"
 dependencies = [
@@ -86,6 +100,22 @@ dependencies = [
  "wgpu",
  "windows-core",
  "zeroize",
+]
+
+[[package]]
+name = "aether-studio"
+version = "0.1.0"
+dependencies = [
+ "aether-core",
+ "aether-host",
+ "aether-render",
+ "bytemuck",
+ "glam",
+ "pollster",
+ "serde",
+ "serde_json",
+ "wgpu",
+ "windows",
 ]
 
 [[package]]

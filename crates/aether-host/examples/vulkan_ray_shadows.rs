@@ -79,8 +79,10 @@ async fn run(output: PathBuf, timing: bool, soft: bool) -> Result<(), Box<dyn Er
         let traced_rgba = traced.capture_rgba().await?;
         let mut lit_increase = 0;
         let mask: Vec<_> = raster_rgba
-            .chunks_exact(4)
-            .zip(traced_rgba.chunks_exact(4))
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(traced_rgba.as_chunks::<4>().0.iter())
             .map(|(raster, shadow)| {
                 let luma = |pixel: &[u8]| {
                     2 * i32::from(pixel[0]) + 7 * i32::from(pixel[1]) + i32::from(pixel[2])

@@ -3,6 +3,7 @@
 use aether_agent::{observe_schema_json, ToolRuntime, PROTOCOL};
 use aether_core::SoaStore;
 use aether_host::app::{serve_http, serve_mcp, serve_stdio, AppConfig, NativeAgentSession};
+use aether_host::studio::StudioScene;
 use aether_render::{
     demo_intent_grid, ClearColor, IntentWeaver, Renderer, WeaveConfig,
 };
@@ -14,17 +15,23 @@ fn maybe_run_agent_mode() -> Option<Result<(), String>> {
     args.peek()?;
     let mut stdio = false;
     let mut mcp = false;
+    let mut studio = false;
+    let mut smoke_test = false;
     let mut http_addr: Option<String> = None;
+    let mut http_count: u8 = 0;
     let mut config = AppConfig::default();
     while let Some(flag) = args.next() {
         match flag.as_str() {
             "--agent-stdio" => stdio = true,
             "--mcp" => mcp = true,
-            "--agent-http" => {
+            "--studio" => studio = true,
+            "--smoke-test" => smoke_test = true,
+            "--agent-http" | "--http" => {
                 let Some(addr) = args.next() else {
-                    return Some(Err("--agent-http requires a host:port address".into()));
+                    return Some(Err(format!("{flag} requires a host:port address")));
                 };
                 http_addr = Some(addr);
+                http_count = http_count.saturating_add(1);
             }
             "--vulkan" => config.backend = wgpu::Backends::VULKAN,
             "--dx12" => config.backend = wgpu::Backends::DX12,
@@ -46,29 +53,64 @@ fn maybe_run_agent_mode() -> Option<Result<(), String>> {
             }
             other => {
                 return Some(Err(format!(
-                    "unknown flag '{other}'; usage: aether-host [--mcp | --agent-stdio | --agent-http HOST:PORT] [--vulkan | --dx12 | --metal] [--taa | --no-taa] [--ray-shadows] [--width W] [--height H]"
+                    "unknown flag '{other}'; usage: aether-host [--mcp | --agent-stdio | --agent-http HOST:PORT | --http HOST:PORT | --studio] [--smoke-test] [--vulkan | --dx12 | --metal] [--taa | --no-taa] [--ray-shadows] [--width W] [--height H]"
                 )));
             }
         }
     }
-    let modes = u8::from(stdio) + u8::from(mcp) + u8::from(http_addr.is_some());
+    let modes = u8::from(stdio) + u8::from(mcp) + u8::from(studio) + http_count;
     if modes > 1 {
-        return Some(Err("choose one of --mcp, --agent-stdio, or --agent-http".into()));
+        return Some(Err(
+            "error: choose one of --mcp, --agent-stdio, --agent-http/--http, or --studio".into(),
+        ));
     }
     if modes == 0 {
-        return Some(Err("specify --mcp, --agent-stdio, or --agent-http HOST:PORT".into()));
+        return Some(Err(
+            "error: specify --mcp, --agent-stdio, --agent-http HOST:PORT, --http HOST:PORT, or --studio"
+                .into(),
+        ));
     }
-    let session = match NativeAgentSession::open(config) {
-        Ok(s) => s,
-        Err(e) => return Some(Err(e)),
-    };
-    if mcp {
-        Some(serve_mcp(session))
-    } else if stdio {
-        Some(serve_stdio(session))
-    } else {
-        Some(serve_http(session, &http_addr.unwrap()))
-    }
+    let result = std::thread::Builder::new()
+        .name("aether-host-main".to_string())
+        .stack_size(16 * 1024 * 1024)
+        .spawn(move || -> Result<(), String> {
+            let mut session = NativeAgentSession::open(config)?;
+            if studio {
+                if StudioScene::default_asset_root()
+                    .is_ok_and(|p| p.join("scenes/photoreal_studio.json").is_file())
+                {
+                    let _ =
+                        session.call_tool("native_render_config", json!({ "studio_mode": true }));
+                }
+                if smoke_test {
+                    println!(
+                        "{}",
+                        json!({
+                            "ok": true,
+                            "mode": "studio",
+                            "smoke_test": true,
+                            "protocol": PROTOCOL,
+                        })
+                    );
+                    return Ok(());
+                }
+                return serve_http(session, "127.0.0.1:0");
+            }
+            if mcp {
+                serve_mcp(session)
+            } else if stdio {
+                serve_stdio(session)
+            } else {
+                serve_http(session, &http_addr.unwrap())
+            }
+        })
+        .map_err(|e| format!("failed to spawn host worker thread: {e}"))
+        .and_then(|handle| {
+            handle
+                .join()
+                .unwrap_or_else(|_| Err("host worker thread terminated unexpectedly".to_string()))
+        });
+    Some(result)
 }
 
 fn main() {

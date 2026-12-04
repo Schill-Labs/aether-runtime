@@ -10,6 +10,7 @@ pub const MOVEMENT_KEYS: [&str; 4] = ["KeyW", "KeyA", "KeyS", "KeyD"];
 pub enum Scene {
     Reflection(Vec<TemporalInstance>),
     OrbRush(Box<OrbRush>),
+    #[allow(dead_code)]
     Studio(Box<StudioScene>, [TemporalInstance; 2]),
 }
 
@@ -83,14 +84,16 @@ impl OrbRushGeometry {
                     serde_json::from_value(part["vertices"].take()).map_err(|e| e.to_string())?;
                 let indices: Vec<u32> =
                     serde_json::from_value(part["indices"].take()).map_err(|e| e.to_string())?;
-                if vertices.len() % 6 != 0 || vertices.iter().any(|v| !v.is_finite()) {
+                if !vertices.len().is_multiple_of(6) || vertices.iter().any(|v| !v.is_finite()) {
                     return Err(
                         "Orb Rush vertex data must contain finite position and normal triples"
                             .into(),
                     );
                 }
                 let vertices = vertices
-                    .chunks_exact(6)
+                    .as_chunks::<6>()
+                    .0
+                    .iter()
                     .map(|v| Vertex {
                         position: [v[0], v[1], v[2]],
                         normal: [v[3], v[4], v[5]],

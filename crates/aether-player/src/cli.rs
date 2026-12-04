@@ -1,0 +1,253 @@
+use std::fmt;
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::sync::atomic::{compiler_fence, Ordering};
+
+/// 256-bit title decryption key zeroized in memory on drop.
+#[derive(Clone)]
+pub struct TitleKey([u8; 32]);
+
+impl TitleKey {
+    #[cfg(test)]
+    pub fn from_bytes(bytes: [u8; 32]) -> Self {
+        Self(bytes)
+    }
+
+    pub fn as_bytes(&self) -> &[u8; 32] {
+        &self.0
+    }
+}
+
+impl fmt::Debug for TitleKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("TitleKey([REDACTED])")
+    }
+}
+
+impl Drop for TitleKey {
+    fn drop(&mut self) {
+        for byte in &mut self.0 {
+            // SAFETY: `byte` is a valid aligned mutable reference to owned stack/struct memory.
+            unsafe { std::ptr::write_volatile(byte, 0) };
+        }
+        compiler_fence(Ordering::SeqCst);
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BackendChoice {
+    Auto,
+    Dx12,
+    Vulkan,
+}
+
+#[derive(Clone, Debug)]
+pub struct CliConfig {
+    pub pak_path: Option<PathBuf>,
+    pub title_key: Option<TitleKey>,
+    pub dedicated_server: Option<SocketAddr>,
+    pub smoke_frames: Option<u32>,
+    pub backend: BackendChoice,
+    pub width: u32,
+    pub height: u32,
+}
+
+#[derive(Clone, Debug)]
+pub enum CliAction {
+    Help,
+    Run(CliConfig),
+}
+
+pub fn usage_text() -> &'static str {
+    "Usage: aether-player --pak <path.apak> [--key-hex <64-hex> | --key-env <VAR>] [--dedicated-server <addr>] [--smoke-frames <N>] [--dx12 | --vulkan] [--width <W>] [--height <H>] [--help]"
+}
+
+pub fn parse_key_hex(hex_str: &str) -> Result<TitleKey, String> {
+    let trimmed = hex_str.trim();
+    if trimmed.len() != 64 {
+        return Err(format!(
+            "invalid title key length: expected 64 hexadecimal characters (32 bytes), got {}",
+            trimmed.len()
+        ));
+    }
+    let bytes = trimmed.as_bytes();
+    let mut out = [0u8; 32];
+    for (idx, chunk) in bytes.as_chunks::<2>().0.iter().enumerate() {
+        let hi = hex_nibble(chunk[0]).ok_or_else(|| {
+            format!(
+                "invalid hexadecimal character '{}' in title key",
+                chunk[0] as char
+            )
+        })?;
+        let lo = hex_nibble(chunk[1]).ok_or_else(|| {
+            format!(
+                "invalid hexadecimal character '{}' in title key",
+                chunk[1] as char
+            )
+        })?;
+        out[idx] = (hi << 4) | lo;
+    }
+    Ok(TitleKey(out))
+}
+
+fn hex_nibble(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
+pub fn parse_env_args() -> Result<CliAction, String> {
+    parse_args_with_env(std::env::args().skip(1), |name| std::env::var(name).ok())
+}
+
+pub fn parse_args_with_env<I, F>(args: I, mut get_env: F) -> Result<CliAction, String>
+where
+    I: IntoIterator<Item = String>,
+    F: FnMut(&str) -> Option<String>,
+{
+    let mut iter = args.into_iter().peekable();
+    if iter.peek().is_none() {
+        return Err(format!("missing required arguments; {}", usage_text()));
+    }
+
+    let mut pak_path: Option<PathBuf> = None;
+    let mut key_hex: Option<String> = None;
+    let mut key_env: Option<String> = None;
+    let mut dedicated_server_raw: Option<String> = None;
+    let mut smoke_frames: Option<u32> = None;
+    let mut backend = BackendChoice::Auto;
+    let mut saw_dx12 = false;
+    let mut saw_vulkan = false;
+    let mut width: u32 = 1280;
+    let mut height: u32 = 720;
+
+    while let Some(arg) = iter.next() {
+        match arg.as_str() {
+            "--help" | "-h" => return Ok(CliAction::Help),
+            "--pak" => {
+                let val = iter
+                    .next()
+                    .ok_or_else(|| "--pak requires a path to a .apak archive".to_string())?;
+                if val.trim().is_empty() {
+                    return Err("--pak path cannot be empty".to_string());
+                }
+                pak_path = Some(PathBuf::from(val));
+            }
+            "--key-hex" => {
+                let val = iter
+                    .next()
+                    .ok_or_else(|| "--key-hex requires a 64-character hex key".to_string())?;
+                key_hex = Some(val);
+            }
+            "--key-env" => {
+                let val = iter
+                    .next()
+                    .ok_or_else(|| "--key-env requires an environment variable name".to_string())?;
+                if val.trim().is_empty() {
+                    return Err("--key-env variable name cannot be empty".to_string());
+                }
+                key_env = Some(val);
+            }
+            "--dedicated-server" => {
+                let val = iter
+                    .next()
+                    .ok_or_else(|| "--dedicated-server requires a host:port address".to_string())?;
+                dedicated_server_raw = Some(val);
+            }
+            "--smoke-frames" => {
+                let val = iter
+                    .next()
+                    .ok_or_else(|| "--smoke-frames requires a positive integer".to_string())?;
+                let parsed = val
+                    .parse::<u32>()
+                    .map_err(|_| format!("invalid --smoke-frames value '{val}'"))?;
+                if parsed == 0 {
+                    return Err("--smoke-frames must be >= 1".to_string());
+                }
+                smoke_frames = Some(parsed);
+            }
+            "--dx12" => {
+                saw_dx12 = true;
+                backend = BackendChoice::Dx12;
+            }
+            "--vulkan" => {
+                saw_vulkan = true;
+                backend = BackendChoice::Vulkan;
+            }
+            "--width" => {
+                let val = iter
+                    .next()
+                    .ok_or_else(|| "--width requires a positive integer".to_string())?;
+                let parsed = val
+                    .parse::<u32>()
+                    .map_err(|_| format!("invalid --width value '{val}'"))?;
+                if parsed == 0 {
+                    return Err("--width must be >= 1".to_string());
+                }
+                width = parsed;
+            }
+            "--height" => {
+                let val = iter
+                    .next()
+                    .ok_or_else(|| "--height requires a positive integer".to_string())?;
+                let parsed = val
+                    .parse::<u32>()
+                    .map_err(|_| format!("invalid --height value '{val}'"))?;
+                if parsed == 0 {
+                    return Err("--height must be >= 1".to_string());
+                }
+                height = parsed;
+            }
+            other => {
+                return Err(format!("invalid argument '{other}'; {}", usage_text()));
+            }
+        }
+    }
+
+    if saw_dx12 && saw_vulkan {
+        return Err("--dx12 and --vulkan are mutually exclusive".to_string());
+    }
+    if key_hex.is_some() && key_env.is_some() {
+        return Err("--key-hex and --key-env are mutually exclusive".to_string());
+    }
+
+    let title_key = if let Some(hex_val) = key_hex {
+        Some(parse_key_hex(&hex_val)?)
+    } else if let Some(env_name) = key_env {
+        let env_val = get_env(&env_name).ok_or_else(|| {
+            format!("environment variable '{env_name}' is not set for --key-env")
+        })?;
+        Some(parse_key_hex(&env_val)?)
+    } else {
+        None
+    };
+
+    let dedicated_server = if let Some(addr_raw) = dedicated_server_raw {
+        let parsed: SocketAddr = addr_raw
+            .parse()
+            .map_err(|e| format!("invalid --dedicated-server address '{addr_raw}': {e}"))?;
+        Some(parsed)
+    } else {
+        None
+    };
+
+    if pak_path.is_none() && dedicated_server.is_none() {
+        return Err(format!(
+            "either --pak <path.apak> or --dedicated-server <addr> is required; {}",
+            usage_text()
+        ));
+    }
+
+    Ok(CliAction::Run(CliConfig {
+        pak_path,
+        title_key,
+        dedicated_server,
+        smoke_frames,
+        backend,
+        width,
+        height,
+    }))
+}

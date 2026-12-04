@@ -1,0 +1,438 @@
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+
+/// Graphics API backend selection for `aether-studio`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum BackendPreference {
+    #[default]
+    Auto,
+    Dx12,
+    Vulkan,
+}
+
+impl BackendPreference {
+    pub fn to_wgpu_backends(self) -> wgpu::Backends {
+        match self {
+            Self::Dx12 => wgpu::Backends::DX12,
+            Self::Vulkan => wgpu::Backends::VULKAN,
+            Self::Auto => {
+                #[cfg(windows)]
+                {
+                    wgpu::Backends::DX12 | wgpu::Backends::VULKAN
+                }
+                #[cfg(not(windows))]
+                {
+                    wgpu::Backends::VULKAN | wgpu::Backends::METAL | wgpu::Backends::GL
+                }
+            }
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Auto => "Auto",
+            Self::Dx12 => "DX12",
+            Self::Vulkan => "Vulkan",
+        }
+    }
+}
+
+/// Swapchain presentation mode preference targeting 120-240 Hz low-latency or vsync.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PresentModePreference {
+    #[default]
+    Auto,
+    Immediate,
+    Mailbox,
+    Fifo,
+}
+
+impl PresentModePreference {
+    pub fn parse(raw: &str) -> Result<Self, String> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "auto" => Ok(Self::Auto),
+            "immediate" | "uncapped" | "tearing" => Ok(Self::Immediate),
+            "mailbox" | "fast" => Ok(Self::Mailbox),
+            "fifo" | "vsync" => Ok(Self::Fifo),
+            other => Err(format!(
+                "invalid --present-mode '{other}'; expected auto|immediate|mailbox|fifo"
+            )),
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Immediate => "immediate",
+            Self::Mailbox => "mailbox",
+            Self::Fifo => "fifo",
+        }
+    }
+}
+
+impl From<PresentModePreference> for aether_render::PresentModePreference {
+    fn from(pref: PresentModePreference) -> Self {
+        match pref {
+            PresentModePreference::Auto => Self::Auto,
+            PresentModePreference::Immediate => Self::Immediate,
+            PresentModePreference::Mailbox => Self::Mailbox,
+            PresentModePreference::Fifo => Self::Fifo,
+        }
+    }
+}
+
+/// High-level execution mode selected from CLI flags.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CliMode {
+    #[default]
+    Interactive,
+    SmokeTest,
+    HeadlessUiTest,
+    Help,
+}
+
+/// Parsed CLI options and runtime configuration for `StudioApp`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct StudioConfig {
+    pub width: u32,
+    pub height: u32,
+    pub backend: BackendPreference,
+    pub present_mode: PresentModePreference,
+    pub fps_cap: u32,
+    pub scene_path: Option<PathBuf>,
+    pub workspace_dir: PathBuf,
+    pub offline: bool,
+    pub ray_traced_shadows: bool,
+    pub mode: CliMode,
+    pub title: String,
+    pub vault_path: Option<PathBuf>,
+    pub cache_dir: Option<PathBuf>,
+    pub license_path: Option<PathBuf>,
+    pub license_token: Option<String>,
+    pub check_feature: Option<String>,
+    pub smoke_test: bool,
+    pub headless_ui_test: bool,
+    pub headless_cli: Box<HeadlessCliOptions>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HeadlessCliOptions {
+    pub out_scene_path: Option<PathBuf>,
+    pub import_path: Option<PathBuf>,
+    pub ui_script_path: Option<PathBuf>,
+    pub ui_layout_path: Option<PathBuf>,
+    pub byok_smoke: bool,
+    pub pie_smoke: bool,
+    pub pie_invalid_input_check: bool,
+    pub pie_hud_check: bool,
+    pub audio_hrtf_check: bool,
+    pub blueprint_roundtrip_path: Option<PathBuf>,
+}
+
+pub type CliOptions = StudioConfig;
+
+impl Default for StudioConfig {
+    fn default() -> Self {
+        Self {
+            width: 1920,
+            height: 1080,
+            backend: BackendPreference::Auto,
+            present_mode: PresentModePreference::Auto,
+            fps_cap: 240,
+            scene_path: None,
+            workspace_dir: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
+            offline: false,
+            ray_traced_shadows: false,
+            mode: CliMode::Interactive,
+            title: "Aether Studio".to_string(),
+            vault_path: None,
+            cache_dir: None,
+            license_path: None,
+            license_token: None,
+            check_feature: None,
+            smoke_test: false,
+            headless_ui_test: false,
+            headless_cli: Box::default(),
+        }
+    }
+}
+
+impl StudioConfig {
+    pub fn parse_env_args() -> Result<Self, String> {
+        let args: Vec<String> = std::env::args().skip(1).collect();
+        Self::parse_args(&args)
+    }
+
+    pub fn parse_args(args: &[String]) -> Result<Self, String> {
+        let mut cfg = Self::default();
+        let mut raw_width: Option<u32> = None;
+        let mut raw_height: Option<u32> = None;
+        let mut i = 0usize;
+        while i < args.len() {
+            let arg = args[i].as_str();
+            match arg {
+                "-h" | "--help" => {
+                    cfg.mode = CliMode::Help;
+                    return Ok(cfg);
+                }
+                "--dx12" => cfg.backend = BackendPreference::Dx12,
+                "--vulkan" => cfg.backend = BackendPreference::Vulkan,
+                "--offline" => cfg.offline = true,
+                "--ray-shadows" => cfg.ray_traced_shadows = true,
+                "--smoke-test" => {
+                    cfg.smoke_test = true;
+                    if !cfg.headless_ui_test {
+                        cfg.mode = CliMode::SmokeTest;
+                    }
+                }
+                "--headless-ui-test" => {
+                    cfg.headless_ui_test = true;
+                    cfg.mode = CliMode::HeadlessUiTest;
+                }
+                "--width" => {
+                    i += 1;
+                    let raw = args.get(i).ok_or("--width requires a value")?;
+                    let w: u32 = raw
+                        .parse()
+                        .map_err(|_| format!("invalid --width value '{raw}'"))?;
+                    raw_width = Some(w);
+                }
+                "--height" => {
+                    i += 1;
+                    let raw = args.get(i).ok_or("--height requires a value")?;
+                    let h: u32 = raw
+                        .parse()
+                        .map_err(|_| format!("invalid --height value '{raw}'"))?;
+                    raw_height = Some(h);
+                }
+                "--present-mode" => {
+                    i += 1;
+                    let raw = args.get(i).ok_or("--present-mode requires a value")?;
+                    cfg.present_mode = PresentModePreference::parse(raw)?;
+                }
+                "--fps-cap" => {
+                    i += 1;
+                    let raw = args.get(i).ok_or("--fps-cap requires a value")?;
+                    let fps: u32 = raw
+                        .parse()
+                        .map_err(|_| format!("invalid --fps-cap value '{raw}'"))?;
+                    if fps == 0 || fps > 1000 {
+                        return Err(format!("--fps-cap {fps} out of range [1..=1000]"));
+                    }
+                    cfg.fps_cap = fps;
+                }
+                "--scene" => {
+                    i += 1;
+                    let raw = args.get(i).ok_or("--scene requires a file path")?;
+                    cfg.scene_path = Some(PathBuf::from(raw));
+                }
+                "--out-scene" => {
+                    i += 1;
+                    let raw = args.get(i).ok_or("--out-scene requires a file path")?;
+                    cfg.headless_cli.out_scene_path = Some(PathBuf::from(raw));
+                }
+                "--import" => {
+                    i += 1;
+                    let raw = args.get(i).ok_or("--import requires a file path")?;
+                    cfg.headless_cli.import_path = Some(PathBuf::from(raw));
+                }
+                "--ui-script" => {
+                    i += 1;
+                    let raw = args.get(i).ok_or("--ui-script requires a JSON file path")?;
+                    cfg.headless_cli.ui_script_path = Some(PathBuf::from(raw));
+                }
+                "--ui-layout" => {
+                    i += 1;
+                    let raw = args.get(i).ok_or("--ui-layout requires a JSON file path")?;
+                    cfg.headless_cli.ui_layout_path = Some(PathBuf::from(raw));
+                }
+                "--byok-smoke" => cfg.headless_cli.byok_smoke = true,
+                "--pie" | "--pie-smoke" => cfg.headless_cli.pie_smoke = true,
+                "--pie-invalid-input-check" => cfg.headless_cli.pie_invalid_input_check = true,
+                "--pie-hud-check" => cfg.headless_cli.pie_hud_check = true,
+                "--audio-hrtf-check" => cfg.headless_cli.audio_hrtf_check = true,
+                "--blueprint-roundtrip" => {
+                    i += 1;
+                    let raw = args
+                        .get(i)
+                        .ok_or("--blueprint-roundtrip requires a script path")?;
+                    cfg.headless_cli.blueprint_roundtrip_path = Some(PathBuf::from(raw));
+                }
+                "--workspace" => {
+                    i += 1;
+                    let raw = args.get(i).ok_or("--workspace requires a directory path")?;
+                    cfg.workspace_dir = PathBuf::from(raw);
+                }
+                "--license-token" => {
+                    i += 1;
+                    let raw = args.get(i).ok_or("--license-token requires a token value")?;
+                    if raw.trim().is_empty() {
+                        return Err("--license-token must not be empty".to_string());
+                    }
+                    cfg.license_token = Some(raw.trim().to_string());
+                }
+                "--check-feature" => {
+                    i += 1;
+                    let raw = args.get(i).ok_or("--check-feature requires a feature name")?;
+                    if raw.trim().is_empty() {
+                        return Err("--check-feature must not be empty".to_string());
+                    }
+                    cfg.check_feature = Some(raw.trim().to_string());
+                }
+                other => {
+                    return Err(format!("unsupported argument '{other}' (use --help)"));
+                }
+            }
+            i += 1;
+        }
+        let is_headless_mode = cfg.smoke_test
+            || cfg.headless_ui_test
+            || matches!(cfg.mode, CliMode::SmokeTest | CliMode::HeadlessUiTest);
+        if let Some(w) = raw_width {
+            if is_headless_mode {
+                cfg.width = w.clamp(320, 16384);
+            } else if !(320..=16384).contains(&w) {
+                return Err(format!("--width {w} out of range [320..=16384]"));
+            } else {
+                cfg.width = w;
+            }
+        }
+        if let Some(h) = raw_height {
+            if is_headless_mode {
+                cfg.height = h.clamp(240, 16384);
+            } else if !(240..=16384).contains(&h) {
+                return Err(format!("--height {h} out of range [240..=16384]"));
+            } else {
+                cfg.height = h;
+            }
+        }
+        Ok(cfg)
+    }
+
+    pub fn usage_text() -> &'static str {
+        concat!(
+            "Aether Studio (native Win32 + DX12/Vulkan desktop editor)\n",
+            "Usage: aether-studio [OPTIONS]\n",
+            "  --dx12                       Force DirectX 12 backend\n",
+            "  --vulkan                     Force Vulkan backend\n",
+            "  --width <u32>                Initial window/render width (default 1920)\n",
+            "  --height <u32>               Initial window/render height (default 1080)\n",
+            "  --present-mode <mode>        auto | immediate | mailbox | fifo\n",
+            "  --fps-cap <u32>              Frame cap target Hz (1..=1000, default 240)\n",
+            "  --scene <path>               Open initial .aether scene file\n",
+            "  --out-scene <path>           Save resulting .aether scene in headless mode\n",
+            "  --import <path>              Import mesh/asset in headless mode\n",
+            "  --ui-script <path>           Replay deterministic UI actions JSON\n",
+            "  --ui-layout <path>           Validate declarative HUD/UI layout JSON\n",
+            "  --byok-smoke                 Exercise AI Assistant & BYOK account list\n",
+            "  --pie-smoke                  Exercise Play-In-Editor simulation tick\n",
+            "  --pie-invalid-input-check    Exercise PIE against invalid/NaN input\n",
+            "  --pie-hud-check              Exercise PIE + GameUiSubsystem HUD focus/render\n",
+            "  --audio-hrtf-check           Exercise HostCore HRTF/spatial audio pipeline\n",
+            "  --blueprint-roundtrip <path> Exercise LogicGraph <-> script AST roundtrip\n",
+            "  --workspace <dir>            Workspace root for Asset Browser\n",
+            "  --license-token <tok>        Activate/verify an aeth_lic_v2 Ed25519 license lease\n",
+            "  --check-feature <feat>       Verify enforced license entitlement for feature and exit\n",
+            "  --offline                    Run HostCore without network BYOK calls\n",
+            "  --ray-shadows                Enable DXR/VK hardware ray-traced sun shadows\n",
+            "  --smoke-test                 Run offscreen GPU & UnifiedScene smoke check\n",
+            "  --headless-ui-test           Run deterministic UI layout & panel check\n",
+            "  -h, --help                   Show this help text\n",
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cli_parses_all_studio_flags_and_rejects_bad_values() {
+        let args: Vec<String> = [
+            "--vulkan",
+            "--width",
+            "3840",
+            "--height",
+            "2160",
+            "--present-mode",
+            "mailbox",
+            "--fps-cap",
+            "240",
+            "--scene",
+            "levels/demo.aether",
+            "--license-token",
+            "aeth_lic_v2.abc.def",
+            "--check-feature",
+            "encrypted_apak",
+            "--offline",
+            "--smoke-test",
+        ]
+        .iter()
+        .map(|s| (*s).to_string())
+        .collect();
+        let cfg = StudioConfig::parse_args(&args).expect("parse valid cli");
+        assert_eq!(cfg.backend, BackendPreference::Vulkan);
+        assert_eq!(cfg.width, 3840);
+        assert_eq!(cfg.height, 2160);
+        assert_eq!(cfg.present_mode, PresentModePreference::Mailbox);
+        assert_eq!(cfg.fps_cap, 240);
+        assert_eq!(cfg.scene_path, Some(PathBuf::from("levels/demo.aether")));
+        assert_eq!(cfg.license_token.as_deref(), Some("aeth_lic_v2.abc.def"));
+        assert_eq!(cfg.check_feature.as_deref(), Some("encrypted_apak"));
+        assert!(cfg.offline);
+        assert!(cfg.smoke_test);
+        assert_eq!(cfg.mode, CliMode::SmokeTest);
+
+        let help = StudioConfig::parse_args(&["--help".to_string()]).expect("parse help");
+        assert_eq!(help.mode, CliMode::Help);
+
+        assert!(StudioConfig::parse_args(&["--width".to_string(), "100".to_string()]).is_err());
+        assert!(StudioConfig::parse_args(&["--present-mode".to_string(), "bad".to_string()]).is_err());
+        assert!(StudioConfig::parse_args(&["--license-token".to_string()]).is_err());
+        assert!(StudioConfig::parse_args(&["--check-feature".to_string(), "  ".to_string()]).is_err());
+        assert!(StudioConfig::parse_args(&["--unknown-flag".to_string()]).is_err());
+    }
+
+    #[test]
+    fn cli_clamps_dimensions_in_smoke_and_supports_combined_headless_flags() {
+        let clamped = StudioConfig::parse_args(&[
+            "--smoke-test".to_string(),
+            "--width".to_string(),
+            "0".to_string(),
+            "--height".to_string(),
+            "0".to_string(),
+        ])
+        .expect("clamp smoke dimensions");
+        assert!(clamped.width >= 320);
+        assert!(clamped.height >= 240);
+
+        assert!(StudioConfig::parse_args(&[
+            "--smoke-test".to_string(),
+            "--width".to_string(),
+            "-5".to_string(),
+        ])
+        .is_err());
+
+        let combo = StudioConfig::parse_args(&[
+            "--smoke-test".to_string(),
+            "--headless-ui-test".to_string(),
+            "--out-scene".to_string(),
+            "out.aether".to_string(),
+            "--byok-smoke".to_string(),
+            "--pie-smoke".to_string(),
+            "--audio-hrtf-check".to_string(),
+        ])
+        .expect("combined headless flags");
+        assert!(combo.smoke_test);
+        assert!(combo.headless_ui_test);
+        assert_eq!(combo.headless_cli.out_scene_path, Some(PathBuf::from("out.aether")));
+        assert!(combo.headless_cli.byok_smoke);
+        assert!(combo.headless_cli.pie_smoke);
+        assert!(combo.headless_cli.audio_hrtf_check);
+
+        let pie_alias = StudioConfig::parse_args(&["--smoke-test".to_string(), "--pie".to_string()])
+            .expect("parse --pie alias");
+        assert!(pie_alias.smoke_test);
+        assert!(pie_alias.headless_cli.pie_smoke);
+    }
+}

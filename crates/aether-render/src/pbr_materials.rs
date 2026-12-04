@@ -681,7 +681,7 @@ mod tests {
 
             let mut sum_b = 0.0f64;
             let mut var_xy = 0.0f64;
-            for px in tex.normal_rgba.chunks_exact(4) {
+            for px in tex.normal_rgba.as_chunks::<4>().0 {
                 let nx = (px[0] as f64 - 127.5) / 127.5;
                 let ny = (px[1] as f64 - 127.5) / 127.5;
                 var_xy += nx * nx + ny * ny;

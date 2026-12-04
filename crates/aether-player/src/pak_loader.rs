@@ -1,0 +1,415 @@
+use crate::cli::TitleKey;
+use aether_core::world_doc::{EntityId, MaterialGraphDef, MeshRef, Transform, UnifiedEntity, UnifiedScene};
+use aether_render::{
+    decode_bc6h_ufloat, decode_bc7_mode6, ApakReader, PrecompiledShaderBundle, ShaderBytecodeKind,
+    APAK_ENCRYPTED_VERSION, APAK_MAGIC, APAK_VERSION,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::BTreeMap;
+use std::path::Path;
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct CookedVertex {
+    pub position: [f32; 3],
+    pub normal: [f32; 3],
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct CookedMeshRecord {
+    pub name: String,
+    pub vertices: Vec<CookedVertex>,
+    pub indices: Vec<u32>,
+    pub texcoords: Vec<[f32; 2]>,
+    pub tangents: Vec<[f32; 4]>,
+    pub emission: [f32; 3],
+}
+
+#[derive(Clone, Debug)]
+pub struct CookedTextureData {
+    pub name: String,
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+    pub srgb: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct CookedHdrEnv {
+    pub width: u32,
+    pub height: u32,
+    pub rgb: Vec<[f32; 3]>,
+}
+
+#[derive(Clone, Debug)]
+pub struct LoadedPak {
+    pub encrypted: bool,
+    pub version: u32,
+    pub entry_count: usize,
+    pub scene: UnifiedScene,
+    pub shader_bundle: Option<PrecompiledShaderBundle>,
+    pub meshes: Vec<CookedMeshRecord>,
+    pub textures: Vec<CookedTextureData>,
+    pub hdr_env: Option<CookedHdrEnv>,
+    pub manifest: Option<Value>,
+}
+
+pub fn load_pak_from_path(path: &Path, title_key: Option<&TitleKey>) -> Result<LoadedPak, String> {
+    let bytes = std::fs::read(path)
+        .map_err(|e| format!("failed to read .apak archive '{}': {e}", path.display()))?;
+    load_pak_from_bytes(&bytes, title_key)
+}
+
+pub fn load_pak_from_bytes(bytes: &[u8], title_key: Option<&TitleKey>) -> Result<LoadedPak, String> {
+    if bytes.len() < 16 {
+        return Err("invalid .apak archive: file shorter than 16-byte header".to_string());
+    }
+    if &bytes[0..4] != APAK_MAGIC {
+        return Err("invalid .apak archive: bad magic header".to_string());
+    }
+    let version = u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]);
+    let reader = match version {
+        APAK_ENCRYPTED_VERSION => {
+            let key = title_key.ok_or_else(|| {
+                "encrypted .apak v2 archive requires a decryption key (--key-hex or --key-env)"
+                    .to_string()
+            })?;
+            ApakReader::open_encrypted(bytes, key.as_bytes())?
+        }
+        APAK_VERSION => ApakReader::open(bytes)?,
+        other => {
+            return Err(format!("unsupported .apak archive version {other}"));
+        }
+    };
+
+    reader.verify_all()?;
+
+    let manifest = match reader.get("manifest.json")? {
+        Some(raw) => Some(
+            serde_json::from_slice::<Value>(raw)
+                .map_err(|e| format!("invalid manifest.json inside .apak: {e}"))?,
+        ),
+        None => None,
+    };
+
+    let shader_bundle = reader.read_shader_bundle()?;
+    if let Some(bundle) = &shader_bundle {
+        validate_shader_bundle(bundle)?;
+    }
+
+    let mut scene = if let Some(aether_bytes) = reader.get("scene.aether")? {
+        let text = std::str::from_utf8(aether_bytes)
+            .map_err(|e| format!("invalid UTF-8 in scene.aether: {e}"))?;
+        UnifiedScene::from_aether_text(text)
+            .map_err(|e| format!("failed to parse scene.aether: {e}"))?
+    } else {
+        load_fallback_scene_from_v1(&reader)?
+    };
+    scene.propagate_transforms();
+
+    let default_tex_dim = manifest
+        .as_ref()
+        .and_then(|m| m.get("tex_dim"))
+        .and_then(Value::as_u64)
+        .map(|v| v as u32);
+
+    let mut textures = Vec::new();
+    let mut names: Vec<String> = reader.names().map(str::to_string).collect();
+    names.sort();
+    for name in &names {
+        if name.starts_with("textures/") && name.ends_with(".bc7") {
+            if let Some(bc7_bytes) = reader.get(name)? {
+                let (w, h) = resolve_bc7_dims(name, bc7_bytes.len(), manifest.as_ref(), default_tex_dim)?;
+                let rgba = decode_bc7_mode6(w, h, bc7_bytes);
+                let srgb = name.contains("albedo") || name.contains("base_color");
+                textures.push(CookedTextureData {
+                    name: name.clone(),
+                    width: w,
+                    height: h,
+                    rgba,
+                    srgb,
+                });
+            }
+        }
+    }
+
+    let hdr_env = if let Some(bc6h_entry) = names
+        .iter()
+        .find(|n| n.starts_with("textures/") && n.ends_with(".bc6h"))
+    {
+        if let Some(bc6h_bytes) = reader.get(bc6h_entry)? {
+            let (w, h) = resolve_bc6h_dims(bc6h_bytes.len(), manifest.as_ref())?;
+            let flat = decode_bc6h_ufloat(w, h, bc6h_bytes);
+            let mut rgb = Vec::with_capacity((w as usize) * (h as usize));
+            for px in flat.as_chunks::<3>().0 {
+                rgb.push([
+                    px[0].clamp(0.0, 65000.0),
+                    px[1].clamp(0.0, 65000.0),
+                    px[2].clamp(0.0, 65000.0),
+                ]);
+            }
+            Some(CookedHdrEnv {
+                width: w,
+                height: h,
+                rgb,
+            })
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+
+    let meshes = if let Some(mesh_bytes) = reader.get("meshes/scene_meshes.json")? {
+        serde_json::from_slice::<Vec<CookedMeshRecord>>(mesh_bytes)
+            .map_err(|e| format!("failed to parse meshes/scene_meshes.json: {e}"))?
+    } else {
+        Vec::new()
+    };
+
+    Ok(LoadedPak {
+        encrypted: reader.is_encrypted(),
+        version,
+        entry_count: reader.len(),
+        scene,
+        shader_bundle,
+        meshes,
+        textures,
+        hdr_env,
+        manifest,
+    })
+}
+
+fn validate_shader_bundle(bundle: &PrecompiledShaderBundle) -> Result<(), String> {
+    if bundle.entries.is_empty() {
+        return Err("precompiled shader bundle contains no shader entries".to_string());
+    }
+    for entry in &bundle.entries {
+        match entry.kind {
+            ShaderBytecodeKind::Wgsl => {
+                std::str::from_utf8(&entry.bytecode).map_err(|e| {
+                    format!("shader '{}' WGSL entry is invalid UTF-8: {e}", entry.name)
+                })?;
+            }
+            ShaderBytecodeKind::SpirV => {
+                let _words = PrecompiledShaderBundle::spirv_words(entry)?;
+            }
+            ShaderBytecodeKind::Dxil => {
+                if entry.bytecode.len() < 8 || &entry.bytecode[0..4] != b"DXBC" {
+                    return Err(format!(
+                        "shader '{}' DXIL entry missing DXBC header",
+                        entry.name
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn resolve_bc7_dims(
+    name: &str,
+    byte_len: usize,
+    manifest: Option<&Value>,
+    default_dim: Option<u32>,
+) -> Result<(u32, u32), String> {
+    if let Some(arr) = manifest
+        .and_then(|m| m.get("texture_extents"))
+        .and_then(|m| m.get(name))
+        .and_then(Value::as_array)
+    {
+        if arr.len() == 2 {
+            if let (Some(w), Some(h)) = (arr[0].as_u64(), arr[1].as_u64()) {
+                let (w, h) = (w as u32, h as u32);
+                let expected = ((w / 4) as usize) * ((h / 4) as usize) * 16;
+                if w >= 4 && h >= 4 && expected == byte_len {
+                    return Ok((w, h));
+                }
+            }
+        }
+    }
+    if let Some(dim) = default_dim {
+        let blocks = ((dim.max(4) / 4) as usize) * ((dim.max(4) / 4) as usize);
+        if blocks * 16 == byte_len {
+            return Ok((dim, dim));
+        }
+    }
+    if byte_len == 0 || !byte_len.is_multiple_of(16) {
+        return Err(format!("invalid BC7 byte size {byte_len} for '{name}'"));
+    }
+    let blocks = byte_len / 16;
+    let side = (blocks as f64).sqrt().round() as usize;
+    if side * side == blocks && side > 0 {
+        let dim = (side as u32) * 4;
+        return Ok((dim, dim));
+    }
+    Err(format!(
+        "cannot infer BC7 dimensions from {byte_len} bytes for '{name}'"
+    ))
+}
+
+fn resolve_bc6h_dims(byte_len: usize, manifest: Option<&Value>) -> Result<(u32, u32), String> {
+    if let Some(arr) = manifest
+        .and_then(|m| m.get("env_extent"))
+        .and_then(Value::as_array)
+    {
+        if arr.len() == 2 {
+            if let (Some(w), Some(h)) = (arr[0].as_u64(), arr[1].as_u64()) {
+                let (w, h) = (w as u32, h as u32);
+                let expected = ((w / 4) as usize) * ((h / 4) as usize) * 16;
+                if w >= 4 && h >= 4 && expected == byte_len {
+                    return Ok((w, h));
+                }
+            }
+        }
+    }
+    if byte_len == 0 || !byte_len.is_multiple_of(16) {
+        return Err(format!("invalid BC6H byte size {byte_len}"));
+    }
+    let blocks = byte_len / 16;
+    // Try 2:1 equirectangular first (w = 2*h => blocks = 2 * bh^2)
+    let bh = ((blocks / 2) as f64).sqrt().round() as usize;
+    if 2 * bh * bh == blocks && bh > 0 {
+        return Ok(((bh as u32) * 8, (bh as u32) * 4));
+    }
+    let side = (blocks as f64).sqrt().round() as usize;
+    if side * side == blocks && side > 0 {
+        let dim = (side as u32) * 4;
+        return Ok((dim, dim));
+    }
+    Ok(((blocks as u32) * 4, 4))
+}
+
+fn load_fallback_scene_from_v1(reader: &ApakReader<'_>) -> Result<UnifiedScene, String> {
+    let mut scene = UnifiedScene::new("PackagedScene");
+    let mut mat_id_by_preset: BTreeMap<String, _> = BTreeMap::new();
+
+    if let Some(sg_bytes) = reader.get("scene_graph.json")? {
+        if let Ok(sg_val) = serde_json::from_slice::<Value>(sg_bytes) {
+            if let Some(nodes) = sg_val.get("nodes").and_then(Value::as_array) {
+                for (idx, n) in nodes.iter().enumerate() {
+                    let raw_id = n.get("id").and_then(Value::as_u64).unwrap_or((idx + 1) as u64);
+                    let name = n
+                        .get("name")
+                        .and_then(Value::as_str)
+                        .unwrap_or("Entity")
+                        .to_string();
+                    let preset = n
+                        .get("material_preset")
+                        .and_then(Value::as_str)
+                        .unwrap_or("default")
+                        .to_string();
+                    let mid = if let Some(&existing) = mat_id_by_preset.get(&preset) {
+                        existing
+                    } else {
+                        let m = scene.alloc_material(preset.clone());
+                        mat_id_by_preset.insert(preset, m);
+                        m
+                    };
+                    let pos = read_vec3(n.get("local_pos")).unwrap_or([0.0, 0.0, 0.0]);
+                    let scale = read_vec3(n.get("local_scale")).unwrap_or([1.0, 1.0, 1.0]);
+                    let eid = EntityId(raw_id.max(1));
+                    let mut ent = UnifiedEntity::new(eid, name.clone());
+                    ent.parent = n.get("parent").and_then(Value::as_u64).map(EntityId);
+                    ent.visible = n.get("visible").and_then(Value::as_bool).unwrap_or(true);
+                    ent.transform = Transform {
+                        translation: pos,
+                        rotation: [0.0, 0.0, 0.0, 1.0],
+                        scale,
+                    };
+                    ent.material = Some(mid);
+                    if eid.0 > 1 || nodes.len() == 1 {
+                        let mesh_kind = infer_primitive_mesh(&name);
+                        ent.mesh = Some(MeshRef {
+                            asset_path: mesh_kind,
+                            ..Default::default()
+                        });
+                    }
+                    scene.entities.insert(eid, ent);
+                }
+            }
+        }
+    }
+
+    if scene.entities.is_empty() {
+        if let Some(proj_bytes) = reader.get("project.aether.json")? {
+            if let Ok(proj_val) = serde_json::from_slice::<Value>(proj_bytes) {
+                let mat = MaterialGraphDef {
+                    name: "DefaultPbr".to_string(),
+                    ..Default::default()
+                };
+                let mid = mat.id;
+                scene.materials.insert(mid, mat);
+
+                if let Some(entities) = proj_val
+                    .get("world_scene")
+                    .and_then(|w| w.get("entities"))
+                    .and_then(Value::as_array)
+                {
+                    for (idx, e) in entities.iter().enumerate() {
+                        let eid = EntityId(
+                            e.get("id")
+                                .and_then(Value::as_u64)
+                                .unwrap_or((idx + 1) as u64),
+                        );
+                        let name = e
+                            .get("kind")
+                            .and_then(Value::as_str)
+                            .unwrap_or("Entity")
+                            .to_string();
+                        let pos = read_vec3(e.get("pos")).unwrap_or([0.0, 0.5, 0.0]);
+                        let mut ent = UnifiedEntity::new(eid, name.clone());
+                        ent.transform.translation = pos;
+                        ent.material = Some(mid);
+                        ent.mesh = Some(MeshRef {
+                            asset_path: infer_primitive_mesh(&name),
+                            ..Default::default()
+                        });
+                        scene.entities.insert(eid, ent);
+                    }
+                }
+            }
+        }
+    }
+
+    if scene.entities.is_empty() {
+        let eid = scene.spawn("DefaultActor");
+        if let Some(ent) = scene.entities.get_mut(&eid) {
+            ent.transform.translation = [0.0, 0.5, 0.0];
+            ent.mesh = Some(MeshRef::default());
+        }
+    }
+
+    Ok(scene)
+}
+
+fn read_vec3(v: Option<&Value>) -> Option<[f32; 3]> {
+    let arr = v?.as_array()?;
+    if arr.len() < 3 {
+        return None;
+    }
+    Some([
+        arr[0].as_f64()? as f32,
+        arr[1].as_f64()? as f32,
+        arr[2].as_f64()? as f32,
+    ])
+}
+
+fn infer_primitive_mesh(name: &str) -> String {
+    let lower = name.to_ascii_lowercase();
+    if lower.contains("orb") || lower.contains("sphere") {
+        "primitive:orb".to_string()
+    } else if lower.contains("crystal") {
+        "primitive:crystal".to_string()
+    } else if lower.contains("tower") {
+        "primitive:tower".to_string()
+    } else if lower.contains("spire") {
+        "primitive:spire".to_string()
+    } else if lower.contains("monolith") {
+        "primitive:monolith".to_string()
+    } else if lower.contains("plane") || lower.contains("floor") || lower.contains("ground") {
+        "primitive:plane".to_string()
+    } else {
+        "primitive:cube".to_string()
+    }
+}

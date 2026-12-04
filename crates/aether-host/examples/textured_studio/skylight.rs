@@ -56,8 +56,10 @@ pub async fn run(
 
     let mut largest_darkening = (0usize, 0u16);
     for (pixel, (off, on)) in traced_off
-        .chunks_exact(4)
-        .zip(traced_on.chunks_exact(4))
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(traced_on.as_chunks::<4>().0.iter())
         .enumerate()
     {
         assert!(

@@ -1374,3 +1374,118 @@ fn in_place_material_graph_edit_recompiles_and_restores_on_rollback_undo_redo() 
         "unified_redo render output must match committed blue MaterialGraphDef output"
     );
 }
+
+#[test]
+fn rollback_restores_bruneton_sky_atmosphere_override_and_exact_png_parity() {
+    let mut session = NativeAgentSession::open(AppConfig {
+        width: 320,
+        height: 180,
+        backend: wgpu::Backends::VULKAN,
+        ray_traced_shadows: false,
+        taa: false,
+    })
+    .expect("open fresh Vulkan GPU NativeAgentSession (taa: false)");
+
+    session
+        .call("spawn", json!({ "kind": "monolith", "x": 0.0, "y": 0.5, "z": -3.0 }))
+        .unwrap();
+
+    let pre_status = session.call("native_render_status", json!({})).unwrap();
+    assert_eq!(pre_status["bruneton_sky_active"], false, "fresh session starts with bruneton_sky_active=false");
+    let pre_cap = session
+        .call("native_capture_png", json!({ "frames": 1 }))
+        .unwrap();
+    let pre_sha = pre_cap["sha256"].as_str().unwrap().to_string();
+
+    let tx1 = session
+        .call("begin_tx", json!({ "label": "atmo_and_storm_tx" }))
+        .unwrap()["tx_id"]
+        .as_u64()
+        .unwrap();
+    session
+        .call(
+            "native_set_atmosphere",
+            json!({
+                "fog_density": 0.15,
+                "godray_strength": 0.9,
+                "bloom_intensity": 0.8
+            }),
+        )
+        .unwrap();
+    session
+        .call(
+            "native_set_weather",
+            json!({ "preset": "thunderstorm", "hour": 22.0, "step_dt": 0.5 }),
+        )
+        .unwrap();
+    session
+        .call("native_render_frame", json!({ "frames": 1 }))
+        .unwrap();
+    let mid_status = session.call("native_render_status", json!({})).unwrap();
+    assert_eq!(mid_status["bruneton_sky_active"], true);
+
+    session.call("rollback", json!({ "tx_id": tx1 })).unwrap();
+    let rb_status = session.call("native_render_status", json!({})).unwrap();
+    assert_eq!(
+        rb_status["bruneton_sky_active"], false,
+        "rollback must restore bruneton_sky_active == false"
+    );
+    let rb_cap = session
+        .call("native_capture_png", json!({ "frames": 1 }))
+        .unwrap();
+    assert_eq!(
+        rb_cap["sha256"].as_str().unwrap(),
+        pre_sha,
+        "rollback must restore exact pre-tx PNG sha256 when taa=false"
+    );
+
+    // Also verify pre-tx native_set_atmosphere values survive begin_tx -> native_set_weather -> rollback
+    session
+        .call(
+            "native_set_atmosphere",
+            json!({
+                "fog_density": 0.042,
+                "fog_height_falloff": 0.33,
+                "fog_color": [0.4, 0.55, 0.75],
+                "bloom_intensity": 0.65,
+                "godray_strength": 1.25
+            }),
+        )
+        .unwrap();
+    let custom_pre_cap = session
+        .call("native_capture_png", json!({ "frames": 1 }))
+        .unwrap();
+    let custom_pre_sha = custom_pre_cap["sha256"].as_str().unwrap().to_string();
+    let pre_atmo = session.renderer().atmosphere_config();
+
+    let tx2 = session
+        .call("begin_tx", json!({ "label": "weather_over_atmo_tx" }))
+        .unwrap()["tx_id"]
+        .as_u64()
+        .unwrap();
+    session
+        .call(
+            "native_set_weather",
+            json!({ "preset": "thunderstorm", "hour": 22.0, "step_dt": 0.5 }),
+        )
+        .unwrap();
+    session
+        .call("native_render_frame", json!({ "frames": 1 }))
+        .unwrap();
+    session.call("rollback", json!({ "tx_id": tx2 })).unwrap();
+
+    let post_atmo = session.renderer().atmosphere_config();
+    assert!((post_atmo.fog_density - pre_atmo.fog_density).abs() < 1e-6);
+    assert!((post_atmo.fog_height_falloff - pre_atmo.fog_height_falloff).abs() < 1e-6);
+    assert!((post_atmo.bloom_intensity - pre_atmo.bloom_intensity).abs() < 1e-6);
+    assert!((post_atmo.godray_strength - pre_atmo.godray_strength).abs() < 1e-6);
+    assert_eq!(post_atmo.enabled, pre_atmo.enabled);
+    let custom_rb_cap = session
+        .call("native_capture_png", json!({ "frames": 1 }))
+        .unwrap();
+    assert_eq!(
+        custom_rb_cap["sha256"].as_str().unwrap(),
+        custom_pre_sha,
+        "rollback must restore exact pre-tx native_set_atmosphere PNG sha256"
+    );
+}

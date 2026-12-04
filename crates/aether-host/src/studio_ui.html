@@ -2828,7 +2828,7 @@
 
               <div class="col">
                 <span class="muted">Activate Signed Lease Token</span>
-                <input id="lic-token-input" class="mono-input" type="text" placeholder="aeth_lic_v1....">
+                <input id="lic-token-input" class="mono-input" type="text" placeholder="aeth_lic_v2....">
                 <div class="row">
                   <button class="primary" style="flex:1" onclick="activateLicense()">Activate License</button>
                   <button class="danger" onclick="deactivateLicense()">Deactivate</button>
@@ -5311,20 +5311,42 @@
     async function refreshLicenseStatus() {
       const res = await callTool('native_license', { action: 'status' }, { silent: true });
       const r = (res && res.result) || {};
-      const tier = r.tier || r.plan || 'Starter';
+      const tier = r.tier_name || r.tier || r.plan || 'Starter';
       document.getElementById('lic-tier-pill').textContent = tier;
       document.getElementById('hdr-tier-badge').textContent = tier;
       document.getElementById('lic-machine-id').textContent = r.machine_id || r.hardware_id || 'AETH-WIN64-LOCAL';
-      document.getElementById('lic-expiry').textContent = r.offline_lease_expires || r.expires_at || 'Local Starter';
+      let expiryLabel = 'Local Starter';
+      if (r.expires_at_unix && Number(r.expires_at_unix) > 0) {
+        const dt = new Date(Number(r.expires_at_unix) * 1000).toISOString().slice(0, 10);
+        const days = Number(r.days_remaining || 0);
+        expiryLabel = `${dt} (${days}d${r.in_offline_grace ? ', offline grace' : ''})`;
+      } else if (r.offline_lease_expires || r.expires_at) {
+        expiryLabel = r.offline_lease_expires || r.expires_at;
+      }
+      document.getElementById('lic-expiry').textContent = expiryLabel;
       const toolLabel = (window.__aetherToolCount || 569) + ' MCP Tools';
-      const features = Array.isArray(r.features) && r.features.length ? r.features : ['DX12 / Vulkan RT', 'Ultra Path Tracer', 'AAA Animation Studio', 'Unity & Unreal Porting', 'Encrypted .apak Shipping', toolLabel];
+      let features = [];
+      if (Array.isArray(r.features) && r.features.length) {
+        features = r.features;
+      } else if (r.features && typeof r.features === 'object') {
+        features = Object.entries(r.features)
+          .filter(([, v]) => v === true)
+          .map(([k]) => k);
+      }
+      if (!features.length) {
+        features = ['DX12 / Vulkan RT', 'Ultra Path Tracer', 'AAA Animation Studio', 'Unity & Unreal Porting', 'Encrypted .apak Shipping', toolLabel];
+      }
       document.getElementById('lic-features').innerHTML = features.map((f) => `<span class="tag ok">${escapeHtml(f)}</span>`).join('');
     }
 
     async function activateLicense() {
       const lease_token = document.getElementById('lic-token-input').value.trim();
-      if (!lease_token) { showToast('Paste a signed aeth_lic_v1... token first', 'warn'); return; }
-      await callTool('native_license', { action: 'activate', lease_token });
+      if (!lease_token) { showToast('Paste a signed aeth_lic_v2... token first', 'warn'); return; }
+      const res = await callTool('native_license', { action: 'activate', lease_token });
+      if (res && res.ok === false) {
+        showToast(res.error || 'License activation failed', 'err');
+        return;
+      }
       await refreshLicenseStatus();
       showToast('License activated', 'ok');
     }

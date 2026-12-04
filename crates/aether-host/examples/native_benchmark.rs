@@ -2,6 +2,7 @@
 //! - Photoreal Studio 720p..4K (Native Raster, 4-ray RT GI, and 4K AetherSR Quality 67% / Performance 50% + RT Denoiser + RCAS)
 //! - Khronos Sponza 262k (alpha-cutout + double-sided + 4 RT-shadowed atrium point lights): 1080p & 4K Native/AetherSR
 //! - Aether Compute Multi-FrameGen (2x / 4x) live GPU pass benchmark at 1080p
+//!
 //! Runs each configuration strictly sequentially with clean GPU session teardown between extents.
 
 use aether_host::app::{AppConfig, NativeAgentSession};

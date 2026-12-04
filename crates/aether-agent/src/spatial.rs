@@ -454,6 +454,19 @@ impl SceneSpatialIndex {
     }
 }
 
+pub fn build_navmesh_for_scene(
+    scene: &UnifiedScene,
+    agent_radius: f32,
+    agent_height: f32,
+    agent_climb: f32,
+    max_slope_deg: f32,
+) -> NavMesh3D {
+    let idx = SceneSpatialIndex::build(scene, 0.0);
+    let empty = HashSet::new();
+    idx.build_navmesh(agent_radius, agent_height, agent_climb, max_slope_deg, &empty, &empty)
+        .0
+}
+
 pub(crate) fn nav_cell_size(agent_radius: f32) -> f32 {
     let r = agent_radius.max(0.1);
     let upper = (r * 0.45).min(0.35);
@@ -1592,7 +1605,89 @@ pub fn keep_walkable_clearance(
     let start = Vec3::from_array(req.start);
     let goal = Vec3::from_array(req.goal);
 
-    let index = SceneSpatialIndex::build(scene, 0.0);
+    let has_explicit_floor = scene.entities.values().any(|e| {
+        let low = e.name.to_ascii_lowercase();
+        e.tags.contains("floor")
+            || e.tags.contains("ground")
+            || e.tags.contains("terrain")
+            || low.contains("floor")
+            || low.contains("ground")
+            || low.contains("terrain")
+            || low.contains("courtyard")
+            || low.contains("platform")
+            || low.contains("slab")
+    });
+    let mut eval_owned: Option<UnifiedScene> = if !has_explicit_floor {
+        let mut cloned = scene.clone();
+        let pre_idx = SceneSpatialIndex::build(&cloned, 0.0);
+        let mut min_x = start.x.min(goal.x);
+        let mut max_x = start.x.max(goal.x);
+        let mut min_z = start.z.min(goal.z);
+        let mut max_z = start.z.max(goal.z);
+        let mut min_y = f32::INFINITY;
+        for geom in pre_idx.entities.values() {
+            min_x = min_x.min(geom.world_min.x);
+            max_x = max_x.max(geom.world_max.x);
+            min_z = min_z.min(geom.world_min.z);
+            max_z = max_z.max(geom.world_max.z);
+            if geom.world_min.y <= start.y.min(goal.y) + 0.05 {
+                min_y = min_y.min(geom.world_min.y);
+            }
+        }
+        let cx = 0.5 * (min_x + max_x);
+        let cz = 0.5 * (min_z + max_z);
+        let hx = (0.5 * (max_x - min_x) + 12.0).max(16.0);
+        let hz = (0.5 * (max_z - min_z) + 12.0).max(16.0);
+        let floor_top_y = if min_y.is_finite() {
+            min_y.min(start.y.min(goal.y)) - 0.01
+        } else {
+            (start.y.min(goal.y) - 0.5).min(0.0) - 0.01
+        };
+        let fid = cloned.spawn("__Eval_Implicit_Floor");
+        if let Some(ent) = cloned.get_mut(fid) {
+            ent.transform = aether_core::world_doc::Transform::from_trs(
+                Vec3::new(cx, floor_top_y - 0.5, cz),
+                glam::Quat::IDENTITY,
+                Vec3::ONE,
+            );
+            ent.tags.insert("floor".into());
+            ent.mesh = Some(aether_core::world_doc::MeshRef {
+                asset_path: "primitive:plane".into(),
+                bounds_min: [-hx, -0.5, -hz],
+                bounds_max: [hx, 0.5, hz],
+                ..Default::default()
+            });
+            ent.physics = Some(aether_core::world_doc::PhysicsComponentRef {
+                body_type: "Static".into(),
+                half_extents: [hx, 0.5, hz],
+                ..Default::default()
+            });
+        }
+        cloned.propagate_transforms();
+        Some(cloned)
+    } else {
+        None
+    };
+    let eval_scene: &mut UnifiedScene = eval_owned.as_mut().unwrap_or(scene);
+
+    let is_static_structure = |s: &UnifiedScene, eid: u64| -> bool {
+        s.entities.get(&EntityId(eid)).is_some_and(|e| {
+            let low = e.name.to_ascii_lowercase();
+            e.tags.contains("floor")
+                || e.tags.contains("ground")
+                || e.tags.contains("terrain")
+                || e.tags.contains("root")
+                || e.tags.contains("wall")
+                || low.contains("floor")
+                || low.contains("ground")
+                || low.contains("terrain")
+                || low.contains("courtyard")
+                || low.contains("slab")
+                || low == "world"
+        })
+    };
+
+    let index = SceneSpatialIndex::build(eval_scene, 0.0);
     let empty_set = HashSet::new();
     let (nav, trimesh) = index.build_navmesh(
         req.min_clearance_radius,
@@ -1603,26 +1698,24 @@ pub fn keep_walkable_clearance(
         &empty_set,
     );
 
-    if let Some((wps, len)) = verify_corridor(&nav, &trimesh, start, goal, &req) {
-        return Ok(WalkableClearanceReport {
-            clear: true,
-            path_waypoints: wps.into_iter().map(|v| v.to_array()).collect(),
-            path_length: len,
-            navmesh_polys: nav.poly_count(),
-            relocated_entities: Vec::new(),
-            blocking_entities: Vec::new(),
-            notes: vec!["Corridor already clear and traversable".to_string()],
-        });
-    }
-
     // Build baseline NavMesh without movable entities to find ideal corridor
     let movable_set: HashSet<u64> = req.movable_entity_ids.iter().copied().collect();
+    let baseline_exclude: HashSet<u64> = if !movable_set.is_empty() {
+        movable_set.clone()
+    } else {
+        index
+            .entities
+            .iter()
+            .filter(|(&eid, geom)| !geom.is_trigger && !is_static_structure(eval_scene, eid))
+            .map(|(&eid, _)| eid)
+            .collect()
+    };
     let (baseline_nav, _) = index.build_navmesh(
         req.min_clearance_radius,
         req.agent_height,
         req.agent_climb,
         req.max_slope_deg,
-        &movable_set,
+        &baseline_exclude,
         &empty_set,
     );
     let extents = Vec3::new(
@@ -1637,7 +1730,7 @@ pub fn keep_walkable_clearance(
 
     let mut blocking_entities = Vec::new();
     for (&eid, geom) in &index.entities {
-        if geom.is_trigger {
+        if geom.is_trigger || is_static_structure(eval_scene, eid) {
             continue;
         }
         // Only consider entities at walkable height overlapping the corridor
@@ -1660,23 +1753,44 @@ pub fn keep_walkable_clearance(
         }
     }
 
+    if blocking_entities.is_empty() {
+        if let Some((wps, len)) = verify_corridor(&nav, &trimesh, start, goal, &req) {
+            return Ok(WalkableClearanceReport {
+                clear: true,
+                path_waypoints: wps.into_iter().map(|v| v.to_array()).collect(),
+                path_length: len,
+                navmesh_polys: nav.poly_count(),
+                relocated_entities: Vec::new(),
+                blocking_entities: Vec::new(),
+                notes: vec!["Corridor already clear and traversable".to_string()],
+            });
+        }
+    }
+
     let mut relocated = Vec::new();
     let mut notes = Vec::new();
 
-    if req.auto_relocate && !req.movable_entity_ids.is_empty() {
-        for &mid in &req.movable_entity_ids {
+    let candidate_movables: Vec<u64> = if !req.movable_entity_ids.is_empty() {
+        req.movable_entity_ids.clone()
+    } else {
+        blocking_entities.clone()
+    };
+
+    if req.auto_relocate && !candidate_movables.is_empty() {
+        for &mid in &candidate_movables {
             if !blocking_entities.is_empty() && !blocking_entities.contains(&mid) {
                 continue;
             }
-            let Some(ent_snap) = scene.entities.get(&EntityId(mid)).cloned() else {
+            let Some(ent_snap) = eval_scene.entities.get(&EntityId(mid)).cloned() else {
                 continue;
             };
             let prev_trans = ent_snap.transform.translation;
-            let Some((world_pos, world_rot, world_scale)) = world_trs_of(scene, EntityId(mid))
+            let Some((world_pos, world_rot, world_scale)) =
+                world_trs_of(eval_scene, EntityId(mid))
             else {
                 continue;
             };
-            let cur_index = SceneSpatialIndex::build(scene, 0.0);
+            let cur_index = SceneSpatialIndex::build(eval_scene, 0.0);
             let Some(geom) = cur_index.entities.get(&mid).cloned() else {
                 continue;
             };
@@ -1692,7 +1806,7 @@ pub fn keep_walkable_clearance(
             let base_push = req.min_clearance_radius + half_xz + 0.25;
 
             let mut exclude = HashSet::new();
-            collect_descendants(scene, EntityId(mid), &mut exclude);
+            collect_descendants(eval_scene, EntityId(mid), &mut exclude);
             let (physics, _) = cur_index.build_physics_world(&exclude, None, false);
 
             let mut moved = false;
@@ -1750,9 +1864,9 @@ pub fn keep_walkable_clearance(
                     }
 
                     // Test if this candidate immediately clears the corridor
-                    apply_world_trs(scene, EntityId(mid), cand_pos, world_rot, world_scale);
+                    apply_world_trs(eval_scene, EntityId(mid), cand_pos, world_rot, world_scale);
                     let _ = place_on_ground(
-                        scene,
+                        eval_scene,
                         PlaceOnGroundRequest {
                             entity_id: mid,
                             ray_start_height: None,
@@ -1762,7 +1876,7 @@ pub fn keep_walkable_clearance(
                             ignore_entities: Vec::new(),
                         },
                     );
-                    let cand_index = SceneSpatialIndex::build(scene, 0.0);
+                    let cand_index = SceneSpatialIndex::build(eval_scene, 0.0);
                     let (cand_nav, cand_tri) = cand_index.build_navmesh(
                         req.min_clearance_radius,
                         req.agent_height,
@@ -1771,8 +1885,10 @@ pub fn keep_walkable_clearance(
                         &empty_set,
                         &empty_set,
                     );
-                    if verify_corridor(&cand_nav, &cand_tri, start, goal, &req).is_some() {
-                        let new_trans = scene
+                    if cand_d_sq >= (req.min_clearance_radius + half_xz).powi(2)
+                        && verify_corridor(&cand_nav, &cand_tri, start, goal, &req).is_some()
+                    {
+                        let new_trans = eval_scene
                             .entities
                             .get(&EntityId(mid))
                             .map(|e| e.transform.translation)
@@ -1787,14 +1903,14 @@ pub fn keep_walkable_clearance(
                         break 'search;
                     }
                     // Restore before trying larger offset
-                    apply_world_trs(scene, EntityId(mid), world_pos, world_rot, world_scale);
+                    apply_world_trs(eval_scene, EntityId(mid), world_pos, world_rot, world_scale);
                 }
             }
             if !moved {
                 if let Some((_, best_pos)) = best_fallback {
-                    apply_world_trs(scene, EntityId(mid), best_pos, world_rot, world_scale);
+                    apply_world_trs(eval_scene, EntityId(mid), best_pos, world_rot, world_scale);
                     let _ = place_on_ground(
-                        scene,
+                        eval_scene,
                         PlaceOnGroundRequest {
                             entity_id: mid,
                             ray_start_height: None,
@@ -1804,7 +1920,7 @@ pub fn keep_walkable_clearance(
                             ignore_entities: Vec::new(),
                         },
                     );
-                    let new_trans = scene
+                    let new_trans = eval_scene
                         .entities
                         .get(&EntityId(mid))
                         .map(|e| e.transform.translation)
@@ -1824,7 +1940,7 @@ pub fn keep_walkable_clearance(
         }
     }
 
-    let post_index = SceneSpatialIndex::build(scene, 0.0);
+    let post_index = SceneSpatialIndex::build(eval_scene, 0.0);
     let (post_nav, post_tri) = post_index.build_navmesh(
         req.min_clearance_radius,
         req.agent_height,
@@ -1833,6 +1949,18 @@ pub fn keep_walkable_clearance(
         &empty_set,
         &empty_set,
     );
+
+    if let Some(ref eval_s) = eval_owned {
+        for r in &relocated {
+            if let (Some(src), Some(dst)) = (
+                eval_s.entities.get(&EntityId(r.entity_id)),
+                scene.entities.get_mut(&EntityId(r.entity_id)),
+            ) {
+                dst.transform = src.transform;
+            }
+        }
+        scene.propagate_transforms();
+    }
 
     if let Some((wps, len)) = verify_corridor(&post_nav, &post_tri, start, goal, &req) {
         Ok(WalkableClearanceReport {

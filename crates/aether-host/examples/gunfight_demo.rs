@@ -90,6 +90,7 @@ impl SceneAssembler {
     /// Instance an imported GLB/glTF scene with a baked local transform `local_xform` and optional
     /// albedo tint multiplier, skipping any parts whose name contains a substring in `skip_substrs`.
     /// Returns the index range in `self.instances` belonging to this instanced asset.
+    #[allow(clippy::too_many_arguments)]
     fn add_asset_instance(
         &mut self,
         scene: &ImportedScene,
@@ -652,6 +653,7 @@ impl GunfightSim {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn step(
         &mut self,
         dt_s: f32,
@@ -1077,7 +1079,10 @@ impl GunfightSim {
 // Scene Loader: 100% Real Artist-Authored PBR Models (Sponza + Soldiers + AKM/M40A1)
 // ============================================================================
 
-fn load_hdr_panorama(path: &Path) -> Result<(u32, u32, Vec<[f32; 3]>), Box<dyn Error>> {
+type HdrPanorama = (u32, u32, Vec<[f32; 3]>);
+type OperatorSpec<'a> = (u32, bool, Vec3, bool, [f32; 3], bool, f32, &'a str);
+
+fn load_hdr_panorama(path: &Path) -> Result<HdrPanorama, Box<dyn Error>> {
     let bytes = fs::read(path)?;
     let decoder = HdrDecoder::new(Cursor::new(bytes))?;
     if decoder.color_type() != ColorType::Rgb32F {
@@ -1088,7 +1093,7 @@ fn load_hdr_panorama(path: &Path) -> Result<(u32, u32, Vec<[f32; 3]>), Box<dyn E
     decoder.read_image(&mut raw)?;
     let floats: &[f32] = bytemuck::cast_slice(&raw);
     let mut rgb = Vec::with_capacity((w * h) as usize);
-    for c in floats.chunks_exact(3) {
+    for c in floats.as_chunks::<3>().0 {
         rgb.push([c[0].max(0.0), c[1].max(0.0), c[2].max(0.0)]);
     }
     Ok((w, h, rgb))
@@ -1138,7 +1143,7 @@ fn setup_gunfight_scene(renderer: &mut Renderer) -> Result<LoadedGunfightWorld, 
     let us_kneel = import_asset(&us_kneel_path, &opts)?;
     let opfor_stand = import_asset(&opfor_stand_path, &opts)?;
     let barrel = import_asset(&barrel_path, &opts)?;
-    let akm = import_asset(&akm_path, &opts)?;
+    let akm = import_asset(akm_path, &opts)?;
 
     let mut asm = SceneAssembler::new();
     let img_sponza = asm.add_images(&sponza.images);
@@ -1238,7 +1243,7 @@ fn setup_gunfight_scene(renderer: &mut Renderer) -> Result<LoadedGunfightWorld, 
     // 2. 6 Matte Tactical PBR Human Operators (Ranger-Olive Alpha vs Urban-Slate Bravo)
     //    holding Real High-Poly PBR AKM.glb / M40A1.glb squarely in both hands!
     // (id, is_alpha, pos, crouching, tint, use_m40, phase, name)
-    let op_configs: [(u32, bool, Vec3, bool, [f32; 3], bool, f32, &str); 6] = [
+    let op_configs: [OperatorSpec<'_>; 6] = [
         // Alpha Squad (West side beside sandbags & campfire)
         (101, true,  Vec3::new(-3.8, 0.0, -0.82), true,  [1.00, 1.00, 1.00], false, 0.0, "Marcus"),
         (102, true,  Vec3::new(-3.3, 0.0,  1.05), false, [1.00, 1.00, 1.00], false, 1.9, "Elena"),

@@ -14,11 +14,12 @@ use aether_core::world_doc::{
 use aether_render::{
     BindlessSyncStats, Camera, DynamicLightGpu, Light, MaterialCompileTarget, MaterialEdge,
     MaterialExtras, MaterialGraph, MaterialGraphHandle, MaterialNode, MaterialNodeKind,
-    MaterialShadingModel, PointLight, ProjectedDecal, RenderCameraDef, RenderEntityDesc,
-    RenderError, RenderMaterialDesc, RenderMaterialHandle, RenderMeshAsset, RenderMeshHandle,
-    RenderSceneSnapshot, RenderTextureAsset, RenderTextureHandle, RenderWaterVolumeDesc,
-    RenderWeatherDesc, Renderer, SkinnedMeshDesc, TemporalInstance, Vertex,
-    VolumetricCloudsConfig, WeatherShaderState, MAX_POINT_LIGHTS, MAX_PROJECTED_DECALS,
+    MaterialShadingModel, PointLight, ProceduralBuildingPart, ProceduralPbrTextureSet,
+    ProjectedDecal, RenderCameraDef, RenderEntityDesc, RenderError, RenderMaterialDesc,
+    RenderMaterialHandle, RenderMeshAsset, RenderMeshHandle, RenderSceneSnapshot,
+    RenderTextureAsset, RenderTextureHandle, RenderWaterVolumeDesc, RenderWeatherDesc, Renderer,
+    SkinnedMeshDesc, TemporalInstance, Vertex, VolumetricCloudsConfig, WeatherShaderState,
+    MAX_POINT_LIGHTS, MAX_PROJECTED_DECALS,
 };
 use glam::{EulerRot, Mat4, Quat, Vec3};
 use serde_json::{json, Value};
@@ -53,6 +54,10 @@ pub enum SceneSourceMode {
 }
 
 pub type HdrPanoramaData = (u32, u32, Vec<[f32; 3]>);
+pub type LegacyIndexedPayload = (
+    Vec<ProceduralBuildingPart>,
+    Vec<ProceduralPbrTextureSet>,
+);
 
 #[derive(Clone)]
 pub struct AuxStateSnapshot {
@@ -77,7 +82,17 @@ pub struct AuxStateSnapshot {
     pub custom_hdr_env: Option<Option<HdrPanoramaData>>,
     pub audio_sources: Option<Vec<aether_core::AudioSource>>,
     pub legacy_indexed_meshes_active: bool,
+    pub legacy_indexed_payload: Option<Arc<LegacyIndexedPayload>>,
     pub aux_mutation_epoch: u64,
+    pub atmosphere_config: aether_render::AtmosphereConfig,
+    pub clouds: aether_render::VolumetricCloudsConfig,
+    pub cinematic_post: aether_render::CinematicPostConfig,
+    pub local_fog_volumes: Vec<aether_render::LocalFogVolume>,
+    pub renderer_decals: Vec<aether_render::ProjectedDecal>,
+    pub atmosphere_override: Option<aether_render::AtmosphereConfig>,
+    pub post_local_fog_volumes: Vec<aether_render::LocalFogVolume>,
+    pub post_decals: Vec<aether_render::ProjectedDecal>,
+    pub particles: aether_render::ParticleSystem,
 }
 
 impl AuxStateSnapshot {
@@ -155,6 +170,19 @@ impl AuxStateSnapshot {
         if audio_sig(&self.audio_sources) != audio_sig(&other.audio_sources) {
             return true;
         }
+        if self.atmosphere_config != other.atmosphere_config
+            || self.clouds != other.clouds
+            || self.cinematic_post != other.cinematic_post
+            || self.local_fog_volumes != other.local_fog_volumes
+            || self.renderer_decals != other.renderer_decals
+            || self.atmosphere_override != other.atmosphere_override
+            || self.post_local_fog_volumes != other.post_local_fog_volumes
+            || self.post_decals != other.post_decals
+            || self.particles.len() != other.particles.len()
+            || self.particles.gpu_particles().len() != other.particles.gpu_particles().len()
+        {
+            return true;
+        }
         false
     }
 }
@@ -178,6 +206,19 @@ struct CachedMesh {
     emission: [f32; 3],
     generation: u64,
 }
+
+#[derive(Clone)]
+struct StashedSkinnedMesh {
+    vertices: Vec<Vertex>,
+    indices: Vec<u32>,
+    texcoords: Vec<[f32; 2]>,
+    tangents: Vec<[f32; 4]>,
+    emission: [f32; 3],
+    joints: Vec<[u16; 4]>,
+    weights: Vec<[f32; 4]>,
+}
+
+pub type SkinnedBindingSlices<'a> = (&'a [[u16; 4]], &'a [[f32; 4]]);
 
 /// Canonical `UnifiedScene` bridge & GPU snapshot synchronizer.
 pub struct UnifiedBridge {
@@ -209,6 +250,7 @@ pub struct UnifiedBridge {
     next_tex_handle: u32,
 
     registered_skinned_entities: BTreeSet<u64>,
+    skinned_asset_stash: BTreeMap<u64, StashedSkinnedMesh>,
     compiled_mat_graphs: BTreeMap<MaterialId, (u64, MaterialGraphHandle)>,
     entity_mat_graph_assigned: BTreeMap<u64, (MaterialId, MaterialGraphHandle)>,
 
@@ -253,6 +295,7 @@ impl UnifiedBridge {
             texture_keys: BTreeMap::new(),
             next_tex_handle: 1,
             registered_skinned_entities: BTreeSet::new(),
+            skinned_asset_stash: BTreeMap::new(),
             compiled_mat_graphs: BTreeMap::new(),
             entity_mat_graph_assigned: BTreeMap::new(),
             prev_world_matrices: BTreeMap::new(),
@@ -284,7 +327,7 @@ impl UnifiedBridge {
         }
     }
 
-    fn upsert_mesh_asset(
+    pub(crate) fn upsert_mesh_asset(
         &mut self,
         key: String,
         vertices: Vec<Vertex>,
@@ -414,6 +457,7 @@ impl UnifiedBridge {
             m.base_color = [info.albedo[0], info.albedo[1], info.albedo[2], 1.0];
             m.metallic = info.metallic;
             m.roughness = info.roughness;
+            m.alpha_cutoff = 0.0;
             if preset.contains("emit") || preset == "neon_cyan" {
                 m.emissive = [info.albedo[0] * 1.5, info.albedo[1] * 1.5, info.albedo[2] * 1.5];
             }
@@ -451,6 +495,14 @@ impl UnifiedBridge {
                 .entities
                 .iter()
                 .find(|(_, e)| e.name == name || e.name.eq_ignore_ascii_case(name))
+            {
+                return Some(eid);
+            }
+            if let Some((&eid, _)) = self
+                .scene
+                .entities
+                .iter()
+                .find(|(_, e)| e.tags.iter().any(|t| t.eq_ignore_ascii_case(name)))
             {
                 return Some(eid);
             }
@@ -512,6 +564,38 @@ impl UnifiedBridge {
             });
         }
         self.scene.propagate_transforms();
+    }
+
+    /// Reverse lookup a `ToolRuntime::world` entity ID from a `UnifiedScene` `EntityId`.
+    pub fn reverse_lookup_runtime_id(&self, unified_id: u64) -> Option<i32> {
+        self.runtime_to_unified
+            .iter()
+            .find_map(|(&rt_id, &eid)| if eid.0 == unified_id { Some(rt_id) } else { None })
+    }
+
+    /// Remove prior `ToolRuntime`-mirrored entities (`tags.contains("runtime")`) so a fresh
+    /// scene import (`native_port_project`) replaces previous runtime entities cleanly.
+    pub fn clear_runtime_entities(&mut self, renderer: &mut Renderer) {
+        let to_remove: Vec<EntityId> = self
+            .scene
+            .entities
+            .iter()
+            .filter(|(&id, e)| id != self.root_entity_id && e.tags.contains("runtime"))
+            .map(|(&id, _)| id)
+            .collect();
+        for eid in to_remove {
+            self.scene.delete(eid);
+            if self.registered_skinned_entities.remove(&eid.0) {
+                renderer.unregister_skinned_mesh(eid.0);
+            }
+            self.mesh_cache.remove(&format!("skinned:{}", eid.0));
+            if self.entity_mat_graph_assigned.remove(&eid.0).is_some() {
+                renderer.assign_entity_material_graph(eid.0, None);
+            }
+        }
+        self.runtime_to_unified.clear();
+        self.last_reconciled_rt_pose.clear();
+        self.last_reconciled_rt_material.clear();
     }
 
     /// Reconcile `ToolRuntime::world` entities into `self.scene` without clobbering
@@ -610,12 +694,12 @@ impl UnifiedBridge {
                                 } else {
                                     "Static".to_string()
                                 },
-                                half_extents: [0.5 * scale, 0.5 * scale, 0.5 * scale],
+                                half_extents: [0.5, 0.5, 0.5],
                                 is_trigger: re.tags.contains("trigger"),
                                 ..Default::default()
                             });
                         } else if let Some(phys) = &mut ent.physics {
-                            phys.half_extents = [0.5 * scale, 0.5 * scale, 0.5 * scale];
+                            phys.half_extents = [0.5, 0.5, 0.5];
                         }
                         self.last_reconciled_rt_pose.insert(re.id, pose_tuple);
                     }
@@ -808,6 +892,7 @@ impl UnifiedBridge {
             m.base_color = [fi.albedo[0], fi.albedo[1], fi.albedo[2], 1.0];
             m.metallic = fi.metallic;
             m.roughness = fi.roughness;
+            m.alpha_cutoff = 0.0;
             if floor_base.is_some() {
                 m.textures.insert("base_color".into(), "studio:floor:vis".into());
             }
@@ -906,12 +991,17 @@ impl UnifiedBridge {
             } else {
                 part.mesh.vertices.clone()
             };
+            let tangents = if is_skinned && part.tangents.len() != verts.len() {
+                build_fallback_tangents(&verts)
+            } else {
+                part.tangents.clone()
+            };
             self.upsert_mesh_asset(
                 mesh_key.clone(),
                 verts.clone(),
                 part.mesh.indices.clone(),
                 part.texcoords.clone(),
-                part.tangents.clone(),
+                tangents.clone(),
                 part.mesh.emission,
             );
 
@@ -955,13 +1045,25 @@ impl UnifiedBridge {
             let (bmin, bmax) = compute_bounds(&verts);
             let skel_pose = if is_skinned {
                 let bone_count = imported.skeleton_joints.len().max(1);
+                self.skinned_asset_stash.insert(
+                    eid.0,
+                    StashedSkinnedMesh {
+                        vertices: verts.clone(),
+                        indices: part.mesh.indices.clone(),
+                        texcoords: part.texcoords.clone(),
+                        tangents: tangents.clone(),
+                        emission: part.mesh.emission,
+                        joints: part.skin_joints.clone(),
+                        weights: part.skin_weights.clone(),
+                    },
+                );
                 let desc = SkinnedMeshDesc {
                     entity_id: eid.0,
                     indexed_draw_index: None,
                     positions: verts.iter().map(|v| v.position).collect(),
                     normals: verts.iter().map(|v| v.normal).collect(),
                     uvs: part.texcoords.clone(),
-                    tangents: part.tangents.clone(),
+                    tangents,
                     indices: part.mesh.indices.clone(),
                     joints: part.skin_joints.clone(),
                     weights: part.skin_weights.clone(),
@@ -1148,29 +1250,40 @@ impl UnifiedBridge {
 
     /// Attach or update skeletal animation pose from `EditorState::anim_editor` onto matching hero/rigged entities.
     pub fn sync_anim_editor_pose(&mut self, editor: &mut EditorState) {
-        let frame = editor.anim_editor.evaluate(editor.anim_editor.playback_time, 0.0);
-        let bone_mats: Vec<[[f32; 4]; 4]> = frame
-            .joints
-            .iter()
-            .map(|j| {
-                let rot = Quat::from_euler(
-                    EulerRot::YXZ,
-                    j.local_rot_deg[1].to_radians(),
-                    j.local_rot_deg[0].to_radians(),
-                    j.local_rot_deg[2].to_radians(),
-                );
-                Transform::from_trs(
-                    Vec3::from_array(j.world_pos),
-                    rot,
-                    Vec3::from_array(j.local_scale),
-                )
-                .local_matrix()
-                .to_cols_array_2d()
-            })
-            .collect();
+        let (frame, gpu_pose) = editor
+            .anim_editor
+            .evaluate_gpu_pose(editor.anim_editor.playback_time, 0.0);
+        let bone_mats: Vec<[[f32; 4]; 4]> = if !gpu_pose.bone_matrices.is_empty() {
+            gpu_pose.bone_matrices
+        } else {
+            frame
+                .joints
+                .iter()
+                .map(|j| {
+                    let rot = Quat::from_euler(
+                        EulerRot::YXZ,
+                        j.local_rot_deg[1].to_radians(),
+                        j.local_rot_deg[0].to_radians(),
+                        j.local_rot_deg[2].to_radians(),
+                    );
+                    Transform::from_trs(
+                        Vec3::from_array(j.world_pos),
+                        rot,
+                        Vec3::from_array(j.local_scale),
+                    )
+                    .local_matrix()
+                    .to_cols_array_2d()
+                })
+                .collect()
+        };
         let mut morph_weights = [0.0f32; 52];
-        for (i, &w) in editor.morph_rig.weights.iter().take(52).enumerate() {
+        for (i, &w) in gpu_pose.morph_weights.iter().take(52).enumerate() {
             morph_weights[i] = w;
+        }
+        for (i, &w) in editor.morph_rig.weights.iter().take(52).enumerate() {
+            if w.abs() > 1e-6 {
+                morph_weights[i] = w;
+            }
         }
         for (idx, (_, w)) in frame.active_facs.iter().enumerate() {
             if idx < 52 {
@@ -1196,6 +1309,29 @@ impl UnifiedBridge {
             {
                 targets.push(id);
             }
+        }
+        if targets.is_empty() && !bone_mats.is_empty() {
+            let hero_id = self.scene.spawn("Hero");
+            let mat_id = self.ensure_material_for_preset("ember");
+            if let Some(ent) = self.scene.get_mut(hero_id) {
+                ent.transform = Transform::from_trs(
+                    Vec3::new(-1.2, 2.0, 3.0),
+                    Quat::IDENTITY,
+                    Vec3::new(1.8, 2.6, 1.8),
+                );
+                ent.tags.insert("hero".to_string());
+                ent.tags.insert("rigged".to_string());
+                ent.material = Some(mat_id);
+                ent.mesh = Some(MeshRef {
+                    asset_path: "primitive:sphere".to_string(),
+                    bounds_min: [-0.5, -0.5, -0.5],
+                    bounds_max: [0.5, 0.5, 0.5],
+                    ..Default::default()
+                });
+            }
+            self.scene.reparent(hero_id, Some(self.root_entity_id));
+            self.scene.propagate_transforms();
+            targets.push(hero_id);
         }
 
         for eid in targets {
@@ -1400,17 +1536,17 @@ impl UnifiedBridge {
                     extra = json!({ "entity_id": id.0, "material_preset": preset });
                 }
                 "undo" => {
-                    let aux_opt = self.undo_with_aux();
-                    let undone = aux_opt.is_some();
-                    if let Some(aux) = aux_opt {
+                    let step = self.undo_with_aux_step();
+                    let undone = step.is_some();
+                    if let Some((true, aux)) = step {
                         self.pending_aux_restore = Some(aux);
                     }
                     extra = json!({ "undone": undone });
                 }
                 "redo" => {
-                    let aux_opt = self.redo_with_aux();
-                    let redone = aux_opt.is_some();
-                    if let Some(aux) = aux_opt {
+                    let step = self.redo_with_aux_step();
+                    let redone = step.is_some();
+                    if let Some((true, aux)) = step {
                         self.pending_aux_restore = Some(aux);
                     }
                     extra = json!({ "redone": redone });
@@ -1738,7 +1874,11 @@ impl UnifiedBridge {
                 metallic: mat.metallic,
                 roughness: mat.roughness,
                 normal_scale,
-                alpha_cutoff: mat.alpha_cutoff,
+                alpha_cutoff: if mat.textures.contains_key("base_color") || mat.base_color[3] < 0.999 {
+                    mat.alpha_cutoff
+                } else {
+                    0.0
+                },
                 double_sided: mat.double_sided,
                 alpha_blend: mat.alpha_blend,
                 base_color_tex: tex_handle("base_color"),
@@ -1818,22 +1958,33 @@ impl UnifiedBridge {
 
         for pe in pending {
             let mut mesh_key = pe.mesh_key;
-            if !self.mesh_cache.contains_key(&mesh_key) {
-                mesh_key = "primitive:cube".to_string();
-            }
             if let Some(sk) = &pe.skeleton_pose {
                 // Ensure distinct mesh handle per skinned entity
                 let distinct_key = format!("skinned:{}", pe.id.0);
                 if !self.mesh_cache.contains_key(&distinct_key) {
-                    if let Some(src) = self.mesh_cache.get(&mesh_key).cloned() {
+                    if let Some(stashed) = self.skinned_asset_stash.get(&pe.id.0).cloned() {
                         self.upsert_mesh_asset(
                             distinct_key.clone(),
-                            src.vertices.clone(),
-                            src.indices.clone(),
-                            src.texcoords.clone(),
-                            src.tangents.clone(),
-                            src.emission,
+                            stashed.vertices,
+                            stashed.indices,
+                            stashed.texcoords,
+                            stashed.tangents,
+                            stashed.emission,
                         );
+                    } else {
+                        if !self.mesh_cache.contains_key(&mesh_key) {
+                            mesh_key = "primitive:cube".to_string();
+                        }
+                        if let Some(src) = self.mesh_cache.get(&mesh_key).cloned() {
+                            self.upsert_mesh_asset(
+                                distinct_key.clone(),
+                                src.vertices.clone(),
+                                src.indices.clone(),
+                                src.texcoords.clone(),
+                                src.tangents.clone(),
+                                src.emission,
+                            );
+                        }
                     }
                 }
                 if self.mesh_cache.contains_key(&distinct_key) {
@@ -1841,17 +1992,72 @@ impl UnifiedBridge {
                 }
                 if !self.registered_skinned_entities.contains(&pe.id.0) {
                     if let Some(cm) = self.mesh_cache.get(&mesh_key) {
+                        let tangents = if cm.tangents.len() == cm.vertices.len() {
+                            cm.tangents.clone()
+                        } else {
+                            build_fallback_tangents(&cm.vertices)
+                        };
+                        let bone_count = sk.bone_matrices.len().max(1);
+                        let (joints, weights) = self
+                            .skinned_asset_stash
+                            .get(&pe.id.0)
+                            .filter(|s| {
+                                s.joints.len() == cm.vertices.len()
+                                    && s.weights.len() == cm.vertices.len()
+                            })
+                            .map(|s| (s.joints.clone(), s.weights.clone()))
+                            .unwrap_or_else(|| {
+                                let mut min_y = f32::INFINITY;
+                                let mut max_y = f32::NEG_INFINITY;
+                                for v in &cm.vertices {
+                                    min_y = min_y.min(v.position[1]);
+                                    max_y = max_y.max(v.position[1]);
+                                }
+                                let span_y = (max_y - min_y).max(1.0e-4);
+                                let max_b = (bone_count.min(64) - 1) as f32;
+                                let mut out_j = Vec::with_capacity(cm.vertices.len());
+                                let mut out_w = Vec::with_capacity(cm.vertices.len());
+                                for v in &cm.vertices {
+                                    if bone_count <= 1 {
+                                        out_j.push([0, 0, 0, 0]);
+                                        out_w.push([1.0, 0.0, 0.0, 0.0]);
+                                    } else {
+                                        let t = ((v.position[1] - min_y) / span_y).clamp(0.0, 1.0);
+                                        let bf = t * max_b;
+                                        let b0 = (bf.floor() as usize).min(bone_count - 1);
+                                        let b1 = (b0 + 1).min(bone_count - 1);
+                                        let frac = (bf - b0 as f32).clamp(0.0, 1.0);
+                                        out_j.push([b0 as u16, b1 as u16, 0, 0]);
+                                        out_w.push([1.0 - frac, frac, 0.0, 0.0]);
+                                    }
+                                }
+                                (out_j, out_w)
+                            });
+                        let morph_deltas: Vec<aether_render::MorphTargetDelta> = cm
+                            .vertices
+                            .iter()
+                            .enumerate()
+                            .map(|(vi, v)| {
+                                let disp = 0.08 * (0.5 + v.position[1]);
+                                aether_render::MorphTargetDelta {
+                                    channel: 0,
+                                    vertex_index: vi as u32,
+                                    pos_delta: [v.normal[0] * disp, disp, v.normal[2] * disp],
+                                    normal_delta: [0.0, 0.0, 0.0],
+                                }
+                            })
+                            .collect();
                         let desc = SkinnedMeshDesc {
                             entity_id: pe.id.0,
                             indexed_draw_index: None,
                             positions: cm.vertices.iter().map(|v| v.position).collect(),
                             normals: cm.vertices.iter().map(|v| v.normal).collect(),
                             uvs: cm.texcoords.clone(),
-                            tangents: cm.tangents.clone(),
+                            tangents,
                             indices: cm.indices.clone(),
-                            joints: vec![[0, 0, 0, 0]; cm.vertices.len()],
-                            weights: vec![[1.0, 0.0, 0.0, 0.0]; cm.vertices.len()],
-                            morph_deltas: Vec::new(),
+                            joints,
+                            weights,
+                            morph_deltas,
                         };
                         if renderer.register_skinned_mesh(&desc).is_ok() {
                             self.registered_skinned_entities.insert(pe.id.0);
@@ -1861,6 +2067,8 @@ impl UnifiedBridge {
                 if self.registered_skinned_entities.contains(&pe.id.0) {
                     skinned_uploads.push((pe.id.0, sk.bone_matrices.clone(), sk.morph_weights));
                 }
+            } else if !self.mesh_cache.contains_key(&mesh_key) {
+                mesh_key = "primitive:cube".to_string();
             }
 
             let mesh_handle = self
@@ -1993,6 +2201,12 @@ impl UnifiedBridge {
         self.registered_skinned_entities.clone()
     }
 
+    pub fn stashed_skinned_binding(&self, entity_id: u64) -> Option<SkinnedBindingSlices<'_>> {
+        self.skinned_asset_stash
+            .get(&entity_id)
+            .map(|s| (s.joints.as_slice(), s.weights.as_slice()))
+    }
+
     pub fn compiled_material_graph_entry(
         &self,
         id: MaterialId,
@@ -2030,7 +2244,17 @@ impl UnifiedBridge {
             custom_hdr_env: None,
             audio_sources: None,
             legacy_indexed_meshes_active: false,
+            legacy_indexed_payload: None,
             aux_mutation_epoch: 0,
+            atmosphere_config: aether_render::AtmosphereConfig::default(),
+            clouds: aether_render::VolumetricCloudsConfig::default(),
+            cinematic_post: aether_render::CinematicPostConfig::default(),
+            local_fog_volumes: Vec::new(),
+            renderer_decals: Vec::new(),
+            atmosphere_override: None,
+            post_local_fog_volumes: Vec::new(),
+            post_decals: Vec::new(),
+            particles: aether_render::ParticleSystem::new(),
         }
     }
 
@@ -2115,6 +2339,7 @@ impl UnifiedBridge {
         self.entity_mat_graph_assigned.clear();
         self.compiled_mat_graphs.clear();
         self.mesh_cache.retain(|k, _| !k.starts_with("skinned:"));
+        self.skinned_asset_stash.clear();
         self.entity_hashes.clear();
         self.material_hashes.clear();
         self.prev_world_matrices.clear();
@@ -2231,7 +2456,7 @@ impl UnifiedBridge {
         Ok((aux, self.scene.active_tx_depth()))
     }
 
-    pub fn undo_with_aux(&mut self) -> Option<AuxStateSnapshot> {
+    pub fn undo_with_aux_step(&mut self) -> Option<(bool, AuxStateSnapshot)> {
         let has_newer_untracked_scene = self
             .aux_undo_buf
             .last()
@@ -2241,7 +2466,7 @@ impl UnifiedBridge {
                 return None;
             }
             self.scene.propagate_transforms();
-            return Some(self.capture_bridge_aux_fallback());
+            return Some((false, self.capture_bridge_aux_fallback()));
         }
         let entry = self.aux_undo_buf.pop()?;
         if entry.scene_pushed && !self.scene.undo() {
@@ -2254,10 +2479,14 @@ impl UnifiedBridge {
         self.restore_bridge_aux(&entry.before);
         let restored = entry.before.clone();
         self.aux_redo_buf.push(entry);
-        Some(restored)
+        Some((true, restored))
     }
 
-    pub fn redo_with_aux(&mut self) -> Option<AuxStateSnapshot> {
+    pub fn undo_with_aux(&mut self) -> Option<AuxStateSnapshot> {
+        self.undo_with_aux_step().map(|(_, aux)| aux)
+    }
+
+    pub fn redo_with_aux_step(&mut self) -> Option<(bool, AuxStateSnapshot)> {
         let has_older_untracked_scene = self.aux_redo_buf.last().is_some_and(|e| {
             let expected_before = if e.scene_pushed {
                 e.scene_undo_len_after.saturating_sub(1)
@@ -2271,7 +2500,7 @@ impl UnifiedBridge {
                 return None;
             }
             self.scene.propagate_transforms();
-            return Some(self.capture_bridge_aux_fallback());
+            return Some((false, self.capture_bridge_aux_fallback()));
         }
         let entry = self.aux_redo_buf.pop()?;
         if entry.scene_pushed && !self.scene.redo() {
@@ -2284,7 +2513,11 @@ impl UnifiedBridge {
         self.restore_bridge_aux(&entry.after);
         let restored = entry.after.clone();
         self.aux_undo_buf.push(entry);
-        Some(restored)
+        Some((true, restored))
+    }
+
+    pub fn redo_with_aux(&mut self) -> Option<AuxStateSnapshot> {
+        self.redo_with_aux_step().map(|(_, aux)| aux)
     }
 
     pub fn undo(&mut self) -> bool {
@@ -2667,6 +2900,20 @@ fn hash_render_entity(
     mix(&mut h, &mat.to_le_bytes());
     mix(&mut h, &[u8::from(visible), u8::from(cast_shadows)]);
     h
+}
+
+fn build_fallback_tangents(verts: &[Vertex]) -> Vec<[f32; 4]> {
+    verts
+        .iter()
+        .map(|v| {
+            let n = Vec3::from_array(v.normal)
+                .try_normalize()
+                .unwrap_or(Vec3::Y);
+            let up = if n.y.abs() < 0.99 { Vec3::Y } else { Vec3::X };
+            let t = up.cross(n).try_normalize().unwrap_or(Vec3::X);
+            [t.x, t.y, t.z, 1.0]
+        })
+        .collect()
 }
 
 fn compute_bounds(vertices: &[Vertex]) -> ([f32; 3], [f32; 3]) {

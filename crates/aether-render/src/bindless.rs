@@ -1880,6 +1880,11 @@ impl BindlessSceneGpu {
             }
         }
     }
+
+    pub fn get_texture_view(&self, handle: RenderTextureHandle) -> Option<wgpu::TextureView> {
+        let (slot, _) = self.texture_slots.get(&handle.0).copied()?;
+        self.texture_views.get(slot as usize).cloned()
+    }
 }
 
 fn compute_water_hash(water_volumes: &[RenderWaterVolumeDesc]) -> u64 {

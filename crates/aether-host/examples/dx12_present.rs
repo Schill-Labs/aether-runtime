@@ -610,7 +610,7 @@ mod win {
             "driver": adapter.driver,
             "format": format!("{:?}", renderer.format()),
             "width": width, "height": height,
-            "present_mode": "Fifo",
+            "present_mode": format!("{:?}", renderer.present_mode()),
             "scene": scene.name(),
             "geometry": geometry,
         });

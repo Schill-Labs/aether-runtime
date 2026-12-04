@@ -1,4 +1,4 @@
-import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
+import { createHash, createPrivateKey, createPublicKey, randomBytes, sign, verify } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -6,9 +6,15 @@ import { fileURLToPath } from 'node:url'
 const ROOT = dirname(fileURLToPath(import.meta.url))
 const STORE_PATH = process.env.AETHER_ENTITLEMENTS_PATH || join(ROOT, '.data', 'entitlements.json')
 
-export const LICENSE_PREFIX = 'aeth_lic_v1'
-export const DEFAULT_DEV_LICENSE_SECRET = 'aether-dev-signing-secret-change-in-prod'
+export const LICENSE_PREFIX = 'aeth_lic_v2'
 const SECONDS_PER_DAY = 86_400
+
+// ASN.1 DER wrappers for 32-byte Ed25519 seed (PKCS8) and 32-byte public key (SPKI).
+const ED25519_PKCS8_PREFIX = Buffer.from('302e020100300506032b657004220420', 'hex')
+const ED25519_SPKI_PREFIX = Buffer.from('302a300506032b6570032100', 'hex')
+// Server-only deterministic dev seed label; its 32-byte public key matches
+// `DEFAULT_DEV_PUBLIC_KEY_HEX` in `crates/aether-host/src/license.rs`.
+const DEV_ED25519_SEED_LABEL = 'aether-saas-dev-ed25519-seed-v2'
 
 /**
  * Proprietary 0%-royalty tier definitions — kept in lockstep with
@@ -156,14 +162,99 @@ export function getTierSpec(raw) {
   return PROPRIETARY_TIERS[normalizeTier(raw)]
 }
 
-export function getLicenseSecret() {
-  const envVal = (process.env.AETHER_LICENSE_SECRET || '').trim()
-  return envVal || DEFAULT_DEV_LICENSE_SECRET
+function parseEd25519PrivateKey(rawInput) {
+  const raw = String(rawInput || '').trim()
+  if (!raw) throw new Error('empty Ed25519 private key')
+
+  let privKey
+  if (raw.includes('-----BEGIN')) {
+    const pem = raw.replace(/\\n/g, '\n')
+    privKey = createPrivateKey({ key: pem, format: 'pem' })
+  } else {
+    const compact = raw.replace(/\s+/g, '')
+    if (/^[0-9a-fA-F]{64}$/.test(compact)) {
+      const der = Buffer.concat([ED25519_PKCS8_PREFIX, Buffer.from(compact, 'hex')])
+      privKey = createPrivateKey({ key: der, format: 'der', type: 'pkcs8' })
+    } else if (/^[0-9a-fA-F]{128}$/.test(compact)) {
+      const seed = Buffer.from(compact.slice(0, 64), 'hex')
+      const der = Buffer.concat([ED25519_PKCS8_PREFIX, seed])
+      privKey = createPrivateKey({ key: der, format: 'der', type: 'pkcs8' })
+    } else if (/^[0-9a-fA-F]{96}$/.test(compact)) {
+      const der = Buffer.from(compact, 'hex')
+      privKey = createPrivateKey({ key: der, format: 'der', type: 'pkcs8' })
+    } else {
+      const encoding = /[-_]/.test(compact) ? 'base64url' : 'base64'
+      const buf = Buffer.from(compact, encoding)
+      if (buf.length === 32) {
+        const der = Buffer.concat([ED25519_PKCS8_PREFIX, buf])
+        privKey = createPrivateKey({ key: der, format: 'der', type: 'pkcs8' })
+      } else if (buf.length === 64) {
+        const der = Buffer.concat([ED25519_PKCS8_PREFIX, buf.subarray(0, 32)])
+        privKey = createPrivateKey({ key: der, format: 'der', type: 'pkcs8' })
+      } else {
+        privKey = createPrivateKey({ key: buf, format: 'der', type: 'pkcs8' })
+      }
+    }
+  }
+
+  if (privKey.asymmetricKeyType !== 'ed25519') {
+    throw new Error(`expected ed25519 private key, got '${privKey.asymmetricKeyType}'`)
+  }
+  return privKey
 }
 
 /**
- * Mint an offline-capable signed license lease matching `crates/aether-host/src/license.rs`:
- * `aeth_lic_v1.<base64url_no_pad(payload_json)>.<hex_hmac_sha256(secret, payload_b64)>`
+ * Derive or load the server-only Ed25519 signing keypair and public verifying key metadata.
+ * Reads `AETHER_LICENSE_PRIVATE_KEY` (PEM PKCS8, hex seed/keypair/DER, or base64/base64url),
+ * falling back to the deterministic server-only dev seed in local dev/test mode.
+ */
+export function getLicenseKeyPair() {
+  const envRaw = (process.env.AETHER_LICENSE_PRIVATE_KEY || '').trim()
+  let privateKey
+  if (envRaw) {
+    privateKey = parseEd25519PrivateKey(envRaw)
+  } else {
+    const devSeed = createHash('sha256').update(DEV_ED25519_SEED_LABEL).digest()
+    const pkcs8 = Buffer.concat([ED25519_PKCS8_PREFIX, devSeed])
+    privateKey = createPrivateKey({ key: pkcs8, format: 'der', type: 'pkcs8' })
+  }
+
+  const publicKey = createPublicKey(privateKey)
+  const spki = publicKey.export({ format: 'der', type: 'spki' })
+  if (spki.length !== 44 || !spki.subarray(0, 12).equals(ED25519_SPKI_PREFIX)) {
+    throw new Error('unexpected Ed25519 SPKI DER layout')
+  }
+  const publicKeyBytes = spki.subarray(12)
+  const publicKeyHex = publicKeyBytes.toString('hex')
+  const publicKeyB64Url = publicKeyBytes.toString('base64url')
+  const publicKeyPem = publicKey.export({ format: 'pem', type: 'spki' })
+
+  return {
+    privateKey,
+    publicKey,
+    publicKeyBytes,
+    publicKeyHex,
+    publicKeyB64Url,
+    publicKeyPem,
+  }
+}
+
+export function publicKeyFromHexOrPem(raw) {
+  const s = String(raw || '').trim()
+  if (s.includes('-----BEGIN')) {
+    return createPublicKey({ key: s.replace(/\\n/g, '\n'), format: 'pem' })
+  }
+  if (/^[0-9a-fA-F]{64}$/.test(s)) {
+    const spki = Buffer.concat([ED25519_SPKI_PREFIX, Buffer.from(s, 'hex')])
+    return createPublicKey({ key: spki, format: 'der', type: 'spki' })
+  }
+  throw new Error('expected 64-char hex or SPKI PEM Ed25519 public key')
+}
+
+/**
+ * Mint an offline-capable Ed25519-signed license lease matching `crates/aether-host/src/license.rs`:
+ * `aeth_lic_v2.<base64url_no_pad(payload_json)>.<base64url_no_pad(ed25519_sig_64bytes)>`
+ * Signs the exact UTF-8 bytes of `aeth_lic_v2.<payload_b64>`.
  */
 export function mintLicenseLease({
   customerId,
@@ -173,8 +264,9 @@ export function mintLicenseLease({
   seats,
   ttlDays = 30,
   offlineGraceDays,
+  licenseId,
   nowUnix = Math.floor(Date.now() / 1000),
-  secret = getLicenseSecret(),
+  privateKey,
 }) {
   if (!customerId || !String(customerId).trim()) {
     throw new Error('customerId is required to mint a license lease')
@@ -190,33 +282,43 @@ export function mintLicenseLease({
   const cleanMachine =
     typeof machineId === 'string' && machineId.trim() ? machineId.trim() : null
   const seatCount = Math.max(1, Math.floor(Number(seats || tierSpec.defaultSeats || 1)))
+  const cleanLicenseId =
+    typeof licenseId === 'string' && licenseId.trim()
+      ? licenseId.trim()
+      : `lic_${randomBytes(12).toString('hex')}`
+
+  const featureList = Object.entries(tierSpec.features)
+    .filter(([, v]) => v === true)
+    .map(([k]) => k)
 
   const lease = {
+    version: 2,
+    license_id: cleanLicenseId,
     customer_id: String(customerId).trim(),
     email: String(email || '').trim(),
     tier: tierId,
+    machine_id: cleanMachine,
     issued_at_unix: issuedAt,
     expires_at_unix: issuedAt + ttl * SECONDS_PER_DAY,
     offline_grace_days: grace,
-    machine_id: cleanMachine,
     seats: seatCount,
+    features: featureList,
   }
 
+  const signingKey = privateKey || getLicenseKeyPair().privateKey
   const payloadB64 = Buffer.from(JSON.stringify(lease), 'utf8').toString('base64url')
-  const sigHex = createHmac('sha256', secret).update(payloadB64).digest('hex')
-  const token = `${LICENSE_PREFIX}.${payloadB64}.${sigHex}`
+  const signingInput = Buffer.from(`${LICENSE_PREFIX}.${payloadB64}`, 'utf8')
+  const sigB64 = sign(null, signingInput, signingKey).toString('base64url')
+  const token = `${LICENSE_PREFIX}.${payloadB64}.${sigB64}`
 
   return { token, lease, tierSpec }
 }
 
 /**
- * Verify a signed `aeth_lic_v1` lease token (constant-time HMAC check, expiry + offline grace,
- * and optional machine binding).
+ * Verify the format, Ed25519 signature, and payload schema of an `aeth_lic_v2` token
+ * without enforcing revocation, expiry, or machine binding.
  */
-export function verifyLicenseLease(
-  token,
-  { nowUnix = Math.floor(Date.now() / 1000), machineId = null, secret = getLicenseSecret() } = {},
-) {
+export function verifyLicenseSignature(token, { publicKey } = {}) {
   if (typeof token !== 'string' || !token.trim()) {
     return { valid: false, error: 'license token is required' }
   }
@@ -224,18 +326,40 @@ export function verifyLicenseLease(
   if (parts.length !== 3) {
     return { valid: false, error: 'malformed license token: expected 3 dot-separated segments' }
   }
-  const [prefix, payloadB64, sigHex] = parts
+  const [prefix, payloadB64, sigB64] = parts
   if (prefix !== LICENSE_PREFIX) {
-    return { valid: false, error: `unsupported license prefix '${prefix}'` }
+    return {
+      valid: false,
+      error: `unsupported license prefix '${prefix}', expected '${LICENSE_PREFIX}'`,
+    }
   }
-  if (!payloadB64 || !/^[0-9a-fA-F]{64}$/.test(sigHex)) {
-    return { valid: false, error: 'malformed license token signature' }
+  if (
+    !payloadB64 ||
+    !/^[A-Za-z0-9_-]+$/.test(payloadB64) ||
+    !sigB64 ||
+    /=/.test(sigB64) ||
+    !/^[A-Za-z0-9_-]+$/.test(sigB64)
+  ) {
+    return { valid: false, error: 'malformed Ed25519 license signature' }
+  }
+  const sigBuf = Buffer.from(sigB64, 'base64url')
+  if (sigBuf.length !== 64) {
+    return {
+      valid: false,
+      error: `malformed Ed25519 license signature: expected 64 bytes, got ${sigBuf.length}`,
+    }
   }
 
-  const expectedBuf = createHmac('sha256', secret).update(payloadB64).digest()
-  const providedBuf = Buffer.from(sigHex, 'hex')
-  if (expectedBuf.length !== providedBuf.length || !timingSafeEqual(expectedBuf, providedBuf)) {
-    return { valid: false, error: 'invalid license signature (tampered or wrong secret)' }
+  const verifyKey = publicKey || getLicenseKeyPair().publicKey
+  const signingInput = Buffer.from(`${LICENSE_PREFIX}.${payloadB64}`, 'utf8')
+  let sigOk = false
+  try {
+    sigOk = verify(null, signingInput, verifyKey, sigBuf)
+  } catch {
+    sigOk = false
+  }
+  if (!sigOk) {
+    return { valid: false, error: 'invalid Ed25519 license signature (tampered or wrong key)' }
   }
 
   let lease
@@ -245,9 +369,40 @@ export function verifyLicenseLease(
     return { valid: false, error: 'invalid license payload JSON' }
   }
 
-  if (!lease || typeof lease !== 'object' || !lease.customer_id || !PROPRIETARY_TIERS[lease.tier]) {
+  if (
+    !lease ||
+    typeof lease !== 'object' ||
+    Number(lease.version) !== 2 ||
+    typeof lease.license_id !== 'string' ||
+    !lease.license_id.trim() ||
+    typeof lease.customer_id !== 'string' ||
+    !lease.customer_id.trim() ||
+    !PROPRIETARY_TIERS[lease.tier]
+  ) {
     return { valid: false, error: 'invalid license payload fields' }
   }
+
+  return { valid: true, lease }
+}
+
+/**
+ * Verify a signed `aeth_lic_v2` lease token (Ed25519 signature check, revocation check,
+ * expiry + offline grace, and optional machine binding).
+ */
+export function verifyLicenseLease(
+  token,
+  { nowUnix = Math.floor(Date.now() / 1000), machineId = null, publicKey } = {},
+) {
+  const sigCheck = verifyLicenseSignature(token, { publicKey })
+  if (!sigCheck.valid) {
+    return sigCheck
+  }
+  const lease = sigCheck.lease
+
+  if (isLicenseRevoked(lease.license_id)) {
+    return { valid: false, error: `license '${lease.license_id}' has been revoked` }
+  }
+
   const issuedAt = Number(lease.issued_at_unix)
   const expiresAt = Number(lease.expires_at_unix)
   const graceDays = Number(lease.offline_grace_days || 0)
@@ -289,10 +444,47 @@ export function verifyLicenseLease(
   }
 }
 
-/** @typedef {{ customerId: string, subscriptionId?: string, status: 'active'|'past_due'|'canceled'|'trialing', plan?: string, email?: string, apiKeyHash: string, apiKeyPrefix: string, workspaceId?: string, workspaceName?: string, createdAt: string, updatedAt: string }} Entitlement */
+/**
+ * Canonical newline-delimited signing message for `UpdateManifest`,
+ * matching `crates/aether-host/src/license.rs` byte-for-byte.
+ */
+export function canonicalUpdateManifestMessage(manifest) {
+  const artifactsLine = (manifest.artifacts || [])
+    .map((a) => `${a.name}|${a.sha256}|${a.bytes}|${a.url}`)
+    .join(';')
+  return [
+    'aether_update_v1',
+    String(manifest.product ?? ''),
+    String(manifest.version ?? ''),
+    String(manifest.channel ?? ''),
+    String(manifest.platform ?? ''),
+    String(manifest.published_at_utc ?? ''),
+    String(manifest.download_url ?? ''),
+    String(manifest.sha256 ?? ''),
+    String(manifest.bytes ?? 0),
+    artifactsLine,
+  ].join('\n')
+}
 
-/** @type {{ byCustomer: Record<string, Entitlement>, byKeyHash: Record<string, string> }} */
-let db = { byCustomer: {}, byKeyHash: {} }
+/**
+ * Sign an `UpdateManifest` object using the server Ed25519 private key.
+ */
+export function signUpdateManifest(manifest, keyPair = getLicenseKeyPair()) {
+  const msg = canonicalUpdateManifestMessage(manifest)
+  const sig = sign(null, Buffer.from(msg, 'utf8'), keyPair.privateKey)
+  return {
+    ...manifest,
+    signature_alg: 'ed25519',
+    public_key_hex: keyPair.publicKeyHex,
+    signature: sig.toString('base64url'),
+  }
+}
+
+/** @typedef {{ customerId: string, subscriptionId?: string, status: 'active'|'past_due'|'canceled'|'trialing', plan?: string, email?: string, apiKeyHash: string, apiKeyPrefix: string, workspaceId?: string, workspaceName?: string, createdAt: string, updatedAt: string }} Entitlement */
+/** @typedef {{ license_id: string, customer_id: string | null, revoked_at_unix: number, reason: string }} RevocationEntry */
+
+/** @type {{ byCustomer: Record<string, Entitlement>, byKeyHash: Record<string, string>, revokedLicenses: Record<string, RevocationEntry>, issuedLeases: Record<string, { customer_id: string, tier: string, issued_at_unix: number }> }} */
+let db = { byCustomer: {}, byKeyHash: {}, revokedLicenses: {}, issuedLeases: {} }
 let loaded = false
 
 function hashKey(raw) {
@@ -312,12 +504,66 @@ async function persist() {
 export async function loadEntitlements() {
   if (loaded) return db
   try {
-    db = JSON.parse(await readFile(STORE_PATH, 'utf8'))
+    const parsed = JSON.parse(await readFile(STORE_PATH, 'utf8'))
+    db = {
+      byCustomer: parsed?.byCustomer || {},
+      byKeyHash: parsed?.byKeyHash || {},
+      revokedLicenses: parsed?.revokedLicenses || {},
+      issuedLeases: parsed?.issuedLeases || {},
+    }
   } catch {
-    db = { byCustomer: {}, byKeyHash: {} }
+    db = { byCustomer: {}, byKeyHash: {}, revokedLicenses: {}, issuedLeases: {} }
   }
   loaded = true
   return db
+}
+
+export async function recordIssuedLease(lease) {
+  if (!lease?.license_id) return
+  await loadEntitlements()
+  db.issuedLeases[lease.license_id] = {
+    customer_id: lease.customer_id,
+    tier: lease.tier,
+    issued_at_unix: lease.issued_at_unix,
+  }
+  await persist()
+}
+
+export function getIssuedLeaseMeta(licenseId) {
+  const clean = String(licenseId || '').trim()
+  if (!clean) return null
+  return db.issuedLeases?.[clean] || null
+}
+
+export function isLicenseRevoked(licenseId) {
+  const clean = String(licenseId || '').trim()
+  if (!clean) return false
+  return Boolean(db.revokedLicenses && db.revokedLicenses[clean])
+}
+
+export async function revokeLicense(licenseId, { customerId = null, reason = '' } = {}) {
+  const clean = String(licenseId || '').trim()
+  if (!clean) {
+    throw new Error('license_id is required to revoke a license')
+  }
+  await loadEntitlements()
+  const entry = {
+    license_id: clean,
+    customer_id: customerId ? String(customerId).trim() : null,
+    revoked_at_unix: Math.floor(Date.now() / 1000),
+    reason: String(reason || '').trim(),
+  }
+  db.revokedLicenses[clean] = entry
+  await persist()
+  return entry
+}
+
+export function listRevocations() {
+  const entries = Object.values(db.revokedLicenses || {})
+  return {
+    revoked_ids: entries.map((e) => e.license_id).sort(),
+    revocations: entries.sort((a, b) => a.license_id.localeCompare(b.license_id)),
+  }
 }
 
 /**
@@ -402,7 +648,7 @@ export async function ensureWorkspace(customerId, opts = {}) {
 }
 
 export async function resetStoreForTests() {
-  db = { byCustomer: {}, byKeyHash: {} }
+  db = { byCustomer: {}, byKeyHash: {}, revokedLicenses: {}, issuedLeases: {} }
   loaded = true
   await persist()
 }

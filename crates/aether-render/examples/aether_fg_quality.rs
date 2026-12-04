@@ -107,7 +107,7 @@ fn place(
 fn rmse_rgb16(a: &[u8], b: &[u8]) -> f64 {
     let mut sum = 0.0f64;
     let mut count = 0usize;
-    for (pa, pb) in a.chunks_exact(8).zip(b.chunks_exact(8)) {
+    for (pa, pb) in a.as_chunks::<8>().0.iter().zip(b.as_chunks::<8>().0.iter()) {
         for c in 0..3 {
             let va = f64::from(f16::from_le_bytes([pa[c * 2], pa[c * 2 + 1]]).to_f32());
             let vb = f64::from(f16::from_le_bytes([pb[c * 2], pb[c * 2 + 1]]).to_f32());
@@ -124,9 +124,11 @@ fn blend_rgba16(a: &[u8], b: &[u8], t: f32) -> Vec<u8> {
     let w1 = t;
     let w0 = 1.0 - t;
     for ((pa, pb), po) in a
-        .chunks_exact(8)
-        .zip(b.chunks_exact(8))
-        .zip(out.chunks_exact_mut(8))
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .zip(b.as_chunks::<8>().0.iter())
+        .zip(out.as_chunks_mut::<8>().0.iter_mut())
     {
         for c in 0..4 {
             let va = f16::from_le_bytes([pa[c * 2], pa[c * 2 + 1]]).to_f32();

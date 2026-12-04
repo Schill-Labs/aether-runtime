@@ -219,7 +219,7 @@ pub(super) fn windowed(
             "driver": adapter.driver,
             "extent": options.extent,
             "format": format!("{format:?}"),
-            "present_mode": "Fifo",
+            "present_mode": format!("{:?}", renderer.present_mode()),
             "frame_generation": provider(&fg),
             "real_present_calls": real_presents,
             "generated_present_calls": generated_presents,

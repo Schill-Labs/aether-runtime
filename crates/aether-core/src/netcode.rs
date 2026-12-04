@@ -1970,7 +1970,7 @@ mod tests {
                         let is_unreliable = n >= 6 && &pkt[0..4] == b"AETH" && pkt[5] == 0;
                         if drop_unreliable && is_unreliable {
                             s_to_c_unreliable_idx += 1;
-                            if s_to_c_unreliable_idx % 2 == 0 {
+                            if s_to_c_unreliable_idx.is_multiple_of(2) {
                                 continue;
                             }
                         }

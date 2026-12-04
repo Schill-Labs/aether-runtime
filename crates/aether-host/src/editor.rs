@@ -7,6 +7,9 @@
 //! IMA-ADPCM, `NetSession`, `UiLayoutEngine` + `LocaleTable` + `ColorblindMode`,
 //! BC7 + `.apak` Standalone Game Packaging, and Live Telemetry Profiling.
 
+use aether_core::world_doc::{
+    EntityId, MaterialGraphDef, MaterialShaderModel, MeshRef, UnifiedEntity, UnifiedScene,
+};
 use aether_core::{
     decode_ima_adpcm, encode_ima_adpcm, fracture_box_mesh, lock_feet_to_ground, ccd_sweep_sphere,
     AcousticWorld, AiPerception, AnimChannel, AnimStateMachine, AnimTransition, AnimationClip,
@@ -20,14 +23,18 @@ use aether_core::{
     Anchor,
 };
 use aether_render::{
-    compress_rgba_to_bc7_mode6, ApakReader, ApakWriter, Camera, FoliageField, FoliageInstance,
-    GpuParticleConfig, PlatformTarget, Renderer, TerrainSystem, WaterWakeSim, MAX_GPU_PARTICLES,
+    compile_material_graph, compress_rgb_f32_to_bc6h_ufloat, compress_rgba_to_bc7_mode6,
+    find_windows_dxc_exe, ApakReader, ApakWriter, Camera, FoliageField,
+    FoliageInstance, GpuParticleConfig, MaterialCompileTarget, MaterialEdge, MaterialGraph,
+    MaterialNode, MaterialNodeKind, MaterialShadingModel, PlatformTarget,
+    PrecompiledShaderBundle, Renderer, TerrainSystem, WaterWakeSim, MAX_GPU_PARTICLES,
 };
 use glam::{EulerRot, Mat4, Quat, Vec3};
 use serde_json::{json, Value};
 use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{compiler_fence, Ordering};
 use std::time::Instant;
 
 /// Full editor and gameplay subsystem state embedded in `NativeAgentSession`.
@@ -58,6 +65,7 @@ pub struct EditorState {
     pub vram_bc7_bytes: u64,
     pub last_cpu_tick_ms: f64,
     pub anim_editor: aether_core::AnimEditorState,
+    pub motion_matcher: Option<aether_core::MotionMatcher>,
 
     // Internal bookkeeping for deterministic inspection & animation/netcode stepping
     root_id: u32,
@@ -321,6 +329,7 @@ impl EditorState {
             vram_bc7_bytes: 0,
             last_cpu_tick_ms: 0.0,
             anim_editor: aether_core::AnimEditorState::new(),
+            motion_matcher: None,
             root_id,
             known_ids,
             next_bp_node_id: 4,
@@ -652,13 +661,22 @@ impl EditorState {
         let mut events: Vec<String> = Vec::new();
         let mut vars_out: HashMap<String, f32> = HashMap::new();
         let mut hot_reloaded = false;
+        let mut script_source: Option<String> = None;
+        let mut bytecode_len: Option<usize> = None;
 
         match action {
             "inspect" | "compile" => {}
             "add_node" => {
                 let kind_str = args["kind"].as_str().unwrap_or("emit_event");
                 let params = args.get("params").unwrap_or(args);
-                let kind = parse_logic_node_kind(kind_str, params);
+                let mut kind = parse_logic_node_kind(kind_str, params);
+                if let LogicNodeKind::OnInputAction(ref mut act) = kind {
+                    if params.get("action_name").and_then(|v| v.as_str()).is_none() {
+                        if let Some(top_act) = args.get("action_name").and_then(|v| v.as_str()) {
+                            *act = top_act.to_string();
+                        }
+                    }
+                }
                 let id = args["id"]
                     .as_u64()
                     .map(|v| v as u32)
@@ -713,7 +731,10 @@ impl EditorState {
                     }
                 }
                 let dt = args["dt"].as_f64().unwrap_or(1.0 / 60.0) as f32;
-                let event = args["event"].as_str().unwrap_or("tick");
+                let event = args["event"]
+                    .as_str()
+                    .or_else(|| args["trigger_event"].as_str())
+                    .unwrap_or("tick");
                 let trigger = match event {
                     "tick" | "on_tick" => LogicTrigger::Tick,
                     "begin_play" | "on_begin_play" => LogicTrigger::BeginPlay,
@@ -746,6 +767,26 @@ impl EditorState {
                 actions_json = ctx.actions.iter().map(logic_action_to_json).collect();
                 events = ctx.events;
                 vars_out = ctx.vars;
+            }
+            "to_script_source" => {
+                let src = self.blueprint.to_script_source().map_err(|e| e.to_string())?;
+                script_source = Some(src);
+            }
+            "from_script_source" => {
+                let src = args["source"]
+                    .as_str()
+                    .ok_or_else(|| "from_script_source requires string 'source'".to_string())?;
+                let rebuilt = LogicGraph::from_script_source(src).map_err(|e| e.to_string())?;
+                let max_id = rebuilt.nodes.iter().map(|n| n.id).max().unwrap_or(0);
+                self.next_bp_node_id = self.next_bp_node_id.max(max_id + 1);
+                self.blueprint = rebuilt;
+                hot_reloaded = true;
+                script_source = Some(src.to_string());
+            }
+            "compile_bytecode" => {
+                let bc = self.blueprint.compile_bytecode().map_err(|e| e.to_string())?;
+                bytecode_len = Some(bc.code.len());
+                script_source = self.blueprint.to_script_source().ok();
             }
             other => {
                 return Err(format!("unknown native_blueprint_graph action '{other}'"));
@@ -790,6 +831,8 @@ impl EditorState {
             "actions": actions_json,
             "events": events,
             "vars": vars_out,
+            "source": script_source,
+            "bytecode_len": bytecode_len,
         }))
     }
 
@@ -1084,9 +1127,13 @@ impl EditorState {
         );
 
         // 3) CharacterController move_and_slide
-        let desired_move = read_vec3_any(args, &["desired_move", "move"])
+        self.char_ctrl.floor_y_limit = Some(ground_y);
+        let mut desired_move = read_vec3_any(args, &["desired_move", "move"])
             .map(Vec3::from_array)
             .unwrap_or(Vec3::new(0.4, -0.1, 0.0));
+        if desired_move.y.abs() < 1.0e-6 {
+            desired_move.y = -0.25;
+        }
         let obstacles = vec![ObstacleAabb {
             min: Vec3::new(2.0, 0.0, -2.0),
             max: Vec3::new(4.0, 0.35, 2.0),
@@ -1538,6 +1585,58 @@ impl EditorState {
         }))
     }
 
+    /// Cook a standalone package directly from a typed [`UnifiedScene`] and optional [`PrecompiledShaderBundle`].
+    pub fn cook_scene_package(
+        &mut self,
+        output_dir: &Path,
+        unified_scene: &UnifiedScene,
+        shader_bundle: Option<&PrecompiledShaderBundle>,
+        title_key: Option<&[u8; 32]>,
+        platform_target: PlatformTarget,
+        texture_dim: u32,
+    ) -> Result<Value, String> {
+        let tex_dim = (texture_dim.clamp(16, 256) / 4).max(1) * 4;
+        let snapshot = json!({
+            "entity_count": unified_scene.len(),
+            "platform_target": platform_target.profile().display_name,
+        });
+        let key_source = if title_key.is_some() {
+            "explicit"
+        } else {
+            "none"
+        };
+        self.cook_scene_package_internal(
+            output_dir,
+            unified_scene,
+            shader_bundle,
+            title_key,
+            platform_target,
+            tex_dim,
+            &snapshot,
+            key_source,
+        )
+    }
+
+    /// Cook a ChaCha20-Poly1305 encrypted `.apak` v2 standalone package from a typed [`UnifiedScene`].
+    pub fn cook_unified_encrypted_package(
+        &mut self,
+        output_dir: &Path,
+        unified_scene: &UnifiedScene,
+        shader_bundle: Option<&PrecompiledShaderBundle>,
+        title_key: &[u8; 32],
+        platform_target: PlatformTarget,
+        texture_dim: u32,
+    ) -> Result<Value, String> {
+        self.cook_scene_package(
+            output_dir,
+            unified_scene,
+            shader_bundle,
+            Some(title_key),
+            platform_target,
+            texture_dim,
+        )
+    }
+
     /// 11. `native_cook_and_package`
     pub fn handle_cook_and_package(
         &mut self,
@@ -1545,47 +1644,332 @@ impl EditorState {
         project_snapshot: Value,
         platform_target: PlatformTarget,
     ) -> Result<Value, String> {
+        self.handle_cook_and_package_with_scene(args, project_snapshot, None, None, platform_target)
+    }
+
+    /// `native_cook_and_package` with optional live [`UnifiedScene`] and [`PrecompiledShaderBundle`].
+    pub fn handle_cook_and_package_with_scene(
+        &mut self,
+        args: &Value,
+        project_snapshot: Value,
+        unified_scene: Option<&UnifiedScene>,
+        shader_bundle: Option<&PrecompiledShaderBundle>,
+        platform_target: PlatformTarget,
+    ) -> Result<Value, String> {
         let t0 = Instant::now();
         let tex_dim = args["texture_dim"].as_u64().unwrap_or(64).clamp(16, 256) as u32;
         // Align to multiple of 4 for BC7 blocks
         let tex_dim = (tex_dim / 4).max(1) * 4;
 
-        // Synthesize 3 PBR textures (albedo, normal, roughness/metallic) and cook to BC7 Mode 6
-        let mut albedo_rgba = vec![0u8; (tex_dim * tex_dim * 4) as usize];
-        let mut normal_rgba = vec![0u8; (tex_dim * tex_dim * 4) as usize];
-        let mut orm_rgba = vec![0u8; (tex_dim * tex_dim * 4) as usize];
-        for y in 0..tex_dim {
-            for x in 0..tex_dim {
-                let i = ((y * tex_dim + x) * 4) as usize;
-                let checker = ((x / 8) ^ (y / 8)) & 1;
-                albedo_rgba[i] = if checker == 0 { 185 } else { 115 };
-                albedo_rgba[i + 1] = if checker == 0 { 170 } else { 105 };
-                albedo_rgba[i + 2] = if checker == 0 { 150 } else { 95 };
-                albedo_rgba[i + 3] = 255;
+        let encrypt_flag = args["encrypt"].as_bool();
+        let explicit_key_raw = ["title_key", "key_hex", "encryption_key"]
+            .iter()
+            .find_map(|k| args[*k].as_str().map(str::trim).filter(|s| !s.is_empty()));
+        let explicit_key = match explicit_key_raw {
+            Some(hex) => Some(parse_title_key_hex(hex)?),
+            None => None,
+        };
+        let env_key_raw = std::env::var("AETHER_PAK_KEY")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        let cook_scene_flag = args["cook_scene"].as_bool().unwrap_or(false);
+        let unified_has_non_root = unified_scene.is_some_and(|s| {
+            s.entities.values().any(|e| {
+                !(e.parent.is_none()
+                    && e.tags.contains("root")
+                    && e.name.eq_ignore_ascii_case("World"))
+            })
+        });
+        let has_real_scene = cook_scene_flag
+            || unified_has_non_root
+            || self.scene.len() > 1
+            || self.terrain.is_some()
+            || project_snapshot.get("unified_aether").is_some();
 
-                normal_rgba[i] = 128;
-                normal_rgba[i + 1] = 128;
-                normal_rgba[i + 2] = 255;
-                normal_rgba[i + 3] = 255;
+        let use_real_cook = encrypt_flag == Some(true)
+            || explicit_key.is_some()
+            || env_key_raw.is_some()
+            || has_real_scene;
+        let use_encryption = match encrypt_flag {
+            Some(b) => b,
+            None => explicit_key.is_some() || env_key_raw.is_some(),
+        };
 
-                orm_rgba[i] = 255;
-                orm_rgba[i + 1] = 140;
-                orm_rgba[i + 2] = 40;
-                orm_rgba[i + 3] = 255;
+        let out_dir = resolve_package_dir(args);
+
+        if !use_real_cook && !use_encryption {
+            // Preserve the exact 5-entry unencrypted APAK v1 baseline for legacy callers
+            // that omit encryption flags/keys on an empty/root-only scene.
+            let (albedo_rgba, normal_rgba, orm_rgba) = synthesize_pbr_textures(tex_dim);
+            let bc7_albedo = compress_rgba_to_bc7_mode6(tex_dim, tex_dim, &albedo_rgba);
+            let bc7_normal = compress_rgba_to_bc7_mode6(tex_dim, tex_dim, &normal_rgba);
+            let bc7_orm = compress_rgba_to_bc7_mode6(tex_dim, tex_dim, &orm_rgba);
+
+            let raw_total = (albedo_rgba.len() + normal_rgba.len() + orm_rgba.len()) as u64;
+            let bc7_total = (bc7_albedo.len() + bc7_normal.len() + bc7_orm.len()) as u64;
+            self.vram_uncompressed_bytes = raw_total;
+            self.vram_bc7_bytes = bc7_total;
+            let savings_ratio = raw_total as f64 / bc7_total.max(1) as f64;
+
+            let scene_json = serde_json::to_vec_pretty(&json!({
+                "nodes": self.scene_nodes_json(),
+                "foliage_count": self.foliage.len(),
+                "gpu_particles": self.gpu_particles_count,
+            }))
+            .map_err(|e| e.to_string())?;
+            let project_bytes =
+                serde_json::to_vec_pretty(&project_snapshot).map_err(|e| e.to_string())?;
+
+            let mut writer = ApakWriter::new();
+            writer.add_entry("textures/albedo.bc7", &bc7_albedo);
+            writer.add_entry("textures/normal.bc7", &bc7_normal);
+            writer.add_entry("textures/orm.bc7", &bc7_orm);
+            writer.add_entry("project.aether.json", &project_bytes);
+            writer.add_entry("scene_graph.json", &scene_json);
+            let apak_bytes = writer.finish();
+
+            let reader = ApakReader::open(&apak_bytes)?;
+            reader.verify_all()?;
+            let entry_count = reader.len();
+
+            fs::create_dir_all(&out_dir)
+                .map_err(|e| format!("create package dir {}: {e}", out_dir.display()))?;
+            let apak_path = out_dir.join("game.apak");
+            fs::write(&apak_path, &apak_bytes)
+                .map_err(|e| format!("write {}: {e}", apak_path.display()))?;
+
+            let profile = platform_target.profile();
+            let manifest = json!({
+                "engine": "Aether Engine",
+                "version": env!("CARGO_PKG_VERSION"),
+                "apak_file": "game.apak",
+                "apak_version": 1,
+                "encrypted": false,
+                "tex_dim": tex_dim,
+                "apak_bytes": apak_bytes.len(),
+                "apak_entries": entry_count,
+                "vram_uncompressed_bytes": raw_total,
+                "vram_bc7_bytes": bc7_total,
+                "vram_savings_ratio": savings_ratio,
+                "entity_count": self.scene.len(),
+                "foliage_count": self.foliage.len(),
+                "gpu_particles": self.gpu_particles_count,
+            });
+            write_package_sidecars(&out_dir, &manifest, &profile, false)?;
+            self.last_cpu_tick_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+            return Ok(json!({
+                "ok": true,
+                "verified": true,
+                "encrypted": false,
+                "apak_version": 1,
+                "output_dir": out_dir.display().to_string(),
+                "apak_path": apak_path.display().to_string(),
+                "apak_bytes": apak_bytes.len(),
+                "apak_entries": entry_count,
+                "vram_uncompressed_bytes": raw_total,
+                "vram_bc7_bytes": bc7_total,
+                "vram_savings_ratio": savings_ratio,
+                "platform_target": profile.display_name,
+                "files_written": [
+                    "game.apak",
+                    "aether_manifest.json",
+                    "platform_config.json",
+                    "run_game.bat",
+                    "run_game.sh"
+                ]
+            }));
+        }
+
+        let (resolved_key, key_source) = if use_encryption {
+            if let Some(k) = explicit_key {
+                (Some(k), "arg")
+            } else if let Some(env_hex) = env_key_raw.as_deref() {
+                (Some(parse_title_key_hex(env_hex)?), "env:AETHER_PAK_KEY")
+            } else {
+                return Err("encryption enabled (encrypt=true) requires title_key, key_hex, encryption_key, or AETHER_PAK_KEY".into());
+            }
+        } else {
+            (None, "none")
+        };
+
+        let unified = if let Some(us) = unified_scene {
+            let mut cloned = us.clone();
+            for ent in cloned.entities.values_mut() {
+                let is_root = ent.parent.is_none()
+                    && ent.tags.contains("root")
+                    && ent.name.eq_ignore_ascii_case("World");
+                if !is_root && ent.mesh.is_none() && ent.light.is_none() && ent.camera.is_none() {
+                    ent.mesh = Some(MeshRef {
+                        asset_path: infer_primitive_mesh_key(&ent.name),
+                        ..Default::default()
+                    });
+                }
+            }
+            cloned.propagate_transforms();
+            cloned
+        } else {
+            self.build_unified_scene_for_cook(&project_snapshot)?
+        };
+        self.cook_scene_package_internal(
+            &out_dir,
+            &unified,
+            shader_bundle,
+            resolved_key.as_ref().map(|k| k.as_bytes()),
+            platform_target,
+            tex_dim,
+            &project_snapshot,
+            key_source,
+        )
+    }
+
+    fn build_unified_scene_for_cook(
+        &self,
+        project_snapshot: &Value,
+    ) -> Result<UnifiedScene, String> {
+        if let Some(aether_txt) = project_snapshot.get("unified_aether").and_then(Value::as_str) {
+            let mut scene = UnifiedScene::from_aether_text(aether_txt)
+                .map_err(|e| format!("parse unified_aether snapshot failed: {e}"))?;
+            scene.propagate_transforms();
+            return Ok(scene);
+        }
+
+        let mut unified = UnifiedScene::from_scene_graph(&self.scene);
+        if unified.len() <= 1 {
+            if let Some(entities) = project_snapshot
+                .get("world_scene")
+                .and_then(|w| w.get("entities"))
+                .and_then(Value::as_array)
+            {
+                let default_mid = unified
+                    .materials
+                    .keys()
+                    .next()
+                    .copied()
+                    .unwrap_or_else(|| unified.alloc_material("default"));
+                for (idx, item) in entities.iter().enumerate() {
+                    let eid = EntityId(
+                        item.get("id")
+                            .and_then(Value::as_u64)
+                            .unwrap_or((idx + 2) as u64),
+                    );
+                    if unified.entities.contains_key(&eid) {
+                        continue;
+                    }
+                    let kind = item
+                        .get("kind")
+                        .and_then(Value::as_str)
+                        .unwrap_or("cube");
+                    let mut ent = UnifiedEntity::new(eid, format!("{kind}_{}", eid.0));
+                    if let Some(pos) = read_vec3_any(item, &["pos", "position"]) {
+                        ent.transform.translation = pos;
+                    }
+                    ent.material = Some(default_mid);
+                    ent.mesh = Some(MeshRef {
+                        asset_path: infer_primitive_mesh_key(kind),
+                        ..Default::default()
+                    });
+                    unified.entities.insert(eid, ent);
+                }
             }
         }
 
+        for ent in unified.entities.values_mut() {
+            let is_root = ent.parent.is_none()
+                && ent.tags.contains("root")
+                && ent.name.eq_ignore_ascii_case("World");
+            if !is_root && ent.mesh.is_none() && ent.light.is_none() && ent.camera.is_none() {
+                ent.mesh = Some(MeshRef {
+                    asset_path: infer_primitive_mesh_key(&ent.name),
+                    ..Default::default()
+                });
+            }
+        }
+        unified.propagate_transforms();
+        Ok(unified)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn cook_scene_package_internal(
+        &mut self,
+        out_dir: &Path,
+        unified_scene: &UnifiedScene,
+        shader_bundle_override: Option<&PrecompiledShaderBundle>,
+        title_key: Option<&[u8; 32]>,
+        platform_target: PlatformTarget,
+        tex_dim: u32,
+        project_snapshot: &Value,
+        key_source: &str,
+    ) -> Result<Value, String> {
+        let t0 = Instant::now();
+        let (albedo_rgba, normal_rgba, orm_rgba) = synthesize_pbr_textures(tex_dim);
         let bc7_albedo = compress_rgba_to_bc7_mode6(tex_dim, tex_dim, &albedo_rgba);
         let bc7_normal = compress_rgba_to_bc7_mode6(tex_dim, tex_dim, &normal_rgba);
         let bc7_orm = compress_rgba_to_bc7_mode6(tex_dim, tex_dim, &orm_rgba);
 
-        let raw_total = (albedo_rgba.len() + normal_rgba.len() + orm_rgba.len()) as u64;
-        let bc7_total = (bc7_albedo.len() + bc7_normal.len() + bc7_orm.len()) as u64;
+        let mut bc7_entries: Vec<(String, [u32; 2], Vec<u8>)> = vec![
+            ("textures/albedo.bc7".into(), [tex_dim, tex_dim], bc7_albedo),
+            ("textures/normal.bc7".into(), [tex_dim, tex_dim], bc7_normal),
+            ("textures/orm.bc7".into(), [tex_dim, tex_dim], bc7_orm),
+        ];
+        let mut raw_total = (albedo_rgba.len() + normal_rgba.len() + orm_rgba.len()) as u64;
+
+        if let Some(custom_textures) = project_snapshot.get("textures").and_then(Value::as_array) {
+            for (idx, item) in custom_textures.iter().enumerate() {
+                let raw_name = item
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .unwrap_or("custom");
+                let w = (item.get("width").and_then(Value::as_u64).unwrap_or(16) as u32).max(4);
+                let h = (item.get("height").and_then(Value::as_u64).unwrap_or(16) as u32).max(4);
+                let w = (w / 4) * 4;
+                let h = (h / 4) * 4;
+                if let Some(arr) = item.get("rgba").and_then(Value::as_array) {
+                    let expected = (w as usize) * (h as usize) * 4;
+                    if arr.len() == expected {
+                        let rgba: Vec<u8> = arr
+                            .iter()
+                            .map(|v| v.as_u64().unwrap_or(255).min(255) as u8)
+                            .collect();
+                        let encoded = compress_rgba_to_bc7_mode6(w, h, &rgba);
+                        raw_total += rgba.len() as u64;
+                        let entry_name = if raw_name.starts_with("textures/") && raw_name.ends_with(".bc7") {
+                            raw_name.to_string()
+                        } else {
+                            format!("textures/custom_{idx}.bc7")
+                        };
+                        bc7_entries.push((entry_name, [w, h], encoded));
+                    }
+                }
+            }
+        }
+        let bc7_total: u64 = bc7_entries.iter().map(|(_, _, b)| b.len() as u64).sum();
+
+        // Cook BC6H HDR sky panorama environment.
+        let (env_w, env_h, env_rgb) = build_hdr_sky_panorama(project_snapshot);
+        let bc6h_env = compress_rgb_f32_to_bc6h_ufloat(env_w, env_h, &env_rgb);
+        let bc6h_total = bc6h_env.len() as u64;
+        let hdr_raw_total = (env_rgb.len() * std::mem::size_of::<f32>()) as u64;
+
         self.vram_uncompressed_bytes = raw_total;
         self.vram_bc7_bytes = bc7_total;
         let savings_ratio = raw_total as f64 / bc7_total.max(1) as f64;
 
-        // Pack into .apak bundle
+        // Cook meshes from UnifiedScene entities, TerrainSystem, and snapshot meshes.
+        let cooked_meshes =
+            collect_cooked_meshes(unified_scene, self.terrain.as_ref(), project_snapshot);
+        let meshes_bytes = serde_json::to_vec(&cooked_meshes).map_err(|e| e.to_string())?;
+
+        // Build or reuse PrecompiledShaderBundle (WGSL + SPIR-V + optional DXIL).
+        let (shader_bundle, shader_targets) = if let Some(existing) = shader_bundle_override {
+            let targets = collect_bundle_target_names(existing);
+            (existing.clone(), targets)
+        } else {
+            compile_scene_shader_bundle(unified_scene)?
+        };
+
+        let aether_text = unified_scene.to_aether_text();
         let scene_json = serde_json::to_vec_pretty(&json!({
             "nodes": self.scene_nodes_json(),
             "foliage_count": self.foliage.len(),
@@ -1593,94 +1977,121 @@ impl EditorState {
         }))
         .map_err(|e| e.to_string())?;
         let project_bytes =
-            serde_json::to_vec_pretty(&project_snapshot).map_err(|e| e.to_string())?;
+            serde_json::to_vec_pretty(project_snapshot).map_err(|e| e.to_string())?;
+
+        let mut texture_extents = serde_json::Map::new();
+        for (name, ext, _) in &bc7_entries {
+            texture_extents.insert(name.clone(), json!(ext));
+        }
+
+        let inner_manifest = serde_json::to_vec_pretty(&json!({
+            "version": 1,
+            "tex_dim": tex_dim,
+            "env_extent": [env_w, env_h],
+            "scene_entry": "scene.aether",
+            "mesh_entry": "meshes/scene_meshes.json",
+            "shader_bundle": aether_render::DEFAULT_SHADER_BUNDLE_ENTRY,
+            "mesh_count": cooked_meshes.len(),
+            "bc7_texture_count": bc7_entries.len(),
+            "bc6h_texture_count": 1,
+            "shader_entries": shader_bundle.entries.len(),
+            "shader_targets": shader_targets,
+            "texture_extents": Value::Object(texture_extents),
+        }))
+        .map_err(|e| e.to_string())?;
 
         let mut writer = ApakWriter::new();
-        writer.add_entry("textures/albedo.bc7", &bc7_albedo);
-        writer.add_entry("textures/normal.bc7", &bc7_normal);
-        writer.add_entry("textures/orm.bc7", &bc7_orm);
+        writer.add_entry("scene.aether", aether_text.as_bytes());
+        writer.add_entry("manifest.json", &inner_manifest);
+        writer.add_entry("meshes/scene_meshes.json", &meshes_bytes);
+        for (name, _, data) in &bc7_entries {
+            writer.add_entry(name, data);
+        }
+        writer.add_entry("textures/env_sky.bc6h", &bc6h_env);
+        writer.add_shader_bundle(&shader_bundle);
         writer.add_entry("project.aether.json", &project_bytes);
         writer.add_entry("scene_graph.json", &scene_json);
-        let apak_bytes = writer.finish();
 
-        // Round-trip verify with ApakReader
-        let reader = ApakReader::open(&apak_bytes)?;
-        reader.verify_all()?;
-        let entry_count = reader.len();
-
-        // Resolve standalone package output directory
-        let out_dir = resolve_package_dir(args);
-        fs::create_dir_all(&out_dir)
+        fs::create_dir_all(out_dir)
             .map_err(|e| format!("create package dir {}: {e}", out_dir.display()))?;
-
         let apak_path = out_dir.join("game.apak");
-        fs::write(&apak_path, &apak_bytes)
-            .map_err(|e| format!("write {}: {e}", apak_path.display()))?;
 
+        let encrypted = title_key.is_some();
+        let (apak_bytes_len, entry_count) = if let Some(key) = title_key {
+            writer.write_encrypted(&apak_path, key)?;
+            let disk_bytes = fs::read(&apak_path)
+                .map_err(|e| format!("read back {}: {e}", apak_path.display()))?;
+            let reader = ApakReader::open_encrypted(&disk_bytes, key)?;
+            reader.verify_all()?;
+            let decoded_bundle = reader
+                .read_shader_bundle()?
+                .ok_or_else(|| "missing shader bundle after encrypted cook".to_string())?;
+            if decoded_bundle.entries.len() != shader_bundle.entries.len() {
+                return Err("shader bundle round-trip entry count mismatch".to_string());
+            }
+            (disk_bytes.len(), reader.len())
+        } else {
+            writer
+                .write_to_file(&apak_path)
+                .map_err(|e| format!("write {}: {e}", apak_path.display()))?;
+            let disk_bytes = fs::read(&apak_path)
+                .map_err(|e| format!("read back {}: {e}", apak_path.display()))?;
+            let reader = ApakReader::open(&disk_bytes)?;
+            reader.verify_all()?;
+            let _ = reader.read_shader_bundle()?;
+            (disk_bytes.len(), reader.len())
+        };
+
+        let apak_version = if encrypted { 2 } else { 1 };
         let profile = platform_target.profile();
         let manifest = json!({
             "engine": "Aether Engine",
             "version": env!("CARGO_PKG_VERSION"),
             "apak_file": "game.apak",
-            "apak_bytes": apak_bytes.len(),
+            "apak_version": apak_version,
+            "encrypted": encrypted,
+            "key_env": if encrypted { Value::String("AETHER_PAK_KEY".into()) } else { Value::Null },
+            "tex_dim": tex_dim,
+            "env_extent": [env_w, env_h],
+            "apak_bytes": apak_bytes_len,
             "apak_entries": entry_count,
+            "mesh_count": cooked_meshes.len(),
+            "bc7_texture_count": bc7_entries.len(),
+            "bc6h_texture_count": 1,
+            "shader_entries": shader_bundle.entries.len(),
+            "shader_targets": shader_targets,
             "vram_uncompressed_bytes": raw_total,
             "vram_bc7_bytes": bc7_total,
+            "vram_bc6h_bytes": bc6h_total,
+            "vram_hdr_uncompressed_bytes": hdr_raw_total,
             "vram_savings_ratio": savings_ratio,
-            "entity_count": self.scene.len(),
+            "entity_count": unified_scene.len().max(self.scene.len()),
             "foliage_count": self.foliage.len(),
             "gpu_particles": self.gpu_particles_count,
         });
-        let manifest_path = out_dir.join("aether_manifest.json");
-        fs::write(
-            &manifest_path,
-            serde_json::to_string_pretty(&manifest).map_err(|e| e.to_string())?,
-        )
-        .map_err(|e| format!("write {}: {e}", manifest_path.display()))?;
-
-        let platform_cfg = json!({
-            "target": profile.display_name,
-            "graphics_api": profile.graphics_api,
-            "preferred_upscaler": profile.preferred_upscaler,
-            "output_resolution": profile.output_resolution,
-            "target_fps": profile.target_fps,
-            "default_render_scale": profile.default_render_scale,
-            "hardware_rt": profile.hardware_rt,
-            "mesh_shaders": profile.mesh_shaders,
-            "max_vram_mb": profile.max_vram_mb,
-        });
-        let platform_path = out_dir.join("platform_config.json");
-        fs::write(
-            &platform_path,
-            serde_json::to_string_pretty(&platform_cfg).map_err(|e| e.to_string())?,
-        )
-        .map_err(|e| format!("write {}: {e}", platform_path.display()))?;
-
-        let bat_path = out_dir.join("run_game.bat");
-        fs::write(
-            &bat_path,
-            "@echo off\r\necho Launching Aether Packaged Game (game.apak)...\r\naether-host --vulkan --taa --http 127.0.0.1:7878\r\n",
-        )
-        .map_err(|e| format!("write {}: {e}", bat_path.display()))?;
-
-        let sh_path = out_dir.join("run_game.sh");
-        fs::write(
-            &sh_path,
-            "#!/usr/bin/env bash\nset -e\necho \"Launching Aether Packaged Game (game.apak)...\"\naether-host --vulkan --taa --http 127.0.0.1:7878\n",
-        )
-        .map_err(|e| format!("write {}: {e}", sh_path.display()))?;
+        write_package_sidecars(out_dir, &manifest, &profile, encrypted)?;
 
         self.last_cpu_tick_ms = t0.elapsed().as_secs_f64() * 1000.0;
 
         Ok(json!({
             "ok": true,
             "verified": true,
+            "encrypted": encrypted,
+            "apak_version": apak_version,
+            "key_env": if encrypted { Value::String("AETHER_PAK_KEY".into()) } else { Value::Null },
+            "key_source": key_source,
             "output_dir": out_dir.display().to_string(),
             "apak_path": apak_path.display().to_string(),
-            "apak_bytes": apak_bytes.len(),
+            "apak_bytes": apak_bytes_len,
             "apak_entries": entry_count,
+            "mesh_count": cooked_meshes.len(),
+            "bc7_texture_count": bc7_entries.len(),
+            "bc6h_texture_count": 1,
+            "shader_entries": shader_bundle.entries.len(),
+            "shader_targets": shader_targets,
             "vram_uncompressed_bytes": raw_total,
             "vram_bc7_bytes": bc7_total,
+            "vram_bc6h_bytes": bc6h_total,
             "vram_savings_ratio": savings_ratio,
             "platform_target": profile.display_name,
             "files_written": [
@@ -1775,6 +2186,8 @@ fn read_vec3_any(args: &Value, keys: &[&str]) -> Option<[f32; 3]> {
                     arr[1].as_f64()? as f32,
                     arr[2].as_f64()? as f32,
                 ]);
+            } else if arr.len() == 2 {
+                return Some([arr[0].as_f64()? as f32, 0.0, arr[1].as_f64()? as f32]);
             }
         }
     }
@@ -1903,6 +2316,7 @@ impl EditorState {
             "load_preset" => {
                 let preset = args["preset"].as_str().unwrap_or("biped_shooter");
                 self.anim_editor.load_preset(preset)?;
+                self.motion_matcher = None;
                 Ok(self.anim_editor_inspect_json())
             }
             "create_clip" => {
@@ -2151,10 +2565,192 @@ impl EditorState {
                 let frame = self.anim_editor.evaluate(time_s, dt_s);
                 Ok(eval_frame_to_json(&frame))
             }
+            "motion_match" => self.handle_motion_matching(args),
             other => Err(format!(
-                "unknown native_anim_editor action '{other}' (expected inspect|load_preset|create_clip|set_keyframe|delete_keyframe|mirror_pose|add_notify|remove_notify|add_state|add_transition|set_param|set_blendspace|set_ik|set_facs|retarget|evaluate)"
+                "unknown native_anim_editor action '{other}' (expected inspect|load_preset|create_clip|set_keyframe|delete_keyframe|mirror_pose|add_notify|remove_notify|add_state|add_transition|set_param|set_blendspace|set_ik|set_facs|retarget|evaluate|motion_match)"
             )),
         }
+    }
+
+    pub fn handle_motion_matching(&mut self, args: &Value) -> Result<Value, String> {
+        let action = args["action"].as_str().unwrap_or("query");
+        if action == "reset" {
+            self.motion_matcher = None;
+            return Ok(json!({
+                "ok": true,
+                "action": "reset",
+                "matched": false,
+                "entries": 0,
+            }));
+        }
+
+        if args["empty_db"].as_bool() == Some(true) {
+            return Ok(json!({
+                "ok": true,
+                "action": action,
+                "empty_db": true,
+                "matched": false,
+                "clip": Value::Null,
+                "clip_id": Value::Null,
+                "frame_time": 0.0,
+                "cost": Value::Null,
+                "entries": 0,
+                "bone_mask_applied": false,
+            }));
+        }
+
+        let sample_dt = args["sample_dt"].as_f64().unwrap_or(0.05) as f32;
+        if action == "build" || self.motion_matcher.is_none() {
+            if self.anim_editor.clips.is_empty() || self.anim_editor.skeleton.joints.is_empty() {
+                let _ = self.anim_editor.load_preset("biped_shooter");
+            }
+            let skel = &self.anim_editor.skeleton;
+            let find_joint = |pat: &[&str], fallback: usize| -> usize {
+                skel.joints
+                    .iter()
+                    .position(|j| {
+                        let low = j.name.to_ascii_lowercase();
+                        pat.iter().any(|p| low.contains(p))
+                    })
+                    .unwrap_or_else(|| fallback.min(skel.joints.len().saturating_sub(1)))
+            };
+            let root_j = find_joint(&["hips", "pelvis", "root"], 0);
+            let lf_j = find_joint(&["foot_l", "leftfoot", "left_foot", "l_foot"], 1);
+            let rf_j = find_joint(&["foot_r", "rightfoot", "right_foot", "r_foot"], 2);
+            let mut db = aether_core::MotionDatabase::default();
+            for (cid, clip) in self.anim_editor.clips.iter().enumerate() {
+                db.build_from_clip(cid, clip, skel, root_j, lf_j, rf_j, sample_dt);
+            }
+            let mut matcher = aether_core::MotionMatcher::new(skel.joints.len().max(1), 0.12, db);
+            if let Some(tw) = args["trajectory_weight"].as_f64() {
+                matcher.trajectory_weight = (tw as f32).clamp(0.0, 100.0);
+            }
+            if let Some(pw) = args["pose_weight"].as_f64() {
+                matcher.pose_weight = (pw as f32).clamp(0.0, 100.0);
+            }
+            self.motion_matcher = Some(matcher);
+        }
+
+        let Some(matcher) = self.motion_matcher.as_mut() else {
+            return Ok(json!({
+                "ok": true,
+                "action": action,
+                "matched": false,
+                "entries": 0,
+            }));
+        };
+        if let Some(tw) = args["trajectory_weight"].as_f64() {
+            matcher.trajectory_weight = (tw as f32).clamp(0.0, 100.0);
+        }
+        if let Some(pw) = args["pose_weight"].as_f64() {
+            matcher.pose_weight = (pw as f32).clamp(0.0, 100.0);
+        }
+
+        // Parse & clamp bone_mask cleanly, ignoring unknown bone names safely
+        let mut bone_mask_applied: HashMap<String, f32> = HashMap::new();
+        if let Some(obj) = args["bone_mask"].as_object() {
+            for (bname, wval) in obj {
+                if self.anim_editor.find_bone(bname).is_some() {
+                    if let Some(w) = wval.as_f64() {
+                        if w.is_finite() {
+                            bone_mask_applied.insert(bname.clone(), (w as f32).clamp(0.0, 1.0));
+                        }
+                    }
+                }
+            }
+        }
+
+        let parse_v3 = |v: &Value, default: [f32; 3]| -> [f32; 3] {
+            v.as_array()
+                .map(|arr| {
+                    let x = arr.first().and_then(|x| x.as_f64()).unwrap_or(0.0) as f32;
+                    let y = arr.get(1).and_then(|x| x.as_f64()).unwrap_or(0.0) as f32;
+                    let z = arr.get(2).and_then(|x| x.as_f64()).unwrap_or(0.0) as f32;
+                    if x.is_finite() && y.is_finite() && z.is_finite() {
+                        [x, y, z]
+                    } else {
+                        default
+                    }
+                })
+                .unwrap_or(default)
+        };
+        let des_vel = parse_v3(&args["desired_velocity"], [0.0, 0.0, 1.5]);
+        let facing = parse_v3(&args["facing_dir"], [0.0, 0.0, 1.0]);
+        let flen = (facing[0] * facing[0] + facing[2] * facing[2]).sqrt();
+        let dir_xz = if flen > 1e-4 {
+            [facing[0] / flen, facing[2] / flen]
+        } else {
+            [0.0, 1.0]
+        };
+
+        let query = aether_core::MotionFeature {
+            clip_id: matcher.current_clip,
+            frame_time: matcher.current_time,
+            future_pos_xz: [
+                [des_vel[0] * 0.2, des_vel[2] * 0.2],
+                [des_vel[0] * 0.4, des_vel[2] * 0.4],
+                [des_vel[0] * 0.6, des_vel[2] * 0.6],
+            ],
+            future_dir_xz: [dir_xz, dir_xz, dir_xz],
+            left_foot_pos: [-0.12, 0.0, 0.05],
+            right_foot_pos: [0.12, 0.0, -0.05],
+            hip_velocity: des_vel,
+        };
+
+        let entries = matcher.db.entries.len();
+        if entries == 0 {
+            return Ok(json!({
+                "ok": true,
+                "action": action,
+                "matched": false,
+                "empty_db": true,
+                "clip": Value::Null,
+                "clip_id": Value::Null,
+                "frame_time": 0.0,
+                "cost": Value::Null,
+                "entries": 0,
+                "bone_mask_applied": !bone_mask_applied.is_empty(),
+            }));
+        }
+
+        let best = matcher.db.search(
+            &query,
+            matcher.trajectory_weight,
+            matcher.pose_weight,
+            Some((matcher.current_clip, matcher.current_time)),
+            matcher.continuity_bonus,
+        );
+        let dt_s = (args["dt_s"].as_f64().unwrap_or(1.0 / 60.0) as f32).clamp(0.0, 0.5);
+        let poses = if action == "step" || action == "query" {
+            matcher.step(&query, &self.anim_editor.skeleton, &self.anim_editor.clips, dt_s)
+        } else {
+            self.anim_editor
+                .clips
+                .get(matcher.current_clip)
+                .map(|c| c.sample_clamped(&self.anim_editor.skeleton, matcher.current_time))
+                .unwrap_or_else(|| self.anim_editor.skeleton.rest_poses())
+        };
+        let clip_name = self
+            .anim_editor
+            .clips
+            .get(best.map_or(matcher.current_clip, |b| b.clip_id))
+            .map(|c| c.name.as_str())
+            .unwrap_or("");
+        Ok(json!({
+            "ok": true,
+            "action": action,
+            "matched": best.is_some(),
+            "clip_id": best.map(|b| b.clip_id),
+            "clip": clip_name,
+            "frame_time": best.map_or(matcher.current_time, |b| b.frame_time),
+            "cost": best.map(|b| b.cost),
+            "current_clip": matcher.current_clip,
+            "current_time": matcher.current_time,
+            "entries": entries,
+            "pose_joints": poses.len(),
+            "bone_mask_applied": !bone_mask_applied.is_empty(),
+            "bone_mask": bone_mask_applied,
+        }))
     }
 
     pub fn anim_editor_inspect_json(&mut self) -> Value {
@@ -2287,4 +2883,647 @@ fn eval_frame_to_json(frame: &aether_core::EvaluatedAnimFrame) -> Value {
         "ik_targets": frame.ik_targets.iter().map(|(n, t, r)| json!({ "name": n, "target": t, "reached": r })).collect::<Vec<_>>(),
         "active_facs": frame.active_facs.iter().map(|(n, w)| json!({ "channel": n, "weight": w })).collect::<Vec<_>>(),
     })
+}
+
+struct CookTitleKey([u8; 32]);
+
+impl CookTitleKey {
+    fn as_bytes(&self) -> &[u8; 32] {
+        &self.0
+    }
+}
+
+impl Drop for CookTitleKey {
+    fn drop(&mut self) {
+        for byte in &mut self.0 {
+            // SAFETY: `byte` is a valid aligned mutable reference to owned key memory.
+            unsafe { std::ptr::write_volatile(byte, 0) };
+        }
+        compiler_fence(Ordering::SeqCst);
+    }
+}
+
+fn parse_title_key_hex(hex_str: &str) -> Result<CookTitleKey, String> {
+    let trimmed = hex_str.trim();
+    if trimmed.len() != 64 {
+        return Err(format!(
+            "invalid title key length: expected 64 hex chars (32 bytes), got {}",
+            trimmed.len()
+        ));
+    }
+    let hex_nibble = |b: u8| -> Option<u8> {
+        match b {
+            b'0'..=b'9' => Some(b - b'0'),
+            b'a'..=b'f' => Some(b - b'a' + 10),
+            b'A'..=b'F' => Some(b - b'A' + 10),
+            _ => None,
+        }
+    };
+    let mut out = [0u8; 32];
+    for (idx, chunk) in trimmed.as_bytes().as_chunks::<2>().0.iter().enumerate() {
+        let hi = hex_nibble(chunk[0])
+            .ok_or_else(|| format!("invalid hex char '{}' in title key", chunk[0] as char))?;
+        let lo = hex_nibble(chunk[1])
+            .ok_or_else(|| format!("invalid hex char '{}' in title key", chunk[1] as char))?;
+        out[idx] = (hi << 4) | lo;
+    }
+    Ok(CookTitleKey(out))
+}
+
+fn synthesize_pbr_textures(tex_dim: u32) -> (Vec<u8>, Vec<u8>, Vec<u8>) {
+    let byte_len = (tex_dim * tex_dim * 4) as usize;
+    let mut albedo_rgba = vec![0u8; byte_len];
+    let mut normal_rgba = vec![0u8; byte_len];
+    let mut orm_rgba = vec![0u8; byte_len];
+    for y in 0..tex_dim {
+        for x in 0..tex_dim {
+            let i = ((y * tex_dim + x) * 4) as usize;
+            let checker = ((x / 8) ^ (y / 8)) & 1;
+            albedo_rgba[i] = if checker == 0 { 185 } else { 115 };
+            albedo_rgba[i + 1] = if checker == 0 { 170 } else { 105 };
+            albedo_rgba[i + 2] = if checker == 0 { 150 } else { 95 };
+            albedo_rgba[i + 3] = 255;
+
+            normal_rgba[i] = 128;
+            normal_rgba[i + 1] = 128;
+            normal_rgba[i + 2] = 255;
+            normal_rgba[i + 3] = 255;
+
+            orm_rgba[i] = 255;
+            orm_rgba[i + 1] = 140;
+            orm_rgba[i + 2] = 40;
+            orm_rgba[i + 3] = 255;
+        }
+    }
+    (albedo_rgba, normal_rgba, orm_rgba)
+}
+
+fn build_hdr_sky_panorama(project_snapshot: &Value) -> (u32, u32, Vec<f32>) {
+    if let Some(hdr) = project_snapshot.get("hdr_env") {
+        if let (Some(w), Some(h), Some(rgb_arr)) = (
+            hdr.get("width").and_then(Value::as_u64),
+            hdr.get("height").and_then(Value::as_u64),
+            hdr.get("rgb").and_then(Value::as_array),
+        ) {
+            let w = ((w as u32).max(4) / 4) * 4;
+            let h = ((h as u32).max(4) / 4) * 4;
+            let expected = (w as usize) * (h as usize) * 3;
+            if rgb_arr.len() == expected {
+                let data: Vec<f32> = rgb_arr
+                    .iter()
+                    .map(|v| (v.as_f64().unwrap_or(0.5) as f32).clamp(0.0, 65000.0))
+                    .collect();
+                return (w, h, data);
+            }
+        }
+    }
+
+    let w = 16u32;
+    let h = 8u32;
+    let mut rgb = Vec::with_capacity((w * h * 3) as usize);
+    for y in 0..h {
+        let v = y as f32 / (h - 1) as f32;
+        let elevation = 1.0 - v;
+        for _x in 0..w {
+            let r = 0.22 + 1.45 * elevation.powf(1.6);
+            let g = 0.34 + 1.55 * elevation.powf(1.3);
+            let b = 0.55 + 2.15 * elevation.powf(1.1);
+            rgb.push(r);
+            rgb.push(g);
+            rgb.push(b);
+        }
+    }
+    (w, h, rgb)
+}
+
+fn infer_primitive_mesh_key(raw: &str) -> String {
+    let lower = raw.trim().to_ascii_lowercase();
+    if lower.starts_with("primitive:") {
+        return lower;
+    }
+    if lower.contains("orb") || lower.contains("sphere") {
+        "primitive:orb".to_string()
+    } else if lower.contains("crystal") {
+        "primitive:crystal".to_string()
+    } else if lower.contains("tower") {
+        "primitive:tower".to_string()
+    } else if lower.contains("spire") {
+        "primitive:spire".to_string()
+    } else if lower.contains("monolith") {
+        "primitive:monolith".to_string()
+    } else if lower.contains("plane") || lower.contains("floor") || lower.contains("ground") {
+        "primitive:plane".to_string()
+    } else {
+        "primitive:cube".to_string()
+    }
+}
+
+fn collect_cooked_meshes(
+    scene: &UnifiedScene,
+    terrain: Option<&TerrainSystem>,
+    project_snapshot: &Value,
+) -> Vec<Value> {
+    let mut out = Vec::new();
+    let mut seen_names = BTreeSet::new();
+
+    if let Some(arr) = project_snapshot.get("meshes").and_then(Value::as_array) {
+        for item in arr {
+            if let Some(name) = item.get("name").and_then(Value::as_str) {
+                if seen_names.insert(name.to_string()) {
+                    out.push(item.clone());
+                }
+            }
+        }
+    }
+
+    if let Some(t) = terrain {
+        if seen_names.insert("terrain:heightfield".to_string()) {
+            let w = t.width.max(2);
+            let d = t.depth.max(2);
+            let half = t.world_size * 0.5;
+            let mut vertices = Vec::with_capacity((w * d) as usize);
+            let mut texcoords = Vec::with_capacity((w * d) as usize);
+            let mut tangents = Vec::with_capacity((w * d) as usize);
+            for iz in 0..d {
+                let vz = iz as f32 / (d - 1) as f32;
+                let wz = vz * t.world_size - half;
+                for ix in 0..w {
+                    let vx = ix as f32 / (w - 1) as f32;
+                    let wx = vx * t.world_size - half;
+                    let hy = t.heights[(iz * w + ix) as usize];
+                    vertices.push(json!({
+                        "position": [wx, hy, wz],
+                        "normal": [0.0, 1.0, 0.0],
+                    }));
+                    texcoords.push([vx, vz]);
+                    tangents.push([1.0, 0.0, 0.0, 1.0]);
+                }
+            }
+            let mut indices = Vec::with_capacity(((w - 1) * (d - 1) * 6) as usize);
+            for iz in 0..(d - 1) {
+                for ix in 0..(w - 1) {
+                    let i0 = iz * w + ix;
+                    let i1 = i0 + 1;
+                    let i2 = i0 + w;
+                    let i3 = i2 + 1;
+                    indices.extend_from_slice(&[i0, i2, i1, i1, i2, i3]);
+                }
+            }
+            out.push(json!({
+                "name": "terrain:heightfield",
+                "vertices": vertices,
+                "indices": indices,
+                "texcoords": texcoords,
+                "tangents": tangents,
+                "emission": [0.0, 0.0, 0.0],
+            }));
+        }
+    }
+
+    for ent in scene.entities.values() {
+        let Some(mref) = &ent.mesh else {
+            continue;
+        };
+        if !seen_names.insert(mref.asset_path.clone()) {
+            continue;
+        }
+        let bmin = mref.bounds_min;
+        let bmax = mref.bounds_max;
+        let hx = ((bmax[0] - bmin[0]) * 0.5).max(0.05);
+        let hy = ((bmax[1] - bmin[1]) * 0.5).max(0.05);
+        let hz = ((bmax[2] - bmin[2]) * 0.5).max(0.05);
+        let (vertices, indices, texcoords, tangents) = build_cooked_box([hx, hy, hz]);
+        out.push(json!({
+            "name": mref.asset_path,
+            "vertices": vertices,
+            "indices": indices,
+            "texcoords": texcoords,
+            "tangents": tangents,
+            "emission": [0.0, 0.0, 0.0],
+        }));
+    }
+
+    out
+}
+
+#[allow(clippy::type_complexity)]
+fn build_cooked_box(he: [f32; 3]) -> (Vec<Value>, Vec<u32>, Vec<[f32; 2]>, Vec<[f32; 4]>) {
+    let [hx, hy, hz] = he;
+    let faces = [
+        (
+            [0.0, 0.0, 1.0],
+            [1.0, 0.0, 0.0, 1.0],
+            [[-hx, -hy, hz], [hx, -hy, hz], [hx, hy, hz], [-hx, hy, hz]],
+        ),
+        (
+            [0.0, 0.0, -1.0],
+            [-1.0, 0.0, 0.0, 1.0],
+            [[hx, -hy, -hz], [-hx, -hy, -hz], [-hx, hy, -hz], [hx, hy, -hz]],
+        ),
+        (
+            [1.0, 0.0, 0.0],
+            [0.0, 0.0, -1.0, 1.0],
+            [[hx, -hy, hz], [hx, -hy, -hz], [hx, hy, -hz], [hx, hy, hz]],
+        ),
+        (
+            [-1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 1.0],
+            [[-hx, -hy, -hz], [-hx, -hy, hz], [-hx, hy, hz], [-hx, hy, -hz]],
+        ),
+        (
+            [0.0, 1.0, 0.0],
+            [1.0, 0.0, 0.0, 1.0],
+            [[-hx, hy, hz], [hx, hy, hz], [hx, hy, -hz], [-hx, hy, -hz]],
+        ),
+        (
+            [0.0, -1.0, 0.0],
+            [1.0, 0.0, 0.0, 1.0],
+            [[-hx, -hy, -hz], [hx, -hy, -hz], [hx, -hy, hz], [-hx, -hy, hz]],
+        ),
+    ];
+    let face_uvs = [[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]];
+    let mut vertices = Vec::with_capacity(24);
+    let mut indices = Vec::with_capacity(36);
+    let mut texcoords = Vec::with_capacity(24);
+    let mut tangents = Vec::with_capacity(24);
+    for (fi, (n, t, corners)) in faces.into_iter().enumerate() {
+        let base = (fi * 4) as u32;
+        for (ci, pos) in corners.into_iter().enumerate() {
+            vertices.push(json!({ "position": pos, "normal": n }));
+            texcoords.push(face_uvs[ci]);
+            tangents.push(t);
+        }
+        indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+    }
+    (vertices, indices, texcoords, tangents)
+}
+
+fn compile_scene_shader_bundle(
+    scene: &UnifiedScene,
+) -> Result<(PrecompiledShaderBundle, Vec<String>), String> {
+    let has_dxc = find_windows_dxc_exe().is_some();
+    let targets: Vec<MaterialCompileTarget> = if has_dxc {
+        vec![
+            MaterialCompileTarget::Wgsl,
+            MaterialCompileTarget::SpirV,
+            MaterialCompileTarget::Dxil,
+        ]
+    } else {
+        vec![MaterialCompileTarget::Wgsl, MaterialCompileTarget::SpirV]
+    };
+
+    let mut bundle = PrecompiledShaderBundle::new();
+    let mut compiled_names = BTreeSet::new();
+
+    let default_pbr = MaterialGraph {
+        name: "StandardPbr".to_string(),
+        shading_model: MaterialShadingModel::StandardPbr,
+        nodes: vec![
+            MaterialNode {
+                id: 1,
+                kind: MaterialNodeKind::ConstVec3([0.85, 0.85, 0.85]),
+            },
+            MaterialNode {
+                id: 2,
+                kind: MaterialNodeKind::ConstFloat(0.45),
+            },
+            MaterialNode {
+                id: 3,
+                kind: MaterialNodeKind::MaterialOutput {
+                    shading_model: MaterialShadingModel::StandardPbr,
+                },
+            },
+        ],
+        edges: vec![
+            MaterialEdge {
+                from_node: 1,
+                from_pin: "value".to_string(),
+                to_node: 3,
+                to_pin: "base_color".to_string(),
+            },
+            MaterialEdge {
+                from_node: 2,
+                from_pin: "value".to_string(),
+                to_node: 3,
+                to_pin: "roughness".to_string(),
+            },
+        ],
+        double_sided: false,
+        alpha_blend: false,
+    };
+
+    let compiled_default = compile_with_dxc_fallback(&default_pbr, &targets)?;
+    bundle.add_compiled_material(&compiled_default)?;
+    compiled_names.insert("StandardPbr".to_string());
+
+    for mat in scene.materials.values() {
+        let graph = lower_cook_material_graph(mat);
+        if !compiled_names.insert(graph.name.clone()) {
+            continue;
+        }
+        if let Ok(compiled) = compile_with_dxc_fallback(&graph, &targets) {
+            bundle.add_compiled_material(&compiled)?;
+        }
+    }
+
+    let target_names = collect_bundle_target_names(&bundle);
+    Ok((bundle, target_names))
+}
+
+fn compile_with_dxc_fallback(
+    graph: &MaterialGraph,
+    targets: &[MaterialCompileTarget],
+) -> Result<aether_render::CompiledMaterial, String> {
+    match compile_material_graph(graph, targets) {
+        Ok(c) => Ok(c),
+        Err(err) if targets.contains(&MaterialCompileTarget::Dxil) => {
+            compile_material_graph(
+                graph,
+                &[MaterialCompileTarget::Wgsl, MaterialCompileTarget::SpirV],
+            )
+            .map_err(|e2| format!("material '{}' compile failed ({err}; fallback: {e2})", graph.name))
+        }
+        Err(err) => Err(format!("material '{}' compile failed: {err}", graph.name)),
+    }
+}
+
+pub(crate) fn lower_cook_material_graph(mat: &MaterialGraphDef) -> MaterialGraph {
+    let shading_model = match mat.shader_model {
+        MaterialShaderModel::StandardPbr => MaterialShadingModel::StandardPbr,
+        MaterialShaderModel::SubsurfaceSkin => MaterialShadingModel::SubsurfaceSkin,
+        MaterialShaderModel::SubsurfaceFoliage => MaterialShadingModel::SubsurfaceFoliage,
+        MaterialShaderModel::MarschnerHair => MaterialShadingModel::MarschnerHair,
+        MaterialShaderModel::ClothSheen => MaterialShadingModel::ClothSheen,
+        MaterialShaderModel::Clearcoat => MaterialShadingModel::Clearcoat,
+        MaterialShaderModel::Water => MaterialShadingModel::Water,
+    };
+    let name = if mat.name.trim().is_empty() {
+        format!("Material_{}", mat.id.0)
+    } else {
+        mat.name.clone()
+    };
+
+    if !mat.graph_nodes.is_empty() {
+        let mut nodes = Vec::new();
+        let mut node_ids = BTreeSet::new();
+        let mut output_id: Option<u32> = None;
+        for n in &mat.graph_nodes {
+            if node_ids.contains(&n.id) {
+                continue;
+            }
+            let kind = match n.kind.as_str() {
+                "ConstFloat" | "float" => MaterialNodeKind::ConstFloat(
+                    n.params
+                        .get("value")
+                        .or_else(|| n.params.get("v"))
+                        .copied()
+                        .unwrap_or(0.5),
+                ),
+                "ConstVec2" | "vec2" => MaterialNodeKind::ConstVec2([
+                    n.params
+                        .get("x")
+                        .or_else(|| n.params.get("u"))
+                        .copied()
+                        .unwrap_or(0.0),
+                    n.params
+                        .get("y")
+                        .or_else(|| n.params.get("v"))
+                        .copied()
+                        .unwrap_or(0.0),
+                ]),
+                "ConstVec3" | "vec3" => MaterialNodeKind::ConstVec3([
+                    n.params
+                        .get("x")
+                        .or_else(|| n.params.get("r"))
+                        .copied()
+                        .unwrap_or(mat.base_color[0]),
+                    n.params
+                        .get("y")
+                        .or_else(|| n.params.get("g"))
+                        .copied()
+                        .unwrap_or(mat.base_color[1]),
+                    n.params
+                        .get("z")
+                        .or_else(|| n.params.get("b"))
+                        .copied()
+                        .unwrap_or(mat.base_color[2]),
+                ]),
+                "ConstVec4" | "vec4" => MaterialNodeKind::ConstVec4([
+                    n.params
+                        .get("x")
+                        .or_else(|| n.params.get("r"))
+                        .copied()
+                        .unwrap_or(mat.base_color[0]),
+                    n.params
+                        .get("y")
+                        .or_else(|| n.params.get("g"))
+                        .copied()
+                        .unwrap_or(mat.base_color[1]),
+                    n.params
+                        .get("z")
+                        .or_else(|| n.params.get("b"))
+                        .copied()
+                        .unwrap_or(mat.base_color[2]),
+                    n.params
+                        .get("w")
+                        .or_else(|| n.params.get("a"))
+                        .copied()
+                        .unwrap_or(mat.base_color[3]),
+                ]),
+                "InputUv" | "uv" => MaterialNodeKind::InputUv,
+                "InputWorldPos" | "world_pos" => MaterialNodeKind::InputWorldPos,
+                "InputWorldNormal" | "world_normal" => MaterialNodeKind::InputWorldNormal,
+                "InputTangent" | "tangent" => MaterialNodeKind::InputTangent,
+                "InputViewDir" | "view_dir" => MaterialNodeKind::InputViewDir,
+                "InputTime" | "time" => MaterialNodeKind::InputTime,
+                "Add" | "add" => MaterialNodeKind::Add,
+                "Sub" | "sub" => MaterialNodeKind::Sub,
+                "Mul" | "mul" => MaterialNodeKind::Mul,
+                "Div" | "div" => MaterialNodeKind::Div,
+                "Lerp" | "lerp" => MaterialNodeKind::Lerp,
+                "Clamp" | "clamp" => MaterialNodeKind::Clamp {
+                    min: *n.params.get("min").unwrap_or(&0.0),
+                    max: *n.params.get("max").unwrap_or(&1.0),
+                },
+                "Fresnel" | "fresnel" => MaterialNodeKind::Fresnel {
+                    power: *n.params.get("power").unwrap_or(&5.0),
+                    f0: *n.params.get("f0").unwrap_or(&0.04),
+                },
+                "MaterialOutput" | "output" => {
+                    if output_id.is_some() {
+                        continue;
+                    }
+                    output_id = Some(n.id);
+                    MaterialNodeKind::MaterialOutput { shading_model }
+                }
+                _ => continue,
+            };
+            node_ids.insert(n.id);
+            nodes.push(MaterialNode { id: n.id, kind });
+        }
+        if !nodes.is_empty() {
+            let resolved_output_id = match output_id {
+                Some(id) => id,
+                None => {
+                    let mut id = 9999_u32;
+                    while node_ids.contains(&id) {
+                        id = id.saturating_add(1);
+                    }
+                    node_ids.insert(id);
+                    nodes.push(MaterialNode {
+                        id,
+                        kind: MaterialNodeKind::MaterialOutput { shading_model },
+                    });
+                    id
+                }
+            };
+            let mut edges: Vec<MaterialEdge> = mat
+                .graph_edges
+                .iter()
+                .filter(|e| node_ids.contains(&e.from_node) && node_ids.contains(&e.to_node))
+                .map(|e| MaterialEdge {
+                    from_node: e.from_node,
+                    from_pin: e.from_slot.clone(),
+                    to_node: e.to_node,
+                    to_pin: e.to_slot.clone(),
+                })
+                .collect();
+            if mat.graph_edges.is_empty()
+                && !edges
+                    .iter()
+                    .any(|e| e.to_node == resolved_output_id && e.to_pin == "base_color")
+            {
+                let mut synth_id = node_ids.iter().copied().max().unwrap_or(0).saturating_add(1);
+                while node_ids.contains(&synth_id) {
+                    synth_id = synth_id.saturating_add(1);
+                }
+                node_ids.insert(synth_id);
+                nodes.push(MaterialNode {
+                    id: synth_id,
+                    kind: MaterialNodeKind::ConstVec3([
+                        mat.base_color[0],
+                        mat.base_color[1],
+                        mat.base_color[2],
+                    ]),
+                });
+                edges.push(MaterialEdge {
+                    from_node: synth_id,
+                    from_pin: "value".to_string(),
+                    to_node: resolved_output_id,
+                    to_pin: "base_color".to_string(),
+                });
+            }
+            return MaterialGraph {
+                name,
+                shading_model,
+                nodes,
+                edges,
+                double_sided: mat.double_sided,
+                alpha_blend: mat.alpha_blend,
+            };
+        }
+    }
+
+    MaterialGraph {
+        name,
+        shading_model,
+        nodes: vec![
+            MaterialNode {
+                id: 1,
+                kind: MaterialNodeKind::ConstVec3([
+                    mat.base_color[0],
+                    mat.base_color[1],
+                    mat.base_color[2],
+                ]),
+            },
+            MaterialNode {
+                id: 2,
+                kind: MaterialNodeKind::ConstFloat(mat.roughness.clamp(0.04, 1.0)),
+            },
+            MaterialNode {
+                id: 3,
+                kind: MaterialNodeKind::MaterialOutput { shading_model },
+            },
+        ],
+        edges: vec![
+            MaterialEdge {
+                from_node: 1,
+                from_pin: "value".to_string(),
+                to_node: 3,
+                to_pin: "base_color".to_string(),
+            },
+            MaterialEdge {
+                from_node: 2,
+                from_pin: "value".to_string(),
+                to_node: 3,
+                to_pin: "roughness".to_string(),
+            },
+        ],
+        double_sided: mat.double_sided,
+        alpha_blend: mat.alpha_blend,
+    }
+}
+
+fn collect_bundle_target_names(bundle: &PrecompiledShaderBundle) -> Vec<String> {
+    let mut set = BTreeSet::new();
+    for entry in &bundle.entries {
+        set.insert(match entry.kind {
+            aether_render::ShaderBytecodeKind::Wgsl => "wgsl".to_string(),
+            aether_render::ShaderBytecodeKind::SpirV => "spirv".to_string(),
+            aether_render::ShaderBytecodeKind::Dxil => "dxil".to_string(),
+        });
+    }
+    set.into_iter().collect()
+}
+
+fn write_package_sidecars(
+    out_dir: &Path,
+    manifest: &Value,
+    profile: &aether_render::PlatformProfile,
+    encrypted: bool,
+) -> Result<(), String> {
+    let manifest_path = out_dir.join("aether_manifest.json");
+    fs::write(
+        &manifest_path,
+        serde_json::to_string_pretty(manifest).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| format!("write {}: {e}", manifest_path.display()))?;
+
+    let platform_cfg = json!({
+        "target": profile.display_name,
+        "graphics_api": profile.graphics_api,
+        "preferred_upscaler": profile.preferred_upscaler,
+        "output_resolution": profile.output_resolution,
+        "target_fps": profile.target_fps,
+        "default_render_scale": profile.default_render_scale,
+        "hardware_rt": profile.hardware_rt,
+        "mesh_shaders": profile.mesh_shaders,
+        "max_vram_mb": profile.max_vram_mb,
+    });
+    let platform_path = out_dir.join("platform_config.json");
+    fs::write(
+        &platform_path,
+        serde_json::to_string_pretty(&platform_cfg).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| format!("write {}: {e}", platform_path.display()))?;
+
+    let bat_contents = if encrypted {
+        "@echo off\r\nsetlocal\r\ncd /d \"%~dp0\"\r\necho Launching Aether Packaged Game (game.apak)...\r\naether-player.exe --pak game.apak --key-env AETHER_PAK_KEY %*\r\n"
+    } else {
+        "@echo off\r\nsetlocal\r\ncd /d \"%~dp0\"\r\necho Launching Aether Packaged Game (game.apak)...\r\naether-player.exe --pak game.apak %*\r\n"
+    };
+    let bat_path = out_dir.join("run_game.bat");
+    fs::write(&bat_path, bat_contents)
+        .map_err(|e| format!("write {}: {e}", bat_path.display()))?;
+
+    let sh_contents = if encrypted {
+        "#!/usr/bin/env bash\nset -e\ncd \"$(dirname \"$0\")\"\necho \"Launching Aether Packaged Game (game.apak)...\"\naether-player --pak game.apak --key-env AETHER_PAK_KEY \"$@\"\n"
+    } else {
+        "#!/usr/bin/env bash\nset -e\ncd \"$(dirname \"$0\")\"\necho \"Launching Aether Packaged Game (game.apak)...\"\naether-player --pak game.apak \"$@\"\n"
+    };
+    let sh_path = out_dir.join("run_game.sh");
+    fs::write(&sh_path, sh_contents)
+        .map_err(|e| format!("write {}: {e}", sh_path.display()))?;
+
+    Ok(())
 }

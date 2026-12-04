@@ -60,8 +60,28 @@ impl PortEngine {
                 "unity" => return Ok(Self::Unity),
                 "t3d" => return Ok(Self::Unreal),
                 "ron" => return Ok(Self::Bevy),
+                "aether" => {
+                    if source.contains("unreal") {
+                        return Ok(Self::Unreal);
+                    }
+                    if source.contains("unity") {
+                        return Ok(Self::Unity);
+                    }
+                    return Ok(Self::Bevy);
+                }
                 _ => {}
             }
+        }
+        if source.trim_start().starts_with("aether_scene ")
+            || source.trim_start().starts_with("scene ")
+        {
+            if source.contains("unreal") {
+                return Ok(Self::Unreal);
+            }
+            if source.contains("unity") {
+                return Ok(Self::Unity);
+            }
+            return Ok(Self::Bevy);
         }
         if source.contains("[gd_scene") || source.contains("[node name=") {
             return Ok(Self::Godot);
@@ -132,6 +152,16 @@ impl PortedScene {
         let source_name = path
             .map(|p| p.display().to_string())
             .unwrap_or_else(|| format!("inline.{}", engine.as_str()));
+        let trimmed = text.trim_start();
+        let is_aether = path
+            .and_then(|p| p.extension())
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("aether"))
+            || trimmed.starts_with("aether_scene ")
+            || trimmed.starts_with("scene ");
+        if is_aether {
+            return ported_scene_from_aether(&source_name, &text, engine);
+        }
         match engine {
             PortEngine::Godot => parse_godot_tscn(&source_name, &text),
             PortEngine::Unity => parse_unity_yaml(&source_name, &text),
@@ -278,6 +308,126 @@ impl PortedScene {
             "lights": lights_json,
         }))
     }
+}
+
+/// Convert a `.aether` scene document (`aether_scene v1` or simplified `scene "..." { ... }`)
+/// into a `PortedScene`.
+pub fn ported_scene_from_aether(
+    source_name: &str,
+    text: &str,
+    engine: PortEngine,
+) -> Result<PortedScene, String> {
+    let scene = aether_core::world_doc::UnifiedScene::from_aether_text(text)
+        .map_err(|e| format!("parse .aether scene '{source_name}': {e}"))?;
+
+    let mut entities = Vec::new();
+    let mut lights = Vec::new();
+    let mut camera = None;
+
+    for ent in scene.entities.values() {
+        let pos = ent.transform.translation;
+        let q = Quat::from_xyzw(
+            ent.transform.rotation[0],
+            ent.transform.rotation[1],
+            ent.transform.rotation[2],
+            ent.transform.rotation[3],
+        );
+        let (yaw, _, _) = q.to_euler(EulerRot::YXZ);
+        let scale = ((ent.transform.scale[0].abs()
+            + ent.transform.scale[1].abs()
+            + ent.transform.scale[2].abs())
+            / 3.0)
+            .clamp(0.1, 8.0);
+
+        if let Some(cam) = &ent.camera {
+            if camera.is_none() || cam.is_primary {
+                let fwd = (q * Vec3::NEG_Z).normalize_or_zero();
+                let target = (Vec3::from_array(pos) + fwd * 6.0).to_array();
+                camera = Some(Camera {
+                    eye: pos,
+                    target,
+                    up: [0.0, 1.0, 0.0],
+                    fovy_deg: cam.fov_deg,
+                    znear: cam.znear,
+                    zfar: cam.zfar,
+                });
+            }
+            if ent.mesh.is_none() && ent.light.is_none() {
+                continue;
+            }
+        }
+
+        if let Some(l) = &ent.light {
+            let lkind = match l.kind {
+                aether_core::world_doc::LightKind::Directional => "directional",
+                aether_core::world_doc::LightKind::Spot => "spot",
+                _ => "point",
+            };
+            lights.push(PortedLight {
+                name: ent.name.clone(),
+                kind: lkind,
+                position: pos,
+                color: l.color,
+                intensity: l.intensity,
+                radius: l.radius,
+                cast_shadows: l.cast_shadows,
+            });
+            if ent.mesh.is_none() {
+                continue;
+            }
+        }
+
+        let mesh_hint = ent.mesh.as_ref().map(|m| m.asset_path.clone());
+        let (kind, default_mat) =
+            classify_kind_and_material(&ent.name, mesh_hint.as_deref().unwrap_or("AetherEntity"));
+        let mat_preset = ent
+            .material
+            .and_then(|mid| scene.materials.get(&mid))
+            .map(|m| {
+                let p = m.preset.to_ascii_lowercase();
+                if p.contains("gold") || p.contains("emit") {
+                    "gold_emit"
+                } else if p.contains("glass") || p.contains("teal") {
+                    "teal_glass"
+                } else if p.contains("ice") || p.contains("crystal") {
+                    "ice"
+                } else if p.contains("ember") || p.contains("lava") {
+                    "ember"
+                } else if p.contains("ceramic") || p.contains("marble") {
+                    "ceramic"
+                } else {
+                    "metal_dark"
+                }
+            })
+            .unwrap_or(default_mat);
+
+        let mut scripts = Vec::new();
+        if let Some(sc) = &ent.script {
+            scripts.push(sc.script_id.clone());
+        }
+
+        entities.push(PortedEntity {
+            name: ent.name.clone(),
+            source_type: "AetherEntity".to_string(),
+            kind,
+            material: mat_preset,
+            position: pos,
+            yaw,
+            scale,
+            scripts,
+            mesh_hint,
+        });
+    }
+
+    Ok(PortedScene {
+        engine,
+        source_name: source_name.to_string(),
+        entities,
+        lights,
+        camera,
+        ecs_hints: vec![format!("UnifiedScene('{}')", scene.name)],
+        warnings: Vec::new(),
+    })
 }
 
 fn classify_kind_and_material(name: &str, source_type: &str) -> (&'static str, &'static str) {

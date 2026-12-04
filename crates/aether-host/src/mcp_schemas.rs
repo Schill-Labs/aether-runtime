@@ -107,6 +107,8 @@ struct CameraOverrideArg {
     target: Option<[f32; 3]>,
     up: Option<[f32; 3]>,
     fovy_deg: Option<f32>,
+    znear: Option<f32>,
+    zfar: Option<f32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -124,6 +126,8 @@ struct NativeRenderConfigArgs {
     ssr: Option<bool>,
     bounce_field: Option<bool>,
     ibl_intensity: Option<f32>,
+    lod_bias: Option<f32>,
+    vtex_budget_mb: Option<f32>,
     light: Option<LightConfigArg>,
     camera: Option<CameraOverrideArg>,
     studio_mode: Option<bool>,
@@ -383,6 +387,9 @@ enum BlueprintActionArg {
     Compile,
     Tick,
     HotReloadAndTick,
+    ToScriptSource,
+    FromScriptSource,
+    CompileBytecode,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -395,10 +402,13 @@ struct NativeBlueprintGraphArgs {
     to: Option<u32>,
     branch_match: Option<bool>,
     event: Option<String>,
+    action_name: Option<String>,
+    trigger_event: Option<String>,
     dt: Option<f32>,
     condition: Option<bool>,
     vars: Option<BTreeMap<String, f32>>,
     params: Option<Value>,
+    source: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -473,7 +483,7 @@ struct NativeCharacterAiArgs {
     lip_sync_time: Option<f32>,
     phonemes: Option<Vec<Value>>,
     ground_y: Option<f32>,
-    desired_move: Option<[f32; 3]>,
+    desired_move: Option<Vec<f32>>,
     move_vec: Option<[f32; 3]>,
     #[serde(rename = "move")]
     move_alias: Option<[f32; 3]>,
@@ -533,15 +543,6 @@ struct NativeNetcodeSimArgs {
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
-enum ColorblindArg {
-    None,
-    Protanopia,
-    Deuteranopia,
-    Tritanopia,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
 enum HudFocusDirArg {
     Up,
     Down,
@@ -552,7 +553,7 @@ enum HudFocusDirArg {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 struct NativeUiHudArgs {
     locale: Option<String>,
-    colorblind_mode: Option<ColorblindArg>,
+    colorblind_mode: Option<String>,
     font_scale: Option<f32>,
     move_focus: Option<HudFocusDirArg>,
     add_node: Option<Value>,
@@ -565,6 +566,11 @@ struct NativeCookPackageArgs {
     output_path: Option<String>,
     target: Option<String>,
     texture_dim: Option<u32>,
+    encrypt: Option<bool>,
+    title_key: Option<String>,
+    key_hex: Option<String>,
+    encryption_key: Option<String>,
+    cook_scene: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -684,16 +690,8 @@ struct NativeVrStepArgs {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-enum VrOutputModeArg {
-    Sbs,
-    HmdOptics,
-    Anaglyph,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 struct NativeVrRenderStereoArgs {
-    mode: Option<VrOutputModeArg>,
+    mode: Option<String>,
     show_fovea_ring: Option<bool>,
     path: Option<String>,
 }
@@ -733,6 +731,7 @@ enum AnimEditorActionArg {
     SetFacs,
     Retarget,
     Evaluate,
+    MotionMatch,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -787,6 +786,184 @@ struct NativeAnimEditorArgs {
     weights: Option<BTreeMap<String, f32>>,
     channel: Option<String>,
     source_bones: Option<Vec<String>>,
+    desired_velocity: Option<Vec<f64>>,
+    sample_dt: Option<f64>,
+    trajectory_weight: Option<f64>,
+    pose_weight: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativePickObjectArgs {
+    x: i64,
+    y: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+enum GizmoModeArg {
+    Translate,
+    Rotate,
+    Scale,
+    None,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+enum GizmoSpaceArg {
+    World,
+    Local,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativeSetGizmoArgs {
+    mode: Option<GizmoModeArg>,
+    entity_id: Option<Value>,
+    space: Option<GizmoSpaceArg>,
+    axis_mask: Option<String>,
+    snap_increment: Option<f64>,
+    active: Option<bool>,
+    enabled: Option<bool>,
+    visible: Option<bool>,
+    position: Option<[f64; 3]>,
+    scale: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativeGizmoDragArgs {
+    entity_id: Option<Value>,
+    mode: Option<GizmoModeArg>,
+    axis: Option<String>,
+    delta: Option<Value>,
+    snap_increment: Option<f64>,
+    space: Option<GizmoSpaceArg>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativeVisbufferConfigArgs {
+    enabled: Option<bool>,
+    micromesh: Option<bool>,
+    meshlet_culling: Option<bool>,
+    pixel_error: Option<f64>,
+    reset_hiz: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativeVtexConfigArgs {
+    udim: Option<bool>,
+    bc6h: Option<bool>,
+    bc7: Option<bool>,
+    vram_budget_mb: Option<f64>,
+    page_size: Option<u32>,
+    border_px: Option<u32>,
+    max_uploads_per_frame: Option<u32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct UploadSkinningFrameArgs {
+    entity_id: Option<Value>,
+    bones: Option<Vec<[[f64; 4]; 4]>>,
+    morph_weights: Option<Vec<f64>>,
+    time_s: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativeMaterialGraphArgs {
+    name: Option<String>,
+    shading_model: Option<String>,
+    shader_model: Option<String>,
+    graph: Option<Value>,
+    nodes: Option<Vec<Value>>,
+    edges: Option<Vec<Value>>,
+    roughness: Option<f32>,
+    ior: Option<f32>,
+    clearcoat: Option<f32>,
+    sss_strength: Option<f32>,
+    targets: Option<Vec<String>>,
+    target: Option<String>,
+    entity_id: Option<Value>,
+    bind_preview: Option<bool>,
+    double_sided: Option<bool>,
+    alpha_blend: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+enum MotionMatchActionArg {
+    Build,
+    Query,
+    Step,
+    Reset,
+    Inspect,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativeMotionMatchingArgs {
+    action: Option<MotionMatchActionArg>,
+    desired_velocity: Option<Vec<f64>>,
+    facing_dir: Option<Vec<f64>>,
+    current_pos: Option<Vec<f64>>,
+    current_vel: Option<Vec<f64>>,
+    dt_s: Option<f64>,
+    sample_dt: Option<f64>,
+    trajectory_weight: Option<f64>,
+    pose_weight: Option<f64>,
+    empty_db: Option<bool>,
+    bone_mask: Option<BTreeMap<String, f64>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+enum NavCarveActionArg {
+    Bake,
+    Carve,
+    Uncarve,
+    FindPath,
+    Query,
+    Clear,
+    Inspect,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativeNavmeshCarveArgs {
+    action: Option<NavCarveActionArg>,
+    obstacle_id: Option<u64>,
+    min: Option<[f64; 3]>,
+    max: Option<[f64; 3]>,
+    bounds: Option<[f64; 3]>,
+    center: Option<[f64; 3]>,
+    pos: Option<[f64; 3]>,
+    position: Option<[f64; 3]>,
+    half_extents: Option<[f64; 3]>,
+    start: Option<[f64; 3]>,
+    goal: Option<[f64; 3]>,
+    agent_radius: Option<f64>,
+    agent_height: Option<f64>,
+    agent_climb: Option<f64>,
+    max_slope_deg: Option<f64>,
+    entity_id: Option<Value>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+enum AudioDeviceActionArg {
+    Status,
+    Open,
+    Stop,
+    Close,
+    Enumerate,
+    Devices,
+    TestTone,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativeAudioDeviceArgs {
+    action: Option<AudioDeviceActionArg>,
+    device_name: Option<String>,
+    sample_rate_hz: Option<u32>,
+    channels: Option<u16>,
+    frequency_hz: Option<f64>,
+    gain: Option<f64>,
+    duration_s: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -794,6 +971,7 @@ struct NativeAnimEditorArgs {
 enum PortProjectActionArg {
     PortDir,
     PortBundle,
+    PortAetherport,
     CompanionScript,
 }
 
@@ -804,6 +982,10 @@ struct NativePortProjectArgs {
     engine: Option<PortEngineArg>,
     files: Option<BTreeMap<String, String>>,
     apply_to_scene: Option<bool>,
+    generate_parity: Option<bool>,
+    parity_out_dir: Option<String>,
+    use_ai_transpiler: Option<bool>,
+    ai_provider: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -931,8 +1113,15 @@ struct BeginTxArgs {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged)]
+enum TxIdValueArg {
+    Int(u64),
+    Str(String),
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 struct TxIdArgs {
-    tx_id: u64,
+    tx_id: TxIdValueArg,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -977,6 +1166,8 @@ struct CaptureDiagnosticArgs {
     camera: Option<Value>,
     views: Option<Vec<DiagnosticViewArg>>,
     angles: Option<Vec<DiagnosticViewArg>>,
+    angle: Option<Value>,
+    camera_angle: Option<f32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -1004,6 +1195,7 @@ struct SnapAgainstWallArgs {
     id: Option<u64>,
     actor: Option<String>,
     name: Option<String>,
+    wall: Option<String>,
     direction: Option<[f32; 3]>,
     dir: Option<[f32; 3]>,
     wall_entity_id: Option<u64>,
@@ -1027,6 +1219,8 @@ struct FillRoomLayoutArgs {
     max: Option<[f32; 3]>,
     center: Option<[f32; 3]>,
     size: Option<[f32; 3]>,
+    bounds: Option<[f32; 3]>,
+    room: Option<String>,
     width: Option<f32>,
     depth: Option<f32>,
     theme: Option<String>,
@@ -1048,8 +1242,10 @@ struct KeepWalkableClearanceArgs {
     to: Option<[f32; 3]>,
     min_clearance_radius: Option<f32>,
     min_width: Option<f32>,
+    min_width_m: Option<f32>,
     clearance: Option<f32>,
     min_clearance: Option<f32>,
+    min_clearance_m: Option<f32>,
     radius: Option<f32>,
     agent_height: Option<f32>,
     agent_climb: Option<f32>,
@@ -1070,6 +1266,7 @@ struct FrameCameraOnActorArgs {
     camera_entity_id: Option<u64>,
     azimuth_deg: Option<f32>,
     elevation_deg: Option<f32>,
+    distance: Option<f32>,
     fill_ratio: Option<f32>,
     fov_deg: Option<f32>,
     avoid_occlusion: Option<bool>,
@@ -1090,22 +1287,95 @@ struct AuditOverlapsArgs {
 struct PlaytestCriticArgs {
     failures: Option<Vec<Value>>,
     check_navmesh: Option<bool>,
+    check_nav_carving: Option<bool>,
     check_physics: Option<bool>,
     mode: Option<String>,
     spawn_point: Option<[f32; 3]>,
     spawn: Option<[f32; 3]>,
+    start: Option<[f32; 3]>,
     goal_points: Option<Vec<[f32; 3]>>,
-    goal: Option<[f32; 3]>,
+    goal: Option<Value>,
     agent_radius: Option<f32>,
     agent_height: Option<f32>,
     step_height: Option<f32>,
     max_slope_deg: Option<f32>,
+    slope_deg: Option<f32>,
     check_crouch_clearance: Option<bool>,
     check_overlaps: Option<bool>,
     fall_kill_y: Option<f32>,
     entity_bounds: Option<Value>,
     scene: Option<String>,
     audit_scene: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+enum GizmoActionArg {
+    Configure,
+    RayHit,
+    Drag,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativeGizmoArgs {
+    action: GizmoActionArg,
+    mode: Option<String>,
+    snap_increment: Option<f32>,
+    origin: Option<[f32; 3]>,
+    direction: Option<[f32; 3]>,
+    delta: Option<[f32; 3]>,
+    entity_id: Option<u64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativeVtexBindUdimArgs {
+    tile: Option<u32>,
+    u: Option<u32>,
+    v: Option<u32>,
+    entity_id: Option<u64>,
+    texture_path: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+enum ScriptActionArg {
+    CompileAndReload,
+    Call,
+    Eval,
+    Inspect,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativeScriptArgs {
+    action: ScriptActionArg,
+    source: Option<String>,
+    #[serde(rename = "fn")]
+    fn_name: Option<String>,
+    max_steps: Option<u32>,
+    dt: Option<f32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+enum BtActionArg {
+    Tick,
+    ScoreUtility,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativeBehaviorTreeArgs {
+    action: BtActionArg,
+    tree: Option<Value>,
+    sensor: Option<Value>,
+    actions: Option<Vec<Value>>,
+    dt: Option<f32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativeAudioLoadArgs {
+    path: String,
+    source_id: Option<u32>,
+    pos: Option<[f32; 3]>,
 }
 
 // --- Typed Core `ToolRuntime` Tool Schemas ---
@@ -1218,6 +1488,7 @@ impl McpDispatcher {
             args.clone()
         };
         validate_against_root(tool, &normalized, &entry.schema)
+            .map_err(|err| format_domain_validation_error(tool, err))
     }
 
     pub fn dispatch(
@@ -1263,11 +1534,15 @@ impl McpDispatcher {
             "List compiled cross-platform and vendor upscaler/framegen providers (Aether TAA, Aether FrameGen 2x/3x/4x, DLSS, FSR, XeSS).",
             strict_schema_for::<EmptyArgs>(true),
         );
-        push(
-            "native_render_config",
-            "Configure live TAA, HW RT skylight/reflections/GI, tone mapping, exposure, HDRI Studio mode, light, or camera.",
-            strict_schema_for::<NativeRenderConfigArgs>(false),
-        );
+        {
+            let mut s = strict_schema_for::<NativeRenderConfigArgs>(false);
+            set_num_bounds(&mut s, "render_scale", Some(0.5), Some(1.0));
+            push(
+                "native_render_config",
+                "Configure live TAA, HW RT skylight/reflections/GI, tone mapping, exposure, HDRI Studio mode, light, or camera.",
+                s,
+            );
+        }
         {
             let mut s = strict_schema_for::<NativeSetRenderScaleArgs>(false);
             set_num_bounds(&mut s, "render_scale", Some(0.5), Some(1.0));
@@ -1291,7 +1566,7 @@ impl McpDispatcher {
         );
         {
             let mut s = strict_schema_for::<NativeRenderFrameArgs>(false);
-            set_num_bounds(&mut s, "frames", Some(1.0), Some(256.0));
+            set_num_bounds(&mut s, "frames", Some(0.0), Some(1000.0));
             push(
                 "native_render_frame",
                 "Advance unified scene sync and render N GPU frames.",
@@ -1571,6 +1846,91 @@ impl McpDispatcher {
             "Inspect or activate a signed proprietary Aether Engine offline license lease.",
             strict_schema_for::<NativeLicenseArgs>(false),
         );
+        push(
+            "native_pick_object",
+            "GPU Object-ID picking at pixel (x, y) returning resolved entity_id or null on miss.",
+            strict_schema_for::<NativePickObjectArgs>(false),
+        );
+        push(
+            "native_set_gizmo",
+            "Configure the in-pass 3D editor transform gizmo (translate, rotate, scale, or none).",
+            strict_schema_for::<NativeSetGizmoArgs>(false),
+        );
+        push(
+            "native_gizmo_drag",
+            "Apply a snapped or continuous 3D gizmo drag delta to the target entity inside a UnifiedScene transaction.",
+            strict_schema_for::<NativeGizmoDragArgs>(false),
+        );
+        push(
+            "native_gizmo",
+            "Configure, ray-hit test, or drag the 3D editor transform gizmo safely.",
+            strict_schema_for::<NativeGizmoArgs>(false),
+        );
+        push(
+            "native_visbuffer_config",
+            "Configure MicroMesh Cluster DAG LOD, Visibility Buffer R32Uint pass, and 2-pass Hi-Z culling.",
+            strict_schema_for::<NativeVisbufferConfigArgs>(false),
+        );
+        push(
+            "native_vtex_config",
+            "Configure Bindless Virtual Texturing (UDIM, BC6H/BC7, VRAM budget) and stream UDIM resident pages.",
+            strict_schema_for::<NativeVtexConfigArgs>(false),
+        );
+        push(
+            "native_vtex_bind_udim",
+            "Validate and bind a UDIM texture tile (1001..=1099 or u,v grid) in Bindless Virtual Texturing.",
+            strict_schema_for::<NativeVtexBindUdimArgs>(false),
+        );
+        push(
+            "native_script",
+            "Compile, hot-reload, call, or fuel-guarded evaluate Aether bytecode scripts.",
+            strict_schema_for::<NativeScriptArgs>(false),
+        );
+        push(
+            "native_behavior_tree",
+            "Validate/tick BehaviorTree (with cycle detection) and score utility AI actions.",
+            strict_schema_for::<NativeBehaviorTreeArgs>(false),
+        );
+        push(
+            "native_audio_load",
+            "Load and validate a RIFF/WAVE audio file header, sample rate, and PCM payload into the spatial audio engine.",
+            strict_schema_for::<NativeAudioLoadArgs>(false),
+        );
+        push(
+            "upload_skinning_frame",
+            "Upload bone palette and 52 ARKit blendshape morph weights for GPU compute skinning and dynamic BLAS refit.",
+            strict_schema_for::<UploadSkinningFrameArgs>(false),
+        );
+        push(
+            "native_material_graph",
+            "Build and compile a MaterialGraph across WGSL/SPIR-V/HLSL/DXIL and optionally bind to a preview entity.",
+            strict_schema_for::<NativeMaterialGraphArgs>(false),
+        );
+        push(
+            "compile_material_graph",
+            "Compile a MaterialGraph shader (SubsurfaceSkin, MarschnerHair, ClothSheen, Clearcoat, Water) to WGSL/HLSL/DXIL/SPIR-V.",
+            strict_schema_for::<NativeMaterialGraphArgs>(false),
+        );
+        push(
+            "native_motion_matching",
+            "Build/query/step the Pose & Trajectory Motion Matching database safely with optional bone masks.",
+            strict_schema_for::<NativeMotionMatchingArgs>(false),
+        );
+        push(
+            "native_navmesh_carve",
+            "Bake 3D Recast NavMesh, dynamically carve/uncarve AABB obstacles, and query carved 3D paths.",
+            strict_schema_for::<NativeNavmeshCarveArgs>(false),
+        );
+        push(
+            "native_nav_bake",
+            "Bake 3D Recast NavMesh from UnifiedScene, carve dynamic obstacles, and find 3D paths.",
+            strict_schema_for::<NativeNavmeshCarveArgs>(false),
+        );
+        push(
+            "native_audio_device",
+            "Inspect, enumerate, open, or stop the live OS audio output device (WASAPI/CoreAudio/ALSA).",
+            strict_schema_for::<NativeAudioDeviceArgs>(false),
+        );
 
         // 2. M3.2 Transactional, `.aether`, Undo/Redo, & Multi-Mode Diagnostic Capture Tools
         push(
@@ -1644,8 +2004,10 @@ impl McpDispatcher {
             let mut s = strict_schema_for::<KeepWalkableClearanceArgs>(false);
             set_num_bounds(&mut s, "min_clearance_radius", Some(0.0), Some(100.0));
             set_num_bounds(&mut s, "min_width", Some(0.0), Some(100.0));
+            set_num_bounds(&mut s, "min_width_m", Some(0.0), Some(100.0));
             set_num_bounds(&mut s, "clearance", Some(0.0), Some(100.0));
             set_num_bounds(&mut s, "min_clearance", Some(0.0), Some(100.0));
+            set_num_bounds(&mut s, "min_clearance_m", Some(0.0), Some(100.0));
             set_num_bounds(&mut s, "radius", Some(0.0), Some(100.0));
             push(
                 "keep_walkable_clearance",
@@ -1793,6 +2155,38 @@ impl McpDispatcher {
 // ============================================================================
 // Deterministic RootSchema Validator (Draft-07)
 // ============================================================================
+
+fn format_domain_validation_error(tool: &str, err: String) -> String {
+    if err.contains("at $.render_scale") {
+        return format!("render scale out of range [0.5, 1.0]: {err}");
+    }
+    if err.contains("at $.tone_map") {
+        return format!("invalid tone_map: {err}");
+    }
+    if err.contains("at $.action") {
+        match tool {
+            "native_scene_graph" => return format!("unknown native_scene_graph action: {err}"),
+            "native_ai_accounts" => return format!("unknown native_ai_accounts action: {err}"),
+            "native_survival_build" => return format!("unknown native_survival_build action: {err}"),
+            "native_anim_editor" => return format!("unknown native_anim_editor action: {err}"),
+            "native_blueprint_graph" => {
+                return format!("unknown native_blueprint_graph action: {err}");
+            }
+            "native_terrain_foliage" => {
+                return format!("unknown native_terrain_foliage action: {err}");
+            }
+            "native_port_project" => return format!("unknown native_port_project action: {err}"),
+            _ => {}
+        }
+    }
+    if tool == "native_terrain_foliage" && err.contains("at $.brush") {
+        return format!("unknown terrain brush: {err}");
+    }
+    if tool == "native_port_project" && err.contains("at $.engine") {
+        return format!("unsupported project engine hint: {err}");
+    }
+    err
+}
 
 fn validate_against_root(tool: &str, val: &Value, root: &RootSchema) -> Result<(), String> {
     if !val.is_object() {
@@ -2019,4 +2413,50 @@ fn validate_schema_object(
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn domain_validation_errors_and_new_tools_match_contracts() {
+        let e_scale = McpDispatcher::validate_args("native_render_config", &json!({ "render_scale": 0.1 }))
+            .unwrap_err()
+            .to_ascii_lowercase();
+        assert!(e_scale.contains("render scale"), "{e_scale}");
+
+        let e_tm = McpDispatcher::validate_args("native_ultra_render_config", &json!({ "tone_map": "sepia" }))
+            .unwrap_err()
+            .to_ascii_lowercase();
+        assert!(e_tm.contains("invalid tone_map"), "{e_tm}");
+
+        let e_sg = McpDispatcher::validate_args("native_scene_graph", &json!({ "action": "bogus" }))
+            .unwrap_err()
+            .to_ascii_lowercase();
+        assert!(e_sg.contains("unknown native_scene_graph action"), "{e_sg}");
+
+        let e_brush = McpDispatcher::validate_args("native_terrain_foliage", &json!({ "action": "sculpt", "brush": "nuke" }))
+            .unwrap_err()
+            .to_ascii_lowercase();
+        assert!(e_brush.contains("unknown terrain brush"), "{e_brush}");
+
+        let e_eng = McpDispatcher::validate_args("native_port_project", &json!({ "action": "port_dir", "engine": "cryengine" }))
+            .unwrap_err()
+            .to_ascii_lowercase();
+        assert!(e_eng.contains("unsupported project engine hint"), "{e_eng}");
+
+        assert!(McpDispatcher::validate_args("native_render_frame", &json!({ "frames": 0 })).is_ok());
+        assert!(McpDispatcher::validate_args("native_render_frame", &json!({ "frames": 999 })).is_ok());
+        assert!(McpDispatcher::validate_args("native_render_frame", &json!({ "frames": 9999 })).is_err());
+
+        assert!(McpDispatcher::validate_args("native_ui_hud", &json!({ "colorblind_mode": "ultraviolet" })).is_ok());
+        assert!(McpDispatcher::validate_args("native_vr_render_stereo", &json!({ "mode": "bogus_mode" })).is_ok());
+
+        assert!(McpDispatcher::validate_args("native_gizmo", &json!({ "action": "configure", "mode": "translate" })).is_ok());
+        assert!(McpDispatcher::validate_args("native_vtex_bind_udim", &json!({ "tile": 1001 })).is_ok());
+        assert!(McpDispatcher::validate_args("native_script", &json!({ "action": "eval", "source": "on tick { acc = 1; }" })).is_ok());
+        assert!(McpDispatcher::validate_args("native_behavior_tree", &json!({ "action": "tick", "tree": {} })).is_ok());
+        assert!(McpDispatcher::validate_args("native_audio_load", &json!({ "path": "test.wav" })).is_ok());
+    }
 }

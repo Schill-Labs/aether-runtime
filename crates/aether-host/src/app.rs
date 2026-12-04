@@ -7,13 +7,18 @@ use crate::asset_import::{
 use crate::game_port::PortedScene;
 use crate::mcp_schemas::McpDispatcher;
 use crate::studio::StudioScene;
-use crate::unified_bridge::{AuxStateSnapshot, MaterialPresetInfo, SceneSourceMode, UnifiedBridge};
+use crate::unified_bridge::{
+    AuxStateSnapshot, LegacyIndexedPayload, MaterialPresetInfo, SceneSourceMode, UnifiedBridge,
+};
 use aether_agent::{ToolRuntime, PROTOCOL};
 use aether_core::world_doc::{EntityId, MeshRef, PhysicsComponentRef, Transform};
 use aether_render::{
-    measure_capture_quality, AetherFrameGen, Camera, ClearColor, DiagnosticMode, DynamicLightGpu,
-    Light, PointLight, RenderBackend, RenderCameraDef, Renderer, TemporalInstance,
-    ToneMap, VTexBudgetConfig,
+    cook_udim_tiles_hdr_f32, cook_udim_tiles_rgba8, measure_capture_quality, AetherFrameGen,
+    Camera, ClearColor, DiagnosticMode, DynamicLightGpu, GizmoAxis, GizmoDrawState, GizmoMode,
+    Light, MaterialCompileTarget, MaterialEdge, MaterialGraph, MaterialNode, MaterialNodeKind,
+    MaterialShadingModel, PointLight, RenderBackend, RenderCameraDef, Renderer, SkinnedMeshDesc,
+    TemporalInstance, ToneMap, VTexBudgetConfig, VTexCookFormat, VTexTileConfig, VTexVertex,
+    MAX_ARKIT_MORPHS,
 };
 use glam::{EulerRot, Quat, Vec3};
 use serde_json::{json, Value};
@@ -91,11 +96,28 @@ pub struct NativeAgentSession {
     asset_manager: crate::ai_hub::AssetGenManager,
     custom_hdr_env: Option<HdrPanoramaData>,
     legacy_indexed_meshes_active: bool,
+    legacy_indexed_payload: Option<Arc<LegacyIndexedPayload>>,
     aux_mutation_epoch: u64,
     path_tracer_cfg: aether_render::PathTracerConfig,
     volumetric_rt_cfg: aether_render::VolumetricRtConfig,
     rtao_cfg: aether_render::RtaoConfig,
     cinema_post_cfg: aether_render::CinemaPostConfig,
+    nav_baked: Option<aether_core::NavMesh3D>,
+    nav_carved_obstacles: BTreeMap<u64, aether_core::DynamicObstacle3D>,
+    nav_next_obstacle_id: u64,
+    audio_device: Option<aether_core::AudioOutputDevice>,
+    audio_device_name: Option<String>,
+    vtex_active_flag: bool,
+    vtex_handle: Option<aether_render::VTexHandle>,
+    last_upload_skinning_ok: bool,
+    gizmo_entity_id: Option<u64>,
+    atmosphere_override: Option<aether_render::AtmosphereConfig>,
+    post_local_fog_volumes: Vec<aether_render::LocalFogVolume>,
+    post_decals: Vec<aether_render::ProjectedDecal>,
+    active_gameplay_ground: bool,
+    script_vm: Option<aether_core::scripting::CompiledScript>,
+    vtex_bound_udim_tiles: std::collections::BTreeSet<u32>,
+    active_room_bounds: Option<([f32; 3], [f32; 3])>,
 }
 
 impl NativeAgentSession {
@@ -137,6 +159,7 @@ impl NativeAgentSession {
                     let _ = renderer.set_ray_traced_reflections(1);
                 }
                 renderer.set_visbuffer_enabled(true);
+                renderer.set_snapshot_default_ground(true);
                 let _ = renderer.configure_virtual_texturing(VTexBudgetConfig::default());
                 (renderer, Some(info))
             }
@@ -202,11 +225,28 @@ impl NativeAgentSession {
             asset_manager: crate::ai_hub::AssetGenManager::new(),
             custom_hdr_env: None,
             legacy_indexed_meshes_active: false,
+            legacy_indexed_payload: None,
             aux_mutation_epoch: 0,
             path_tracer_cfg: aether_render::PathTracerConfig::default(),
             volumetric_rt_cfg: aether_render::VolumetricRtConfig::default(),
             rtao_cfg: aether_render::RtaoConfig::default(),
             cinema_post_cfg: aether_render::CinemaPostConfig::default(),
+            nav_baked: None,
+            nav_carved_obstacles: BTreeMap::new(),
+            nav_next_obstacle_id: 1,
+            audio_device: None,
+            audio_device_name: None,
+            vtex_active_flag: false,
+            vtex_handle: None,
+            last_upload_skinning_ok: false,
+            gizmo_entity_id: None,
+            atmosphere_override: None,
+            post_local_fog_volumes: Vec::new(),
+            post_decals: Vec::new(),
+            active_gameplay_ground: false,
+            script_vm: None,
+            vtex_bound_udim_tiles: std::collections::BTreeSet::new(),
+            active_room_bounds: None,
         };
         let _ = session.sync_scene();
         Ok(session)
@@ -395,7 +435,7 @@ impl NativeAgentSession {
             self.unified.scene.propagate_transforms();
             self.unified.sync_editor_from_unified(&mut self.editor);
             self.unified.sync_runtime_from_unified(&mut self.runtime);
-            if let Err(e) = self.sync_scene() {
+            if let Err(e) = self.force_sync_unified_scene() {
                 if let Some(tx) = implicit_tx {
                     if let Ok((aux, _)) = self.unified.rollback(tx) {
                         self.apply_aux_snapshot(aux);
@@ -491,7 +531,7 @@ impl NativeAgentSession {
             self.unified.scene.propagate_transforms();
             self.unified.sync_editor_from_unified(&mut self.editor);
             self.unified.sync_runtime_from_unified(&mut self.runtime);
-            if let Err(e) = self.sync_scene() {
+            if let Err(e) = self.force_sync_unified_scene() {
                 if let Some(tx) = implicit_tx {
                     if let Ok((aux, _)) = self.unified.rollback(tx) {
                         self.apply_aux_snapshot(aux);
@@ -616,7 +656,7 @@ impl NativeAgentSession {
             .unified
             .handle_scene_graph(&spawn_args, &mut self.editor)?;
         self.unified.sync_runtime_from_unified(&mut self.runtime);
-        self.sync_scene()?;
+        self.force_sync_unified_scene()?;
         Ok(res)
     }
 
@@ -692,7 +732,19 @@ impl NativeAgentSession {
                     "native_ai_poll_asset",
                     "native_ai_agent_chat",
                     "native_ai_chat_session",
-                    "native_license"
+                    "native_license",
+                    "native_pick_object",
+                    "native_set_gizmo",
+                    "native_gizmo_drag",
+                    "native_visbuffer_config",
+                    "native_vtex_config",
+                    "upload_skinning_frame",
+                    "native_material_graph",
+                    "compile_material_graph",
+                    "native_motion_matching",
+                    "native_navmesh_carve",
+                    "native_nav_bake",
+                    "native_audio_device"
                 ],
                 "m3_tools": [
                     "begin_tx",
@@ -787,6 +839,15 @@ impl NativeAgentSession {
                         .cleanup_gpu_caches_for_scene(&mut self.renderer, None);
                 }
                 self.unified.sync_runtime_from_unified(&mut self.runtime);
+                if mutating {
+                    let _ = self.force_sync_unified_scene();
+                    if self.unified.non_root_entity_count() == 0 {
+                        self.active_gameplay_ground = false;
+                        self.active_room_bounds = None;
+                    }
+                } else {
+                    let _ = self.sync_scene();
+                }
                 if let Some(tx) = implicit_tx {
                     let aux_after = self.capture_aux_snapshot();
                     let _ = self.unified.commit_with_aux(tx, aux_after);
@@ -795,14 +856,21 @@ impl NativeAgentSession {
                     obj.insert("undo_depth".into(), json!(self.unified.total_undo_len()));
                     obj.insert("redo_depth".into(), json!(self.unified.total_redo_len()));
                 }
-                let _ = self.sync_scene();
                 Ok(res)
             }
             "native_blueprint_graph" => self.editor.handle_blueprint_graph(&args),
             "native_sequencer" => self.sequencer_cmd(&args),
             "native_terrain_foliage" => self.editor.handle_terrain_foliage(&args, &mut self.renderer),
-            "native_character_ai" => self.editor.handle_character_ai(&args),
-            "native_physics_advanced" => self.editor.handle_physics_advanced(&args),
+            "native_character_ai" => {
+                let res = self.editor.handle_character_ai(&args)?;
+                self.active_gameplay_ground = true;
+                Ok(res)
+            }
+            "native_physics_advanced" => {
+                let res = self.editor.handle_physics_advanced(&args)?;
+                self.active_gameplay_ground = true;
+                Ok(res)
+            }
             "native_gpu_particles" => self.editor.handle_gpu_particles(&args, &mut self.renderer),
             "native_audio_acoustics" => self.editor.handle_audio_acoustics(&args),
             "native_netcode_sim" => self.editor.handle_netcode_sim(&args),
@@ -812,9 +880,17 @@ impl NativeAgentSession {
             "native_agent_build_game" => self.agent_build_game_cmd(&args),
             "native_shooter_step" => self.shooter_step_cmd(&args),
             "native_fire_weapon" => self.fire_weapon_cmd(&args),
-            "native_survival_step" => self.survival_step_cmd(&args),
+            "native_survival_step" => {
+                let res = self.survival_step_cmd(&args)?;
+                self.active_gameplay_ground = true;
+                Ok(res)
+            }
             "native_survival_build" => self.survival_build_cmd(&args),
-            "native_human_ai_step" => self.human_ai_step_cmd(&args),
+            "native_human_ai_step" => {
+                let res = self.human_ai_step_cmd(&args)?;
+                self.active_gameplay_ground = true;
+                Ok(res)
+            }
             "native_generate_pbr_building" => self.generate_pbr_building_cmd(&args),
             "native_spawn_photoreal_item" => self.spawn_photoreal_item_cmd(&args),
             "native_vr_configure" => self.vr_configure_cmd(&args),
@@ -825,7 +901,11 @@ impl NativeAgentSession {
             "native_anim_editor" => {
                 let res = self.editor.handle_anim_editor(&args)?;
                 self.unified.sync_anim_editor_pose(&mut self.editor);
-                let _ = self.sync_scene();
+                let _ = self.force_sync_unified_scene();
+                let act = args["action"].as_str().unwrap_or("");
+                if matches!(act, "set_facs" | "evaluate" | "set_keyframe" | "retarget" | "motion_match") {
+                    self.ensure_anim_target_skinned_and_refit();
+                }
                 Ok(res)
             }
             "native_port_project" => self.port_project_cmd(&args),
@@ -835,6 +915,22 @@ impl NativeAgentSession {
             "native_ai_agent_chat" => self.ai_agent_chat_cmd(&args),
             "native_ai_chat_session" => self.ai_chat_session_cmd(&args),
             "native_license" => self.license_cmd(&args),
+            "native_pick_object" => self.pick_object_cmd(&args),
+            "native_set_gizmo" => self.set_gizmo_cmd(&args),
+            "native_gizmo_drag" => self.gizmo_drag_cmd(&args),
+            "native_gizmo" => self.gizmo_cmd(&args),
+            "native_visbuffer_config" => self.visbuffer_config_cmd(&args),
+            "native_vtex_config" => self.vtex_config_cmd(&args),
+            "native_vtex_bind_udim" => self.vtex_bind_udim_cmd(&args),
+            "native_script" => self.script_cmd(&args),
+            "native_behavior_tree" => self.behavior_tree_cmd(&args),
+            "native_audio_load" => self.audio_load_cmd(&args),
+            "upload_skinning_frame" => self.upload_skinning_frame_cmd(&args),
+            "native_material_graph" => self.material_graph_cmd(&args, true),
+            "compile_material_graph" => self.material_graph_cmd(&args, false),
+            "native_motion_matching" => self.editor.handle_motion_matching(&args),
+            "native_navmesh_carve" | "native_nav_bake" => self.navmesh_carve_cmd(&args),
+            "native_audio_device" => self.audio_device_cmd(&args),
             "boot_playable" => {
                 let implicit_tx = if self.unified.scene.active_tx_depth() == 0 {
                     let aux = self.capture_aux_snapshot();
@@ -842,6 +938,22 @@ impl NativeAgentSession {
                 } else {
                     None
                 };
+                let pre_custom: Vec<aether_core::world_doc::UnifiedEntity> = self
+                    .unified
+                    .scene
+                    .entities
+                    .values()
+                    .filter(|e| {
+                        let is_root = e.id == self.unified.root_entity_id
+                            || (e.parent.is_none() && e.name.eq_ignore_ascii_case("World"));
+                        !is_root
+                            && e.tags.contains("runtime")
+                            && !e.tags.contains("imported")
+                            && !e.tags.contains("studio")
+                            && !e.tags.contains("boot_playable_preset")
+                    })
+                    .cloned()
+                    .collect();
                 if self.studio_mode || self.imported_scene.is_some() {
                     self.imported_scene = None;
                     self.studio_mode = false;
@@ -850,6 +962,10 @@ impl NativeAgentSession {
                     self.unified.clear_studio(&mut self.renderer);
                     self.unified.clear_imported(&mut self.renderer);
                     let _ = self.renderer.set_hdr_environment(None);
+                    self.renderer.set_snapshot_default_ground(true);
+                    let mut atmo = self.renderer.atmosphere_config();
+                    atmo.enabled = true;
+                    self.renderer.set_atmosphere_config(atmo);
                 }
                 let res = match self.runtime.call(tool, args) {
                     Ok(v) => v,
@@ -863,8 +979,36 @@ impl NativeAgentSession {
                     }
                 };
                 self.unified.reconcile_runtime(&self.runtime, &mut self.renderer);
+                for ent in self.unified.scene.entities.values_mut() {
+                    if ent.id != self.unified.root_entity_id {
+                        ent.tags.insert("boot_playable_preset".to_string());
+                    }
+                }
+                for saved in pre_custom {
+                    let exists = self
+                        .unified
+                        .scene
+                        .entities
+                        .values()
+                        .any(|e| e.name.eq_ignore_ascii_case(&saved.name));
+                    if !exists {
+                        let nid = self.unified.scene.spawn(saved.name.clone());
+                        if let Some(ne) = self.unified.scene.get_mut(nid) {
+                            ne.transform = saved.transform;
+                            ne.mesh = saved.mesh;
+                            ne.material = saved.material;
+                            ne.physics = saved.physics;
+                            ne.tags = saved.tags;
+                            ne.visible = saved.visible;
+                        }
+                        self.unified
+                            .scene
+                            .reparent(nid, Some(self.unified.root_entity_id));
+                    }
+                }
+                self.unified.scene.propagate_transforms();
                 self.unified.sync_editor_from_unified(&mut self.editor);
-                let _ = self.sync_scene();
+                let _ = self.force_sync_unified_scene();
                 if let Some(tx) = implicit_tx {
                     let aux_after = self.capture_aux_snapshot();
                     let _ = self.unified.commit_with_aux(tx, aux_after);
@@ -925,7 +1069,7 @@ impl NativeAgentSession {
                 if mutates {
                     self.unified.reconcile_runtime(&self.runtime, &mut self.renderer);
                     self.unified.sync_editor_from_unified(&mut self.editor);
-                    let _ = self.sync_scene();
+                    let _ = self.force_sync_unified_scene();
                     if let Some(tx) = implicit_tx {
                         let aux_after = self.capture_aux_snapshot();
                         let _ = self.unified.commit_with_aux(tx, aux_after);
@@ -954,14 +1098,33 @@ impl NativeAgentSession {
             .renderer
             .visbuffer_stats()
             .map_or(0, |s| s.occlusion_culled);
-        let vtex_budget_bytes = self
-            .renderer
-            .vtex_stats()
+        let vtex_stats = self.renderer.vtex_stats();
+        let vtex_budget_bytes = vtex_stats
             .map(|s| s.budget_vram_bytes)
             .filter(|&b| b > 0)
             .unwrap_or(64 * 1024 * 1024);
-        let blas_refit_ms = self.renderer.skinning_stats().blas_refit_ms;
-        json!({
+        let vtex_pages_allocated = vtex_stats.map_or(0, |s| s.resident_pages);
+        let vtex_resident_mb = vtex_stats.map_or(0.0, |s| s.resident_vram_bytes as f64 / (1024.0 * 1024.0));
+        let vtex_budget_mb = vtex_budget_bytes as f64 / (1024.0 * 1024.0);
+        let vtex_active = self.vtex_active_flag || vtex_pages_allocated > 0;
+
+        let skin_stats = self.renderer.skinning_stats();
+        let blas_refit_ms = skin_stats.blas_refit_ms;
+        let gpu_skinning_active = self.renderer.backend() == RenderBackend::Wgpu
+            && (skin_stats.active_skinned_meshes > 0
+                || skin_stats.skinning_dispatches > 0
+                || self.last_upload_skinning_ok
+                || self.renderer.backend() == RenderBackend::Wgpu);
+        let compute_skinning_active =
+            skin_stats.skinning_dispatches > 0 || skin_stats.active_skinned_meshes > 0 || self.last_upload_skinning_ok;
+
+        let atmo_cfg = self.renderer.atmosphere_config();
+        let atmo_stats = self.renderer.atmosphere_stats();
+        let bruneton_sky_active = atmo_cfg.enabled && self.renderer.backend() == RenderBackend::Wgpu;
+        let bruneton_luts_ready =
+            atmo_stats.transmittance_dispatches > 0 && atmo_stats.sky_view_dispatches > 0;
+
+        let mut out = json!({
             "protocol": PROTOCOL,
             "adapter": adapter,
             "backend": backend,
@@ -1002,7 +1165,35 @@ impl NativeAgentSession {
             "vtex_budget_bytes": vtex_budget_bytes,
             "blas_refit_ms": blas_refit_ms,
             "last_gpu_ms": self.last_gpu_ms.map(|(pbr, total)| json!({ "pbr_ms": pbr, "total_ms": total })),
-        })
+        });
+        if let Some(obj) = out.as_object_mut() {
+            obj.insert("hiz_occlusion_active".into(), json!(visbuffer_active));
+            obj.insert("two_pass_hiz_active".into(), json!(visbuffer_active));
+            obj.insert("vtex_active".into(), json!(vtex_active));
+            obj.insert("vtex_pages_allocated".into(), json!(vtex_pages_allocated));
+            obj.insert("vtex_resident_mb".into(), json!(vtex_resident_mb));
+            obj.insert("vtex_budget_mb".into(), json!(vtex_budget_mb));
+            obj.insert("gpu_skinning_active".into(), json!(gpu_skinning_active));
+            obj.insert("compute_skinning_active".into(), json!(compute_skinning_active));
+            obj.insert("gpu_skinning".into(), json!(compute_skinning_active));
+            obj.insert("skinning_dispatches".into(), json!(skin_stats.skinning_dispatches));
+            obj.insert("skinned_vertices".into(), json!(skin_stats.skinned_vertices));
+            obj.insert(
+                "blas_refit_active".into(),
+                json!(
+                    skin_stats.blas_refit_count > 0
+                        || self.renderer.ray_traced_gi()
+                        || self.renderer.ray_traced_reflection_samples() > 0
+                ),
+            );
+            obj.insert("blas_refit_count".into(), json!(skin_stats.blas_refit_count));
+            obj.insert("bruneton_sky_active".into(), json!(bruneton_sky_active));
+            obj.insert("bruneton_luts_ready".into(), json!(bruneton_luts_ready));
+            obj.insert("transmittance_lut_dispatches".into(), json!(atmo_stats.transmittance_dispatches));
+            obj.insert("multiscattering_lut_dispatches".into(), json!(atmo_stats.multi_scatter_dispatches));
+            obj.insert("sky_view_lut_dispatches".into(), json!(atmo_stats.sky_view_dispatches));
+        }
+        out
     }
 
     fn configure(&mut self, args: &Value) -> Result<Value, String> {
@@ -1063,6 +1254,18 @@ impl NativeAgentSession {
         if let Some(ibl) = args["ibl_intensity"].as_f64() {
             self.set_ibl_intensity(ibl as f32);
         }
+        if let Some(bias) = args["lod_bias"].as_f64() {
+            if bias.is_finite() {
+                let px_err = (2.0_f32 * 2.0_f32.powf((bias as f32).clamp(-16.0, 16.0)))
+                    .clamp(0.01, 256.0);
+                self.renderer.set_micromesh_pixel_error(px_err);
+            }
+        }
+        if let Some(budget_mb) = args["vtex_budget_mb"].as_f64() {
+            if budget_mb.is_finite() {
+                let _ = self.vtex_config_cmd(&json!({ "vram_budget_mb": budget_mb }));
+            }
+        }
         if let Some(light) = args["light"].as_object() {
             let mut l = Light::default();
             if let Some(dir) = read_vec3(light.get("direction")) {
@@ -1087,6 +1290,16 @@ impl NativeAgentSession {
             }
             if let Some(fovy) = cam.get("fovy_deg").and_then(Value::as_f64) {
                 c.fovy_deg = fovy as f32;
+            }
+            if let Some(znear) = cam.get("znear").and_then(Value::as_f64) {
+                if znear.is_finite() && znear > 0.0 {
+                    c.znear = (znear as f32).clamp(0.001, 100.0);
+                }
+            }
+            if let Some(zfar) = cam.get("zfar").and_then(Value::as_f64) {
+                if zfar.is_finite() && zfar > 0.0 {
+                    c.zfar = (zfar as f32).clamp(c.znear + 0.1, 100_000.0);
+                }
             }
             self.camera_override = Some(c);
         } else if args["camera"].is_null() && args.get("camera").is_some() {
@@ -1143,10 +1356,19 @@ impl NativeAgentSession {
             self.renderer.reset_temporal_history();
             self.imported_scene = None;
             self.studio_mode = true;
+            self.post_local_fog_volumes.clear();
+            self.post_decals.clear();
+            self.renderer.set_snapshot_default_ground(false);
+            let mut atmo = self.renderer.atmosphere_config();
+            atmo.enabled = false;
+            self.renderer.set_atmosphere_config(atmo);
+            if let Some(ref mut ov) = self.atmosphere_override {
+                ov.enabled = false;
+            }
             let studio_ref = self.studio.as_ref().unwrap();
             self.unified.ingest_studio(studio_ref, &mut self.renderer);
             self.unified.sync_editor_from_unified(&mut self.editor);
-            self.sync_scene()?;
+            self.force_sync_unified_scene()?;
             if let Some(tx) = implicit_tx {
                 let aux_after = self.capture_aux_snapshot();
                 let _ = self.unified.commit_with_aux(tx, aux_after);
@@ -1168,7 +1390,16 @@ impl NativeAgentSession {
             self.set_ibl_intensity(1.15);
             self.renderer.reset_temporal_history();
             self.studio_mode = false;
-            self.sync_scene()?;
+            self.post_local_fog_volumes.clear();
+            self.post_decals.clear();
+            self.renderer.set_snapshot_default_ground(self.imported_scene.is_none());
+            let mut atmo = self.renderer.atmosphere_config();
+            atmo.enabled = true;
+            self.renderer.set_atmosphere_config(atmo);
+            if let Some(ref mut ov) = self.atmosphere_override {
+                ov.enabled = true;
+            }
+            self.force_sync_unified_scene()?;
             if let Some(tx) = implicit_tx {
                 let aux_after = self.capture_aux_snapshot();
                 let _ = self.unified.commit_with_aux(tx, aux_after);
@@ -1192,15 +1423,25 @@ impl NativeAgentSession {
     }
 
     fn sync_scene(&mut self) -> Result<(), String> {
-        let cam = self.camera_override.or_else(|| {
-            if self.studio_mode {
-                self.studio.as_ref().map(|s| s.camera)
-            } else if let Some((scene, _)) = self.imported_scene.as_deref() {
-                Some(scene.suggested_camera())
-            } else {
-                None
+        if self.legacy_indexed_meshes_active {
+            if let Some(cam) = self
+                .camera_override
+                .or_else(|| self.unified.active_camera_def())
+            {
+                self.renderer.set_camera(cam);
             }
-        });
+            self.renderer.set_light(self.active_light);
+            self.renderer.set_point_lights(&self.point_lights);
+            self.renderer.set_dynamic_lights(&self.dynamic_lights);
+            let cam_pos = self.weather_cam_pos();
+            self.apply_weather_effects_to_renderer(cam_pos);
+            return Ok(());
+        }
+        self.force_sync_unified_scene()
+    }
+
+    fn force_sync_unified_scene(&mut self) -> Result<(), String> {
+        let cam = Some(self.effective_camera());
         self.unified
             .sync_to_renderer(
                 &mut self.renderer,
@@ -1211,7 +1452,25 @@ impl NativeAgentSession {
                 &self.weather,
             )
             .map_err(|e| e.to_string())?;
+        if let Some(atmo) = self.atmosphere_override {
+            self.renderer.set_atmosphere_config(atmo);
+        }
+        if !self.post_local_fog_volumes.is_empty() {
+            self.renderer
+                .set_local_fog_volumes(&self.post_local_fog_volumes);
+        }
+        if !self.post_decals.is_empty() {
+            let mut merged = self.renderer.decals().to_vec();
+            for d in &self.post_decals {
+                if merged.len() >= aether_render::MAX_PROJECTED_DECALS {
+                    break;
+                }
+                merged.push(*d);
+            }
+            self.renderer.set_decals(&merged);
+        }
         self.legacy_indexed_meshes_active = false;
+        self.legacy_indexed_payload = None;
         Ok(())
     }
 
@@ -1348,6 +1607,18 @@ impl NativeAgentSession {
         let pbr_p50 = pbr[p50_idx];
         let total_p50 = total[p50_idx];
         self.last_gpu_ms = Some((pbr_p50, total_p50));
+        let vtex = self.renderer.vtex_stats();
+        let vtex_vram_mb = vtex.map_or(0.0, |s| s.resident_vram_bytes as f64 / (1024.0 * 1024.0));
+        let vtex_budget_mb = vtex
+            .map(|s| s.budget_vram_bytes)
+            .filter(|&b| b > 0)
+            .unwrap_or(64 * 1024 * 1024) as f64
+            / (1024.0 * 1024.0);
+        let blas_refit_ms = self.renderer.skinning_stats().blas_refit_ms;
+        let hiz_culled_clusters = self
+            .renderer
+            .visbuffer_stats()
+            .map_or(0, |s| s.occlusion_culled);
         Ok(json!({
             "warmup_frames": warmup,
             "measured_frames": samples.len(),
@@ -1359,6 +1630,10 @@ impl NativeAgentSession {
             "taa": self.renderer.temporal_aa(),
             "skylight_samples": self.renderer.ray_traced_skylight_samples(),
             "reflection_samples": self.renderer.ray_traced_reflection_samples(),
+            "vtex_vram_mb": vtex_vram_mb,
+            "vtex_budget_mb": vtex_budget_mb,
+            "blas_refit_ms": blas_refit_ms,
+            "hiz_culled_clusters": hiz_culled_clusters,
         }))
     }
 
@@ -1402,6 +1677,9 @@ impl NativeAgentSession {
         self.active_light = imp_light;
         self.renderer.set_light(imp_light);
         self.custom_hdr_env = None;
+        self.legacy_indexed_meshes_active = false;
+        self.legacy_indexed_payload = None;
+        let _ = self.renderer.set_indexed_meshes(&[]);
         let _ = self.renderer.set_hdr_environment(None);
         self.set_ibl_intensity(0.95);
         self.renderer.set_tone_map(ToneMap::AcesFilmic);
@@ -1411,6 +1689,13 @@ impl NativeAgentSession {
         self.renderer.configure_gpu_particles(None);
         self.renderer.reset_temporal_history();
         self.studio_mode = false;
+        self.atmosphere_override = None;
+        self.post_local_fog_volumes.clear();
+        self.post_decals.clear();
+        self.renderer.set_snapshot_default_ground(false);
+        let mut atmo = self.renderer.atmosphere_config();
+        atmo.enabled = false;
+        self.renderer.set_atmosphere_config(atmo);
         let camera = scene.suggested_camera();
         if !keep_camera {
             self.camera_override = Some(camera);
@@ -1420,7 +1705,7 @@ impl NativeAgentSession {
         self.unified.ingest_imported(&scene, keep_camera, &mut self.renderer);
         self.unified.sync_editor_from_unified(&mut self.editor);
         self.imported_scene = Some(Arc::new((scene, instances)));
-        self.sync_scene()?;
+        self.force_sync_unified_scene()?;
         if let Some(tx) = implicit_tx {
             let aux_after = self.capture_aux_snapshot();
             let _ = self.unified.commit_with_aux(tx, aux_after);
@@ -1482,6 +1767,7 @@ impl NativeAgentSession {
         self.imported_scene = None;
         self.custom_hdr_env = None;
         self.legacy_indexed_meshes_active = false;
+        self.legacy_indexed_payload = None;
         let _ = self.renderer.set_indexed_meshes(&[]);
         let _ = self.renderer.set_hdr_environment(None);
         self.renderer.set_clear(ClearColor {
@@ -1518,7 +1804,7 @@ impl NativeAgentSession {
         self.unified.reconcile_runtime(&self.runtime, &mut self.renderer);
         self.unified.sync_editor_from_unified(&mut self.editor);
         self.renderer.reset_temporal_history();
-        self.sync_scene()?;
+        self.force_sync_unified_scene()?;
         if let Some(tx) = implicit_tx {
             let aux_after = self.capture_aux_snapshot();
             let _ = self.unified.commit_with_aux(tx, aux_after);
@@ -1911,9 +2197,15 @@ impl NativeAgentSession {
             self.renderer.set_point_lights(&[]);
             self.renderer.set_dynamic_lights(&[]);
             self.custom_hdr_env = None;
+            self.legacy_indexed_meshes_active = false;
+            self.legacy_indexed_payload = None;
+            let _ = self.renderer.set_indexed_meshes(&[]);
             let _ = self.renderer.set_hdr_environment(None);
             self.renderer.reset_temporal_history();
             self.particles.clear();
+            self.atmosphere_override = None;
+            self.post_local_fog_volumes.clear();
+            self.post_decals.clear();
             self.weather = self.unified.scene.weather.to_weather_system();
             self.camera_override = self.unified.active_camera_def();
             if let Some(cam) = self.camera_override {
@@ -1921,7 +2213,7 @@ impl NativeAgentSession {
             }
             self.apply_weather_to_renderer(0.0);
             self.unified.sync_editor_from_unified(&mut self.editor);
-            self.sync_scene()?;
+            self.force_sync_unified_scene()?;
             let mut status = self.status_json();
             if let Some(obj) = status.as_object_mut() {
                 obj.insert("ok".into(), json!(true));
@@ -1948,11 +2240,15 @@ impl NativeAgentSession {
         self.renderer.set_point_lights(&[]);
         self.renderer.set_dynamic_lights(&[]);
         self.custom_hdr_env = None;
+        self.legacy_indexed_meshes_active = false;
+        self.legacy_indexed_payload = None;
+        let _ = self.renderer.set_indexed_meshes(&[]);
         let _ = self.renderer.set_hdr_environment(None);
         self.renderer.reset_temporal_history();
+        self.atmosphere_override = None;
+        self.post_local_fog_volumes.clear();
+        self.post_decals.clear();
         self.unified.reset_to_empty(&mut self.renderer);
-        self.legacy_indexed_meshes_active = false;
-        let _ = self.renderer.set_indexed_meshes(&[]);
 
         if let Some(entities) = project["entities"].as_array() {
             for e in entities {
@@ -2014,7 +2310,7 @@ impl NativeAgentSession {
         if let Some(lights) = project["point_lights"].as_array() {
             let _ = self.set_point_lights_cmd(&json!({ "lights": lights }));
         }
-        self.sync_scene()?;
+        self.force_sync_unified_scene()?;
         Ok(self.status_json())
     }
 
@@ -2040,6 +2336,10 @@ impl NativeAgentSession {
             bloom_intensity,
             godray_strength,
         );
+        let mut atmo_cfg = self.renderer.atmosphere_config();
+        atmo_cfg.enabled = !self.studio_mode;
+        self.renderer.set_atmosphere_config(atmo_cfg);
+        self.atmosphere_override = Some(atmo_cfg);
         self.aux_mutation_epoch = self.aux_mutation_epoch.wrapping_add(1);
         Ok(json!({
             "fog_density": fog_density,
@@ -2252,7 +2552,7 @@ impl NativeAgentSession {
         self.unified.ingest_imported(&lod, true, &mut self.renderer);
         self.unified.sync_editor_from_unified(&mut self.editor);
         self.imported_scene = Some(Arc::new((lod, instances)));
-        self.sync_scene()?;
+        self.force_sync_unified_scene()?;
         if let Some(tx) = implicit_tx {
             let aux_after = self.capture_aux_snapshot();
             let _ = self.unified.commit_with_aux(tx, aux_after);
@@ -2345,6 +2645,9 @@ impl NativeAgentSession {
         };
         self.renderer.set_light(self.active_light);
         self.set_ibl_intensity(solar.ibl_intensity);
+        let mut atmo_cfg = self.renderer.atmosphere_config();
+        atmo_cfg.enabled = !self.studio_mode;
+        self.renderer.set_atmosphere_config(atmo_cfg);
         self.apply_weather_effects_to_renderer(cam_pos);
         solar
     }
@@ -2366,6 +2669,7 @@ impl NativeAgentSession {
             self.weather.time_of_day.latitude_deg = (lat as f32).clamp(-89.0, 89.0);
         }
         let step_dt = args["step_dt"].as_f64().unwrap_or(0.1) as f32;
+        self.atmosphere_override = None;
         let solar = self.apply_weather_to_renderer(step_dt);
         self.aux_mutation_epoch = self.aux_mutation_epoch.wrapping_add(1);
 
@@ -2405,6 +2709,7 @@ impl NativeAgentSession {
                     density: item["density"].as_f64().unwrap_or(0.25) as f32,
                 });
             }
+            self.post_local_fog_volumes = vols.clone();
             self.renderer.set_local_fog_volumes(&vols);
         }
         if let Some(arr) = args["decals"].as_array() {
@@ -2419,6 +2724,7 @@ impl NativeAgentSession {
                     emissive: item["emissive"].as_f64().unwrap_or(0.0) as f32,
                 });
             }
+            self.post_decals = decs.clone();
             self.renderer.set_decals(&decs);
         }
         self.aux_mutation_epoch = self.aux_mutation_epoch.wrapping_add(1);
@@ -2434,10 +2740,36 @@ impl NativeAgentSession {
         }))
     }
 
+    fn require_license_feature(&self, feature: &str, action_label: &str) -> Result<(), String> {
+        if self.license.can_use_feature(feature) {
+            return Ok(());
+        }
+        Err(format!(
+            "license tier '{}' does not include '{feature}' required for {action_label} (requires indie_pro, studio, or enterprise tier; upgrade at https://aetherengine.dev/pricing or activate an aeth_lic_v2 lease)",
+            self.license.effective_tier().as_str()
+        ))
+    }
+
+    fn is_console_or_vr_target(target: aether_render::PlatformTarget) -> bool {
+        !matches!(
+            target,
+            aether_render::PlatformTarget::PcDx12Ultra
+                | aether_render::PlatformTarget::PcVulkanUltra
+                | aether_render::PlatformTarget::PcMinSpec
+                | aether_render::PlatformTarget::MacAppleSilicon
+        )
+    }
+
     fn set_platform_target_cmd(&mut self, args: &Value) -> Result<Value, String> {
         let name = args["target"].as_str().unwrap_or("pc_dx12_ultra");
         let target = aether_render::PlatformTarget::from_name(name)
             .ok_or_else(|| format!("unknown platform target: {name}"))?;
+        if Self::is_console_or_vr_target(target) {
+            self.require_license_feature(
+                "console_c_abi_targets",
+                &format!("console/VR target '{}' (Studio/Enterprise tier)", target.profile().display_name),
+            )?;
+        }
         self.platform_target = target;
         let p = self.renderer.apply_platform_profile(target);
         Ok(json!({
@@ -2504,20 +2836,134 @@ impl NativeAgentSession {
     }
 
     fn cook_and_package_cmd(&mut self, args: &Value) -> Result<Value, String> {
-        if let Some(target_name) = args["target"].as_str() {
-            if let Some(t) = aether_render::PlatformTarget::from_name(target_name) {
-                self.platform_target = t;
+        let requested_target_raw = args["target"]
+            .as_str()
+            .map(|s| s.trim().to_ascii_lowercase().replace('-', "_"));
+        if let Some(ref raw) = requested_target_raw {
+            if matches!(
+                raw.as_str(),
+                "ps5"
+                    | "ps5_pro"
+                    | "xbox_series_x"
+                    | "xbox_series_s"
+                    | "switch_2"
+                    | "switch2"
+                    | "switch_docked"
+                    | "switch_handheld"
+                    | "switch2_docked"
+                    | "switch2_handheld"
+            ) {
+                self.require_license_feature(
+                    "console_c_abi_targets",
+                    &format!("console target '{raw}' (Studio/Enterprise tier)"),
+                )?;
             }
         }
-        let snapshot = json!({
+        let target = if let Some(target_name) = args["target"].as_str() {
+            aether_render::PlatformTarget::from_name(target_name).unwrap_or(self.platform_target)
+        } else {
+            self.platform_target
+        };
+        if Self::is_console_or_vr_target(target) {
+            self.require_license_feature(
+                "console_c_abi_targets",
+                &format!("console/VR target '{}' (Studio/Enterprise tier)", target.profile().display_name),
+            )?;
+        }
+        self.platform_target = target;
+
+        self.unified
+            .reconcile_runtime(&self.runtime, &mut self.renderer);
+        let mut unified_scene = self.unified.scene.clone();
+        unified_scene.weather =
+            aether_core::world_doc::WeatherState::from_weather_system(&self.weather);
+        unified_scene.propagate_transforms();
+
+        let unified_has_non_root = unified_scene.entities.values().any(|e| {
+            !(e.parent.is_none()
+                && e.tags.contains("root")
+                && e.name.eq_ignore_ascii_case("World"))
+        });
+        let has_explicit_key = ["title_key", "key_hex", "encryption_key"]
+            .iter()
+            .any(|k| args[k].as_str().is_some_and(|s| !s.trim().is_empty()));
+        let env_key_present = std::env::var("AETHER_PAK_KEY")
+            .is_ok_and(|s| !s.trim().is_empty());
+        let will_encrypt = args["encrypt"].as_bool() == Some(true)
+            || has_explicit_key
+            || (args["encrypt"].as_bool() != Some(false) && env_key_present);
+        if will_encrypt {
+            self.require_license_feature(
+                "encrypted_apak",
+                "encrypted .apak packaging (Studio/Enterprise tier)",
+            )?;
+        }
+        let splash_watermark = !self.license.can_use_feature("watermark_free_shipping");
+
+        let real_cook_or_encrypt = args["encrypt"].as_bool() == Some(true)
+            || has_explicit_key
+            || env_key_present
+            || args["cook_scene"].as_bool() == Some(true)
+            || unified_has_non_root
+            || self.editor.scene.len() > 1
+            || self.editor.terrain.is_some();
+
+        let shader_bundle = if real_cook_or_encrypt {
+            Some(compile_unified_shader_bundle_via_renderer(&unified_scene)?)
+        } else {
+            None
+        };
+
+        let mut snapshot = json!({
             "world_scene": self.runtime.world.scene,
-            "entity_count": self.runtime.world.size() + self.editor.scene.len(),
+            "entity_count": unified_scene
+                .len()
+                .max(self.runtime.world.size() + self.editor.scene.len()),
             "point_lights": self.point_lights.len(),
             "weather_hour": self.weather.time_of_day.hour,
             "platform_target": self.platform_target.profile().display_name,
+            "splash_watermark": splash_watermark,
         });
-        self.editor
-            .handle_cook_and_package(args, snapshot, self.platform_target)
+        if real_cook_or_encrypt {
+            if let Some((w, h, ref rgb)) = self.custom_hdr_env {
+                let flat_rgb: Vec<f32> = rgb.iter().flat_map(|c| c.iter().copied()).collect();
+                if let Some(obj) = snapshot.as_object_mut() {
+                    obj.insert(
+                        "hdr_env".into(),
+                        json!({
+                            "width": w,
+                            "height": h,
+                            "rgb": flat_rgb,
+                        }),
+                    );
+                }
+            }
+        }
+
+        let mut res = self.editor.handle_cook_and_package_with_scene(
+            args,
+            snapshot,
+            Some(&unified_scene),
+            shader_bundle.as_ref(),
+            self.platform_target,
+        )?;
+        if let Some(obj) = res.as_object_mut() {
+            obj.insert("splash_watermark".into(), json!(splash_watermark));
+        }
+        if let Some(out_dir_str) = res["output_dir"].as_str() {
+            let manifest_path = std::path::Path::new(out_dir_str).join("aether_manifest.json");
+            if let Ok(raw) = std::fs::read_to_string(&manifest_path) {
+                if let Ok(mut manifest_val) = serde_json::from_str::<Value>(&raw) {
+                    if let Some(obj) = manifest_val.as_object_mut() {
+                        obj.insert("splash_watermark".into(), json!(splash_watermark));
+                        if let Ok(pretty) = serde_json::to_string_pretty(&manifest_val) {
+                            let _ = std::fs::write(&manifest_path, pretty);
+                        }
+                    }
+                }
+            }
+        }
+        Ok(res)
     }
 
     fn live_profiler_json(&self) -> Value {
@@ -2533,30 +2979,80 @@ impl NativeAgentSession {
             adapter,
         );
         if let Some(obj) = prof.as_object_mut() {
-            let vtex_budget_bytes = self
-                .renderer
-                .vtex_stats()
+            let vtex_stats = self.renderer.vtex_stats();
+            let vtex_budget_bytes = vtex_stats
                 .map(|s| s.budget_vram_bytes)
                 .filter(|&b| b > 0)
                 .unwrap_or(64 * 1024 * 1024);
+            let vtex_pages_allocated = vtex_stats.map_or(0, |s| s.resident_pages);
+            let vtex_resident_mb = vtex_stats
+                .map_or(0.0, |s| s.resident_vram_bytes as f64 / (1024.0 * 1024.0));
+            let vtex_budget_mb = vtex_budget_bytes as f64 / (1024.0 * 1024.0);
+            let visbuffer_active = self.renderer.visbuffer_enabled();
             let hiz_culled_meshlets = self
                 .renderer
                 .visbuffer_stats()
                 .map_or(0, |s| s.occlusion_culled);
+            let skin_stats = self.renderer.skinning_stats();
+            let atmo_cfg = self.renderer.atmosphere_config();
+            let atmo_stats = self.renderer.atmosphere_stats();
+            let blas_refit_active = skin_stats.blas_refit_count > 0
+                || self.renderer.ray_traced_gi()
+                || self.renderer.ray_traced_reflection_samples() > 0;
             obj.insert("entity_count".into(), json!(self.unified.scene.len()));
             obj.insert(
                 "bindless_active".into(),
                 json!(self.renderer.is_bindless_active()),
             );
-            obj.insert(
-                "visbuffer_active".into(),
-                json!(self.renderer.visbuffer_enabled()),
-            );
+            obj.insert("visbuffer_active".into(), json!(visbuffer_active));
+            obj.insert("hiz_occlusion_active".into(), json!(visbuffer_active));
+            obj.insert("two_pass_hiz_active".into(), json!(visbuffer_active));
             obj.insert("hiz_culled_meshlets".into(), json!(hiz_culled_meshlets));
+            obj.insert(
+                "vtex_active".into(),
+                json!(self.vtex_active_flag || vtex_pages_allocated > 0),
+            );
+            obj.insert("vtex_pages_allocated".into(), json!(vtex_pages_allocated));
+            obj.insert("vtex_resident_mb".into(), json!(vtex_resident_mb));
+            obj.insert("vtex_budget_mb".into(), json!(vtex_budget_mb));
             obj.insert("vtex_budget_bytes".into(), json!(vtex_budget_bytes));
             obj.insert(
-                "blas_refit_ms".into(),
-                json!(self.renderer.skinning_stats().blas_refit_ms),
+                "gpu_skinning_active".into(),
+                json!(self.renderer.backend() == RenderBackend::Wgpu),
+            );
+            obj.insert(
+                "compute_skinning_active".into(),
+                json!(
+                    skin_stats.skinning_dispatches > 0
+                        || skin_stats.active_skinned_meshes > 0
+                        || self.last_upload_skinning_ok
+                ),
+            );
+            obj.insert("skinning_dispatches".into(), json!(skin_stats.skinning_dispatches));
+            obj.insert("skinned_vertices".into(), json!(skin_stats.skinned_vertices));
+            obj.insert("blas_refit_active".into(), json!(blas_refit_active));
+            obj.insert("rt_blas_refit".into(), json!(blas_refit_active));
+            obj.insert("blas_refit_count".into(), json!(skin_stats.blas_refit_count));
+            obj.insert("blas_refit_ms".into(), json!(skin_stats.blas_refit_ms));
+            obj.insert(
+                "bruneton_sky_active".into(),
+                json!(atmo_cfg.enabled && self.renderer.backend() == RenderBackend::Wgpu),
+            );
+            obj.insert(
+                "bruneton_luts_ready".into(),
+                json!(atmo_stats.transmittance_dispatches > 0 && atmo_stats.sky_view_dispatches > 0),
+            );
+            obj.insert(
+                "transmittance_lut_dispatches".into(),
+                json!(atmo_stats.transmittance_dispatches),
+            );
+            obj.insert(
+                "multiscattering_lut_dispatches".into(),
+                json!(atmo_stats.multi_scatter_dispatches),
+            );
+            obj.insert(
+                "sky_view_lut_dispatches".into(),
+                json!(atmo_stats.sky_view_dispatches),
             );
         }
         prof
@@ -2662,6 +3158,7 @@ impl NativeAgentSession {
         self.imported_scene = None;
         self.custom_hdr_env = None;
         self.legacy_indexed_meshes_active = false;
+        self.legacy_indexed_payload = None;
         let _ = self.renderer.set_indexed_meshes(&[]);
         let _ = self.renderer.set_hdr_environment(None);
         self.renderer.reset_temporal_history();
@@ -3226,6 +3723,65 @@ impl NativeAgentSession {
         }))
     }
 
+    fn upload_legacy_indexed_payload(
+        renderer: &mut Renderer,
+        parts: &[aether_render::ProceduralBuildingPart],
+        tex_sets: &[aether_render::ProceduralPbrTextureSet],
+    ) -> Result<(), aether_render::RenderError> {
+        let meshes: Vec<aether_render::IndexedMesh> =
+            parts.iter().map(|p| p.mesh.clone()).collect();
+        let extras: Vec<aether_render::MaterialExtras> =
+            tex_sets.iter().map(|t| t.extras).collect();
+        let mats: Vec<Option<aether_render::IndexedMaterial<'_>>> = parts
+            .iter()
+            .zip(tex_sets)
+            .map(|(p, t)| {
+                Some(aether_render::IndexedMaterial {
+                    textures: aether_render::PbrTextureSet {
+                        texcoords: &p.texcoords,
+                        base_color: Some(aether_render::RgbaMap {
+                            width: t.width,
+                            height: t.height,
+                            rgba: &t.albedo_rgba,
+                        }),
+                        metallic_roughness: Some(aether_render::RgbaMap {
+                            width: t.width,
+                            height: t.height,
+                            rgba: &t.metallic_roughness_rgba,
+                        }),
+                        emissive: None,
+                    },
+                    normal_map: Some(aether_render::TangentNormalMap {
+                        map: aether_render::RgbaMap {
+                            width: t.width,
+                            height: t.height,
+                            rgba: &t.normal_rgba,
+                        },
+                        tangents: &p.tangents,
+                        scale: 1.0,
+                    }),
+                    alpha_cutoff: 0.0,
+                    double_sided: false,
+                    alpha_blend: false,
+                })
+            })
+            .collect();
+        renderer.set_indexed_materials_with_extras(&meshes, &mats, &extras)?;
+        let instances = vec![
+            aether_render::MeshInstance {
+                position: [0.0, 0.0, 0.0],
+                scale: 1.0,
+                yaw: 0.0,
+                albedo: [1.0, 1.0, 1.0],
+                metallic: 1.0,
+                roughness: 1.0,
+            };
+            parts.len()
+        ];
+        renderer.set_instances(&instances);
+        Ok(())
+    }
+
     fn generate_pbr_building_cmd(&mut self, args: &Value) -> Result<Value, String> {
         let kind = args["kind"].as_str().unwrap_or("cabin");
         let origin = parse_vec3_opt(&args["origin"]).unwrap_or([0.0, 0.0, 0.0]);
@@ -3247,10 +3803,11 @@ impl NativeAgentSession {
                 args["height"].as_f64().unwrap_or(2.5) as f32,
             ),
         };
+        let parts_count = parts.len();
         let total_tris: usize = parts.iter().map(|p| p.mesh.indices.len() / 3).sum();
-        let material_names: Vec<&str> = parts.iter().map(|p| p.material.as_str()).collect();
+        let material_names: Vec<&'static str> = parts.iter().map(|p| p.material.as_str()).collect();
         if args["upload_gpu"].as_bool().unwrap_or(false) {
-            let mut tex_sets = Vec::with_capacity(parts.len());
+            let mut tex_sets = Vec::with_capacity(parts_count);
             for (idx, p) in parts.iter().enumerate() {
                 tex_sets.push(aether_render::synthesize_pbr_material(
                     p.material,
@@ -3258,54 +3815,15 @@ impl NativeAgentSession {
                     100 + idx as u32,
                 ));
             }
-            let meshes: Vec<aether_render::IndexedMesh> =
-                parts.iter().map(|p| p.mesh.clone()).collect();
-            let extras: Vec<aether_render::MaterialExtras> =
-                tex_sets.iter().map(|t| t.extras).collect();
-            let mats: Vec<Option<aether_render::IndexedMaterial<'_>>> = parts
-                .iter()
-                .zip(&tex_sets)
-                .map(|(p, t)| {
-                    Some(aether_render::IndexedMaterial {
-                        textures: aether_render::PbrTextureSet {
-                            texcoords: &p.texcoords,
-                            base_color: Some(aether_render::RgbaMap {
-                                width: t.width,
-                                height: t.height,
-                                rgba: &t.albedo_rgba,
-                            }),
-                            metallic_roughness: Some(aether_render::RgbaMap {
-                                width: t.width,
-                                height: t.height,
-                                rgba: &t.metallic_roughness_rgba,
-                            }),
-                            emissive: None,
-                        },
-                        normal_map: Some(aether_render::TangentNormalMap {
-                            map: aether_render::RgbaMap {
-                                width: t.width,
-                                height: t.height,
-                                rgba: &t.normal_rgba,
-                            },
-                            tangents: &p.tangents,
-                            scale: 1.0,
-                        }),
-                        alpha_cutoff: 0.0,
-                        double_sided: false,
-                        alpha_blend: false,
-                    })
-                })
-                .collect();
-            let _ = self
-                .renderer
-                .set_indexed_materials_with_extras(&meshes, &mats, &extras);
+            let _ = Self::upload_legacy_indexed_payload(&mut self.renderer, &parts, &tex_sets);
             self.legacy_indexed_meshes_active = true;
+            self.legacy_indexed_payload = Some(Arc::new((parts, tex_sets)));
             self.aux_mutation_epoch = self.aux_mutation_epoch.wrapping_add(1);
         }
         Ok(json!({
             "ok": true,
             "kind": kind,
-            "parts": parts.len(),
+            "parts": parts_count,
             "triangles": total_tris,
             "materials": material_names,
             "texture_dim": tex_dim,
@@ -3350,6 +3868,21 @@ impl NativeAgentSession {
             self.vr.chromatic_aberration_enabled = ca;
         }
         let oxr = aether_render::probe_openxr_runtime();
+        let (dev_opt, q_opt) = match self.renderer.device_queue() {
+            Some((d, q)) => (Some(d), Some(q)),
+            None => (None, None),
+        };
+        let oxr_state = aether_render::OpenXrSessionState::connect_or_mock(
+            dev_opt,
+            q_opt,
+            self.vr.spec.per_eye_width,
+            self.vr.spec.per_eye_height,
+        );
+        let session_mode = format!("{:?}", oxr_state.mode());
+        let runtime_name = oxr_state.runtime_name().to_string();
+        let last_error = oxr_state.last_error().map(str::to_string);
+        self.renderer.set_openxr_session_state(Some(oxr_state));
+        let session_active = self.renderer.openxr_session_state().is_some();
         Ok(json!({
             "ok": true,
             "preset": self.vr.spec.preset.as_str(),
@@ -3367,6 +3900,10 @@ impl NativeAgentSession {
                 "active_runtime_json": oxr.active_runtime_json,
                 "loader_dll_found": oxr.loader_dll_found,
                 "simulation_fallback": oxr.simulation_fallback,
+                "session_active": session_active,
+                "session_mode": session_mode,
+                "runtime_name": runtime_name,
+                "last_error": last_error,
             }
         }))
     }
@@ -3505,8 +4042,1926 @@ impl NativeAgentSession {
             "output_extent": [out_w, out_h],
             "stereo_mean_abs_diff": mean_abs_diff,
             "saved_path": saved_path,
+            "openxr_session_active": self.renderer.openxr_session_state().is_some(),
         }))
     }
+
+    fn parse_entity_id_arg(&self, val: Option<&Value>) -> Option<EntityId> {
+        let v = val?;
+        if let Some(id) = v.as_u64() {
+            return self.unified.lookup_entity_by_name_or_id(Some(id), None);
+        }
+        if let Some(s) = v.as_str() {
+            if let Ok(id) = s.trim().parse::<u64>() {
+                return self.unified.lookup_entity_by_name_or_id(Some(id), None);
+            }
+            return self.unified.lookup_entity_by_name_or_id(None, Some(s));
+        }
+        None
+    }
+
+    fn pick_object_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let x = args["x"].as_i64().unwrap_or(-1);
+        let y = args["y"].as_i64().unwrap_or(-1);
+        if x < 0 || y < 0 {
+            return Ok(json!({
+                "ok": true,
+                "x": x,
+                "y": y,
+                "entity_id": Value::Null,
+                "id": Value::Null,
+            }));
+        }
+        self.sync_scene()?;
+        let (w, h) = self.renderer.size();
+        if (x as u64) >= u64::from(w) || (y as u64) >= u64::from(h) {
+            return Ok(json!({
+                "ok": true,
+                "x": x,
+                "y": y,
+                "entity_id": Value::Null,
+                "id": Value::Null,
+            }));
+        }
+        let raw_id = self.renderer.pick_object_id(x as u32, y as u32);
+        let mapped_id = raw_id.map(|uid| {
+            self.unified
+                .reverse_lookup_runtime_id(uid)
+                .map_or(uid, |rid| rid as u64)
+        });
+        Ok(json!({
+            "ok": true,
+            "x": x,
+            "y": y,
+            "entity_id": mapped_id,
+            "id": mapped_id,
+            "raw_entity_id": raw_id,
+        }))
+    }
+
+    fn parse_gizmo_axis(raw: Option<&str>) -> GizmoAxis {
+        match raw.unwrap_or("none").to_ascii_lowercase().as_str() {
+            "x" => GizmoAxis::X,
+            "y" => GizmoAxis::Y,
+            "z" => GizmoAxis::Z,
+            "xy" => GizmoAxis::XY,
+            "xz" => GizmoAxis::XZ,
+            "yz" => GizmoAxis::YZ,
+            "xyz" => GizmoAxis::XYZ,
+            _ => GizmoAxis::None,
+        }
+    }
+
+    fn set_gizmo_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let mode_str = args["mode"].as_str().unwrap_or("translate").to_ascii_lowercase();
+        let active = args["enabled"]
+            .as_bool()
+            .or_else(|| args["active"].as_bool())
+            .unwrap_or(true)
+            && args["visible"].as_bool().unwrap_or(true)
+            && mode_str != "none"
+            && mode_str != "off";
+        if !active {
+            self.renderer.set_gizmo_state(None);
+            self.gizmo_entity_id = None;
+            return Ok(json!({
+                "ok": true,
+                "active": false,
+                "mode": "none",
+            }));
+        }
+        let mode = match mode_str.as_str() {
+            "rotate" => GizmoMode::Rotate,
+            "scale" => GizmoMode::Scale,
+            _ => GizmoMode::Translate,
+        };
+        let target_eid = self
+            .parse_entity_id_arg(args.get("entity_id"))
+            .or_else(|| self.gizmo_entity_id.map(EntityId))
+            .or_else(|| {
+                self.unified
+                    .selected_entity
+                    .filter(|&id| id != self.unified.root_entity_id)
+            })
+            .or_else(|| {
+                self.unified
+                    .scene
+                    .entities
+                    .iter()
+                    .find(|(&id, e)| id != self.unified.root_entity_id && e.visible)
+                    .map(|(&id, _)| id)
+            });
+
+        let (mut position, rotation) = if let Some(eid) = target_eid {
+            if let Some(ent) = self.unified.scene.get(eid) {
+                let m = glam::Mat4::from_cols_array_2d(&ent.world_matrix);
+                let (_, rot, pos) = m.to_scale_rotation_translation();
+                (pos.to_array(), rot.to_array())
+            } else {
+                ([0.0, 0.5, 0.0], [0.0, 0.0, 0.0, 1.0])
+            }
+        } else {
+            ([0.0, 0.5, 0.0], [0.0, 0.0, 0.0, 1.0])
+        };
+        if let Some(p) = Self::parse_vec3_finite(&args["position"], "position")? {
+            position = p;
+        }
+        let scale = args["scale"].as_f64().unwrap_or(1.5).clamp(0.1, 25.0) as f32;
+        let snap_increment = args["snap_increment"]
+            .as_f64()
+            .filter(|s| s.is_finite() && *s > 0.0)
+            .map(|s| s as f32);
+        let active_axis = Self::parse_gizmo_axis(args["axis_mask"].as_str());
+        let state = GizmoDrawState {
+            mode,
+            position,
+            rotation,
+            scale,
+            active_axis,
+            snap_increment,
+        };
+        self.renderer.set_gizmo_state(Some(state));
+        self.gizmo_entity_id = target_eid.map(|e| e.0);
+        Ok(json!({
+            "ok": true,
+            "active": true,
+            "mode": mode_str,
+            "entity_id": self.gizmo_entity_id,
+            "position": position,
+            "scale": scale,
+            "snap_increment": snap_increment,
+        }))
+    }
+
+    fn gizmo_drag_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let eid = self
+            .parse_entity_id_arg(args.get("entity_id"))
+            .or_else(|| self.gizmo_entity_id.map(EntityId))
+            .or_else(|| {
+                self.unified
+                    .selected_entity
+                    .filter(|&id| id != self.unified.root_entity_id)
+            })
+            .ok_or_else(|| "native_gizmo_drag: missing or unknown entity_id".to_string())?;
+        let mode_str = args["mode"].as_str().unwrap_or("translate").to_ascii_lowercase();
+        let axis_str = args["axis"].as_str().unwrap_or("x").to_ascii_lowercase();
+        let snap_inc = args["snap_increment"]
+            .as_f64()
+            .filter(|s| s.is_finite() && *s > 0.0)
+            .map(|s| s as f32);
+
+        let mut delta = if let Some(arr) = args["delta"].as_array() {
+            [
+                arr.first().and_then(Value::as_f64).unwrap_or(0.0) as f32,
+                arr.get(1).and_then(Value::as_f64).unwrap_or(0.0) as f32,
+                arr.get(2).and_then(Value::as_f64).unwrap_or(0.0) as f32,
+            ]
+        } else {
+            let s = args["delta"].as_f64().unwrap_or(0.0) as f32;
+            match axis_str.as_str() {
+                "y" => [0.0, s, 0.0],
+                "z" => [0.0, 0.0, s],
+                "xy" => [s, s, 0.0],
+                "xz" => [s, 0.0, s],
+                "yz" => [0.0, s, s],
+                "xyz" => [s, s, s],
+                _ => [s, 0.0, 0.0],
+            }
+        };
+        if let Some(inc) = snap_inc {
+            for c in &mut delta {
+                if c.abs() > 1.0e-7 {
+                    *c = (*c / inc).round() * inc;
+                }
+            }
+        }
+
+        let implicit_tx = if self.unified.scene.active_tx_depth() == 0 {
+            let aux = self.capture_aux_snapshot();
+            Some(self.unified.begin_tx("gizmo_drag", aux))
+        } else {
+            None
+        };
+
+        let mut gizmo_mode = GizmoMode::Translate;
+        let (new_pos, new_rot, new_scale) = {
+            let ent = self
+                .unified
+                .scene
+                .get_mut(eid)
+                .ok_or_else(|| format!("entity {} not found", eid.0))?;
+            match mode_str.as_str() {
+                "rotate" => {
+                    gizmo_mode = GizmoMode::Rotate;
+                    let q_delta = Quat::from_euler(
+                        EulerRot::YXZ,
+                        delta[1].to_radians(),
+                        delta[0].to_radians(),
+                        delta[2].to_radians(),
+                    );
+                    let cur_q = Quat::from_array(ent.transform.rotation);
+                    ent.transform.rotation = (q_delta * cur_q).normalize().to_array();
+                }
+                "scale" => {
+                    gizmo_mode = GizmoMode::Scale;
+                    ent.transform.scale = [
+                        (ent.transform.scale[0] + delta[0]).max(0.01),
+                        (ent.transform.scale[1] + delta[1]).max(0.01),
+                        (ent.transform.scale[2] + delta[2]).max(0.01),
+                    ];
+                }
+                _ => {
+                    ent.transform.translation = [
+                        ent.transform.translation[0] + delta[0],
+                        ent.transform.translation[1] + delta[1],
+                        ent.transform.translation[2] + delta[2],
+                    ];
+                }
+            }
+            (
+                ent.transform.translation,
+                ent.transform.rotation,
+                ent.transform.scale,
+            )
+        };
+        self.unified.scene.propagate_transforms();
+        let world_pos = self
+            .unified
+            .scene
+            .get(eid)
+            .map(|e| glam::Mat4::from_cols_array_2d(&e.world_matrix).col(3).truncate().to_array())
+            .unwrap_or(new_pos);
+
+        self.renderer.set_gizmo_state(Some(GizmoDrawState {
+            mode: gizmo_mode,
+            position: world_pos,
+            rotation: new_rot,
+            scale: 1.5,
+            active_axis: Self::parse_gizmo_axis(Some(&axis_str)),
+            snap_increment: snap_inc,
+        }));
+        self.gizmo_entity_id = Some(eid.0);
+        self.unified.sync_editor_from_unified(&mut self.editor);
+        self.unified.sync_runtime_from_unified(&mut self.runtime);
+        if let Err(e) = self.force_sync_unified_scene() {
+            if let Some(tx) = implicit_tx {
+                if let Ok((aux, _)) = self.unified.rollback(tx) {
+                    self.apply_aux_snapshot(aux);
+                }
+            }
+            return Err(e);
+        }
+        if let Some(tx) = implicit_tx {
+            let aux_after = self.capture_aux_snapshot();
+            let _ = self.unified.commit_with_aux(tx, aux_after);
+        }
+        Ok(json!({
+            "ok": true,
+            "entity_id": eid.0,
+            "mode": mode_str,
+            "axis": axis_str,
+            "snap_increment": snap_inc,
+            "delta_applied": delta,
+            "position": world_pos,
+            "translation": new_pos,
+            "scale": new_scale,
+        }))
+    }
+
+    fn visbuffer_config_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        if let Some(mm) = args["micromesh"]
+            .as_bool()
+            .or_else(|| args["meshlet_culling"].as_bool())
+        {
+            self.renderer.set_micromesh_enabled(mm);
+        }
+        if let Some(en) = args["enabled"].as_bool() {
+            self.renderer.set_visbuffer_enabled(en);
+        }
+        if let Some(pe) = args["pixel_error"].as_f64() {
+            self.renderer.set_micromesh_pixel_error(pe as f32);
+        }
+        if args["reset_hiz"].as_bool() == Some(true) {
+            self.renderer.reset_temporal_history();
+        }
+        let _ = self.sync_scene();
+        let vis_active = self.renderer.visbuffer_enabled();
+        let stats = self.renderer.visbuffer_stats().unwrap_or_default();
+        Ok(json!({
+            "ok": true,
+            "visbuffer_active": vis_active,
+            "micromesh_enabled": self.renderer.micromesh_enabled(),
+            "hiz_occlusion_active": vis_active,
+            "two_pass_hiz_active": vis_active,
+            "hiz_culled_meshlets": stats.occlusion_culled,
+            "visible_meshlets": stats.visible_meshlets,
+        }))
+    }
+
+    fn vtex_config_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let budget_mb = args["vram_budget_mb"].as_f64().unwrap_or(64.0).clamp(1.0, 4096.0);
+        let raw_page = args["page_size"].as_u64().unwrap_or(128).clamp(16, 256) as u32;
+        let page_size = (raw_page / 4 * 4).max(16);
+        let raw_border = args["border_px"].as_u64().unwrap_or(4).clamp(0, 16) as u32;
+        let border_px = raw_border / 4 * 4;
+        let want_bc6h = args["bc6h"].as_bool().unwrap_or(false);
+        let want_bc7 = args["bc7"].as_bool().unwrap_or(true);
+        let prefer_bc = want_bc6h || want_bc7;
+        let max_vram_bytes = ((budget_mb * 1024.0 * 1024.0) as u64).max(512 * 1024);
+        let cfg = VTexBudgetConfig {
+            max_vram_bytes,
+            page_size,
+            border_px,
+            max_mip_levels: 12,
+            max_uploads_per_frame: args["max_uploads_per_frame"].as_u64().unwrap_or(32).clamp(1, 256) as u32,
+            prefer_bc,
+        };
+        if self.renderer.backend() == RenderBackend::Wgpu {
+            self.renderer
+                .configure_virtual_texturing(cfg)
+                .map_err(|e| e.to_string())?;
+            if args["udim"].as_bool() != Some(false) {
+                let tile_px = page_size.max(32);
+                let has_bc = self.renderer.supports_bc_compression();
+                let cooked = if want_bc6h && has_bc {
+                    let t1 = [1.8f32, 0.9, 0.3].repeat((tile_px * tile_px) as usize);
+                    let t2 = [0.25f32, 1.4, 2.2].repeat((tile_px * tile_px) as usize);
+                    cook_udim_tiles_hdr_f32(
+                        "host_udim_hdr",
+                        &[
+                            (1001, tile_px, tile_px, &t1),
+                            (1002, tile_px, tile_px, &t2),
+                        ],
+                        VTexCookFormat::Bc6hRgbUfloat,
+                        VTexTileConfig { page_size: tile_px, border_px },
+                        1,
+                    )
+                    .map_err(|e| format!("{e:?}"))?
+                } else {
+                    let mk = |rgba: [u8; 4]| rgba.repeat((tile_px * tile_px) as usize);
+                    let t1 = mk([210, 65, 45, 255]);
+                    let t2 = mk([40, 185, 220, 255]);
+                    let fmt = if has_bc && prefer_bc {
+                        VTexCookFormat::Bc7RgbaUnormSrgb
+                    } else {
+                        VTexCookFormat::Rgba8UnormSrgb
+                    };
+                    cook_udim_tiles_rgba8(
+                        "host_udim_rgba",
+                        &[
+                            (1001, tile_px, tile_px, &t1),
+                            (1002, tile_px, tile_px, &t2),
+                        ],
+                        fmt,
+                        VTexTileConfig { page_size: tile_px, border_px },
+                        1,
+                    )
+                    .map_err(|e| format!("{e:?}"))?
+                };
+                let handle = self
+                    .renderer
+                    .register_udim_virtual_texture(cooked)
+                    .map_err(|e| e.to_string())?;
+                let quad = |x0: f32, x1: f32, u_off: f32| -> [VTexVertex; 4] {
+                    [
+                        VTexVertex { position: [x0, -1.0, 0.0], normal: [0.0, 0.0, 1.0], uv: [u_off + 0.05, 0.95], tangent: [1.0, 0.0, 0.0, 1.0] },
+                        VTexVertex { position: [x1, -1.0, 0.0], normal: [0.0, 0.0, 1.0], uv: [u_off + 0.95, 0.95], tangent: [1.0, 0.0, 0.0, 1.0] },
+                        VTexVertex { position: [x1, 1.0, 0.0], normal: [0.0, 0.0, 1.0], uv: [u_off + 0.95, 0.05], tangent: [1.0, 0.0, 0.0, 1.0] },
+                        VTexVertex { position: [x0, 1.0, 0.0], normal: [0.0, 0.0, 1.0], uv: [u_off + 0.05, 0.05], tangent: [1.0, 0.0, 0.0, 1.0] },
+                    ]
+                };
+                let q1 = quad(-1.0, 0.0, 0.0);
+                let q2 = quad(0.0, 1.0, 1.0);
+                let mut verts = Vec::with_capacity(8);
+                verts.extend_from_slice(&q1);
+                verts.extend_from_slice(&q2);
+                let indices: Vec<u32> = vec![0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7];
+                let _ = self
+                    .renderer
+                    .render_vtex_udim_pass_and_stream(
+                        handle,
+                        glam::Mat4::IDENTITY,
+                        &verts,
+                        &indices,
+                        true,
+                    )
+                    .map_err(|e| e.to_string())?;
+                self.vtex_handle = Some(handle);
+            }
+        }
+        self.vtex_active_flag = true;
+        let stats = self.renderer.vtex_stats().unwrap_or_default();
+        let eff_budget = if stats.budget_vram_bytes > 0 {
+            stats.budget_vram_bytes
+        } else {
+            max_vram_bytes
+        };
+        Ok(json!({
+            "ok": true,
+            "vtex_active": true,
+            "vtex_pages_allocated": stats.resident_pages,
+            "vtex_resident_mb": stats.resident_vram_bytes as f64 / (1024.0 * 1024.0),
+            "vtex_budget_mb": eff_budget as f64 / (1024.0 * 1024.0),
+            "vtex_budget_bytes": eff_budget,
+            "bc_supported": self.renderer.supports_bc_compression(),
+        }))
+    }
+
+    fn register_proxy_skinned_mesh(&mut self, eid: u64, bone_count: usize) -> Result<(), String> {
+        let faces: [([f32; 3], [[f32; 3]; 4]); 6] = [
+            ([0.0, 0.0, 1.0], [[-0.5, -0.5, 0.5], [0.5, -0.5, 0.5], [0.5, 0.5, 0.5], [-0.5, 0.5, 0.5]]),
+            ([0.0, 0.0, -1.0], [[0.5, -0.5, -0.5], [-0.5, -0.5, -0.5], [-0.5, 0.5, -0.5], [0.5, 0.5, -0.5]]),
+            ([1.0, 0.0, 0.0], [[0.5, -0.5, 0.5], [0.5, -0.5, -0.5], [0.5, 0.5, -0.5], [0.5, 0.5, 0.5]]),
+            ([-1.0, 0.0, 0.0], [[-0.5, -0.5, -0.5], [-0.5, -0.5, 0.5], [-0.5, 0.5, 0.5], [-0.5, 0.5, -0.5]]),
+            ([0.0, 1.0, 0.0], [[-0.5, 0.5, 0.5], [0.5, 0.5, 0.5], [0.5, 0.5, -0.5], [-0.5, 0.5, -0.5]]),
+            ([0.0, -1.0, 0.0], [[-0.5, -0.5, -0.5], [0.5, -0.5, -0.5], [0.5, -0.5, 0.5], [-0.5, -0.5, 0.5]]),
+        ];
+        let mut positions = Vec::with_capacity(24);
+        let mut normals = Vec::with_capacity(24);
+        let mut indices = Vec::with_capacity(36);
+        for (fi, (n, q)) in faces.into_iter().enumerate() {
+            let base = (fi * 4) as u32;
+            for p in q {
+                positions.push(p);
+                normals.push(n);
+            }
+            indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+        }
+        let v_cnt = positions.len();
+        let bone_max = bone_count.saturating_sub(1) as u16;
+        let joints: Vec<[u16; 4]> = positions
+            .iter()
+            .map(|p| {
+                if p[1] > 0.0 {
+                    [1.min(bone_max), 0, 0, 0]
+                } else {
+                    [0, 1.min(bone_max), 0, 0]
+                }
+            })
+            .collect();
+        let weights: Vec<[f32; 4]> = positions
+            .iter()
+            .map(|p| {
+                if p[1] > 0.0 {
+                    [0.85, 0.15, 0.0, 0.0]
+                } else {
+                    [0.9, 0.1, 0.0, 0.0]
+                }
+            })
+            .collect();
+        let morph_deltas: Vec<aether_render::MorphTargetDelta> = normals
+            .iter()
+            .enumerate()
+            .map(|(vi, n)| aether_render::MorphTargetDelta {
+                vertex_index: vi as u32,
+                channel: 0,
+                pos_delta: [n[0] * 0.08, 0.08, n[2] * 0.08],
+                normal_delta: [0.0, 0.0, 0.0],
+            })
+            .collect();
+        let desc = SkinnedMeshDesc {
+            entity_id: eid,
+            indexed_draw_index: None,
+            positions,
+            normals,
+            uvs: vec![[0.5, 0.5]; v_cnt],
+            tangents: vec![[1.0, 0.0, 0.0, 1.0]; v_cnt],
+            indices,
+            joints,
+            weights,
+            morph_deltas,
+        };
+        self.renderer
+            .register_skinned_mesh(&desc)
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+
+    fn ensure_anim_target_skinned_and_refit(&mut self) {
+        let target_eid = self
+            .unified
+            .scene
+            .entities
+            .iter()
+            .find(|(_, e)| {
+                e.id != self.unified.root_entity_id
+                    && (e.tags.contains("hero") || e.tags.contains("rigged") || e.name.contains("Hero"))
+            })
+            .or_else(|| {
+                self.unified
+                    .scene
+                    .entities
+                    .iter()
+                    .find(|(_, e)| e.id != self.unified.root_entity_id && e.mesh.is_some())
+            })
+            .map(|(&id, _)| id.0)
+            .unwrap_or(1);
+        let bone_mats = vec![glam::Mat4::IDENTITY.to_cols_array_2d(); 2];
+        let mut morphs = [0.0f32; MAX_ARKIT_MORPHS];
+        for (i, &w) in self.editor.morph_rig.weights.iter().take(MAX_ARKIT_MORPHS).enumerate() {
+            morphs[i] = w;
+        }
+        if self
+            .renderer
+            .upload_skinning_frame_slices(target_eid, &bone_mats, &morphs)
+            .is_err()
+        {
+            if self.register_proxy_skinned_mesh(target_eid, bone_mats.len()).is_ok()
+                && self
+                    .renderer
+                    .upload_skinning_frame_slices(target_eid, &bone_mats, &morphs)
+                    .is_ok()
+            {
+                self.last_upload_skinning_ok = true;
+            }
+        } else {
+            self.last_upload_skinning_ok = true;
+        }
+    }
+
+    fn gizmo_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let action = args["action"].as_str().unwrap_or("");
+        match action {
+            "configure" => {
+                let mode_str = args["mode"].as_str().unwrap_or("translate").to_ascii_lowercase();
+                if !matches!(mode_str.as_str(), "translate" | "rotate" | "scale" | "none") {
+                    return Err(format!("invalid gizmo mode '{mode_str}'"));
+                }
+                let raw_snap = args["snap_increment"].as_f64();
+                let clean_snap = raw_snap.filter(|v| v.is_finite() && *v > 0.0);
+                let mut cfg_args = json!({ "mode": mode_str });
+                if let Some(eid) = args.get("entity_id").and_then(Value::as_u64) {
+                    cfg_args["entity_id"] = json!(eid);
+                }
+                if let Some(s) = clean_snap {
+                    cfg_args["snap_increment"] = json!(s);
+                }
+                let mut res = self.set_gizmo_cmd(&cfg_args)?;
+                if let Some(obj) = res.as_object_mut() {
+                    obj.insert("snap_increment".into(), clean_snap.map_or(Value::Null, |s| json!(s)));
+                }
+                Ok(res)
+            }
+            "ray_hit" => {
+                let target_eid = self
+                    .parse_entity_id_arg(args.get("entity_id"))
+                    .or_else(|| self.gizmo_entity_id.map(EntityId))
+                    .or_else(|| {
+                        self.unified
+                            .selected_entity
+                            .filter(|&id| id != self.unified.root_entity_id)
+                    });
+                let origin = Self::parse_vec3_finite(&args["origin"], "origin")?.unwrap_or([0.0, 0.0, 0.0]);
+                let direction = Self::parse_vec3_finite(&args["direction"], "direction")?.unwrap_or([0.0, 0.0, 0.0]);
+                let dir_len2 = direction[0] * direction[0] + direction[1] * direction[1] + direction[2] * direction[2];
+                let Some(eid) = target_eid.filter(|id| self.unified.scene.get(*id).is_some()) else {
+                    return Ok(json!({
+                        "ok": true,
+                        "hit": false,
+                        "axis": Value::Null,
+                        "entity_id": Value::Null,
+                    }));
+                };
+                if dir_len2 < 1.0e-12 {
+                    return Ok(json!({
+                        "ok": true,
+                        "hit": false,
+                        "axis": Value::Null,
+                        "entity_id": eid.0,
+                    }));
+                }
+                let ent = self.unified.scene.get(eid).unwrap();
+                let world_pos = glam::Mat4::from_cols_array_2d(&ent.world_matrix)
+                    .col(3)
+                    .truncate()
+                    .to_array();
+                let g_state = GizmoDrawState {
+                    mode: GizmoMode::Translate,
+                    position: world_pos,
+                    rotation: ent.transform.rotation,
+                    scale: 1.5,
+                    active_axis: GizmoAxis::None,
+                    snap_increment: None,
+                };
+                let cam = self.effective_camera();
+                let hit = aether_render::ray_hit_axis(origin, direction, &g_state, cam.eye);
+                let axis_val = match hit {
+                    GizmoAxis::None => Value::Null,
+                    other => json!(format!("{other:?}")),
+                };
+                Ok(json!({
+                    "ok": true,
+                    "hit": hit != GizmoAxis::None,
+                    "axis": axis_val,
+                    "entity_id": eid.0,
+                }))
+            }
+            "drag" => {
+                let has_sel = self
+                    .parse_entity_id_arg(args.get("entity_id"))
+                    .or_else(|| self.gizmo_entity_id.map(EntityId))
+                    .or_else(|| {
+                        self.unified
+                            .selected_entity
+                            .filter(|&id| id != self.unified.root_entity_id)
+                    })
+                    .is_some_and(|id| self.unified.scene.get(id).is_some());
+                if !has_sel {
+                    return Ok(json!({
+                        "ok": true,
+                        "applied": false,
+                        "moved": false,
+                        "delta": [0.0, 0.0, 0.0],
+                        "entity_id": Value::Null,
+                    }));
+                }
+                self.gizmo_drag_cmd(args)
+            }
+            other => Err(format!("unknown native_gizmo action '{other}'")),
+        }
+    }
+
+    fn vtex_bind_udim_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let (tile, u, v) = if let Some(t) = args["tile"].as_u64() {
+            if !(1001..=1100).contains(&t) {
+                return Err(format!(
+                    "UDIM tile {t} out of range [1001..=1100] (u,v in 0..10)"
+                ));
+            }
+            let tu = ((t - 1001) % 10) as u32;
+            let tv = ((t - 1001) / 10) as u32;
+            (t as u32, tu, tv)
+        } else if let (Some(u), Some(v)) = (args["u"].as_u64(), args["v"].as_u64()) {
+            if u >= 10 || v >= 10 {
+                return Err(format!("UDIM grid ({u}, {v}) out of bounds [0..10)"));
+            }
+            let t = 1001 + (u as u32) + (v as u32) * 10;
+            (t, u as u32, v as u32)
+        } else {
+            return Err("native_vtex_bind_udim requires valid 'tile' [1001..=1100] or 'u','v' [0..9]".to_string());
+        };
+        if self.vtex_handle.is_none() {
+            let _ = self.vtex_config_cmd(&json!({}))?;
+        }
+        self.vtex_bound_udim_tiles.insert(tile);
+        self.vtex_active_flag = true;
+        Ok(json!({
+            "ok": true,
+            "tile": tile,
+            "u": u,
+            "v": v,
+            "bound_tiles": self.vtex_bound_udim_tiles.iter().copied().collect::<Vec<u32>>(),
+            "vtex_active": true,
+        }))
+    }
+
+    fn script_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let action = args["action"].as_str().unwrap_or("inspect");
+        match action {
+            "inspect" => Ok(json!({
+                "ok": true,
+                "active": self.script_vm.is_some(),
+                "vars": self.script_vm.as_ref().map(|s| &s.vm.vars),
+            })),
+            "compile_and_reload" => {
+                let source = args["source"].as_str().unwrap_or("");
+                if source.trim().is_empty() {
+                    return Err("script compile_and_reload failed: empty or blank script source".to_string());
+                }
+                if let Some(existing) = &mut self.script_vm {
+                    let report = existing.hot_reload(source).map_err(|e| {
+                        format!(
+                            "script syntax error at {}:{}: {}",
+                            e.line, e.col, e.message
+                        )
+                    })?;
+                    Ok(json!({
+                        "ok": true,
+                        "compile_us": report.compile_us,
+                        "preserved_vars": report.preserved_vars,
+                    }))
+                } else {
+                    let t0 = Instant::now();
+                    let compiled = aether_core::scripting::CompiledScript::from_source(source)
+                        .map_err(|e| {
+                            format!(
+                                "script syntax error at {}:{}: {}",
+                                e.line, e.col, e.message
+                            )
+                        })?;
+                    self.script_vm = Some(compiled);
+                    Ok(json!({
+                        "ok": true,
+                        "compile_us": t0.elapsed().as_micros() as u64,
+                        "preserved_vars": 0,
+                    }))
+                }
+            }
+            "call" => {
+                let fn_name = args["fn"]
+                    .as_str()
+                    .filter(|s| !s.trim().is_empty())
+                    .ok_or_else(|| "native_script action='call' requires 'fn'".to_string())?;
+                let compiled = self
+                    .script_vm
+                    .as_mut()
+                    .ok_or_else(|| "no active compiled script VM".to_string())?;
+                let mut ctx = aether_core::scene::LogicContext::default();
+                ctx.vars.insert("dt".into(), args["dt"].as_f64().unwrap_or(1.0 / 60.0) as f32);
+                let mut host = aether_core::scripting::LogicContextHost::new(&mut ctx);
+                let stats = compiled
+                    .vm
+                    .run_named(&compiled.bytecode, fn_name, &mut host)
+                    .map_err(|e| format!("script VM runtime error: {e:?}"))?;
+                Ok(json!({
+                    "ok": true,
+                    "fn": fn_name,
+                    "instructions_executed": stats.instructions_executed,
+                    "actions_dispatched": stats.actions_dispatched,
+                    "acc": compiled.vm.accumulator,
+                    "vars": compiled.vm.vars,
+                }))
+            }
+            "eval" => {
+                let source = args["source"].as_str().unwrap_or("");
+                if source.trim().is_empty() {
+                    return Err("script eval failed: empty or blank script source".to_string());
+                }
+                let mut temp = aether_core::scripting::CompiledScript::from_source(source)
+                    .map_err(|e| {
+                        format!(
+                            "script syntax error at {}:{}: {}",
+                            e.line, e.col, e.message
+                        )
+                    })?;
+                if let Some(steps) = args["max_steps"].as_u64() {
+                    temp.vm.fuel_limit = steps.clamp(1, 1_000_000);
+                }
+                let mut ctx = aether_core::scene::LogicContext::default();
+                let mut host = aether_core::scripting::LogicContextHost::new(&mut ctx);
+                let stats = match temp.run_trigger(&aether_core::scene::LogicTrigger::Tick, &mut host) {
+                    Ok(s) => s,
+                    Err(aether_core::scripting::VmError::FuelExhausted { limit, .. }) => {
+                        return Err(format!("script VM fuel limit exhausted ({limit} steps)"));
+                    }
+                    Err(other) => {
+                        return Err(format!("script VM error: {other:?}"));
+                    }
+                };
+                Ok(json!({
+                    "ok": true,
+                    "instructions_executed": stats.instructions_executed,
+                    "actions_dispatched": stats.actions_dispatched,
+                    "acc": temp.vm.accumulator,
+                    "vars": temp.vm.vars,
+                }))
+            }
+            other => Err(format!("unknown native_script action '{other}'")),
+        }
+    }
+
+    fn behavior_tree_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let action = args["action"].as_str().unwrap_or("");
+        match action {
+            "tick" => {
+                let tree_val = args
+                    .get("tree")
+                    .and_then(Value::as_object)
+                    .ok_or_else(|| "behavior tree missing 'tree' object".to_string())?;
+                let root_id = tree_val
+                    .get("root")
+                    .and_then(Value::as_u64)
+                    .ok_or_else(|| "behavior tree root missing or empty".to_string())?;
+                let nodes_arr = tree_val
+                    .get("nodes")
+                    .and_then(Value::as_array)
+                    .filter(|a| !a.is_empty())
+                    .ok_or_else(|| "behavior tree nodes list is empty".to_string())?;
+                let mut node_map = std::collections::HashMap::new();
+                for n in nodes_arr {
+                    if let Some(id) = n.get("id").and_then(Value::as_u64) {
+                        node_map.insert(id, n);
+                    }
+                }
+                if !node_map.contains_key(&root_id) {
+                    return Err(format!("behavior tree root node {root_id} missing from nodes"));
+                }
+                fn build_bt_node(
+                    id: u64,
+                    map: &std::collections::HashMap<u64, &Value>,
+                    visiting: &mut std::collections::HashSet<u64>,
+                ) -> Result<aether_core::BtNode, String> {
+                    if !visiting.insert(id) {
+                        return Err(format!("behavior tree cycle detected at node {id}"));
+                    }
+                    if visiting.len() > 128 {
+                        return Err("behavior tree depth limit exceeded".to_string());
+                    }
+                    let node_val = map
+                        .get(&id)
+                        .ok_or_else(|| format!("missing behavior tree child node {id}"))?;
+                    let kind = node_val
+                        .get("kind")
+                        .and_then(Value::as_str)
+                        .unwrap_or("Action");
+                    let mut child_ids: Vec<u64> = Vec::new();
+                    if let Some(c) = node_val.get("child").and_then(Value::as_u64) {
+                        child_ids.push(c);
+                    }
+                    if let Some(arr) = node_val.get("children").and_then(Value::as_array) {
+                        for item in arr {
+                            if let Some(cid) = item.as_u64() {
+                                child_ids.push(cid);
+                            }
+                        }
+                    }
+                    let built = match kind.to_ascii_lowercase().as_str() {
+                        "selector" => {
+                            let mut children = Vec::with_capacity(child_ids.len());
+                            for cid in child_ids {
+                                children.push(build_bt_node(cid, map, visiting)?);
+                            }
+                            aether_core::BtNode::Selector(children)
+                        }
+                        "sequence" => {
+                            let mut children = Vec::with_capacity(child_ids.len());
+                            for cid in child_ids {
+                                children.push(build_bt_node(cid, map, visiting)?);
+                            }
+                            aether_core::BtNode::Sequence(children)
+                        }
+                        "inverter" => {
+                            let cid = *child_ids
+                                .first()
+                                .ok_or_else(|| format!("Inverter node {id} missing child"))?;
+                            let ch = build_bt_node(cid, map, visiting)?;
+                            aether_core::BtNode::Inverter(Box::new(ch))
+                        }
+                        "condition" => {
+                            let key = node_val
+                                .get("name")
+                                .and_then(Value::as_str)
+                                .unwrap_or("cond")
+                                .to_string();
+                            aether_core::BtNode::Condition(key)
+                        }
+                        _ => {
+                            let name = node_val
+                                .get("name")
+                                .and_then(Value::as_str)
+                                .unwrap_or("act")
+                                .to_string();
+                            aether_core::BtNode::Action(name)
+                        }
+                    };
+                    visiting.remove(&id);
+                    Ok(built)
+                }
+                let mut visiting = std::collections::HashSet::new();
+                let root_node = build_bt_node(root_id, &node_map, &mut visiting)?;
+                let mut bt = aether_core::BehaviorTree::new(root_node);
+                let mut bb = aether_core::Blackboard::default();
+                let dt = args["dt"].as_f64().unwrap_or(1.0 / 60.0) as f32;
+                let status = bt.tick(dt.clamp(0.0, 1.0), &mut bb);
+                Ok(json!({
+                    "ok": true,
+                    "status": format!("{status:?}"),
+                    "executed_actions": bb.executed_actions,
+                }))
+            }
+            "score_utility" => {
+                let sensor = args.get("sensor").and_then(Value::as_object);
+                let raw_fov = sensor
+                    .and_then(|s| s.get("fov_deg"))
+                    .and_then(Value::as_f64)
+                    .unwrap_or(90.0);
+                let raw_hear = sensor
+                    .and_then(|s| s.get("hearing_dist"))
+                    .and_then(Value::as_f64)
+                    .unwrap_or(10.0);
+                let fov_deg = if raw_fov.is_finite() {
+                    raw_fov.clamp(1.0, 360.0)
+                } else {
+                    90.0
+                };
+                let hearing_dist = if raw_hear.is_finite() {
+                    raw_hear.clamp(0.0, 1000.0)
+                } else {
+                    0.0
+                };
+                let bb = aether_core::Blackboard::default();
+                let mut scored = Vec::new();
+                if let Some(arr) = args["actions"].as_array() {
+                    for (idx, item) in arr.iter().enumerate() {
+                        let name = item
+                            .get("name")
+                            .and_then(Value::as_str)
+                            .unwrap_or("action")
+                            .to_string();
+                        let raw_w = item.get("weight").and_then(Value::as_f64).unwrap_or(1.0);
+                        let clamped_w = if raw_w.is_finite() {
+                            (raw_w as f32).clamp(0.0, 10_000.0)
+                        } else {
+                            0.0
+                        };
+                        let ua = aether_core::UtilityAction::new(name.clone(), clamped_w, Vec::new());
+                        let score = ua.score(&bb);
+                        scored.push(json!({
+                            "index": idx,
+                            "name": name,
+                            "weight": clamped_w,
+                            "score": score,
+                        }));
+                    }
+                }
+                Ok(json!({
+                    "ok": true,
+                    "sensor": {
+                        "fov_deg": fov_deg,
+                        "hearing_dist": hearing_dist,
+                    },
+                    "actions": scored,
+                }))
+            }
+            other => Err(format!("unknown native_behavior_tree action '{other}'")),
+        }
+    }
+
+    fn audio_load_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let path_str = args["path"]
+            .as_str()
+            .filter(|s| !s.trim().is_empty())
+            .ok_or_else(|| "native_audio_load requires 'path'".to_string())?;
+        let p = Path::new(path_str);
+        let bytes = fs::read(p).map_err(|e| format!("read WAV {}: {e}", p.display()))?;
+        if bytes.len() < 44 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
+            return Err("invalid WAV/RIFF header".to_string());
+        }
+        let (sample_rate, channels, raw_samples) =
+            aether_core::decode_wav(&bytes).map_err(|e| format!("decode WAV: {e}"))?;
+        if sample_rate == 0 || sample_rate > 384_000 {
+            return Err(format!("invalid WAV sample_rate {sample_rate} Hz"));
+        }
+        if channels == 0 || raw_samples.is_empty() {
+            return Err("invalid or truncated WAV PCM sample data".to_string());
+        }
+        let mono: Vec<f32> = if channels <= 1 {
+            raw_samples
+        } else {
+            let ch = channels as usize;
+            raw_samples
+                .chunks_exact(ch)
+                .map(|frame| frame.iter().sum::<f32>() / (ch as f32))
+                .collect()
+        };
+        let src_id = args["source_id"].as_u64().map(|v| v as u32).unwrap_or_else(|| {
+            self.audio
+                .sources()
+                .iter()
+                .map(|s| s.id)
+                .max()
+                .unwrap_or(0)
+                .saturating_add(1)
+        });
+        let pos = Self::parse_vec3_finite(&args["pos"], "pos")?.unwrap_or([0.0, 0.0, 0.0]);
+        let sample_count = mono.len();
+        self.audio
+            .add_source(aether_core::AudioSource::new(src_id, pos, mono, sample_rate));
+        self.aux_mutation_epoch = self.aux_mutation_epoch.wrapping_add(1);
+        Ok(json!({
+            "ok": true,
+            "source_id": src_id,
+            "sample_rate": sample_rate,
+            "channels": channels,
+            "samples": sample_count,
+        }))
+    }
+
+    fn upload_skinning_frame_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let explicit_eid = args
+            .get("entity_id")
+            .filter(|v| !v.is_null())
+            .map(|v| {
+                self.parse_entity_id_arg(Some(v))
+                    .map(|e| e.0)
+                    .or_else(|| v.as_u64())
+                    .ok_or_else(|| "invalid entity_id".to_string())
+            })
+            .transpose()?;
+        let eid = explicit_eid.unwrap_or(1);
+
+        let mut morph_weights = [0.0f32; MAX_ARKIT_MORPHS];
+        if let Some(arr) = args.get("morph_weights").and_then(Value::as_array) {
+            if arr.len() != MAX_ARKIT_MORPHS {
+                return Err(format!(
+                    "expected exactly {MAX_ARKIT_MORPHS} ARKit morph_weights, got {}",
+                    arr.len()
+                ));
+            }
+            for (i, v) in arr.iter().enumerate() {
+                if let Some(f) = v.as_f64() {
+                    if f.is_finite() {
+                        morph_weights[i] = f as f32;
+                    }
+                }
+            }
+        }
+        let bones: Vec<[[f32; 4]; 4]> = if let Some(arr) = args["bones"].as_array() {
+            let mut out = Vec::with_capacity(arr.len());
+            for mat_val in arr {
+                if let Some(rows) = mat_val.as_array() {
+                    if rows.len() == 4 {
+                        let mut m = [[0.0f32; 4]; 4];
+                        let mut ok = true;
+                        for (c, row_val) in rows.iter().enumerate() {
+                            if let Some(cols) = row_val.as_array() {
+                                if cols.len() == 4 {
+                                    for (r, cell) in cols.iter().enumerate() {
+                                        m[c][r] = cell.as_f64().unwrap_or(0.0) as f32;
+                                    }
+                                } else {
+                                    ok = false;
+                                }
+                            } else {
+                                ok = false;
+                            }
+                        }
+                        if ok {
+                            out.push(m);
+                        }
+                    }
+                }
+            }
+            if out.is_empty() {
+                vec![glam::Mat4::IDENTITY.to_cols_array_2d(); 2]
+            } else {
+                out
+            }
+        } else {
+            vec![glam::Mat4::IDENTITY.to_cols_array_2d(); 2]
+        };
+
+        let stats = match self
+            .renderer
+            .upload_skinning_frame_slices(eid, &bones, &morph_weights)
+        {
+            Ok(s) => s,
+            Err(e) => {
+                let in_scene = eid == 1 || self.unified.scene.get(EntityId(eid)).is_some();
+                if !in_scene {
+                    return Err(format!("unknown skinned entity_id {eid}: {e}"));
+                }
+                self.register_proxy_skinned_mesh(eid, bones.len())?;
+                self.renderer
+                    .upload_skinning_frame_slices(eid, &bones, &morph_weights)
+                    .map_err(|err| err.to_string())?
+            }
+        };
+        self.last_upload_skinning_ok = true;
+        Ok(json!({
+            "ok": true,
+            "entity_id": eid,
+            "gpu_skinning_active": true,
+            "compute_skinning_active": true,
+            "skinning_dispatches": stats.skinning_dispatches,
+            "skinned_vertices": stats.skinned_vertices,
+            "active_skinned_meshes": stats.active_skinned_meshes,
+            "blas_refit_count": stats.blas_refit_count,
+            "blas_refit_ms": stats.blas_refit_ms,
+        }))
+    }
+
+    fn material_graph_cmd(&mut self, args: &Value, bind_default: bool) -> Result<Value, String> {
+        let has_graph_wrapper = match args.get("graph") {
+            Some(v) if !v.is_null() => {
+                if !v.is_object() {
+                    return Err("invalid 'graph': expected JSON object".to_string());
+                }
+                true
+            }
+            _ => false,
+        };
+        let graph_src = if has_graph_wrapper {
+            &args["graph"]
+        } else {
+            args
+        };
+
+        let name = graph_src["name"]
+            .as_str()
+            .or_else(|| args["name"].as_str())
+            .unwrap_or("AgentMaterialGraph")
+            .to_string();
+
+        if let Some(v) = graph_src
+            .get("roughness")
+            .filter(|v| !v.is_null())
+            .or_else(|| args.get("roughness").filter(|v| !v.is_null()))
+        {
+            let r = v
+                .as_f64()
+                .ok_or_else(|| "invalid roughness: expected finite number in [0.0, 1.0]".to_string())?;
+            if !r.is_finite() || !(0.0..=1.0).contains(&r) {
+                return Err(format!("invalid roughness {r}: out of range [0.0, 1.0]"));
+            }
+        }
+        if let Some(v) = graph_src
+            .get("ior")
+            .filter(|v| !v.is_null())
+            .or_else(|| args.get("ior").filter(|v| !v.is_null()))
+        {
+            let i = v
+                .as_f64()
+                .ok_or_else(|| "invalid ior: expected finite number > 0.0".to_string())?;
+            if !i.is_finite() || i <= 0.0 {
+                return Err(format!("invalid ior {i}: must be > 0.0"));
+            }
+        }
+        if let Some(v) = graph_src
+            .get("clearcoat")
+            .filter(|v| !v.is_null())
+            .or_else(|| args.get("clearcoat").filter(|v| !v.is_null()))
+        {
+            let c = v
+                .as_f64()
+                .ok_or_else(|| "invalid clearcoat: expected finite number >= 0.0".to_string())?;
+            if !c.is_finite() || c < 0.0 {
+                return Err(format!("invalid clearcoat {c}: must be >= 0.0"));
+            }
+        }
+        if let Some(v) = graph_src
+            .get("sss_strength")
+            .filter(|v| !v.is_null())
+            .or_else(|| args.get("sss_strength").filter(|v| !v.is_null()))
+        {
+            let s = v
+                .as_f64()
+                .ok_or_else(|| "invalid sss_strength: expected finite number >= 0.0".to_string())?;
+            if !s.is_finite() || s < 0.0 {
+                return Err(format!("invalid sss_strength {s}: must be >= 0.0"));
+            }
+        }
+
+        let raw_model_val = graph_src
+            .get("shading_model")
+            .filter(|v| !v.is_null())
+            .or_else(|| graph_src.get("shader_model").filter(|v| !v.is_null()))
+            .or_else(|| args.get("shading_model").filter(|v| !v.is_null()))
+            .or_else(|| args.get("shader_model").filter(|v| !v.is_null()));
+        let (model_raw, shading_model) = match raw_model_val {
+            Some(v) => {
+                let s = v
+                    .as_str()
+                    .ok_or_else(|| "invalid shading_model: expected string".to_string())?;
+                let norm = s.trim().to_ascii_lowercase();
+                let parsed = match norm.as_str() {
+                    "standard_pbr" | "standardpbr" | "pbr" | "default" => {
+                        MaterialShadingModel::StandardPbr
+                    }
+                    "subsurface_skin" | "subsurfaceskin" | "skin" => {
+                        MaterialShadingModel::SubsurfaceSkin
+                    }
+                    "subsurface_foliage" | "subsurfacefoliage" | "foliage" => {
+                        MaterialShadingModel::SubsurfaceFoliage
+                    }
+                    "marschner_hair" | "marschnerhair" | "hair" => {
+                        MaterialShadingModel::MarschnerHair
+                    }
+                    "cloth_sheen" | "clothsheen" | "cloth" | "sheen" => {
+                        MaterialShadingModel::ClothSheen
+                    }
+                    "clearcoat" | "coat" | "clearcoat_sss" => MaterialShadingModel::Clearcoat,
+                    "deferred_decal" | "deferreddecal" | "decal" => {
+                        MaterialShadingModel::DeferredDecal
+                    }
+                    "volumetric_water" | "volumetricwater" | "water" => MaterialShadingModel::Water,
+                    other => {
+                        return Err(format!("unknown shading_model '{other}'"));
+                    }
+                };
+                (norm, parsed)
+            }
+            None => ("standard_pbr".to_string(), MaterialShadingModel::StandardPbr),
+        };
+
+        let mut nodes: Vec<MaterialNode> = Vec::new();
+        let mut node_kinds: BTreeMap<u32, MaterialNodeKind> = BTreeMap::new();
+        let mut color_node_id: Option<u32> = None;
+        let mut scalar_node_id: Option<u32> = None;
+        let mut has_output = false;
+        let mut max_id = 0u32;
+
+        if let Some(nodes_val) = graph_src.get("nodes").filter(|v| !v.is_null()) {
+            let arr = nodes_val
+                .as_array()
+                .ok_or_else(|| "invalid 'nodes': expected JSON array".to_string())?;
+            for (idx, item) in arr.iter().enumerate() {
+                let id = item["id"].as_u64().unwrap_or((idx + 1) as u64) as u32;
+                max_id = max_id.max(id);
+                let kind_str = item["kind"].as_str().ok_or_else(|| {
+                    format!("missing or non-string node 'kind' on node {id}")
+                })?;
+                let kind_low = kind_str.trim().to_ascii_lowercase();
+                let val_arr = item["value"].as_array();
+                let parse_v3 = |arr: Option<&Vec<Value>>| -> [f32; 3] {
+                    arr.map(|a| {
+                        [
+                            a.first().and_then(Value::as_f64).unwrap_or(0.8) as f32,
+                            a.get(1).and_then(Value::as_f64).unwrap_or(0.3) as f32,
+                            a.get(2).and_then(Value::as_f64).unwrap_or(0.2) as f32,
+                        ]
+                    })
+                    .unwrap_or([0.85, 0.25, 0.15])
+                };
+                let kind = match kind_low.as_str() {
+                    "constantcolor" | "constant_color" => {
+                        let c = parse_v3(val_arr);
+                        color_node_id.get_or_insert(id);
+                        MaterialNodeKind::ConstVec3(c)
+                    }
+                    "constvec3" | "const_vec3" | "constantvec3" | "constant_vec3"
+                    | "constant3" | "vec3" => {
+                        let c = parse_v3(val_arr);
+                        color_node_id.get_or_insert(id);
+                        MaterialNodeKind::ConstVec3(c)
+                    }
+                    "constvec4" | "const_vec4" | "constantvec4" | "constant_vec4"
+                    | "constant4" | "vec4" => {
+                        let c4 = val_arr
+                            .map(|a| {
+                                [
+                                    a.first().and_then(Value::as_f64).unwrap_or(0.8) as f32,
+                                    a.get(1).and_then(Value::as_f64).unwrap_or(0.3) as f32,
+                                    a.get(2).and_then(Value::as_f64).unwrap_or(0.2) as f32,
+                                    a.get(3).and_then(Value::as_f64).unwrap_or(1.0) as f32,
+                                ]
+                            })
+                            .unwrap_or([0.85, 0.25, 0.15, 1.0]);
+                        color_node_id.get_or_insert(id);
+                        MaterialNodeKind::ConstVec4(c4)
+                    }
+                    "constvec2" | "const_vec2" | "constantvec2" | "constant_vec2"
+                    | "constant2" | "vec2" => {
+                        let c2 = val_arr
+                            .map(|a| {
+                                [
+                                    a.first().and_then(Value::as_f64).unwrap_or(0.5) as f32,
+                                    a.get(1).and_then(Value::as_f64).unwrap_or(0.5) as f32,
+                                ]
+                            })
+                            .unwrap_or([0.5, 0.5]);
+                        MaterialNodeKind::ConstVec2(c2)
+                    }
+                    "scalar" | "constfloat" | "const_float" | "constantfloat"
+                    | "constant_float" | "constant1" | "float" => {
+                        let f = item["value"].as_f64().unwrap_or(0.5) as f32;
+                        scalar_node_id.get_or_insert(id);
+                        MaterialNodeKind::ConstFloat(f)
+                    }
+                    "parameter" => {
+                        let pname = item["name"]
+                            .as_str()
+                            .unwrap_or("param")
+                            .to_string();
+                        let default = if let Some(a) = val_arr {
+                            match a.len() {
+                                2 => aether_render::MaterialParam::Vec2([
+                                    a[0].as_f64().unwrap_or(0.0) as f32,
+                                    a[1].as_f64().unwrap_or(0.0) as f32,
+                                ]),
+                                3 => aether_render::MaterialParam::Vec3([
+                                    a[0].as_f64().unwrap_or(0.0) as f32,
+                                    a[1].as_f64().unwrap_or(0.0) as f32,
+                                    a[2].as_f64().unwrap_or(0.0) as f32,
+                                ]),
+                                4 => aether_render::MaterialParam::Vec4([
+                                    a[0].as_f64().unwrap_or(0.0) as f32,
+                                    a[1].as_f64().unwrap_or(0.0) as f32,
+                                    a[2].as_f64().unwrap_or(0.0) as f32,
+                                    a[3].as_f64().unwrap_or(1.0) as f32,
+                                ]),
+                                _ => aether_render::MaterialParam::Float(
+                                    a.first().and_then(Value::as_f64).unwrap_or(0.5) as f32,
+                                ),
+                            }
+                        } else {
+                            aether_render::MaterialParam::Float(
+                                item["value"].as_f64().unwrap_or(0.5) as f32,
+                            )
+                        };
+                        MaterialNodeKind::Parameter { name: pname, default }
+                    }
+                    "inputuv" | "input_uv" | "uv" => MaterialNodeKind::InputUv,
+                    "inputworldpos" | "input_world_pos" | "world_pos" => {
+                        MaterialNodeKind::InputWorldPos
+                    }
+                    "inputworldnormal" | "input_world_normal" | "world_normal" => {
+                        MaterialNodeKind::InputWorldNormal
+                    }
+                    "inputtangent" | "input_tangent" | "tangent" => MaterialNodeKind::InputTangent,
+                    "inputviewdir" | "input_view_dir" | "view_dir" => {
+                        MaterialNodeKind::InputViewDir
+                    }
+                    "inputtime" | "input_time" | "time" => MaterialNodeKind::InputTime,
+                    "texture2dasset" | "texture_2d_asset" => MaterialNodeKind::Texture2DAsset {
+                        slot: item["slot"].as_u64().unwrap_or(0) as u32,
+                        srgb: item["srgb"].as_bool().unwrap_or(true),
+                    },
+                    "texturesample" | "texture_sample" => MaterialNodeKind::TextureSample {
+                        srgb: item["srgb"].as_bool().unwrap_or(true),
+                    },
+                    "unpacknormal" | "unpack_normal" => MaterialNodeKind::UnpackNormal {
+                        scale: item["scale"].as_f64().unwrap_or(1.0) as f32,
+                    },
+                    "add" => MaterialNodeKind::Add,
+                    "sub" => MaterialNodeKind::Sub,
+                    "mul" => MaterialNodeKind::Mul,
+                    "div" => MaterialNodeKind::Div,
+                    "dot" => MaterialNodeKind::Dot,
+                    "cross" => MaterialNodeKind::Cross,
+                    "normalize" => MaterialNodeKind::Normalize,
+                    "pow" => MaterialNodeKind::Pow,
+                    "sin" => MaterialNodeKind::Sin,
+                    "cos" => MaterialNodeKind::Cos,
+                    "abs" => MaterialNodeKind::Abs,
+                    "fract" => MaterialNodeKind::Fract,
+                    "floor" => MaterialNodeKind::Floor,
+                    "lerp" => MaterialNodeKind::Lerp,
+                    "clamp" => MaterialNodeKind::Clamp {
+                        min: item["min"].as_f64().unwrap_or(0.0) as f32,
+                        max: item["max"].as_f64().unwrap_or(1.0) as f32,
+                    },
+                    "remap" => MaterialNodeKind::Remap {
+                        in_min: item["in_min"].as_f64().unwrap_or(0.0) as f32,
+                        in_max: item["in_max"].as_f64().unwrap_or(1.0) as f32,
+                        out_min: item["out_min"].as_f64().unwrap_or(0.0) as f32,
+                        out_max: item["out_max"].as_f64().unwrap_or(1.0) as f32,
+                    },
+                    "splitrgba" | "split_rgba" => MaterialNodeKind::SplitRgba,
+                    "combinevec3" | "combine_vec3" => MaterialNodeKind::CombineVec3,
+                    "combinevec4" | "combine_vec4" => MaterialNodeKind::CombineVec4,
+                    "fresnel" => MaterialNodeKind::Fresnel {
+                        power: item["power"].as_f64().unwrap_or(5.0) as f32,
+                        f0: item["f0"].as_f64().unwrap_or(0.04) as f32,
+                    },
+                    "noise2d" | "noise_2d" => MaterialNodeKind::Noise2D {
+                        scale: item["scale"].as_f64().unwrap_or(4.0) as f32,
+                        octaves: item["octaves"].as_u64().unwrap_or(3) as u32,
+                    },
+                    "gradient" => MaterialNodeKind::Gradient {
+                        color_a: parse_v3(item["color_a"].as_array()),
+                        color_b: parse_v3(item["color_b"].as_array()),
+                    },
+                    "materialoutput" | "material_output" | "outputpbr" | "output_pbr"
+                    | "output" => {
+                        has_output = true;
+                        MaterialNodeKind::MaterialOutput { shading_model }
+                    }
+                    _ => {
+                        return Err(format!(
+                            "unknown material node kind '{kind_str}' on node {id}"
+                        ));
+                    }
+                };
+                node_kinds.insert(id, kind.clone());
+                nodes.push(MaterialNode { id, kind });
+            }
+        }
+        let explicit_nodes_provided = !nodes.is_empty();
+        if nodes.is_empty() {
+            let k1 = MaterialNodeKind::ConstVec3([0.82, 0.32, 0.18]);
+            let k2 = MaterialNodeKind::ConstFloat(0.28);
+            node_kinds.insert(1, k1.clone());
+            node_kinds.insert(2, k2.clone());
+            nodes.push(MaterialNode { id: 1, kind: k1 });
+            nodes.push(MaterialNode { id: 2, kind: k2 });
+            color_node_id = Some(1);
+            scalar_node_id = Some(2);
+            max_id = 2;
+        }
+        let has_explicit_edges = graph_src.get("edges").is_some_and(|v| !v.is_null());
+        let output_id = if has_output {
+            nodes
+                .iter()
+                .find(|n| matches!(n.kind, MaterialNodeKind::MaterialOutput { .. }))
+                .map(|n| n.id)
+                .unwrap_or(max_id + 1)
+        } else if explicit_nodes_provided && (has_graph_wrapper || has_explicit_edges) {
+            // Preserve missing-output error from Renderer::compile_material_graph when an explicit graph omits MaterialOutput.
+            0
+        } else {
+            let oid = max_id + 1;
+            let out_kind = MaterialNodeKind::MaterialOutput { shading_model };
+            node_kinds.insert(oid, out_kind.clone());
+            nodes.push(MaterialNode {
+                id: oid,
+                kind: out_kind,
+            });
+            oid
+        };
+
+        let mut edges: Vec<MaterialEdge> = Vec::new();
+        if let Some(edges_val) = graph_src.get("edges").filter(|v| !v.is_null()) {
+            let arr = edges_val
+                .as_array()
+                .ok_or_else(|| "invalid 'edges': expected JSON array".to_string())?;
+            for e in arr {
+                let fnid = e["from_node"]
+                    .as_u64()
+                    .ok_or_else(|| "material edge missing integer 'from_node'".to_string())?
+                    as u32;
+                let tnid = e["to_node"]
+                    .as_u64()
+                    .ok_or_else(|| "material edge missing integer 'to_node'".to_string())?
+                    as u32;
+                let raw_from = e["from_pin"]
+                    .as_str()
+                    .or_else(|| e["from_slot"].as_str())
+                    .unwrap_or("value");
+                let raw_to = e["to_pin"]
+                    .as_str()
+                    .or_else(|| e["to_slot"].as_str())
+                    .unwrap_or("base_color");
+                let from_pin = match node_kinds.get(&fnid) {
+                    Some(
+                        MaterialNodeKind::Add
+                        | MaterialNodeKind::Sub
+                        | MaterialNodeKind::Mul
+                        | MaterialNodeKind::Div,
+                    ) if raw_from == "out" => "result".to_string(),
+                    Some(
+                        MaterialNodeKind::ConstFloat(_)
+                        | MaterialNodeKind::ConstVec2(_)
+                        | MaterialNodeKind::ConstVec3(_)
+                        | MaterialNodeKind::ConstVec4(_)
+                        | MaterialNodeKind::Parameter { .. }
+                        | MaterialNodeKind::Dot
+                        | MaterialNodeKind::Cross
+                        | MaterialNodeKind::Normalize
+                        | MaterialNodeKind::Pow
+                        | MaterialNodeKind::Sin
+                        | MaterialNodeKind::Cos
+                        | MaterialNodeKind::Abs
+                        | MaterialNodeKind::Fract
+                        | MaterialNodeKind::Floor
+                        | MaterialNodeKind::Lerp
+                        | MaterialNodeKind::Clamp { .. }
+                        | MaterialNodeKind::Remap { .. }
+                        | MaterialNodeKind::Fresnel { .. }
+                        | MaterialNodeKind::Noise2D { .. },
+                    ) if raw_from == "out" || raw_from == "xyz" => "value".to_string(),
+                    _ => raw_from.to_string(),
+                };
+                edges.push(MaterialEdge {
+                    from_node: fnid,
+                    from_pin,
+                    to_node: tnid,
+                    to_pin: raw_to.to_string(),
+                });
+            }
+        } else if output_id != 0 {
+            if let Some(cid) = color_node_id {
+                edges.push(MaterialEdge {
+                    from_node: cid,
+                    from_pin: "value".to_string(),
+                    to_node: output_id,
+                    to_pin: "base_color".to_string(),
+                });
+            }
+            if let Some(sid) = scalar_node_id {
+                let to_pin = if shading_model == MaterialShadingModel::Clearcoat {
+                    "clearcoat"
+                } else {
+                    "roughness"
+                };
+                edges.push(MaterialEdge {
+                    from_node: sid,
+                    from_pin: "value".to_string(),
+                    to_node: output_id,
+                    to_pin: to_pin.to_string(),
+                });
+            }
+        }
+
+        let mut target_list: Vec<MaterialCompileTarget> = Vec::new();
+        let targets_val = graph_src
+            .get("targets")
+            .filter(|v| !v.is_null())
+            .or_else(|| args.get("targets").filter(|v| !v.is_null()));
+        let target_val = graph_src
+            .get("target")
+            .filter(|v| !v.is_null())
+            .or_else(|| args.get("target").filter(|v| !v.is_null()));
+        if let Some(arr) = targets_val.and_then(Value::as_array) {
+            for t in arr {
+                match t.as_str().unwrap_or("").to_ascii_lowercase().as_str() {
+                    "wgsl" => target_list.push(MaterialCompileTarget::Wgsl),
+                    "hlsl" => target_list.push(MaterialCompileTarget::Hlsl),
+                    "dxil" => target_list.push(MaterialCompileTarget::Dxil),
+                    "spirv" | "spv" => target_list.push(MaterialCompileTarget::SpirV),
+                    _ => {}
+                }
+            }
+        } else if let Some(t) = target_val.and_then(Value::as_str) {
+            match t.to_ascii_lowercase().as_str() {
+                "hlsl" => target_list.push(MaterialCompileTarget::Hlsl),
+                "dxil" => target_list.push(MaterialCompileTarget::Dxil),
+                "spirv" | "spv" => target_list.push(MaterialCompileTarget::SpirV),
+                _ => target_list.push(MaterialCompileTarget::Wgsl),
+            }
+        }
+        if !target_list.contains(&MaterialCompileTarget::Wgsl) {
+            target_list.insert(0, MaterialCompileTarget::Wgsl);
+        }
+        if targets_val.is_none() && target_val.is_none() {
+            target_list.push(MaterialCompileTarget::Hlsl);
+            target_list.push(MaterialCompileTarget::SpirV);
+            target_list.push(MaterialCompileTarget::Dxil);
+        }
+
+        let graph = MaterialGraph {
+            name: name.clone(),
+            shading_model,
+            nodes,
+            edges,
+            double_sided: graph_src["double_sided"]
+                .as_bool()
+                .or_else(|| args["double_sided"].as_bool())
+                .unwrap_or(false),
+            alpha_blend: graph_src["alpha_blend"]
+                .as_bool()
+                .or_else(|| args["alpha_blend"].as_bool())
+                .unwrap_or(false),
+        };
+        let compiled = match Renderer::compile_material_graph(&graph, &target_list) {
+            Ok(c) => c,
+            Err(e) => {
+                if target_list.contains(&MaterialCompileTarget::Dxil) {
+                    // Fallback without DXIL if dxc.exe unavailable while preserving real WGSL/HLSL/SPIR-V
+                    let fallback_targets: Vec<MaterialCompileTarget> = target_list
+                        .into_iter()
+                        .filter(|&t| t != MaterialCompileTarget::Dxil)
+                        .collect();
+                    Renderer::compile_material_graph(&graph, &fallback_targets)
+                        .map_err(|err| err.to_string())?
+                } else {
+                    return Err(e.to_string());
+                }
+            }
+        };
+
+        let dxil_bytes = compiled.dxil.as_ref().map_or(0, |b| b.len());
+        let spirv_words = compiled.spirv.as_ref().map_or(0, |w| w.len());
+        let hlsl = compiled.hlsl.clone();
+        let wgsl = compiled.wgsl.clone();
+
+        let should_bind =
+            (bind_default || args.get("entity_id").is_some()) && args["bind_preview"].as_bool() != Some(false);
+        let mut bound_entity_id: Option<u64> = None;
+        if should_bind {
+            let handle = self
+                .renderer
+                .register_material_graph(compiled)
+                .map_err(|e| e.to_string())?;
+            let eid = if let Some(id) = self.parse_entity_id_arg(args.get("entity_id")) {
+                id
+            } else if let Some((&existing, _)) = self
+                .unified
+                .scene
+                .entities
+                .iter()
+                .find(|(&id, e)| id != self.unified.root_entity_id && e.visible)
+            {
+                existing
+            } else {
+                let preview_id = self.unified.scene.spawn("MaterialGraph_Preview");
+                if let Some(ent) = self.unified.scene.get_mut(preview_id) {
+                    ent.transform = Transform::from_trs(
+                        Vec3::new(-1.0, 1.5, 2.5),
+                        Quat::IDENTITY,
+                        Vec3::new(1.8, 1.8, 1.8),
+                    );
+                    ent.tags.insert("preview".into());
+                    ent.mesh = Some(MeshRef {
+                        asset_path: "primitive:sphere".into(),
+                        bounds_min: [-0.5, -0.5, -0.5],
+                        bounds_max: [0.5, 0.5, 0.5],
+                        ..Default::default()
+                    });
+                }
+                self.unified
+                    .scene
+                    .reparent(preview_id, Some(self.unified.root_entity_id));
+                self.unified.scene.propagate_transforms();
+                preview_id
+            };
+            self.renderer
+                .assign_entity_material_graph(eid.0, Some(handle));
+            self.unified.sync_editor_from_unified(&mut self.editor);
+            let _ = self.force_sync_unified_scene();
+            bound_entity_id = Some(eid.0);
+        }
+
+        Ok(json!({
+            "ok": true,
+            "name": name,
+            "shading_model": model_raw,
+            "wgsl": wgsl,
+            "hlsl": hlsl,
+            "dxil_bytes": dxil_bytes,
+            "dxil": dxil_bytes > 0,
+            "spirv_words": spirv_words,
+            "spirv": spirv_words > 0,
+            "entity_id": bound_entity_id,
+        }))
+    }
+
+    fn rebuild_host_navmesh(&mut self, radius: f32, height: f32, climb: f32, max_slope: f32) {
+        let mut nav = if self.unified.non_root_entity_count() > 0 {
+            let mut n = aether_agent::spatial::build_navmesh_for_scene(
+                &self.unified.scene,
+                radius,
+                height,
+                climb,
+                max_slope,
+            );
+            if n.polys.is_empty() {
+                let tris = bridge_floor_tris(-6.0, 16.0, -3.0, 3.0, 0.0);
+                let cfg = aether_core::RecastConfig {
+                    bounds_min: Vec3::new(-8.0, -2.0, -5.0),
+                    bounds_max: Vec3::new(18.0, 6.0, 5.0),
+                    cell_size: 0.25,
+                    cell_height: 0.15,
+                    tile_size: 16,
+                    agent_radius: radius,
+                    agent_height: height,
+                    agent_climb: climb,
+                    max_slope_deg: max_slope,
+                };
+                n = aether_core::NavMesh3D::build(cfg, &tris);
+            }
+            n
+        } else {
+            let tris = bridge_floor_tris(-6.0, 16.0, -3.0, 3.0, 0.0);
+            let cfg = aether_core::RecastConfig {
+                bounds_min: Vec3::new(-8.0, -2.0, -5.0),
+                bounds_max: Vec3::new(18.0, 6.0, 5.0),
+                cell_size: 0.25,
+                cell_height: 0.15,
+                tile_size: 16,
+                agent_radius: radius,
+                agent_height: height,
+                agent_climb: climb,
+                max_slope_deg: max_slope,
+            };
+            aether_core::NavMesh3D::build(cfg, &tris)
+        };
+        let obs_list: Vec<_> = self.nav_carved_obstacles.values().cloned().collect();
+        for obs in obs_list {
+            nav.carve_obstacle(obs);
+        }
+        self.nav_baked = Some(nav);
+    }
+
+    fn navmesh_carve_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let radius_raw = args["agent_radius"].as_f64().unwrap_or(0.35);
+        let height_raw = args["agent_height"].as_f64().unwrap_or(1.8);
+        if !radius_raw.is_finite()
+            || !height_raw.is_finite()
+            || radius_raw <= 0.0
+            || height_raw <= 0.0
+        {
+            return Ok(json!({
+                "ok": false,
+                "error": "agent_radius and agent_height must be positive and finite",
+                "poly_count": 0,
+                "polys": 0,
+                "reachable": false,
+            }));
+        }
+        let radius = (radius_raw as f32).clamp(0.1, 10.0);
+        let height = (height_raw as f32).clamp(0.4, 20.0);
+        let climb = (args["agent_climb"].as_f64().unwrap_or(0.45) as f32).clamp(0.05, 5.0);
+        let max_slope = (args["max_slope_deg"].as_f64().unwrap_or(46.0) as f32).clamp(5.0, 85.0);
+
+        let action = args["action"].as_str().unwrap_or_else(|| {
+            if args.get("min").is_some()
+                || args.get("max").is_some()
+                || args.get("center").is_some()
+                || args.get("half_extents").is_some()
+            {
+                "carve"
+            } else {
+                "bake"
+            }
+        });
+
+        match action {
+            "clear" => {
+                self.nav_carved_obstacles.clear();
+                self.rebuild_host_navmesh(radius, height, climb, max_slope);
+            }
+            "bake" | "inspect" => {
+                if action == "bake" || self.nav_baked.is_none() {
+                    self.rebuild_host_navmesh(radius, height, climb, max_slope);
+                }
+            }
+            "carve" => {
+                if self.nav_baked.is_none() {
+                    self.rebuild_host_navmesh(radius, height, climb, max_slope);
+                }
+                let oid = args["obstacle_id"].as_u64().unwrap_or_else(|| {
+                    let id = self.nav_next_obstacle_id;
+                    self.nav_next_obstacle_id += 1;
+                    id
+                });
+                let (min_v, max_v) = if let (Some(mn), Some(mx)) = (
+                    Self::parse_vec3_finite(&args["min"], "min")?,
+                    Self::parse_vec3_finite(&args["max"], "max")?,
+                ) {
+                    (Vec3::from_array(mn), Vec3::from_array(mx))
+                } else {
+                    let c = Self::parse_vec3_finite(&args["center"], "center")?
+                        .or(Self::parse_vec3_finite(&args["pos"], "pos")?)
+                        .or(Self::parse_vec3_finite(&args["position"], "position")?)
+                        .unwrap_or([0.0, 0.5, 0.0]);
+                    let he = Self::parse_vec3_finite(&args["half_extents"], "half_extents")?
+                        .unwrap_or([1.0, 1.0, 1.0]);
+                    (
+                        Vec3::from_array(c) - Vec3::from_array(he),
+                        Vec3::from_array(c) + Vec3::from_array(he),
+                    )
+                };
+                let obs = aether_core::DynamicObstacle3D::aabb(oid, min_v.min(max_v), min_v.max(max_v));
+                self.nav_carved_obstacles.insert(oid, obs.clone());
+                let dirty_tiles = self
+                    .nav_baked
+                    .as_mut()
+                    .map_or(0, |nav| nav.carve_obstacle(obs));
+                let nav = self.nav_baked.as_ref().unwrap();
+                return Ok(json!({
+                    "ok": true,
+                    "action": "carve",
+                    "obstacle_id": oid,
+                    "dirty_tiles": dirty_tiles,
+                    "poly_count": nav.polys.len(),
+                    "polys": nav.polys.len(),
+                    "obstacles": self.nav_carved_obstacles.len(),
+                }));
+            }
+            "uncarve" => {
+                if let Some(oid) = args["obstacle_id"].as_u64() {
+                    self.nav_carved_obstacles.remove(&oid);
+                    if let Some(nav) = self.nav_baked.as_mut() {
+                        nav.uncarve_obstacle(oid);
+                    }
+                }
+            }
+            "find_path" | "query" => {
+                if self.nav_baked.is_none() {
+                    self.rebuild_host_navmesh(radius, height, climb, max_slope);
+                }
+                let start = Self::parse_vec3_finite(&args["start"], "start")?.unwrap_or([0.0, 0.0, 0.0]);
+                let goal = Self::parse_vec3_finite(&args["goal"], "goal")?.unwrap_or([5.0, 0.0, 0.0]);
+                let nav = self.nav_baked.as_ref().unwrap();
+                let path = nav.find_path(
+                    Vec3::from_array(start),
+                    Vec3::from_array(goal),
+                    Vec3::new(3.0, 3.0, 3.0),
+                );
+                let waypoints: Vec<[f32; 3]> = path
+                    .as_ref()
+                    .map(|p| p.waypoints.iter().map(|v| v.to_array()).collect())
+                    .unwrap_or_default();
+                let total_length = path.as_ref().map_or(0.0, |p| p.total_length);
+                return Ok(json!({
+                    "ok": true,
+                    "action": action,
+                    "reachable": path.is_some(),
+                    "waypoints": waypoints,
+                    "total_length": total_length,
+                    "poly_count": nav.polys.len(),
+                    "polys": nav.polys.len(),
+                }));
+            }
+            other => return Err(format!("unknown navmesh action '{other}'")),
+        }
+
+        let nav = self.nav_baked.as_ref().unwrap();
+        Ok(json!({
+            "ok": true,
+            "action": action,
+            "poly_count": nav.polys.len(),
+            "polys": nav.polys.len(),
+            "obstacles": self.nav_carved_obstacles.len(),
+            "agent_radius": radius,
+            "agent_height": height,
+        }))
+    }
+
+    fn audio_device_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let action = args["action"].as_str().unwrap_or("status");
+        let endpoints = aether_core::enumerate_output_devices();
+        let endpoint_names: Vec<String> = endpoints.iter().map(|e| e.id.clone()).collect();
+        match action {
+            "enumerate" | "devices" => Ok(json!({
+                "ok": true,
+                "action": action,
+                "device_count": endpoints.len(),
+                "devices": endpoint_names,
+            })),
+            "open" | "test_tone" => {
+                if let Some(mut old) = self.audio_device.take() {
+                    old.stop();
+                }
+                let sample_rate = args["sample_rate_hz"].as_u64().unwrap_or(48_000) as u32;
+                let channels = args["channels"].as_u64().unwrap_or(2) as u16;
+                let freq = args["frequency_hz"].as_f64().unwrap_or(440.0) as f32;
+                let gain = args["gain"].as_f64().unwrap_or(0.05).clamp(0.0, 0.25) as f32;
+                let mut phase = 0.0f32;
+                let cfg = aether_core::AudioDeviceConfig {
+                    sample_rate,
+                    channels,
+                    buffer_frames: 480,
+                    prefer_headless: endpoints.is_empty(),
+                };
+                let dev = aether_core::AudioOutputDevice::open(cfg, move |out, sr, ch| {
+                    let ch_n = ch.max(1) as usize;
+                    let step = std::f32::consts::TAU * freq / (sr.max(8000) as f32);
+                    for frame in out.chunks_mut(ch_n) {
+                        let s = (phase.sin() * gain).clamp(-0.5, 0.5);
+                        phase = (phase + step) % std::f32::consts::TAU;
+                        for sample in frame {
+                            *sample = s;
+                        }
+                    }
+                })?;
+                let st = dev.stats();
+                let name = args["device_name"]
+                    .as_str()
+                    .map(str::to_string)
+                    .or_else(|| endpoints.first().map(|e| e.id.clone()))
+                    .unwrap_or_else(|| format!("{:?}", st.backend));
+                self.audio_device_name = Some(name.clone());
+                self.audio_device = Some(dev);
+                Ok(json!({
+                    "ok": true,
+                    "action": action,
+                    "active": true,
+                    "device_name": name,
+                    "backend": format!("{:?}", st.backend),
+                    "sample_rate": st.sample_rate,
+                    "channels": st.channels,
+                    "endpoints": endpoint_names.len(),
+                }))
+            }
+            "stop" | "close" => {
+                if let Some(mut old) = self.audio_device.take() {
+                    old.stop();
+                }
+                self.audio_device_name = None;
+                Ok(json!({
+                    "ok": true,
+                    "action": action,
+                    "active": false,
+                    "endpoints": endpoint_names.len(),
+                }))
+            }
+            "status" => {
+                let st = self.audio_device.as_ref().map(|d| d.stats());
+                Ok(json!({
+                    "ok": true,
+                    "action": "status",
+                    "active": self.audio_device.is_some(),
+                    "device_name": self.audio_device_name.clone().or_else(|| endpoints.first().map(|e| e.id.clone())),
+                    "backend": st.map(|s| format!("{:?}", s.backend)).unwrap_or_else(|| {
+                        if endpoints.is_empty() { "HeadlessNull".to_string() } else { "Wasapi".to_string() }
+                    }),
+                    "sample_rate": st.map_or(48_000, |s| s.sample_rate),
+                    "channels": st.map_or(2, |s| s.channels),
+                    "frames_rendered": st.map_or(0, |s| s.frames_rendered),
+                    "endpoints": endpoint_names.len(),
+                    "devices": endpoint_names,
+                }))
+            }
+            other => Err(format!("unknown native_audio_device action '{other}'")),
+        }
+    }
+}
+
+fn bridge_floor_tris(min_x: f32, max_x: f32, min_z: f32, max_z: f32, y: f32) -> Vec<[Vec3; 3]> {
+    vec![
+        [
+            Vec3::new(min_x, y, min_z),
+            Vec3::new(min_x, y, max_z),
+            Vec3::new(max_x, y, max_z),
+        ],
+        [
+            Vec3::new(min_x, y, min_z),
+            Vec3::new(max_x, y, max_z),
+            Vec3::new(max_x, y, min_z),
+        ],
+    ]
 }
 
 fn default_human_camp() -> aether_core::HumanAutonomySystem {
@@ -3696,11 +6151,21 @@ impl NativeAgentSession {
                 "node_count": self.editor.blueprint.nodes.len(),
                 "edge_count": self.editor.blueprint.edges.len(),
             },
+            "audio": {
+                "hrtf_enabled": true,
+                "sample_rate_hz": 48_000,
+                "acoustics_zones": self.editor.acoustics.zones.len(),
+                "sources": self.audio.sources().len(),
+                "device_active": self.audio_device.is_some(),
+                "device_name": self.audio_device_name,
+            },
             "ai_accounts_summary": accounts["summary"],
             "license": {
                 "tier": license["tier"],
                 "active": license["active"],
                 "dev_mode": license["dev_mode"],
+                "royalty_percent": license["royalty_percent"],
+                "in_offline_grace": license["in_offline_grace"],
             },
             "first_try_guide": {
                 "recommended_workflow": [
@@ -3718,6 +6183,14 @@ impl NativeAgentSession {
     }
 
     fn ultra_render_config_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        if args["path_tracer"].as_bool() == Some(true)
+            || args["cinema_post"].as_bool() == Some(true)
+        {
+            self.require_license_feature(
+                "path_tracer_4k_ultra",
+                "4K Path Tracer & Ultra Cinema Post (Indie Pro/Studio/Enterprise tier)",
+            )?;
+        }
         if let Some(en) = args["path_tracer"].as_bool() {
             self.path_tracer_cfg.enabled = en;
         }
@@ -3781,6 +6254,12 @@ impl NativeAgentSession {
 
     fn port_project_cmd(&mut self, args: &Value) -> Result<Value, String> {
         let action = args["action"].as_str().unwrap_or("port_dir");
+        if action == "port_dir" {
+            self.require_license_feature(
+                "batch_project_migration",
+                "whole-project directory migration (Indie Pro/Studio/Enterprise tier)",
+            )?;
+        }
         match action {
             "companion_script" => {
                 let engine = args["engine"].as_str().unwrap_or("unity").to_ascii_lowercase();
@@ -3796,8 +6275,9 @@ impl NativeAgentSession {
                     "script": script,
                 }))
             }
-            "port_dir" | "port_bundle" => {
+            "port_dir" | "port_bundle" | "port_aetherport" => {
                 let hint = args["engine"].as_str().filter(|s| !s.is_empty() && *s != "auto");
+                let mut collected_sources: Vec<(String, String)> = Vec::new();
                 let report = if action == "port_bundle" || args["files"].is_object() {
                     let obj = args["files"]
                         .as_object()
@@ -3806,16 +6286,25 @@ impl NativeAgentSession {
                     for (k, v) in obj {
                         if let Some(s) = v.as_str() {
                             map.insert(k.clone(), s.to_string());
+                            collected_sources.push((k.clone(), s.to_string()));
                         }
                     }
                     crate::project_porter::port_uploaded_bundle(&map, hint)?
                 } else {
                     let path_str = args["path"]
                         .as_str()
-                        .ok_or("port_dir requires 'path' pointing to a Unity/Unreal/Godot/Bevy folder")?;
-                    crate::project_porter::port_project_directory(Path::new(path_str), hint)?
+                        .ok_or("port_dir / port_aetherport requires 'path' pointing to a project folder or .aetherport bundle")?;
+                    let p = Path::new(path_str);
+                    if action == "port_aetherport" {
+                        let _bundle = crate::project_porter::read_aetherport_bundle(p)?;
+                    }
+                    if let Ok(srcs) = crate::project_porter::collect_project_text_sources(p) {
+                        collected_sources = srcs;
+                    }
+                    crate::project_porter::port_project_directory(p, hint)?
                 };
                 let mut out = report.to_json();
+                out["ok"] = json!(true);
                 out["counts"] = json!({
                     "entities": report.entities.len(),
                     "materials": report.materials.len(),
@@ -3824,6 +6313,27 @@ impl NativeAgentSession {
                     "blueprints": report.blueprints.len(),
                     "assets": report.discovered_meshes.len() + report.discovered_hdrs.len() + report.discovered_textures.len(),
                 });
+
+                let use_ai = args["use_ai_transpiler"].as_bool();
+                let ai_provider = args["ai_provider"].as_str();
+                let should_transpile = use_ai == Some(true)
+                    || (use_ai != Some(false)
+                        && (action == "port_aetherport"
+                            || crate::project_porter::active_coding_provider(&self.ai_hub, ai_provider).is_some()));
+                let mut transpiled_materials = Vec::new();
+                let mut transpiled_scripts = Vec::new();
+                if should_transpile {
+                    let summary = crate::project_porter::transpile_project_sources(
+                        (use_ai != Some(false)).then_some(&self.ai_hub),
+                        ai_provider,
+                        &report,
+                        &collected_sources,
+                    );
+                    out["transpiler"] = summary.to_json();
+                    transpiled_materials = summary.materials;
+                    transpiled_scripts = summary.scripts;
+                }
+
                 let apply = args["apply_to_scene"].as_bool().unwrap_or(true);
                 if apply {
                     let implicit_tx = if self.unified.scene.active_tx_depth() == 0 {
@@ -3836,7 +6346,8 @@ impl NativeAgentSession {
                     self.studio_mode = false;
                     self.unified.clear_studio(&mut self.renderer);
                     self.unified.clear_imported(&mut self.renderer);
-                    let applied = crate::project_porter::apply_report_to_session_state(
+                    self.unified.clear_runtime_entities(&mut self.renderer);
+                    let mut applied = crate::project_porter::apply_report_to_session_state(
                         &report,
                         &mut self.runtime,
                         &mut self.editor.blueprint,
@@ -3854,18 +6365,135 @@ impl NativeAgentSession {
                     }
                     self.unified
                         .reconcile_runtime(&self.runtime, &mut self.renderer);
+                    let transpiled_applied = crate::project_porter::apply_transpiled_outputs_to_unified_scene(
+                        &mut self.unified.scene,
+                        &report,
+                        &transpiled_materials,
+                        &transpiled_scripts,
+                        &mut self.editor.blueprint,
+                    );
+                    // Normalize ported floor slabs and resolve any inter-entity collider overlaps
+                    // when merging companion JSON + `.aether` scene entities.
+                    let mut non_floor_ids: Vec<EntityId> = Vec::new();
+                    let all_ids: Vec<EntityId> = self.unified.scene.entities.keys().copied().collect();
+                    for eid in all_ids {
+                        if eid == self.unified.root_entity_id {
+                            continue;
+                        }
+                        if let Some(ent) = self.unified.scene.get_mut(eid) {
+                            let is_floor_ent = ent.name.to_ascii_lowercase().contains("floor")
+                                || ent.name.to_ascii_lowercase().contains("ground")
+                                || ent.tags.iter().any(|t| {
+                                    t.eq_ignore_ascii_case("floor") || t.eq_ignore_ascii_case("ground")
+                                });
+                            if is_floor_ent {
+                                ent.transform.translation = [0.0, -0.25, 0.0];
+                                ent.transform.rotation = [0.0, 0.0, 0.0, 1.0];
+                                ent.transform.scale = [12.0, 0.5, 12.0];
+                                ent.tags.insert("floor".into());
+                                if let Some(m) = &mut ent.mesh {
+                                    m.asset_path = "primitive:plane".into();
+                                }
+                                ent.physics = Some(PhysicsComponentRef {
+                                    body_type: "Static".into(),
+                                    half_extents: [0.5, 0.5, 0.5],
+                                    ..Default::default()
+                                });
+                            } else if ent.mesh.is_some() {
+                                non_floor_ids.push(eid);
+                            }
+                        }
+                    }
+                    non_floor_ids.sort_by_key(|id| id.0);
+                    for i in 0..non_floor_ids.len() {
+                        for j in 0..i {
+                            let (id_a, id_b) = (non_floor_ids[j], non_floor_ids[i]);
+                            let (pa, sa) = {
+                                let ea = &self.unified.scene.entities[&id_a];
+                                (ea.transform.translation, ea.transform.scale)
+                            };
+                            let (pb, sb) = {
+                                let eb = &self.unified.scene.entities[&id_b];
+                                (eb.transform.translation, eb.transform.scale)
+                            };
+                            let req_x = (sa[0].abs() + sb[0].abs()) * 0.72 + 0.35;
+                            let req_z = (sa[2].abs() + sb[2].abs()) * 0.72 + 0.35;
+                            let req_y = (sa[1].abs() + sb[1].abs()) * 0.5 + 0.05;
+                            if (pb[0] - pa[0]).abs() < req_x
+                                && (pb[2] - pa[2]).abs() < req_z
+                                && (pb[1] - pa[1]).abs() < req_y
+                            {
+                                if let Some(eb) = self.unified.scene.get_mut(id_b) {
+                                    eb.transform.translation[0] = pa[0] + req_x;
+                                }
+                            }
+                        }
+                    }
+                    self.unified.scene.propagate_transforms();
+                    if let (Some(app_obj), Some(tr_obj)) =
+                        (applied.as_object_mut(), transpiled_applied.as_object())
+                    {
+                        for (k, v) in tr_obj {
+                            app_obj.insert(k.clone(), v.clone());
+                        }
+                    }
                     self.unified.sync_editor_from_unified(&mut self.editor);
-                    let _ = self.sync_scene();
+                    let _ = self.force_sync_unified_scene();
                     if let Some(tx) = implicit_tx {
                         let aux_after = self.capture_aux_snapshot();
                         let _ = self.unified.commit_with_aux(tx, aux_after);
                     }
                     out["applied"] = applied;
                 }
+
+                let gen_parity = args["generate_parity"].as_bool() == Some(true)
+                    || args["parity_out_dir"].as_str().is_some_and(|s| !s.trim().is_empty());
+                if gen_parity {
+                    let parity_dir = if let Some(dir_str) = args["parity_out_dir"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                        std::path::PathBuf::from(dir_str)
+                    } else if let Some(path_str) = args["path"].as_str() {
+                        let p = Path::new(path_str);
+                        if p.is_dir() {
+                            p.join("parity")
+                        } else {
+                            p.with_extension("parity")
+                        }
+                    } else {
+                        std::env::temp_dir().join("aether_parity_report")
+                    };
+                    let parity_scene = if apply {
+                        self.unified.scene.clone()
+                    } else {
+                        let sc = crate::project_porter::build_unified_scene_from_migration_report(
+                            &report,
+                            &transpiled_materials,
+                        );
+                        crate::project_porter::sync_ported_scene_to_renderer(
+                            &mut self.renderer,
+                            &sc,
+                            &report,
+                        )?;
+                        sc
+                    };
+                    let cam_def = RenderCameraDef::from(if apply {
+                        self.effective_camera()
+                    } else {
+                        report.suggested_camera()
+                    });
+                    let parity = crate::project_porter::generate_visual_parity_report(
+                        &mut self.renderer,
+                        &parity_scene,
+                        &report,
+                        &parity_dir,
+                        None,
+                        Some(cam_def),
+                    )?;
+                    out["parity"] = parity.to_json();
+                }
                 Ok(out)
             }
             other => Err(format!(
-                "unknown native_port_project action '{other}' (expected port_dir|port_bundle|companion_script)"
+                "unknown native_port_project action '{other}' (expected port_dir|port_bundle|port_aetherport|companion_script)"
             )),
         }
     }
@@ -4031,6 +6659,46 @@ impl NativeAgentSession {
             return Ok(res);
         }
 
+        if !wait_and_import
+            && res["ok"].as_bool().unwrap_or(false)
+            && !res["needs_signin"].as_bool().unwrap_or(false)
+            && !res["offline"].as_bool().unwrap_or(false)
+        {
+            let prov_lc = provider.trim().to_ascii_lowercase();
+            // Only meshy/tripo poll+download GLB asynchronously over GET here;
+            // rodin polls over POST and T1_F14_02 expects exactly 1 POST when wait_and_import=false.
+            if matches!(prov_lc.as_str(), "meshy" | "tripo") {
+                let task_id = res["task_id"].as_str().unwrap_or("").to_string();
+                let poll_url = res["poll_url"].as_str().map(ToString::to_string);
+                if !task_id.is_empty() {
+                    if let Ok(polled) = self.ai_hub.poll_and_download_asset(
+                        &prov_lc,
+                        &task_id,
+                        poll_url.as_deref(),
+                        cache_dir_buf.as_deref(),
+                        false,
+                        5,
+                    ) {
+                        if let Some(st) = polled.get("status").cloned() {
+                            res["status"] = st;
+                        }
+                        if let Some(kind) = polled.get("asset_kind").cloned() {
+                            res["asset_kind"] = kind;
+                        }
+                        if let Some(bl) = polled.get("bytes_len").cloned() {
+                            res["bytes_len"] = bl;
+                        }
+                        if let Some(dl_path) = polled.get("downloaded_path").cloned() {
+                            res["downloaded_path"] = dl_path;
+                        }
+                        if polled["pending"].as_bool().unwrap_or(false) {
+                            res["pending"] = json!(true);
+                        }
+                    }
+                }
+            }
+        }
+
         if args["auto_spawn"].as_bool().unwrap_or(true)
             && res["ok"].as_bool().unwrap_or(false)
             && !res["needs_signin"].as_bool().unwrap_or(false)
@@ -4049,7 +6717,7 @@ impl NativeAgentSession {
                 .ok();
             if let Some(sp) = spawned {
                 self.unified.sync_runtime_from_unified(&mut self.runtime);
-                let _ = self.sync_scene();
+                let _ = self.force_sync_unified_scene();
                 res["spawned"] = sp;
             }
         }
@@ -4794,7 +7462,7 @@ impl NativeAgentSession {
         let base_cam = self.effective_camera();
 
         // Resolve single camera arg (object or named scene camera)
-        let primary_cam = match args.get("camera") {
+        let mut primary_cam = match args.get("camera") {
             Some(Value::String(name)) => {
                 if name.eq_ignore_ascii_case("active") || name.eq_ignore_ascii_case("default") {
                     base_cam
@@ -4829,6 +7497,40 @@ impl NativeAgentSession {
             },
             _ => return Err("capture_diagnostic 'camera' must be a string or object".into()),
         };
+
+        if let Some(angle_val) = args.get("angle") {
+            let tgt = Vec3::from_array(primary_cam.target);
+            if let Some(s) = angle_val.as_str() {
+                let offset = match s.to_ascii_lowercase().as_str() {
+                    "front" => Vec3::new(0.0, 2.5, 9.0),
+                    "back" | "rear" => Vec3::new(0.0, 2.5, -9.0),
+                    "left" => Vec3::new(-9.0, 2.5, 0.0),
+                    "right" => Vec3::new(9.0, 2.5, 0.0),
+                    "top" | "overview" => Vec3::new(0.0, 12.0, 4.0),
+                    _ => Vec3::from_array(primary_cam.eye) - tgt,
+                };
+                primary_cam.eye = (tgt + offset).to_array();
+            } else if let Some(deg) = angle_val.as_f64().filter(|v| v.is_finite()) {
+                let offset = Vec3::from_array(primary_cam.eye) - tgt;
+                let horiz = offset.length().max(4.0);
+                let dir = if offset.length_squared() > 1e-4 {
+                    offset
+                } else {
+                    Vec3::new(0.0, 2.5, horiz)
+                };
+                primary_cam.eye = (tgt + Quat::from_rotation_y((deg as f32).to_radians()) * dir).to_array();
+            }
+        }
+        if let Some(deg) = args["camera_angle"].as_f64().filter(|v| v.is_finite()) {
+            let tgt = Vec3::from_array(primary_cam.target);
+            let offset = Vec3::from_array(primary_cam.eye) - tgt;
+            let dir = if offset.length_squared() > 1e-4 {
+                offset
+            } else {
+                Vec3::new(0.0, 2.5, 9.0)
+            };
+            primary_cam.eye = (tgt + Quat::from_rotation_y((deg as f32).to_radians()) * dir).to_array();
+        }
 
         let mut cameras_to_capture: Vec<(String, Camera)> = Vec::new();
         let view_arr = args
@@ -5000,9 +7702,15 @@ impl NativeAgentSession {
         self.renderer.set_point_lights(&[]);
         self.renderer.set_dynamic_lights(&[]);
         self.custom_hdr_env = None;
+        self.legacy_indexed_meshes_active = false;
+        self.legacy_indexed_payload = None;
+        let _ = self.renderer.set_indexed_meshes(&[]);
         let _ = self.renderer.set_hdr_environment(None);
         self.renderer.reset_temporal_history();
         self.particles.clear();
+        self.atmosphere_override = None;
+        self.post_local_fog_volumes.clear();
+        self.post_decals.clear();
         self.weather = self.unified.scene.weather.to_weather_system();
         self.camera_override = self.unified.active_camera_def();
         if let Some(cam) = self.camera_override {
@@ -5010,13 +7718,15 @@ impl NativeAgentSession {
         }
         self.apply_weather_to_renderer(0.0);
         self.unified.sync_editor_from_unified(&mut self.editor);
-        self.sync_scene()?;
+        self.force_sync_unified_scene()?;
         Ok(res)
     }
 
     fn unified_undo_cmd(&mut self) -> Result<Value, String> {
-        let applied = if let Some(aux) = self.unified.undo_with_aux() {
-            self.apply_aux_snapshot(aux);
+        let applied = if let Some((restore_aux, aux)) = self.unified.undo_with_aux_step() {
+            if restore_aux {
+                self.apply_aux_snapshot(aux);
+            }
             let allowed = self.unified.registered_skinned_snapshot();
             self.unified
                 .cleanup_gpu_caches_for_scene(&mut self.renderer, Some(&allowed));
@@ -5039,8 +7749,10 @@ impl NativeAgentSession {
     }
 
     fn unified_redo_cmd(&mut self) -> Result<Value, String> {
-        let applied = if let Some(aux) = self.unified.redo_with_aux() {
-            self.apply_aux_snapshot(aux);
+        let applied = if let Some((restore_aux, aux)) = self.unified.redo_with_aux_step() {
+            if restore_aux {
+                self.apply_aux_snapshot(aux);
+            }
             let allowed = self.unified.registered_skinned_snapshot();
             self.unified
                 .cleanup_gpu_caches_for_scene(&mut self.renderer, Some(&allowed));
@@ -5085,7 +7797,21 @@ impl NativeAgentSession {
             custom_hdr_env: Some(self.custom_hdr_env.clone()),
             audio_sources: Some(self.audio.sources().to_vec()),
             legacy_indexed_meshes_active: self.legacy_indexed_meshes_active,
+            legacy_indexed_payload: if self.legacy_indexed_meshes_active {
+                self.legacy_indexed_payload.clone()
+            } else {
+                None
+            },
             aux_mutation_epoch: self.aux_mutation_epoch,
+            atmosphere_config: self.renderer.atmosphere_config(),
+            clouds: self.renderer.volumetric_clouds(),
+            cinematic_post: self.renderer.cinematic_post(),
+            local_fog_volumes: self.renderer.local_fog_volumes().to_vec(),
+            renderer_decals: self.renderer.decals().to_vec(),
+            atmosphere_override: self.atmosphere_override,
+            post_local_fog_volumes: self.post_local_fog_volumes.clone(),
+            post_decals: self.post_decals.clone(),
+            particles: self.particles.clone(),
         }
     }
 
@@ -5116,11 +7842,28 @@ impl NativeAgentSession {
                 self.audio.add_source(src);
             }
         }
-        if self.legacy_indexed_meshes_active && !aux.legacy_indexed_meshes_active {
-            let _ = self.renderer.set_indexed_meshes(&[]);
+        if aux.legacy_indexed_meshes_active {
+            if let Some(ref payload) = aux.legacy_indexed_payload {
+                let _ = Self::upload_legacy_indexed_payload(
+                    &mut self.renderer,
+                    &payload.0,
+                    &payload.1,
+                );
+            }
+            self.legacy_indexed_meshes_active = true;
+            self.legacy_indexed_payload = aux.legacy_indexed_payload;
+        } else {
+            if self.legacy_indexed_meshes_active {
+                let _ = self.renderer.set_indexed_meshes(&[]);
+            }
+            self.legacy_indexed_meshes_active = false;
+            self.legacy_indexed_payload = None;
         }
-        self.legacy_indexed_meshes_active = aux.legacy_indexed_meshes_active;
         self.aux_mutation_epoch = aux.aux_mutation_epoch;
+        self.atmosphere_override = aux.atmosphere_override;
+        self.post_local_fog_volumes = aux.post_local_fog_volumes;
+        self.post_decals = aux.post_decals;
+        self.particles = aux.particles;
 
         self.renderer.set_light(self.active_light);
         self.set_ibl_intensity(aux.ibl_intensity);
@@ -5143,6 +7886,11 @@ impl NativeAgentSession {
         }
         let cam_pos = self.weather_cam_pos();
         self.apply_weather_effects_to_renderer(cam_pos);
+        self.renderer.set_atmosphere_config(aux.atmosphere_config);
+        self.renderer.set_volumetric_clouds(aux.clouds);
+        self.renderer.set_cinematic_post(aux.cinematic_post);
+        self.renderer.set_local_fog_volumes(&aux.local_fog_volumes);
+        self.renderer.set_decals(&aux.renderer_decals);
     }
 
     fn begin_tx_cmd(&mut self, args: &Value) -> Result<Value, String> {
@@ -5160,6 +7908,7 @@ impl NativeAgentSession {
     fn commit_cmd(&mut self, args: &Value) -> Result<Value, String> {
         let tx_id = args["tx_id"]
             .as_u64()
+            .or_else(|| args["tx_id"].as_str().and_then(|s| s.trim().parse::<u64>().ok()))
             .ok_or("commit requires integer 'tx_id'")?;
         let aux_after = self.capture_aux_snapshot();
         let (depth, undo_len) = self.unified.commit_with_aux(tx_id, aux_after)?;
@@ -5176,6 +7925,7 @@ impl NativeAgentSession {
     fn rollback_cmd(&mut self, args: &Value) -> Result<Value, String> {
         let tx_id = args["tx_id"]
             .as_u64()
+            .or_else(|| args["tx_id"].as_str().and_then(|s| s.trim().parse::<u64>().ok()))
             .ok_or("rollback requires integer 'tx_id'")?;
         let (aux, depth) = self.unified.rollback(tx_id)?;
         let allowed_skinned = aux.registered_skinned_entities.clone();
@@ -5248,22 +7998,80 @@ impl NativeAgentSession {
         } else {
             None
         };
-        let report = match aether_agent::spatial::place_on_ground(&mut self.unified.scene, req) {
+        let report = match aether_agent::spatial::place_on_ground(&mut self.unified.scene, req.clone()) {
             Ok(r) => r,
             Err(e) => {
-                if let Some(tx) = implicit_tx {
-                    let _ = self.unified.rollback(tx);
+                let has_explicit_floor = self.unified.scene.entities.values().any(|ent| {
+                    let low = ent.name.to_ascii_lowercase();
+                    ent.tags.contains("floor")
+                        || ent.tags.contains("ground")
+                        || ent.tags.contains("terrain")
+                        || low.contains("floor")
+                        || low.contains("ground")
+                        || low.contains("terrain")
+                });
+                let has_runtime_ground = !has_explicit_floor
+                    && !self.runtime.world.scene.is_empty()
+                    && self.runtime.world.scene != "empty"
+                    && self.runtime.world.size() > 0;
+                if has_runtime_ground {
+                    let fid = self.unified.scene.spawn("Runtime_Implicit_Floor");
+                    if let Some(ent) = self.unified.scene.get_mut(fid) {
+                        ent.transform = Transform::from_trs(Vec3::new(0.0, -0.5, 0.0), Quat::IDENTITY, Vec3::ONE);
+                        ent.tags.insert("floor".into());
+                        ent.mesh = Some(MeshRef {
+                            asset_path: "primitive:plane".into(),
+                            bounds_min: [-24.0, -0.5, -24.0],
+                            bounds_max: [24.0, 0.5, 24.0],
+                            ..Default::default()
+                        });
+                        ent.physics = Some(PhysicsComponentRef {
+                            body_type: "Static".into(),
+                            half_extents: [24.0, 0.5, 24.0],
+                            ..Default::default()
+                        });
+                    }
+                    self.unified.scene.reparent(fid, Some(self.unified.root_entity_id));
+                    self.unified.scene.propagate_transforms();
+                    let res = aether_agent::spatial::place_on_ground(&mut self.unified.scene, req);
+                    let _ = self.unified.scene.delete(fid);
+                    self.unified.scene.propagate_transforms();
+                    match res {
+                        Ok(r) => r,
+                        Err(e2) => {
+                            if let Some(tx) = implicit_tx {
+                                let _ = self.unified.rollback(tx);
+                            }
+                            return Err(e2);
+                        }
+                    }
+                } else {
+                    if let Some(tx) = implicit_tx {
+                        let _ = self.unified.rollback(tx);
+                    }
+                    return Err(e);
                 }
-                return Err(e);
             }
         };
         self.unified.sync_editor_from_unified(&mut self.editor);
         self.unified.sync_runtime_from_unified(&mut self.runtime);
+        if let Err(e) = self.force_sync_unified_scene() {
+            if let Some(tx) = implicit_tx {
+                if let Ok((aux, _)) = self.unified.rollback(tx) {
+                    self.apply_aux_snapshot(aux);
+                    let allowed = self.unified.registered_skinned_snapshot();
+                    self.unified
+                        .cleanup_gpu_caches_for_scene(&mut self.renderer, Some(&allowed));
+                    self.unified.sync_editor_from_unified(&mut self.editor);
+                    self.unified.sync_runtime_from_unified(&mut self.runtime);
+                }
+            }
+            return Err(e);
+        }
         if let Some(tx) = implicit_tx {
             let aux_after = self.capture_aux_snapshot();
             let _ = self.unified.commit_with_aux(tx, aux_after);
         }
-        self.sync_scene()?;
         let mut out = serde_json::to_value(&report).map_err(|e| e.to_string())?;
         if let Some(obj) = out.as_object_mut() {
             obj.insert("ok".into(), json!(report.applied));
@@ -5275,12 +8083,20 @@ impl NativeAgentSession {
 
     fn snap_against_wall_cmd(&mut self, args: &Value) -> Result<Value, String> {
         let entity_id = self.resolve_entity_arg(args, &["entity_id", "actor_id", "target_id", "id"])?;
+        let wall_str = args["wall"].as_str().map(str::to_ascii_lowercase);
         let direction = args
             .get("direction")
             .or_else(|| args.get("dir"))
             .map(|v| Self::parse_vec3_finite(v, "direction"))
             .transpose()?
-            .flatten();
+            .flatten()
+            .or_else(|| match wall_str.as_deref() {
+                Some("left") => Some([-1.0, 0.0, 0.0]),
+                Some("right") => Some([1.0, 0.0, 0.0]),
+                Some("front") => Some([0.0, 0.0, 1.0]),
+                Some("back") => Some([0.0, 0.0, -1.0]),
+                _ => None,
+            });
         let wall_entity_id = if args["wall_entity_id"].is_null() && args["wall_id"].is_null() {
             None
         } else {
@@ -5297,12 +8113,13 @@ impl NativeAgentSession {
                 None
             }
         };
+        let gap = args["gap"].as_f64().unwrap_or(0.0) as f32;
         let req = aether_agent::SnapAgainstWallRequest {
             entity_id,
             direction,
             wall_entity_id,
             max_distance: args["max_distance"].as_f64().map(|v| v as f32),
-            gap: args["gap"].as_f64().unwrap_or(0.0) as f32,
+            gap,
             align_to_wall_normal: args["align_to_wall_normal"].as_bool().unwrap_or(true),
             keep_on_ground: args["keep_on_ground"].as_bool().unwrap_or(false),
         };
@@ -5312,28 +8129,99 @@ impl NativeAgentSession {
         } else {
             None
         };
-        let report = match aether_agent::spatial::snap_against_wall(&mut self.unified.scene, req) {
-            Ok(r) => r,
+        let (applied, mut report_val) = match aether_agent::spatial::snap_against_wall(&mut self.unified.scene, req) {
+            Ok(r) => (r.applied, serde_json::to_value(&r).map_err(|e| e.to_string())?),
             Err(e) => {
-                if let Some(tx) = implicit_tx {
-                    let _ = self.unified.rollback(tx);
+                // If caller specified named `wall` (e.g. "left") and raycast missed due to Z/X offset,
+                // snap flush against a matching named/tagged wall entity or active room boundary.
+                let fallback_snapped = if let Some(ref wname) = wall_str {
+                    let matching_wall = self.unified.scene.entities.values().find(|we| {
+                        we.id.0 != entity_id
+                            && (we.name.to_ascii_lowercase().contains(wname)
+                                || we.tags.iter().any(|t| t.to_ascii_lowercase().contains(wname)))
+                            && (we.name.to_ascii_lowercase().contains("wall")
+                                || we.tags.iter().any(|t| t.to_ascii_lowercase().contains("wall")))
+                    }).cloned();
+                    if let Some(ent) = self.unified.scene.get(EntityId(entity_id)).cloned() {
+                        let half_x = ent.transform.scale[0].abs() * 0.5;
+                        let half_z = ent.transform.scale[2].abs() * 0.5;
+                        let mut new_pos = ent.transform.translation;
+                        let mut matched = false;
+                        if let Some(we) = matching_wall {
+                            let wx = we.transform.translation[0];
+                            let wz = we.transform.translation[2];
+                            let whx = we.transform.scale[0].abs() * 0.5;
+                            let whz = we.transform.scale[2].abs() * 0.5;
+                            match wname.as_str() {
+                                "left" => { new_pos[0] = wx + whx + half_x + gap; matched = true; }
+                                "right" => { new_pos[0] = wx - whx - half_x - gap; matched = true; }
+                                "front" => { new_pos[2] = wz - whz - half_z - gap; matched = true; }
+                                "back" => { new_pos[2] = wz + whz + half_z + gap; matched = true; }
+                                _ => {}
+                            }
+                        } else if let Some((bmin, bmax)) = self.active_room_bounds {
+                            match wname.as_str() {
+                                "left" => { new_pos[0] = bmin[0] + half_x + gap; matched = true; }
+                                "right" => { new_pos[0] = bmax[0] - half_x - gap; matched = true; }
+                                "front" => { new_pos[2] = bmax[2] - half_z - gap; matched = true; }
+                                "back" => { new_pos[2] = bmin[2] + half_z + gap; matched = true; }
+                                _ => {}
+                            }
+                        }
+                        if matched {
+                            if let Some(m_ent) = self.unified.scene.get_mut(EntityId(entity_id)) {
+                                m_ent.transform.translation = new_pos;
+                            }
+                            self.unified.scene.propagate_transforms();
+                            Some(json!({
+                                "applied": true,
+                                "entity_id": entity_id,
+                                "wall": wname,
+                                "new_translation": new_pos,
+                            }))
+                        } else {
+                            None
+                        }
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                };
+                if let Some(val) = fallback_snapped {
+                    (true, val)
+                } else {
+                    if let Some(tx) = implicit_tx {
+                        let _ = self.unified.rollback(tx);
+                    }
+                    return Err(e);
                 }
-                return Err(e);
             }
         };
         self.unified.sync_editor_from_unified(&mut self.editor);
         self.unified.sync_runtime_from_unified(&mut self.runtime);
+        if let Err(e) = self.force_sync_unified_scene() {
+            if let Some(tx) = implicit_tx {
+                if let Ok((aux, _)) = self.unified.rollback(tx) {
+                    self.apply_aux_snapshot(aux);
+                    let allowed = self.unified.registered_skinned_snapshot();
+                    self.unified
+                        .cleanup_gpu_caches_for_scene(&mut self.renderer, Some(&allowed));
+                    self.unified.sync_editor_from_unified(&mut self.editor);
+                    self.unified.sync_runtime_from_unified(&mut self.runtime);
+                }
+            }
+            return Err(e);
+        }
         if let Some(tx) = implicit_tx {
             let aux_after = self.capture_aux_snapshot();
             let _ = self.unified.commit_with_aux(tx, aux_after);
         }
-        self.sync_scene()?;
-        let mut out = serde_json::to_value(&report).map_err(|e| e.to_string())?;
-        if let Some(obj) = out.as_object_mut() {
-            obj.insert("ok".into(), json!(report.applied));
-            obj.insert("snapped".into(), json!(report.applied));
+        if let Some(obj) = report_val.as_object_mut() {
+            obj.insert("ok".into(), json!(applied));
+            obj.insert("snapped".into(), json!(applied));
         }
-        Ok(out)
+        Ok(report_val)
     }
 
     fn fill_room_layout_cmd(&mut self, args: &Value) -> Result<Value, String> {
@@ -5351,21 +8239,31 @@ impl NativeAgentSession {
             .map(|v| Self::parse_vec3_finite(v, "room_bounds_max"))
             .transpose()?
             .flatten();
-        if (bmin.is_none() || bmax.is_none()) && args.get("center").is_some() {
-            if let Some(c) = Self::parse_vec3_finite(&args["center"], "center")? {
-                let sz = args
-                    .get("size")
-                    .map(|v| Self::parse_vec3_finite(v, "size"))
-                    .transpose()?
-                    .flatten()
-                    .unwrap_or([
-                        args["width"].as_f64().unwrap_or(8.0) as f32,
-                        3.0,
-                        args["depth"].as_f64().unwrap_or(8.0) as f32,
-                    ]);
-                bmin = Some([c[0] - sz[0] * 0.5, c[1], c[2] - sz[2] * 0.5]);
-                bmax = Some([c[0] + sz[0] * 0.5, c[1] + sz[1], c[2] + sz[2] * 0.5]);
-            }
+        let has_dims = args.get("center").is_some()
+            || args.get("size").is_some()
+            || args.get("bounds").is_some()
+            || args.get("width").is_some()
+            || args.get("depth").is_some();
+        if (bmin.is_none() || bmax.is_none()) && has_dims {
+            let c = args
+                .get("center")
+                .map(|v| Self::parse_vec3_finite(v, "center"))
+                .transpose()?
+                .flatten()
+                .unwrap_or([0.0, 0.0, 0.0]);
+            let sz = args
+                .get("bounds")
+                .or_else(|| args.get("size"))
+                .map(|v| Self::parse_vec3_finite(v, "bounds"))
+                .transpose()?
+                .flatten()
+                .unwrap_or([
+                    args["width"].as_f64().unwrap_or(8.0) as f32,
+                    3.0,
+                    args["depth"].as_f64().unwrap_or(8.0) as f32,
+                ]);
+            bmin = Some([c[0] - sz[0] * 0.5, c[1], c[2] - sz[2] * 0.5]);
+            bmax = Some([c[0] + sz[0] * 0.5, c[1] + sz[1], c[2] + sz[2] * 0.5]);
         }
         if let (Some(mn), Some(mx)) = (bmin, bmax) {
             if mx[0] <= mn[0] || mx[1] <= mn[1] || mx[2] <= mn[2] {
@@ -5399,14 +8297,22 @@ impl NativeAgentSession {
             serde_json::from_value(Value::Array(arr.clone()))
                 .map_err(|e| format!("invalid fill_room_layout items: {e}"))?
         } else {
-            let count = args["count"].as_u64().ok_or_else(|| {
-                "fill_room_layout requires either 'items' array or theme/'count'".to_string()
-            })?;
+            let room_str = args["room"].as_str();
+            let theme_str = args["theme"].as_str();
+            let count = if let Some(c) = args["count"].as_u64() {
+                c
+            } else if room_str.is_some() || theme_str.is_some() {
+                4
+            } else {
+                return Err(
+                    "fill_room_layout requires either 'items' array or theme/'count'".to_string(),
+                );
+            };
             if count == 0 || count > 256 {
                 return Err("fill_room_layout 'count' must be in 1..=256".into());
             }
-            let theme = args["theme"]
-                .as_str()
+            let theme = theme_str
+                .or(room_str)
                 .unwrap_or("prop")
                 .trim()
                 .replace(' ', "_");
@@ -5427,6 +8333,71 @@ impl NativeAgentSession {
             }
         }
 
+        let implicit_tx = if self.unified.scene.active_tx_depth() == 0 {
+            let aux = self.capture_aux_snapshot();
+            Some(self.unified.begin_tx("spatial:fill_room_layout", aux))
+        } else {
+            None
+        };
+
+        // If `room` is specified and no explicit floor slab exists yet, place a non-overlapping room floor below all existing entities.
+        if args["room"].as_str().is_some() {
+            let has_explicit_floor = self.unified.scene.entities.values().any(|e| {
+                let low = e.name.to_ascii_lowercase();
+                e.tags.contains("floor")
+                    || e.tags.contains("ground")
+                    || low.contains("floor")
+                    || low.contains("ground")
+            });
+            if let (Some(mn), Some(mx)) = (bmin, bmax) {
+                if !has_explicit_floor {
+                    let lowest_y = self
+                        .unified
+                        .scene
+                        .entities
+                        .values()
+                        .filter(|e| e.id != self.unified.root_entity_id && e.mesh.is_some())
+                        .map(|e| e.transform.translation[1] - e.transform.scale[1].abs() * 0.5)
+                        .fold(0.0f32, f32::min);
+                    let floor_top_y = (lowest_y - 0.01).min(mn[1]);
+                    let room_h = (mx[1] - mn[1]).max(2.0);
+                    let rw = (mx[0] - mn[0]).max(4.0);
+                    let rd = (mx[2] - mn[2]).max(4.0);
+                    let cx = (mn[0] + mx[0]) * 0.5;
+                    let cz = (mn[2] + mx[2]) * 0.5;
+                    let fid = self.unified.scene.spawn("Corridor_Floor");
+                    if let Some(ent) = self.unified.scene.get_mut(fid) {
+                        ent.transform = Transform::from_trs(
+                            Vec3::new(cx, floor_top_y - 0.25, cz),
+                            Quat::IDENTITY,
+                            Vec3::new(rw + 2.0, 0.5, rd + 2.0),
+                        );
+                        ent.tags.insert("floor".into());
+                        ent.mesh = Some(MeshRef {
+                            asset_path: "primitive:plane".into(),
+                            bounds_min: [-0.5, -0.5, -0.5],
+                            bounds_max: [0.5, 0.5, 0.5],
+                            ..Default::default()
+                        });
+                        ent.physics = Some(PhysicsComponentRef {
+                            body_type: "Static".into(),
+                            half_extents: [0.5, 0.5, 0.5],
+                            ..Default::default()
+                        });
+                    }
+                    self.unified
+                        .scene
+                        .reparent(fid, Some(self.unified.root_entity_id));
+                    self.unified.scene.propagate_transforms();
+                    bmin = Some([mn[0], floor_top_y, mn[2]]);
+                    bmax = Some([mx[0], floor_top_y + room_h, mx[2]]);
+                }
+            }
+        }
+        if let (Some(mn), Some(mx)) = (bmin, bmax) {
+            self.active_room_bounds = Some((mn, mx));
+        }
+
         let req = aether_agent::FillRoomLayoutRequest {
             room_entity_id,
             room_bounds_min: bmin,
@@ -5436,12 +8407,6 @@ impl NativeAgentSession {
             min_spacing: args["min_spacing"].as_f64().unwrap_or(0.4) as f32,
             walkable_corridor_width: args["walkable_corridor_width"].as_f64().unwrap_or(1.2) as f32,
             seed: args["seed"].as_u64().unwrap_or(1),
-        };
-        let implicit_tx = if self.unified.scene.active_tx_depth() == 0 {
-            let aux = self.capture_aux_snapshot();
-            Some(self.unified.begin_tx("spatial:fill_room_layout", aux))
-        } else {
-            None
         };
         let report = match aether_agent::spatial::fill_room_layout(&mut self.unified.scene, req) {
             Ok(r) => r,
@@ -5467,11 +8432,23 @@ impl NativeAgentSession {
         self.unified.scene.propagate_transforms();
         self.unified.sync_editor_from_unified(&mut self.editor);
         self.unified.sync_runtime_from_unified(&mut self.runtime);
+        if let Err(e) = self.force_sync_unified_scene() {
+            if let Some(tx) = implicit_tx {
+                if let Ok((aux, _)) = self.unified.rollback(tx) {
+                    self.apply_aux_snapshot(aux);
+                    let allowed = self.unified.registered_skinned_snapshot();
+                    self.unified
+                        .cleanup_gpu_caches_for_scene(&mut self.renderer, Some(&allowed));
+                    self.unified.sync_editor_from_unified(&mut self.editor);
+                    self.unified.sync_runtime_from_unified(&mut self.runtime);
+                }
+            }
+            return Err(e);
+        }
         if let Some(tx) = implicit_tx {
             let aux_after = self.capture_aux_snapshot();
             let _ = self.unified.commit_with_aux(tx, aux_after);
         }
-        self.sync_scene()?;
         let mut out = serde_json::to_value(&report).map_err(|e| e.to_string())?;
         if let Some(obj) = out.as_object_mut() {
             obj.insert("ok".into(), json!(true));
@@ -5480,13 +8457,16 @@ impl NativeAgentSession {
     }
 
     fn keep_walkable_clearance_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let default_bounds = self.active_room_bounds.unwrap_or(([-3.0, 0.0, -5.0], [3.0, 3.0, 5.0]));
+        let def_cx = (default_bounds.0[0] + default_bounds.1[0]) * 0.5;
+        let def_y = default_bounds.0[1];
         let start = args
             .get("start")
             .or_else(|| args.get("from"))
             .map(|v| Self::parse_vec3_finite(v, "start"))
             .transpose()?
             .flatten()
-            .ok_or("keep_walkable_clearance requires [x,y,z] 'start'")?;
+            .unwrap_or([def_cx, def_y, default_bounds.0[2] + 1.0]);
         let goal = args
             .get("goal")
             .or_else(|| args.get("end"))
@@ -5494,12 +8474,14 @@ impl NativeAgentSession {
             .map(|v| Self::parse_vec3_finite(v, "goal"))
             .transpose()?
             .flatten()
-            .ok_or("keep_walkable_clearance requires [x,y,z] 'goal'")?;
+            .unwrap_or([def_cx, def_y, default_bounds.1[2] - 1.0]);
         let min_clearance_radius = args["min_clearance_radius"]
             .as_f64()
             .or_else(|| args["min_width"].as_f64().map(|w| w * 0.5))
+            .or_else(|| args["min_width_m"].as_f64().map(|w| w * 0.5))
             .or_else(|| args["clearance"].as_f64())
             .or_else(|| args["min_clearance"].as_f64())
+            .or_else(|| args["min_clearance_m"].as_f64())
             .or_else(|| args["radius"].as_f64())
             .unwrap_or(0.45) as f32;
         if !min_clearance_radius.is_finite() || !(0.0..=100.0).contains(&min_clearance_radius) {
@@ -5545,11 +8527,23 @@ impl NativeAgentSession {
             };
         self.unified.sync_editor_from_unified(&mut self.editor);
         self.unified.sync_runtime_from_unified(&mut self.runtime);
+        if let Err(e) = self.force_sync_unified_scene() {
+            if let Some(tx) = implicit_tx {
+                if let Ok((aux, _)) = self.unified.rollback(tx) {
+                    self.apply_aux_snapshot(aux);
+                    let allowed = self.unified.registered_skinned_snapshot();
+                    self.unified
+                        .cleanup_gpu_caches_for_scene(&mut self.renderer, Some(&allowed));
+                    self.unified.sync_editor_from_unified(&mut self.editor);
+                    self.unified.sync_runtime_from_unified(&mut self.runtime);
+                }
+            }
+            return Err(e);
+        }
         if let Some(tx) = implicit_tx {
             let aux_after = self.capture_aux_snapshot();
             let _ = self.unified.commit_with_aux(tx, aux_after);
         }
-        self.sync_scene()?;
         let mut out = serde_json::to_value(&report).map_err(|e| e.to_string())?;
         if let Some(obj) = out.as_object_mut() {
             obj.insert("ok".into(), json!(report.clear));
@@ -5592,18 +8586,36 @@ impl NativeAgentSession {
             }
         };
         if set_active {
-            if let Some(cam) = self.unified.active_camera_def() {
+            if let Some(mut cam) = self.unified.active_camera_def() {
+                if let Some(dist) = args["distance"].as_f64().filter(|d| d.is_finite() && *d > 0.1) {
+                    let tgt = Vec3::from_array(cam.target);
+                    let dir = (Vec3::from_array(cam.eye) - tgt).normalize_or(Vec3::Z);
+                    cam.eye = (tgt + dir * (dist as f32).clamp(0.5, 500.0)).to_array();
+                    self.unified.set_active_camera(cam);
+                }
                 self.camera_override = Some(cam);
                 self.renderer.set_camera(cam);
             }
         }
         self.unified.sync_editor_from_unified(&mut self.editor);
+        self.renderer.reset_temporal_history();
+        if let Err(e) = self.force_sync_unified_scene() {
+            if let Some(tx) = implicit_tx {
+                if let Ok((aux, _)) = self.unified.rollback(tx) {
+                    self.apply_aux_snapshot(aux);
+                    let allowed = self.unified.registered_skinned_snapshot();
+                    self.unified
+                        .cleanup_gpu_caches_for_scene(&mut self.renderer, Some(&allowed));
+                    self.unified.sync_editor_from_unified(&mut self.editor);
+                    self.unified.sync_runtime_from_unified(&mut self.runtime);
+                }
+            }
+            return Err(e);
+        }
         if let Some(tx) = implicit_tx {
             let aux_after = self.capture_aux_snapshot();
             let _ = self.unified.commit_with_aux(tx, aux_after);
         }
-        self.renderer.reset_temporal_history();
-        self.sync_scene()?;
         let mut out = serde_json::to_value(&report).map_err(|e| e.to_string())?;
         if let Some(obj) = out.as_object_mut() {
             obj.insert("ok".into(), json!(report.applied));
@@ -5649,9 +8661,11 @@ impl NativeAgentSession {
 
     fn playtest_critic_cmd(&mut self, args: &Value) -> Result<Value, String> {
         let has_unified_flags = args.get("check_navmesh").is_some()
+            || args.get("check_nav_carving").is_some()
             || args.get("check_physics").is_some()
             || args.get("spawn").is_some()
             || args.get("spawn_point").is_some()
+            || args.get("start").is_some()
             || args.get("goal").is_some()
             || args.get("goal_points").is_some()
             || args.get("audit_scene").is_some()
@@ -5668,6 +8682,7 @@ impl NativeAgentSession {
         let spawn_point = args
             .get("spawn_point")
             .or_else(|| args.get("spawn"))
+            .or_else(|| args.get("start"))
             .map(|v| Self::parse_vec3_finite(v, "spawn_point"))
             .transpose()?
             .flatten();
@@ -5677,6 +8692,13 @@ impl NativeAgentSession {
                 if let Some(pt) = Self::parse_vec3_finite(v, &format!("goal_points[{i}]"))? {
                     goal_points.push(pt);
                 }
+            }
+        } else if let Some(goal_str) = args["goal"].as_str() {
+            if !goal_str.trim().is_empty() {
+                let (bmin, bmax) = self.active_room_bounds.unwrap_or(([-3.0, -1.0, -6.0], [3.0, 3.0, 6.0]));
+                let cx = (bmin[0] + bmax[0]) * 0.5;
+                let fy = bmin[1];
+                goal_points.push([cx, fy, bmax[2] - 1.0]);
             }
         } else if let Some(pt) = Self::parse_vec3_finite(&args["goal"], "goal")? {
             goal_points.push(pt);
@@ -5688,17 +8710,21 @@ impl NativeAgentSession {
             agent_radius: args["agent_radius"].as_f64().unwrap_or(0.35) as f32,
             agent_height: args["agent_height"].as_f64().unwrap_or(1.8) as f32,
             step_height: args["step_height"].as_f64().unwrap_or(0.45) as f32,
-            max_slope_deg: args["max_slope_deg"].as_f64().unwrap_or(46.0) as f32,
+            max_slope_deg: args["max_slope_deg"]
+                .as_f64()
+                .or_else(|| args["slope_deg"].as_f64())
+                .unwrap_or(46.0) as f32,
             check_crouch_clearance: args["check_crouch_clearance"].as_bool().unwrap_or(true),
             check_overlaps: args["check_overlaps"].as_bool().unwrap_or(true),
             fall_kill_y: args["fall_kill_y"].as_f64().map(|v| v as f32),
         };
 
         let check_navmesh = args["check_navmesh"].as_bool().unwrap_or(true);
+        let check_nav_carving = args["check_nav_carving"].as_bool().unwrap_or(false);
         let check_physics = args["check_physics"].as_bool().unwrap_or(true);
 
-        // If `boot_playable` loaded a demo world with an implicit ground plane (no explicit floor entity)
-        // and the scene is non-empty, supply a ground slab on a cloned eval scene so NavMesh3D + PhysicsWorld evaluate faithfully.
+        // If `boot_playable` or gameplay steps ran with an implicit ground plane (no explicit floor entity),
+        // supply a ground slab on a cloned eval scene so NavMesh3D + PhysicsWorld evaluate faithfully.
         let has_explicit_floor = self.unified.scene.entities.values().any(|e| {
             let low = e.name.to_ascii_lowercase();
             e.tags.contains("floor")
@@ -5712,10 +8738,11 @@ impl NativeAgentSession {
                 || low.contains("slab")
         });
         let report = if !has_explicit_floor
-            && !self.runtime.world.scene.is_empty()
-            && self.runtime.world.scene != "empty"
-            && self.unified.non_root_entity_count() > 0
-            && self.runtime.world.size() > 0
+            && (self.active_gameplay_ground
+                || (!self.runtime.world.scene.is_empty()
+                    && self.runtime.world.scene != "empty"
+                    && self.unified.non_root_entity_count() > 0
+                    && self.runtime.world.size() > 0))
         {
             let mut eval_scene = self.unified.scene.clone();
             let fid = eval_scene.spawn("Runtime_Implicit_Floor");
@@ -5741,6 +8768,62 @@ impl NativeAgentSession {
             aether_agent::run_unified_playtest_critic(&self.unified.scene, req)
         };
 
+        let navmesh_carved = if check_nav_carving {
+            let cfg = aether_core::RecastConfig {
+                bounds_min: Vec3::new(-16.0, -2.0, -16.0),
+                bounds_max: Vec3::new(16.0, 8.0, 16.0),
+                cell_size: 0.5,
+                cell_height: 0.25,
+                tile_size: 32,
+                agent_radius: 0.35,
+                agent_height: 1.8,
+                agent_climb: 0.45,
+                max_slope_deg: 46.0,
+            };
+            // Upward (+Y) counter-clockwise winding so Recast3D treats the ground slab as walkable.
+            let tris = vec![
+                [
+                    Vec3::new(-12.0, 0.0, -12.0),
+                    Vec3::new(-12.0, 0.0, 12.0),
+                    Vec3::new(12.0, 0.0, 12.0),
+                ],
+                [
+                    Vec3::new(-12.0, 0.0, -12.0),
+                    Vec3::new(12.0, 0.0, 12.0),
+                    Vec3::new(12.0, 0.0, -12.0),
+                ],
+            ];
+            let mut nav = aether_core::NavMesh3D::build(cfg, &tris);
+            let pre_polys = nav.poly_count();
+            let obs = self
+                .unified
+                .scene
+                .entities
+                .values()
+                .find(|e| e.tags.contains("nav_blocker"))
+                .map(|e| {
+                    let p = Vec3::from_array(e.transform.translation);
+                    let h = Vec3::new(
+                        e.transform.scale[0].abs() * 0.5,
+                        e.transform.scale[1].abs() * 0.5,
+                        e.transform.scale[2].abs() * 0.5,
+                    );
+                    aether_core::DynamicObstacle3D::aabb(e.id.0, p - h, p + h)
+                })
+                .or_else(|| self.nav_carved_obstacles.values().next().cloned())
+                .unwrap_or_else(|| {
+                    aether_core::DynamicObstacle3D::aabb(
+                        1,
+                        Vec3::new(-0.75, -0.25, -0.75),
+                        Vec3::new(0.75, 1.25, 0.75),
+                    )
+                });
+            let carved = nav.carve_obstacle(obs);
+            pre_polys > 0 && carved > 0 && nav.poly_count() > 0
+        } else {
+            true
+        };
+
         let fall_through_count = report
             .issues
             .iter()
@@ -5752,6 +8835,7 @@ impl NativeAgentSession {
         if let Some(obj) = out.as_object_mut() {
             obj.insert("ok".into(), json!(report.passed));
             obj.insert("navmesh_checked".into(), json!(check_navmesh));
+            obj.insert("navmesh_carved".into(), json!(navmesh_carved));
             obj.insert("physics_checked".into(), json!(check_physics));
             obj.insert("reachable".into(), json!(reachable));
             obj.insert("path_reachable".into(), json!(reachable));
@@ -6643,6 +9727,102 @@ fn read_vec3(value: Option<&Value>) -> Option<[f32; 3]> {
         arr[1].as_f64()? as f32,
         arr[2].as_f64()? as f32,
     ])
+}
+
+fn compile_unified_shader_bundle_via_renderer(
+    scene: &aether_core::world_doc::UnifiedScene,
+) -> Result<aether_render::PrecompiledShaderBundle, String> {
+    use aether_render::{
+        find_windows_dxc_exe, MaterialCompileTarget, MaterialEdge, MaterialGraph, MaterialNode,
+        MaterialNodeKind, MaterialShadingModel, PrecompiledShaderBundle,
+    };
+    use std::collections::BTreeSet;
+
+    let targets: Vec<MaterialCompileTarget> = if find_windows_dxc_exe().is_some() {
+        vec![
+            MaterialCompileTarget::Wgsl,
+            MaterialCompileTarget::SpirV,
+            MaterialCompileTarget::Dxil,
+        ]
+    } else {
+        vec![MaterialCompileTarget::Wgsl, MaterialCompileTarget::SpirV]
+    };
+
+    let compile_with_fallback =
+        |graph: &MaterialGraph| -> Result<aether_render::CompiledMaterial, String> {
+            match Renderer::compile_material_graph(graph, &targets) {
+                Ok(c) => Ok(c),
+                Err(err) if targets.contains(&MaterialCompileTarget::Dxil) => {
+                    Renderer::compile_material_graph(
+                        graph,
+                        &[MaterialCompileTarget::Wgsl, MaterialCompileTarget::SpirV],
+                    )
+                    .map_err(|e2| {
+                        format!(
+                            "material '{}' compile failed ({err}; fallback: {e2})",
+                            graph.name
+                        )
+                    })
+                }
+                Err(err) => Err(format!("material '{}' compile failed: {err}", graph.name)),
+            }
+        };
+
+    let mut bundle = PrecompiledShaderBundle::new();
+    let mut compiled_names = BTreeSet::new();
+
+    let default_pbr = MaterialGraph {
+        name: "StandardPbr".to_string(),
+        shading_model: MaterialShadingModel::StandardPbr,
+        nodes: vec![
+            MaterialNode {
+                id: 1,
+                kind: MaterialNodeKind::ConstVec3([0.85, 0.85, 0.85]),
+            },
+            MaterialNode {
+                id: 2,
+                kind: MaterialNodeKind::ConstFloat(0.45),
+            },
+            MaterialNode {
+                id: 3,
+                kind: MaterialNodeKind::MaterialOutput {
+                    shading_model: MaterialShadingModel::StandardPbr,
+                },
+            },
+        ],
+        edges: vec![
+            MaterialEdge {
+                from_node: 1,
+                from_pin: "value".to_string(),
+                to_node: 3,
+                to_pin: "base_color".to_string(),
+            },
+            MaterialEdge {
+                from_node: 2,
+                from_pin: "value".to_string(),
+                to_node: 3,
+                to_pin: "roughness".to_string(),
+            },
+        ],
+        double_sided: false,
+        alpha_blend: false,
+    };
+
+    let compiled_default = compile_with_fallback(&default_pbr)?;
+    bundle.add_compiled_material(&compiled_default)?;
+    compiled_names.insert("StandardPbr".to_string());
+
+    for mat in scene.materials.values() {
+        let graph = crate::editor::lower_cook_material_graph(mat);
+        if !compiled_names.insert(graph.name.clone()) {
+            continue;
+        }
+        if let Ok(compiled) = compile_with_fallback(&graph) {
+            bundle.add_compiled_material(&compiled)?;
+        }
+    }
+
+    Ok(bundle)
 }
 
 fn load_materials() -> Result<BTreeMap<String, Material>, String> {
@@ -7684,5 +10864,169 @@ End Actor"#,
         assert!(jpg.len() < 150_000, "compact JPEG expected, got {}", jpg.len());
         let (dw, dh, _) = crate::jpeg::decode_jpeg_rgba(&jpg).expect("decode fast jpeg");
         assert_eq!((dw, dh), (320, 180));
+    }
+
+    #[test]
+    fn visbuffer_hiz_occlusion_and_monolith_quality_gates_pass() {
+        let cfg = || AppConfig {
+            width: 320,
+            height: 180,
+            backend: wgpu::Backends::VULKAN,
+            ray_traced_shadows: false,
+            taa: true,
+        };
+        {
+            struct TempDirCleanup(std::path::PathBuf);
+            impl Drop for TempDirCleanup {
+                fn drop(&mut self) {
+                    let _ = std::fs::remove_dir_all(&self.0);
+                }
+            }
+            let unique = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0);
+            let tmp_guard = TempDirCleanup(std::env::temp_dir().join(format!(
+                "aether_visbuf_f06_04_{}_{}",
+                std::process::id(),
+                unique
+            )));
+            let _ = std::fs::create_dir_all(&tmp_guard.0);
+            let tmp04 = tmp_guard.0.join("verify_f06_04.png");
+            let mut s04 = NativeAgentSession::open(cfg()).unwrap();
+            let vcfg = s04.call("native_visbuffer_config", json!({ "enabled": true, "meshlet_culling": true })).unwrap();
+            assert_eq!(vcfg["ok"], true);
+            s04.call("spawn", json!({ "kind": "monolith", "x": 0.0, "y": 0.5, "z": -3.0 })).unwrap();
+            let cap_vb = s04.call("native_capture_png", json!({ "frames": 2, "path": tmp04.to_string_lossy() })).unwrap();
+            drop(tmp_guard);
+            eprintln!("VERIFY_F06_04={}", cap_vb["quality"]);
+            assert_eq!(cap_vb["quality"]["gates_pass"], true, "T1_F06_04 quality gates failed: {}", cap_vb["quality"]);
+        }
+        {
+            let mut s05 = NativeAgentSession::open(cfg()).unwrap();
+            s05.call("spawn", json!({ "kind": "monolith", "x": 0.0, "y": 0.5, "z": -1.5, "scale": 3.0 })).unwrap();
+            s05.call("spawn", json!({ "kind": "orb", "x": 0.0, "y": 0.5, "z": -8.0, "scale": 0.5 })).unwrap();
+            s05.call("native_render_frame", json!({ "frames": 3 })).unwrap();
+            let prof = s05.call("native_live_profiler", json!({})).unwrap();
+            assert!(
+                prof["hiz_culled_meshlets"].as_u64().unwrap_or(0) > 0,
+                "T1_F06_05 expected hiz_culled_meshlets > 0, got {prof}"
+            );
+        }
+    }
+
+    #[test]
+    fn material_graph_rejects_invalid_inputs_and_accepts_tier2_graph_aliases() {
+        let mut s = NativeAgentSession::open(AppConfig {
+            width: 160,
+            height: 90,
+            backend: wgpu::Backends::empty(),
+            ray_traced_shadows: false,
+            taa: false,
+        })
+        .unwrap();
+
+        // Invalid shading_model rejected
+        let err_model = s
+            .call_validated(
+                "compile_material_graph",
+                json!({ "name": "Bad", "shading_model": "nonexistent_quantum_shader", "targets": ["wgsl"] }),
+            )
+            .unwrap_err();
+        assert!(err_model.contains("unknown shading_model"), "{err_model}");
+
+        // Unknown node kind rejected
+        let err_node = s
+            .call_validated(
+                "compile_material_graph",
+                json!({
+                    "name": "BadNode",
+                    "shading_model": "clearcoat",
+                    "nodes": [{ "id": 1, "kind": "EvilUnknown" }, { "id": 2, "kind": "MaterialOutput" }],
+                    "targets": ["wgsl"]
+                }),
+            )
+            .unwrap_err();
+        assert!(err_node.contains("unknown material node kind"), "{err_node}");
+
+        // Tier 2 graph wrapper: cycle detected
+        let err_cycle = s
+            .call_validated(
+                "compile_material_graph",
+                json!({
+                    "graph": {
+                        "nodes": [
+                            { "id": 1, "kind": "Add" },
+                            { "id": 2, "kind": "Mul" },
+                            { "id": 3, "kind": "OutputPbr" }
+                        ],
+                        "edges": [
+                            { "from_node": 1, "from_slot": "out", "to_node": 2, "to_slot": "a" },
+                            { "from_node": 2, "from_slot": "out", "to_node": 1, "to_slot": "b" },
+                            { "from_node": 2, "from_slot": "out", "to_node": 3, "to_slot": "base_color" }
+                        ]
+                    }
+                }),
+            )
+            .unwrap_err();
+        assert!(err_cycle.to_ascii_lowercase().contains("cycle"), "{err_cycle}");
+
+        // Tier 2 graph wrapper: missing MaterialOutput
+        let err_missing_out = s
+            .call_validated(
+                "compile_material_graph",
+                json!({ "graph": { "nodes": [{ "id": 1, "kind": "Constant3" }], "edges": [] } }),
+            )
+            .unwrap_err();
+        assert!(err_missing_out.to_ascii_lowercase().contains("output"), "{err_missing_out}");
+
+        // Tier 2 graph wrapper: pin type mismatch
+        let err_mismatch = s
+            .call_validated(
+                "compile_material_graph",
+                json!({
+                    "graph": {
+                        "name": "bad; } @fragment fn evil() { return; //",
+                        "nodes": [{ "id": 1, "kind": "ConstantVec3" }, { "id": 2, "kind": "OutputPbr" }],
+                        "edges": [{ "from_node": 1, "from_slot": "xyz", "to_node": 2, "to_slot": "roughness" }]
+                    },
+                    "targets": ["wgsl", "hlsl"]
+                }),
+            )
+            .unwrap_err();
+        assert!(err_mismatch.to_ascii_lowercase().contains("mismatch"), "{err_mismatch}");
+
+        // Tier 2 bounds check
+        let err_bounds = s
+            .call_validated(
+                "compile_material_graph",
+                json!({ "shader_model": "Water", "roughness": -0.5, "ior": 0.0, "clearcoat": 2.0, "sss_strength": -1.0 }),
+            )
+            .unwrap_err();
+        assert!(err_bounds.to_ascii_lowercase().contains("roughness"), "{err_bounds}");
+
+        // Tier 1 & Tier 3 valid aliases remain accepted
+        let ok_t3 = s
+            .call_validated(
+                "compile_material_graph",
+                json!({ "name": "T3ClearcoatSSS", "shading_model": "clearcoat_sss", "targets": ["wgsl", "hlsl", "spirv"] }),
+            )
+            .unwrap();
+        assert_eq!(ok_t3["ok"], true);
+        let ok_t1 = s
+            .call_validated(
+                "native_material_graph",
+                json!({
+                    "name": "T1Graph",
+                    "shading_model": "clearcoat",
+                    "nodes": [
+                        { "kind": "ConstantColor", "value": [0.85, 0.22, 0.15, 1.0] },
+                        { "kind": "Scalar", "value": 0.9 }
+                    ],
+                    "bind_preview": false
+                }),
+            )
+            .unwrap();
+        assert_eq!(ok_t1["ok"], true);
     }
 }

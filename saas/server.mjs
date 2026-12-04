@@ -1,14 +1,19 @@
 #!/usr/bin/env node
 /**
- * Aether SaaS gate — Stripe Checkout → entitlement → Bearer-gated runtime proxy.
- * Env: STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, STRIPE_PRICE_ID, STRIPE_PORTAL_RETURN_URL
+ * Aether SaaS gate — Stripe Checkout → entitlement → Bearer-gated runtime proxy & Ed25519 licensing.
+ * Env: STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET,
+ *      STRIPE_PRICE_ID_INDIE_PRO (fallback STRIPE_PRICE_ID),
+ *      STRIPE_PRICE_ID_STUDIO, STRIPE_PRICE_ID_ENTERPRISE,
+ *      STRIPE_PORTAL_RETURN_URL, AETHER_LICENSE_PRIVATE_KEY
  * Optional: PORT (8787), AETHER_RUNTIME_ORIGIN (http://127.0.0.1:3847), AETHER_ENTITLEMENTS_PATH
  */
+import { createHash } from 'node:crypto'
 import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { join, dirname, extname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
+  LICENSE_PREFIX,
   loadEntitlements,
   upsertEntitlement,
   lookupByApiKey,
@@ -17,11 +22,19 @@ import {
   PROPRIETARY_TIERS,
   normalizeTier,
   getTierSpec,
+  getLicenseKeyPair,
   mintLicenseLease,
   verifyLicenseLease,
+  verifyLicenseSignature,
+  recordIssuedLease,
+  getIssuedLeaseMeta,
+  revokeLicense,
+  listRevocations,
+  signUpdateManifest,
 } from './entitlements.mjs'
 import {
   stripeConfig,
+  tierForPriceId,
   createCheckoutSession,
   createPortalSession,
   retrieveCheckoutSession,
@@ -34,6 +47,7 @@ const ROOT = dirname(fileURLToPath(import.meta.url))
 const PUBLIC = join(ROOT, 'public')
 const PORT = Number(process.env.PORT || 8787)
 const RUNTIME = (process.env.AETHER_RUNTIME_ORIGIN || 'http://127.0.0.1:3847').replace(/\/$/, '')
+const TIER_ORDER = ['starter', 'indie_pro', 'studio', 'enterprise']
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -127,6 +141,15 @@ async function proxyRuntime(req, res, pathWithQuery) {
   }
 }
 
+function resolveSessionTier(session, fallback = 'indie_pro') {
+  const metaTier = session?.metadata?.tier || session?.metadata?.plan
+  if (metaTier) return normalizeTier(metaTier)
+  const priceId = session?.line_items?.data?.[0]?.price?.id
+  const mapped = tierForPriceId(priceId)
+  if (mapped) return mapped
+  return fallback
+}
+
 async function handleWebhook(req, res) {
   const raw = await readBody(req)
   let event
@@ -140,23 +163,29 @@ async function handleWebhook(req, res) {
     if (event.type === 'checkout.session.completed') {
       const session = event.data.object
       const customerId = String(session.customer || `cus_anon_${session.id}`)
+      const tier = resolveSessionTier(session, 'indie_pro')
       await upsertEntitlement({
         customerId,
         subscriptionId: session.subscription ? String(session.subscription) : undefined,
         status: 'active',
         email: session.customer_details?.email || session.customer_email,
-        plan: 'indie',
+        plan: tier,
       })
     } else if (
       event.type === 'customer.subscription.updated' ||
       event.type === 'customer.subscription.deleted'
     ) {
       const sub = event.data.object
+      const metaTier = sub.metadata?.tier || sub.metadata?.plan
+      const priceId = sub.items?.data?.[0]?.price?.id
+      const mappedTier = metaTier
+        ? normalizeTier(metaTier)
+        : tierForPriceId(priceId) || undefined
       await upsertEntitlement({
         customerId: String(sub.customer),
         subscriptionId: String(sub.id),
         status: mapSubStatus(sub.status),
-        plan: sub.items?.data?.[0]?.price?.id,
+        plan: mappedTier,
       })
     } else if (event.type === 'invoice.paid') {
       const inv = event.data.object
@@ -235,6 +264,7 @@ const server = createServer(async (req, res) => {
       const session = await createCheckoutSession({
         origin,
         customerEmail: body.email,
+        tier,
       })
       // Mock path: provision immediately so success page can mint/show key without webhook delivery
       if (session.mock) {
@@ -288,21 +318,21 @@ const server = createServer(async (req, res) => {
       }
       if (!body.session_id) return json(res, 400, { error: 'session_id_required' })
       const session = await retrieveCheckoutSession(body.session_id)
-      if (session.status !== 'complete' && session.status !== 'open') {
-        // Stripe complete; mock always complete
-      }
+      const tier = resolveSessionTier(session, 'indie_pro')
       const customerId = String(session.customer)
       const result = await upsertEntitlement({
         customerId,
         subscriptionId: session.subscription ? String(session.subscription) : undefined,
         status: 'active',
         email: session.customer_details?.email,
-        plan: 'indie',
+        plan: tier,
       })
+      const resolvedTier = normalizeTier(result.entitlement.plan || tier)
       // Only return raw key when freshly minted; otherwise tell client to use existing key
       return json(res, 200, {
         customerId,
         status: result.entitlement.status,
+        tier: resolvedTier,
         apiKey: result.apiKey,
         apiKeyPrefix: result.entitlement.apiKeyPrefix,
         mock: stripeConfig().mock || String(body.session_id).startsWith('cs_mock_'),
@@ -335,7 +365,19 @@ const server = createServer(async (req, res) => {
       })
     }
 
-    // Mint an offline-capable signed proprietary license lease (`aeth_lic_v1.<b64url>.<hmac_sha256_hex>`)
+    if (req.method === 'GET' && pathname === '/api/license/public-key') {
+      const kp = getLicenseKeyPair()
+      return json(res, 200, {
+        ok: true,
+        algorithm: 'ed25519',
+        prefix: LICENSE_PREFIX,
+        public_key_hex: kp.publicKeyHex,
+        public_key_b64url: kp.publicKeyB64Url,
+        public_key_pem: kp.publicKeyPem,
+      })
+    }
+
+    // Mint an offline-capable Ed25519 signed proprietary license lease (`aeth_lic_v2.<b64url>.<ed25519_b64url>`)
     if (req.method === 'POST' && pathname === '/api/license/lease') {
       const ent = await requireEntitlement(req, res)
       if (!ent) return
@@ -346,10 +388,9 @@ const server = createServer(async (req, res) => {
       } catch {
         return json(res, 400, { error: 'invalid_json' })
       }
-      const tierOrder = ['starter', 'indie_pro', 'studio', 'enterprise']
       const entitledTier = normalizeTier(ent.plan || 'indie_pro')
       const requestedTier = body.tier ? normalizeTier(body.tier) : entitledTier
-      if (tierOrder.indexOf(requestedTier) > tierOrder.indexOf(entitledTier)) {
+      if (TIER_ORDER.indexOf(requestedTier) > TIER_ORDER.indexOf(entitledTier)) {
         return json(res, 403, {
           error: 'tier_not_entitled',
           message: `Account is entitled to '${entitledTier}', cannot mint '${requestedTier}' lease.`,
@@ -364,6 +405,7 @@ const server = createServer(async (req, res) => {
         ttlDays: body.ttl_days ?? body.ttlDays ?? 30,
         offlineGraceDays: body.offline_grace_days ?? body.offlineGraceDays,
       })
+      await recordIssuedLease(minted.lease)
       return json(res, 200, {
         ok: true,
         token: minted.token,
@@ -374,8 +416,187 @@ const server = createServer(async (req, res) => {
       })
     }
 
-    // Verify a signed `aeth_lic_v1` license lease token
+    // Refresh an existing lease using Bearer API key or a valid non-revoked lease token
+    if (req.method === 'POST' && pathname === '/api/license/refresh') {
+      const raw = await readBody(req)
+      let body = {}
+      try {
+        body = raw.length ? JSON.parse(raw.toString('utf8')) : {}
+      } catch {
+        return json(res, 400, { error: 'invalid_json' })
+      }
+      await loadEntitlements()
+      const db = await loadEntitlements()
+      const key = bearer(req)
+      const keyEnt = await lookupByApiKey(key)
+
+      let activeEnt = isEntitled(keyEnt) ? keyEnt : null
+      let priorLease = null
+
+      if (!activeEnt && typeof body.token === 'string' && body.token.trim()) {
+        const verified = verifyLicenseLease(body.token, {
+          machineId: body.machine_id ?? body.machineId ?? null,
+          nowUnix: body.now_unix ?? body.nowUnix ?? Math.floor(Date.now() / 1000),
+        })
+        if (!verified.valid) {
+          return json(res, 401, {
+            error: 'invalid_token',
+            message: verified.error,
+          })
+        }
+        priorLease = verified.lease
+        const existingCustomer = db.byCustomer[priorLease.customer_id]
+        if (existingCustomer) {
+          if (!isEntitled(existingCustomer)) {
+            return json(res, 401, {
+              error: 'subscription_required',
+              message: 'Subscription is no longer active.',
+            })
+          }
+          activeEnt = existingCustomer
+        } else {
+          activeEnt = {
+            customerId: priorLease.customer_id,
+            email: priorLease.email || '',
+            plan: priorLease.tier,
+            status: 'active',
+          }
+        }
+      }
+
+      if (!activeEnt) {
+        return json(res, 401, {
+          error: 'subscription_required',
+          message: 'Active Aether subscription or valid lease token required.',
+        })
+      }
+
+      const entitledTier = normalizeTier(activeEnt.plan || 'indie_pro')
+      const requestedTier = body.tier ? normalizeTier(body.tier) : entitledTier
+      if (TIER_ORDER.indexOf(requestedTier) > TIER_ORDER.indexOf(entitledTier)) {
+        return json(res, 403, {
+          error: 'tier_not_entitled',
+          message: `Account is entitled to '${entitledTier}', cannot refresh '${requestedTier}' lease.`,
+        })
+      }
+
+      const minted = mintLicenseLease({
+        customerId: activeEnt.customerId,
+        email: activeEnt.email || '',
+        tier: requestedTier,
+        machineId: body.machine_id ?? body.machineId ?? priorLease?.machine_id ?? null,
+        seats: body.seats ?? priorLease?.seats,
+        ttlDays: body.ttl_days ?? body.ttlDays ?? 30,
+        offlineGraceDays: body.offline_grace_days ?? body.offlineGraceDays,
+      })
+      await recordIssuedLease(minted.lease)
+      return json(res, 200, {
+        ok: true,
+        token: minted.token,
+        lease: minted.lease,
+        tier: minted.tierSpec.id,
+        royalty_percent: minted.tierSpec.royaltyPercent,
+        features: minted.tierSpec.features,
+      })
+    }
+
+    // Revoke a license lease by `license_id` or `token`
+    if (req.method === 'POST' && pathname === '/api/license/revoke') {
+      const adminSecret = (process.env.AETHER_ADMIN_SECRET || '').trim()
+      const providedAdmin = String(req.headers['x-aether-admin-key'] || bearer(req) || '').trim()
+      const isAdmin = Boolean(adminSecret && providedAdmin === adminSecret)
+
+      let ent = null
+      if (!isAdmin) {
+        ent = await requireEntitlement(req, res)
+        if (!ent) return
+      }
+
+      const raw = await readBody(req)
+      let body = {}
+      try {
+        body = raw.length ? JSON.parse(raw.toString('utf8')) : {}
+      } catch {
+        return json(res, 400, { error: 'invalid_json' })
+      }
+
+      const rawLicenseId = String(body.license_id ?? body.licenseId ?? '').trim()
+      const hasToken = body.token !== undefined && body.token !== null && body.token !== ''
+      let licenseId = rawLicenseId
+      let verifiedTokenCustomerId = null
+
+      if (hasToken) {
+        if (typeof body.token !== 'string' || !body.token.trim()) {
+          return json(res, 400, {
+            ok: false,
+            error: 'invalid_license_token',
+            message: 'license token must be a non-empty string',
+          })
+        }
+        const sigCheck = verifyLicenseSignature(body.token.trim())
+        if (!sigCheck.valid) {
+          return json(res, 400, {
+            ok: false,
+            error: 'invalid_license_token',
+            message: sigCheck.error,
+          })
+        }
+        const verifiedTokenLicenseId = String(sigCheck.lease.license_id).trim()
+        verifiedTokenCustomerId = String(sigCheck.lease.customer_id).trim()
+        if (rawLicenseId && rawLicenseId !== verifiedTokenLicenseId) {
+          return json(res, 400, {
+            ok: false,
+            error: 'license_id_mismatch',
+            message: 'Provided license_id does not match the verified token license_id.',
+          })
+        }
+        licenseId = rawLicenseId || verifiedTokenLicenseId
+      }
+
+      if (!licenseId) {
+        return json(res, 400, {
+          ok: false,
+          error: 'license_id_required',
+          message: 'Provide license_id or token to revoke.',
+        })
+      }
+
+      await loadEntitlements()
+      const meta = getIssuedLeaseMeta(licenseId)
+      const ownerId = meta?.customer_id || verifiedTokenCustomerId || null
+      if (!isAdmin && (!ownerId || ownerId !== ent.customerId)) {
+        return json(res, 403, {
+          ok: false,
+          error: 'forbidden',
+          message: 'Cannot revoke a license belonging to another customer or without verified ownership.',
+        })
+      }
+
+      const entry = await revokeLicense(licenseId, {
+        customerId: ownerId || ent?.customerId || null,
+        reason: body.reason || '',
+      })
+      return json(res, 200, {
+        ok: true,
+        license_id: licenseId,
+        revoked: entry,
+      })
+    }
+
+    if (req.method === 'GET' && pathname === '/api/license/revocations') {
+      await loadEntitlements()
+      const { revoked_ids, revocations } = listRevocations()
+      return json(res, 200, {
+        ok: true,
+        updated_at_unix: Math.floor(Date.now() / 1000),
+        revoked_ids,
+        revocations,
+      })
+    }
+
+    // Verify a signed `aeth_lic_v2` license lease token
     if (req.method === 'POST' && pathname === '/api/license/verify') {
+      await loadEntitlements()
       const raw = await readBody(req)
       let body = {}
       try {
@@ -399,6 +620,40 @@ const server = createServer(async (req, res) => {
         in_offline_grace: result.inOfflineGrace,
         days_remaining: result.daysRemaining,
       })
+    }
+
+    // Signed Ed25519 release updater manifest
+    if (req.method === 'GET' && pathname === '/api/updater/manifest') {
+      const origin = `${url.protocol}//${url.host}`
+      const channel = (url.searchParams.get('channel') || 'stable').trim() || 'stable'
+      const platform = (url.searchParams.get('platform') || 'windows-x64').trim() || 'windows-x64'
+      const version =
+        (url.searchParams.get('version') || process.env.AETHER_RELEASE_VERSION || '0.1.0').trim() ||
+        '0.1.0'
+      const mainSha =
+        (process.env.AETHER_UPDATER_SHA256 || '').trim() ||
+        createHash('sha256').update(`aether-studio-${version}-${channel}-${platform}`).digest('hex')
+      const bytes = Number(process.env.AETHER_UPDATER_BYTES || 48_234_496)
+      const manifest = signUpdateManifest({
+        product: 'Aether Studio',
+        version,
+        channel,
+        platform,
+        published_at_utc: process.env.AETHER_RELEASE_PUBLISHED_AT || '2026-12-03T00:00:00Z',
+        download_url: `${origin}/downloads/aether-studio-${version}-${platform}.zip`,
+        sha256: mainSha,
+        bytes,
+        release_notes: `Aether Studio ${version} (${channel})`,
+        artifacts: [
+          {
+            name: `aether-studio-${platform}.exe`,
+            sha256: mainSha,
+            bytes,
+            url: `${origin}/downloads/aether-studio-${version}-${platform}.exe`,
+          },
+        ],
+      })
+      return json(res, 200, manifest)
     }
 
     // First-session onboarding: create/name workspace + return boot snippet (entitlement-gated)

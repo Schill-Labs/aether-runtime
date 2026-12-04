@@ -1,0 +1,28 @@
+[package]
+name = "aether-player"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Standalone shippable AetherEngine runtime booting cooked encrypted .apak archives"
+
+[[bin]]
+name = "aether-player"
+path = "src/main.rs"
+
+[dependencies]
+aether-core.workspace = true
+aether-render.workspace = true
+glam.workspace = true
+pollster.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+wgpu.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62.2", features = [
+    "Win32_Graphics_Gdi",
+    "Win32_System_LibraryLoader",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+] }

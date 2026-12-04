@@ -2825,7 +2825,7 @@ mod tests {
         assert_eq!(decoded.len(), (w * h * 3) as usize);
         let mut peak = 0.0f32;
         let mut rel_sq_sum = 0.0f64;
-        for (src, dst) in rgb.chunks_exact(3).zip(decoded.chunks_exact(3)) {
+        for (src, dst) in rgb.as_chunks::<3>().0.iter().zip(decoded.as_chunks::<3>().0.iter()) {
             for c in 0..3 {
                 assert!(dst[c].is_finite() && dst[c] >= 0.0);
                 peak = peak.max(dst[c]);
@@ -3053,7 +3053,7 @@ mod tests {
         for y in 0..h as usize {
             let row = &mapped[y * 256..y * 256 + (w as usize * 8)];
             let words: &[u16] = bytemuck::cast_slice(row);
-            for px in words.chunks_exact(4) {
+            for px in words.as_chunks::<4>().0 {
                 let r = f16::from_bits(px[0]).to_f32();
                 peak_r = peak_r.max(r);
                 if r > 100.0 {
@@ -3139,7 +3139,7 @@ mod tests {
 
         let bc6h = compress_rgb_f32_to_bc6h_ufloat(w, h, &rgb);
         assert_eq!(bc6h.len(), 4 * 16);
-        let modes: Vec<u8> = bc6h.chunks_exact(16).map(|b| b[0] & 0x1F).collect();
+        let modes: Vec<u8> = bc6h.as_chunks::<16>().0.iter().map(|b| b[0] & 0x1F).collect();
         assert_eq!(
             modes,
             vec![0b00011, 0b00111, 0b01011, 0b01111],

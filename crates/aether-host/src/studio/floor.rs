@@ -172,7 +172,7 @@ fn receiver_preserves_radius_winding_and_bake_uv() {
     let (mesh, uv) = receiver([0.0; 2], 7.0);
     assert_eq!(mesh.indices.len(), 9 * SEGMENTS as usize);
     let mut area = 0.0;
-    for indices in mesh.indices.chunks_exact(3) {
+    for indices in mesh.indices.as_chunks::<3>().0 {
         let get = |i| Vec3::from_array(mesh.vertices[indices[i] as usize].position);
         let (a, b, c) = (get(0), get(1), get(2));
         let triangle = (b - a).cross(c - a).y * 0.5;

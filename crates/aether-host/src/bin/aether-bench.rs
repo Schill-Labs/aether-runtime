@@ -2333,7 +2333,7 @@ mod tests {
                 rgba[(y * w + x) * 4 + 3] = 0;
             }
         }
-        let alpha_only: Vec<u8> = rgba.chunks_exact(4).map(|p| p[3]).collect();
+        let alpha_only: Vec<u8> = rgba.as_chunks::<4>().0.iter().map(|p| p[3]).collect();
         let matte = root.join("mask.png");
         let capture = root.join("frame.png");
         write_test_png(&matte, w as u32, h as u32, png::ColorType::Grayscale, &alpha_only);
@@ -2360,7 +2360,7 @@ mod tests {
         rgba[(10 * w + 10) * 4 + 3] = 254;
         write_test_png(&capture, w as u32, h as u32, png::ColorType::Rgba, &rgba);
         assert!(read_compare_png(&capture, Some(&mask)).is_err());
-        let bad_alpha: Vec<u8> = rgba.chunks_exact(4).map(|p| p[3]).collect();
+        let bad_alpha: Vec<u8> = rgba.as_chunks::<4>().0.iter().map(|p| p[3]).collect();
         write_test_png(&matte, w as u32, h as u32, png::ColorType::Grayscale, &bad_alpha);
         assert!(read_mask_png(&matte).is_err());
 

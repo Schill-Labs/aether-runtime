@@ -81,6 +81,14 @@ impl HostCore {
         self.session.ai_hub_mut()
     }
 
+    pub fn license(&self) -> &crate::license::LicenseManager {
+        self.session.license()
+    }
+
+    pub fn license_mut(&mut self) -> &mut crate::license::LicenseManager {
+        self.session.license_mut()
+    }
+
     /// Dispatch any strict-schema-validated MCP tool in-process.
     pub fn call_tool(&mut self, tool: &str, args: Value) -> Result<Value, String> {
         self.session.call_tool(tool, args)

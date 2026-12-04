@@ -2844,6 +2844,44 @@ impl MicroMeshSceneGpu {
             let gid = self.mesh_groups[i];
             gpu_insts.push(MeshletInstanceGpu::from_instance(inst, 1.0, gid as f32));
         }
+        self.cull_pass1_raw(
+            queue,
+            encoder,
+            vp,
+            eye,
+            fovy_deg,
+            znear,
+            render_height,
+            &gpu_insts,
+            pixel_error,
+        );
+    }
+
+    /// Upload arbitrary 4x4 GPU instances (assigning `mesh_groups[i]` automatically) & dispatch
+    /// Pass-1 GPU compute cull (LOD + Frustum + Cone + prior-frame Hi-Z).
+    #[allow(clippy::too_many_arguments)]
+    pub fn cull_pass1_raw(
+        &self,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        vp: Mat4,
+        eye: Vec3,
+        fovy_deg: f32,
+        znear: f32,
+        render_height: u32,
+        instances: &[MeshletInstanceGpu],
+        pixel_error: f32,
+    ) {
+        let active_insts = instances.len().min(self.instance_count as usize);
+        if active_insts == 0 {
+            return;
+        }
+        let mut gpu_insts = Vec::with_capacity(active_insts);
+        for (i, inst) in instances.iter().take(active_insts).enumerate() {
+            let mut copy = *inst;
+            copy.roughness_scale[3] = self.mesh_groups[i] as f32;
+            gpu_insts.push(copy);
+        }
         queue.write_buffer(&self.instance_buf, 0, cast_slice(&gpu_insts));
 
         let proj_scale = 0.5 * render_height.max(1) as f32 / (fovy_deg.to_radians() * 0.5).tan().max(1e-4);
@@ -3156,7 +3194,7 @@ mod tests {
             engine.virtualized_triangles()
         );
         let rgba = engine.capture_rgba(&device, &queue).expect("capture");
-        let lit_pixels = rgba.chunks_exact(4).filter(|p| p[0] > 25 || p[1] > 25 || p[2] > 25).count();
+        let lit_pixels = rgba.as_chunks::<4>().0.iter().filter(|p| p[0] > 25 || p[1] > 25 || p[2] > 25).count();
         assert!(lit_pixels > 500, "rendered meshlet frame must contain shaded geometry: {lit_pixels}");
     }
 

@@ -1,14 +1,16 @@
 #!/usr/bin/env node
 /**
- * Assert-based self-check for SaaS gate (no Stripe env → mock).
+ * Assert-based self-check for SaaS gate + Ed25519 aeth_lic_v2 licensing (no Stripe env → mock).
  * Run: node saas/self-check.mjs
  */
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
+import { createPublicKey, verify } from 'node:crypto'
+import { readFile, rm } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { rm } from 'node:fs/promises'
+import { canonicalUpdateManifestMessage, mintLicenseLease } from './entitlements.mjs'
 
 const ROOT = dirname(fileURLToPath(import.meta.url))
 const PORT = 18787
@@ -26,6 +28,9 @@ const child = spawn(process.execPath, [join(ROOT, 'server.mjs')], {
     STRIPE_SECRET_KEY: '',
     STRIPE_WEBHOOK_SECRET: '',
     STRIPE_PRICE_ID: '',
+    STRIPE_PRICE_ID_INDIE_PRO: '',
+    STRIPE_PRICE_ID_STUDIO: '',
+    STRIPE_PRICE_ID_ENTERPRISE: '',
   },
   stdio: ['ignore', 'pipe', 'pipe'],
 })
@@ -66,6 +71,16 @@ try {
   const deniedBody = await denied.json()
   assert.equal(deniedBody.error, 'subscription_required')
 
+  // Public key endpoint
+  const pubRes = await fetch(`${BASE}/api/license/public-key`)
+  assert.equal(pubRes.status, 200)
+  const pubBody = await pubRes.json()
+  assert.equal(pubBody.ok, true)
+  assert.equal(pubBody.algorithm, 'ed25519')
+  assert.equal(pubBody.prefix, 'aeth_lic_v2')
+  assert.equal(pubBody.public_key_hex.length, 64)
+  const pubKeyObj = createPublicKey(pubBody.public_key_pem)
+
   // Checkout mock → key
   const checkout = await fetch(`${BASE}/api/checkout`, {
     method: 'POST',
@@ -88,7 +103,7 @@ try {
   assert.equal(entBody.entitled, true)
   assert.equal(entBody.status, 'active')
 
-  // Webhook cancels → 401 again
+  // Webhook cancels → 401 again (and preserves plan when items/metadata omitted)
   const wh = await fetch(`${BASE}/api/webhook`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -109,6 +124,47 @@ try {
     headers: { Authorization: `Bearer ${key}` },
   })
   assert.equal(denied2.status, 401)
+
+  // Webhook checkout.session.completed multi-tier propagation (studio)
+  const whStudio = await fetch(`${BASE}/api/webhook`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      type: 'checkout.session.completed',
+      data: {
+        object: {
+          id: 'cs_test_studio_01',
+          customer: 'cus_selfcheck_studio_01',
+          subscription: 'sub_selfcheck_studio_01',
+          customer_details: { email: 'studio-wh@aether.local' },
+          metadata: { tier: 'studio' },
+        },
+      },
+    }),
+  })
+  assert.equal(whStudio.status, 200)
+  const storeAfterWh = JSON.parse(await readFile(STORE, 'utf8'))
+  assert.equal(storeAfterWh.byCustomer.cus_selfcheck_studio_01.plan, 'studio')
+
+  // Session claim propagates tier (mock studio checkout -> claim returns tier: 'studio')
+  const claimSourceCo = await fetch(`${BASE}/api/checkout`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ tier: 'studio', email: 'claim@aether.local' }),
+  })
+  assert.equal(claimSourceCo.status, 200)
+  const claimSourceBody = await claimSourceCo.json()
+  assert.equal(claimSourceBody.tier, 'studio')
+  const claimRes = await fetch(`${BASE}/api/session/claim`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ session_id: claimSourceBody.id }),
+  })
+  assert.equal(claimRes.status, 200)
+  const claimBody = await claimRes.json()
+  assert.equal(claimBody.status, 'active')
+  assert.equal(claimBody.tier, 'studio')
+  assert.ok(claimBody.apiKey?.startsWith('aeth_'))
 
   // Landing serves + billing CTAs + product links
   const land = await fetch(`${BASE}/`)
@@ -140,8 +196,9 @@ try {
   assert.ok(pricingHtml.includes('Enterprise'))
   assert.ok(pricingHtml.includes('0% royalty'))
   assert.ok(pricingHtml.includes('BYOK'))
+  assert.ok(pricingHtml.includes('aeth_lic_v2'))
 
-  // --- Proprietary License Lease mint / verify / tamper / expiry checks ---
+  // --- Proprietary Ed25519 License Lease mint / verify / refresh / revoke / tamper / expiry ---
   const tiersRes = await fetch(`${BASE}/api/license/tiers`)
   assert.equal(tiersRes.status, 200)
   const tiersBody = await tiersRes.json()
@@ -181,10 +238,22 @@ try {
   assert.equal(leaseBody.royalty_percent, 0)
   assert.equal(leaseBody.features.watermark_free_shipping, true)
   assert.equal(leaseBody.features.encrypted_apak, false)
-  assert.ok(leaseBody.token.startsWith('aeth_lic_v1.'))
+  assert.ok(leaseBody.token.startsWith('aeth_lic_v2.'))
+  assert.equal(leaseBody.lease.version, 2)
+  assert.ok(leaseBody.lease.license_id.startsWith('lic_'))
+  assert.ok(Array.isArray(leaseBody.lease.features))
+  assert.ok(leaseBody.lease.features.includes('watermark_free_shipping'))
   const tokenParts = leaseBody.token.split('.')
   assert.equal(tokenParts.length, 3)
-  assert.equal(tokenParts[2].length, 64)
+  assert.ok(!tokenParts[2].includes('='))
+  const sigBytes = Buffer.from(tokenParts[2], 'base64url')
+  assert.equal(sigBytes.length, 64)
+
+  // Independent Ed25519 signature verification using /api/license/public-key
+  assert.equal(
+    verify(null, Buffer.from(`${tokenParts[0]}.${tokenParts[1]}`, 'utf8'), pubKeyObj, sigBytes),
+    true,
+  )
 
   // Verify valid lease (matching machine_id)
   const verifyOk = await fetch(`${BASE}/api/license/verify`, {
@@ -197,6 +266,19 @@ try {
   assert.equal(verifyOkBody.valid, true)
   assert.equal(verifyOkBody.tier, 'indie_pro')
   assert.equal(verifyOkBody.lease.machine_id, 'a1b2c3d4e5f60708')
+
+  // Reject aeth_lic_v1 prefix
+  const verifyV1 = await fetch(`${BASE}/api/license/verify`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      token: `aeth_lic_v1.${tokenParts[1]}.${'0'.repeat(64)}`,
+    }),
+  })
+  assert.equal(verifyV1.status, 400)
+  const verifyV1Body = await verifyV1.json()
+  assert.equal(verifyV1Body.valid, false)
+  assert.ok(verifyV1Body.error.includes('aeth_lic_v1'))
 
   // Reject mismatched machine_id
   const verifyBadMachine = await fetch(`${BASE}/api/license/verify`, {
@@ -220,9 +302,10 @@ try {
   assert.equal(verifyTamperPayload.status, 400)
   assert.equal((await verifyTamperPayload.json()).valid, false)
 
-  // Reject tampered signature
-  const flippedHex = tokenParts[2].endsWith('0') ? `${tokenParts[2].slice(0, 63)}1` : `${tokenParts[2].slice(0, 63)}0`
-  const tamperedSigToken = `${tokenParts[0]}.${tokenParts[1]}.${flippedHex}`
+  // Reject tampered Ed25519 signature (flip a byte while keeping 64-byte base64url decode)
+  const flippedBytes = Buffer.from(sigBytes)
+  flippedBytes[0] ^= 0xff
+  const tamperedSigToken = `${tokenParts[0]}.${tokenParts[1]}.${flippedBytes.toString('base64url')}`
   const verifyTamperSig = await fetch(`${BASE}/api/license/verify`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -240,6 +323,89 @@ try {
   })
   assert.equal(verifyExpired.status, 400)
   assert.equal((await verifyExpired.json()).valid, false)
+
+  // Refresh lease endpoint
+  const refreshDenied = await fetch(`${BASE}/api/license/refresh`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: '{}',
+  })
+  assert.equal(refreshDenied.status, 401)
+
+  const refreshOk = await fetch(`${BASE}/api/license/refresh`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${key2}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ machine_id: 'a1b2c3d4e5f60708' }),
+  })
+  assert.equal(refreshOk.status, 200)
+  const refreshBody = await refreshOk.json()
+  assert.equal(refreshBody.ok, true)
+  assert.ok(refreshBody.token.startsWith('aeth_lic_v2.'))
+  assert.notEqual(refreshBody.lease.license_id, leaseBody.lease.license_id)
+
+  // Revoke lease endpoint + revocations list + rejected verify/refresh after revoke
+  const revokeDenied = await fetch(`${BASE}/api/license/revoke`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ license_id: leaseBody.lease.license_id }),
+  })
+  assert.equal(revokeDenied.status, 401)
+
+  const revokeOk = await fetch(`${BASE}/api/license/revoke`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${key2}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ license_id: leaseBody.lease.license_id, reason: 'device lost' }),
+  })
+  assert.equal(revokeOk.status, 200)
+  const revokeBody = await revokeOk.json()
+  assert.equal(revokeBody.ok, true)
+  assert.equal(revokeBody.license_id, leaseBody.lease.license_id)
+
+  const revListRes = await fetch(`${BASE}/api/license/revocations`)
+  assert.equal(revListRes.status, 200)
+  const revListBody = await revListRes.json()
+  assert.ok(revListBody.revoked_ids.includes(leaseBody.lease.license_id))
+
+  const verifyRevoked = await fetch(`${BASE}/api/license/verify`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token: leaseBody.token, machine_id: 'a1b2c3d4e5f60708' }),
+  })
+  assert.equal(verifyRevoked.status, 400)
+  const verifyRevokedBody = await verifyRevoked.json()
+  assert.equal(verifyRevokedBody.valid, false)
+  assert.ok(verifyRevokedBody.error.includes('revoked'))
+
+  const refreshRevokedToken = await fetch(`${BASE}/api/license/refresh`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token: leaseBody.token, machine_id: 'a1b2c3d4e5f60708' }),
+  })
+  assert.equal(refreshRevokedToken.status, 401)
+
+  // Signed updater manifest endpoint
+  const manifestRes = await fetch(`${BASE}/api/updater/manifest?channel=stable&platform=windows-x64`)
+  assert.equal(manifestRes.status, 200)
+  const manifestBody = await manifestRes.json()
+  assert.equal(manifestBody.signature_alg, 'ed25519')
+  assert.equal(manifestBody.public_key_hex, pubBody.public_key_hex)
+  assert.equal(manifestBody.channel, 'stable')
+  assert.equal(manifestBody.platform, 'windows-x64')
+  assert.equal(
+    verify(
+      null,
+      Buffer.from(canonicalUpdateManifestMessage(manifestBody), 'utf8'),
+      pubKeyObj,
+      Buffer.from(manifestBody.signature, 'base64url'),
+    ),
+    true,
+  )
 
   // Studio tier checkout → Studio lease has console C-ABI & encrypted .apak enabled
   const checkoutStudio = await fetch(`${BASE}/api/checkout`, {
@@ -262,6 +428,184 @@ try {
   assert.equal(studioLease.tier, 'studio')
   assert.equal(studioLease.features.encrypted_apak, true)
   assert.equal(studioLease.features.console_c_abi_targets, true)
+
+  // Cross-customer revocation security regressions (Customer A cannot revoke Customer B or arbitrary/forged tokens)
+  const coAttacker = await (
+    await fetch(`${BASE}/api/checkout`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tier: 'indie_pro', email: 'attacker-a@aether.local' }),
+    })
+  ).json()
+  const keyCustomerA = new URL(coAttacker.url).searchParams.get('key')
+  const entCustomerA = await (
+    await fetch(`${BASE}/api/entitlement`, {
+      headers: { Authorization: `Bearer ${keyCustomerA}` },
+    })
+  ).json()
+
+  const coVictim = await (
+    await fetch(`${BASE}/api/checkout`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tier: 'studio', email: 'victim-b@aether.local' }),
+    })
+  ).json()
+  const keyCustomerB = new URL(coVictim.url).searchParams.get('key')
+  const entCustomerB = await (
+    await fetch(`${BASE}/api/entitlement`, {
+      headers: { Authorization: `Bearer ${keyCustomerB}` },
+    })
+  ).json()
+  assert.notEqual(entCustomerA.customerId, entCustomerB.customerId)
+
+  const victimLeaseRes = await fetch(`${BASE}/api/license/lease`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${keyCustomerB}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ seats: 5 }),
+  })
+  assert.equal(victimLeaseRes.status, 200)
+  const victimLeaseBody = await victimLeaseRes.json()
+  const victimLicenseId = victimLeaseBody.lease.license_id
+
+  // (a) Customer A attempts revoke by Customer B's license_id -> 403
+  const crossRevById = await fetch(`${BASE}/api/license/revoke`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${keyCustomerA}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ license_id: victimLicenseId }),
+  })
+  assert.equal(crossRevById.status, 403)
+  assert.equal((await crossRevById.json()).error, 'forbidden')
+
+  // (b) Customer A attempts revoke with forged unsigned token claiming Customer A owns Customer B's license_id -> 400
+  const forgedPayloadB64 = Buffer.from(
+    JSON.stringify({
+      version: 2,
+      license_id: victimLicenseId,
+      customer_id: entCustomerA.customerId,
+      tier: 'studio',
+      issued_at_unix: victimLeaseBody.lease.issued_at_unix,
+      expires_at_unix: victimLeaseBody.lease.expires_at_unix,
+    }),
+    'utf8',
+  ).toString('base64url')
+  const forgedShortSigToken = `aeth_lic_v2.${forgedPayloadB64}.AAAA`
+  const crossRevForgedShort = await fetch(`${BASE}/api/license/revoke`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${keyCustomerA}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ token: forgedShortSigToken, reason: 'cross-customer attack' }),
+  })
+  assert.equal(crossRevForgedShort.status, 400)
+  const forgedShortBody = await crossRevForgedShort.json()
+  assert.equal(forgedShortBody.ok, false)
+  assert.equal(forgedShortBody.error, 'invalid_license_token')
+
+  const forgedZeroSigToken = `aeth_lic_v2.${forgedPayloadB64}.${Buffer.alloc(64).toString('base64url')}`
+  const crossRevForgedZero = await fetch(`${BASE}/api/license/revoke`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${keyCustomerA}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ token: forgedZeroSigToken }),
+  })
+  assert.equal(crossRevForgedZero.status, 400)
+  assert.equal((await crossRevForgedZero.json()).error, 'invalid_license_token')
+
+  // Customer B's genuine token must still verify as valid
+  const victimStillValid = await fetch(`${BASE}/api/license/verify`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token: victimLeaseBody.token }),
+  })
+  assert.equal(victimStillValid.status, 200)
+  assert.equal((await victimStillValid.json()).valid, true)
+
+  // (c) Non-admin Customer A attempts revoke on nonexistent license_id -> 403
+  const revNonexistent = await fetch(`${BASE}/api/license/revoke`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${keyCustomerA}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ license_id: 'lic_nonexistent_12345' }),
+  })
+  assert.equal(revNonexistent.status, 403)
+  const revNonexistentBody = await revNonexistent.json()
+  assert.equal(revNonexistentBody.ok, false)
+  assert.equal(revNonexistentBody.error, 'forbidden')
+
+  // (d) Customer A attempts revoke using Customer B's genuine signed token -> 403
+  const crossRevGenuineTok = await fetch(`${BASE}/api/license/revoke`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${keyCustomerA}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ token: victimLeaseBody.token }),
+  })
+  assert.equal(crossRevGenuineTok.status, 403)
+  assert.equal((await crossRevGenuineTok.json()).error, 'forbidden')
+
+  // (e) Mismatched body.license_id and body.token.license_id -> 400
+  const revMismatch = await fetch(`${BASE}/api/license/revoke`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${keyCustomerB}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ license_id: 'lic_other_999', token: victimLeaseBody.token }),
+  })
+  assert.equal(revMismatch.status, 400)
+  assert.equal((await revMismatch.json()).error, 'license_id_mismatch')
+
+  // (f) Owner Customer B can revoke their own authentic expired token via token
+  const expiredOwned = mintLicenseLease({
+    customerId: entCustomerB.customerId,
+    email: 'victim-b@aether.local',
+    tier: 'studio',
+    ttlDays: 1,
+    offlineGraceDays: 0,
+    nowUnix: 1_700_000_000,
+  })
+  const revExpiredOwner = await fetch(`${BASE}/api/license/revoke`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${keyCustomerB}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ token: expiredOwned.token, reason: 'expired cleanup' }),
+  })
+  assert.equal(revExpiredOwner.status, 200)
+  assert.equal((await revExpiredOwner.json()).ok, true)
+
+  // (g) Owner Customer B can revoke their active lease via genuine token
+  const revOwnerTok = await fetch(`${BASE}/api/license/revoke`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${keyCustomerB}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ token: victimLeaseBody.token, reason: 'owner rotated key' }),
+  })
+  assert.equal(revOwnerTok.status, 200)
+  assert.equal((await revOwnerTok.json()).license_id, victimLicenseId)
+  const victimAfterOwnerRev = await fetch(`${BASE}/api/license/verify`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token: victimLeaseBody.token }),
+  })
+  assert.equal(victimAfterOwnerRev.status, 400)
+  assert.equal((await victimAfterOwnerRev.json()).valid, false)
 
   const portal = await fetch(`${BASE}/api/portal`, {
     method: 'POST',

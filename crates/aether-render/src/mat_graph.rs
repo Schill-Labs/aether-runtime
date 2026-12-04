@@ -659,17 +659,6 @@ fn validate_graph(graph: &MaterialGraph) -> Result<ValidatedGraph<'_>, MaterialC
         adj.entry(edge.from_node).or_default().push(edge.to_node);
     }
 
-    for node in &graph.nodes {
-        for req in required_input_pins(&node.kind) {
-            if !in_edges.contains_key(&(node.id, (*req).to_string())) {
-                return Err(MaterialCompileError::MissingRequiredInput {
-                    node: node.id,
-                    pin: (*req).to_string(),
-                });
-            }
-        }
-    }
-
     // 3-color DFS for exact cycle path extraction + topological ordering
     #[derive(Clone, Copy, PartialEq, Eq)]
     enum Color {
@@ -717,6 +706,17 @@ fn validate_graph(graph: &MaterialGraph) -> Result<ValidatedGraph<'_>, MaterialC
     }
     post_order.reverse();
     let topo_order = post_order;
+
+    for node in &graph.nodes {
+        for req in required_input_pins(&node.kind) {
+            if !in_edges.contains_key(&(node.id, (*req).to_string())) {
+                return Err(MaterialCompileError::MissingRequiredInput {
+                    node: node.id,
+                    pin: (*req).to_string(),
+                });
+            }
+        }
+    }
 
     // Resolve and validate pin types along topological order
     let mut node_out_types: HashMap<MaterialNodeId, MaterialPinType> = HashMap::new();

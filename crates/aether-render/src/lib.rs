@@ -76,7 +76,7 @@ pub use bindless::{
     RenderMaterialHandle, RenderMeshAsset, RenderMeshHandle, RenderSceneSnapshot,
     RenderTextureAsset, RenderTextureHandle, RenderWaterVolumeDesc, RenderWeatherDesc,
 };
-pub use gizmo::{GizmoAxis, GizmoDrawState, GizmoMode};
+pub use gizmo::{ray_hit_axis, GizmoAxis, GizmoDrawState, GizmoMode};
 pub use asset_cook::{
     compress_rgb_f32_to_bc6h_ufloat, compress_rgba_f16_to_bc6h_ufloat, compress_rgba_to_bc1,
     compress_rgba_to_bc4, compress_rgba_to_bc7_mode6, cook_udim_tiles_hdr_f32,
@@ -142,7 +142,7 @@ pub use skinning_rt::{
     MorphTargetDelta, SkinnedMeshDesc, SkinnedMeshHandle, SkinningStats, SkinningUpload,
     MAX_ARKIT_MORPHS, MAX_SKINNING_BONES,
 };
-pub use surface::SurfaceRenderer;
+pub use surface::{negotiate_present_mode, PresentModePreference, SurfaceRenderer};
 pub use temporal::{TemporalFrame, TemporalInstance};
 pub use terrain::{FoliageField, FoliageGpu, FoliageInstance, TerrainGpu, TerrainSystem};
 pub use texture::{
@@ -355,6 +355,9 @@ struct PbrGpu {
     ground_buf: wgpu::Buffer,
     ground_count: u32,
     ground_instance: wgpu::Buffer,
+    snapshot_grid_buf: wgpu::Buffer,
+    snapshot_grid_count: u32,
+    snapshot_grid_instance: wgpu::Buffer,
     instance_buf: wgpu::Buffer,
     instance_capacity: u32,
     indexed: Option<IndexedGeometry>,
@@ -513,6 +516,9 @@ pub struct Renderer {
     world_decals: Vec<WorldDecalDesc>,
     water_volumes: Vec<RenderWaterVolumeDesc>,
     last_snapshot: Option<RenderSceneSnapshot>,
+    snapshot_mm_sig: u64,
+    snapshot_mm_entities: Vec<usize>,
+    snapshot_default_ground: bool,
     openxr_state: Option<OpenXrSessionState>,
     gpu: Option<GpuState>,
     /// Stub path keeps a CPU framebuffer so capture still works for agent verify.
@@ -521,6 +527,39 @@ pub struct Renderer {
 
 /// Backward-compatible name from the P0 stub era.
 pub type RenderStub = Renderer;
+
+fn snapshot_ground_info(snapshot: &RenderSceneSnapshot) -> (bool, f32) {
+    let mesh_map: std::collections::HashMap<u32, &bindless::RenderMeshAsset> =
+        snapshot.meshes.iter().map(|m| (m.handle.0, m)).collect();
+    let mut min_y = 0.0f32;
+    for ent in &snapshot.entities {
+        if !ent.visible {
+            continue;
+        }
+        let Some(mesh) = mesh_map.get(&ent.mesh.0).copied() else {
+            continue;
+        };
+        if mesh.vertices.is_empty() {
+            continue;
+        }
+        let m = glam::Mat4::from_cols_array_2d(&ent.transform);
+        let mut mn = glam::Vec3::splat(f32::INFINITY);
+        let mut mx = glam::Vec3::splat(f32::NEG_INFINITY);
+        for v in &mesh.vertices {
+            let wp = m.transform_point3(glam::Vec3::from_array(v.position));
+            mn = mn.min(wp);
+            mx = mx.max(wp);
+        }
+        let ext = mx - mn;
+        if ext.x >= 6.0 && ext.z >= 6.0 && mn.y <= 0.5 {
+            return (true, 0.0);
+        }
+        if mn.y.is_finite() {
+            min_y = min_y.min(mn.y);
+        }
+    }
+    (false, min_y.clamp(-2.0, 0.0))
+}
 
 impl Renderer {
     /// CPU-only path — always available.
@@ -599,6 +638,9 @@ impl Renderer {
             world_decals: Vec::new(),
             water_volumes: Vec::new(),
             last_snapshot: None,
+            snapshot_mm_sig: 0,
+            snapshot_mm_entities: Vec::new(),
+            snapshot_default_ground: false,
             openxr_state: None,
             gpu: None,
             stub_rgba: Some(vec![0; n]),
@@ -1303,6 +1345,46 @@ impl Renderer {
         });
         queue.write_buffer(&ground_instance, 0, bytes_of(&ground_inst));
 
+        let mut grid_verts: Vec<DrawVertex> = Vec::new();
+        {
+            let h = 18.0f32;
+            let hw = 0.035f32;
+            let y = 0.002f32;
+            let n = [0.0, 1.0, 0.0];
+            let mut push_rect = |x0: f32, x1: f32, z0: f32, z1: f32| {
+                let q = [[x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1]];
+                for t in [[0usize, 2, 1], [0, 3, 2]] {
+                    for &idx in &t {
+                        grid_verts.push(DrawVertex::from(Vertex { position: q[idx], normal: n }));
+                    }
+                }
+            };
+            for step in -9..=9 {
+                let c = step as f32 * 2.0;
+                push_rect(c - hw, c + hw, -h, h);
+                push_rect(-h, h, c - hw, c + hw);
+            }
+        }
+        let snapshot_grid_count = grid_verts.len() as u32;
+        let snapshot_grid_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("aether-snapshot-grid-vb"),
+            contents: cast_slice(&grid_verts),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+        let grid_inst = InstanceGpu::from(&MeshInstance {
+            position: [0.0, 0.0, 0.0],
+            scale: 1.0,
+            yaw: 0.0,
+            albedo: [0.34, 0.40, 0.48],
+            metallic: 0.25,
+            roughness: 0.45,
+        });
+        let snapshot_grid_instance = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("aether-snapshot-grid-instance"),
+            contents: bytes_of(&grid_inst),
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+        });
+
         let instance_capacity = 1024u32;
         let instance_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("aether-instance-vb"),
@@ -1610,6 +1692,9 @@ impl Renderer {
             world_decals: Vec::new(),
             water_volumes: Vec::new(),
             last_snapshot: None,
+            snapshot_mm_sig: 0,
+            snapshot_mm_entities: Vec::new(),
+            snapshot_default_ground: false,
             openxr_state: None,
             gpu: Some(GpuState {
                 device,
@@ -1646,6 +1731,9 @@ impl Renderer {
                     ground_buf,
                     ground_count,
                     ground_instance,
+                    snapshot_grid_buf,
+                    snapshot_grid_count,
+                    snapshot_grid_instance,
                     instance_buf,
                     instance_capacity,
                     indexed: None,
@@ -2584,6 +2672,22 @@ impl Renderer {
         self.atmosphere_config
     }
 
+    pub fn volumetric_clouds(&self) -> VolumetricCloudsConfig {
+        self.clouds
+    }
+
+    pub fn cinematic_post(&self) -> CinematicPostConfig {
+        self.cinematic
+    }
+
+    pub fn local_fog_volumes(&self) -> &[LocalFogVolume] {
+        &self.local_fog_volumes
+    }
+
+    pub fn decals(&self) -> &[ProjectedDecal] {
+        &self.decals
+    }
+
     pub fn atmosphere_stats(&self) -> AtmosphereStats {
         self.gpu
             .as_ref()
@@ -2701,14 +2805,34 @@ impl Renderer {
         self.post_volumes_dirty = true;
     }
 
+    /// Control whether `snapshot_active` scenes without an explicit ground/terrain entity
+    /// automatically draw the glossy MirrorDepth ground plane (`gpu.pbr.ground_buf`).
+    pub fn set_snapshot_default_ground(&mut self, enabled: bool) {
+        self.snapshot_default_ground = enabled;
+    }
+
     /// Enable or disable unified GPU-driven MicroMesh Cluster LOD + Hi-Z occlusion culling
-    /// inside `Renderer::draw_timed` for indexed meshes.
+    /// inside `Renderer::draw_timed` for indexed meshes and `RenderSceneSnapshot` scenes.
     pub fn set_micromesh_enabled(&mut self, enabled: bool) {
         self.micromesh_enabled = enabled;
         if enabled {
-            self.rebuild_micromesh_scene();
-        } else if let Some(gpu) = self.gpu.as_mut() {
-            gpu.micromesh = None;
+            if self.snapshot_active {
+                if let Some(snap) = self.last_snapshot.clone() {
+                    let hidden: std::collections::HashSet<RenderEntityId> =
+                        self.entity_material_graphs.keys().copied().collect();
+                    let filtered = mat_graph::copy_snapshot_filtered(&snap, &hidden);
+                    self.snapshot_mm_sig = 0;
+                    self.rebuild_micromesh_from_snapshot(&filtered);
+                }
+            } else {
+                self.rebuild_micromesh_scene();
+            }
+        } else {
+            self.snapshot_mm_sig = 0;
+            self.snapshot_mm_entities.clear();
+            if let Some(gpu) = self.gpu.as_mut() {
+                gpu.micromesh = None;
+            }
         }
     }
 
@@ -2786,6 +2910,180 @@ impl Renderer {
         }
     }
 
+    fn rebuild_micromesh_from_snapshot(&mut self, snapshot: &RenderSceneSnapshot) {
+        use std::hash::{Hash, Hasher};
+        let Some(gpu) = self.gpu.as_mut() else {
+            return;
+        };
+        if !self.micromesh_enabled
+            || !gpu
+                .device
+                .features()
+                .contains(wgpu::Features::MULTI_DRAW_INDIRECT_COUNT)
+        {
+            self.snapshot_mm_sig = 0;
+            self.snapshot_mm_entities.clear();
+            gpu.micromesh = None;
+            return;
+        }
+        let has_skinned = gpu
+            .skinning_rt
+            .as_ref()
+            .is_some_and(|sr| !sr.entries().is_empty());
+        if has_skinned || !self.water_volumes.is_empty() {
+            self.snapshot_mm_sig = 0;
+            self.snapshot_mm_entities.clear();
+            gpu.micromesh = None;
+            return;
+        }
+
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        snapshot.meshes.len().hash(&mut hasher);
+        for m in &snapshot.meshes {
+            m.handle.0.hash(&mut hasher);
+            m.generation.hash(&mut hasher);
+        }
+        snapshot.materials.len().hash(&mut hasher);
+        for m in &snapshot.materials {
+            m.handle.0.hash(&mut hasher);
+            m.generation.hash(&mut hasher);
+        }
+        snapshot.entities.len().hash(&mut hasher);
+        for e in &snapshot.entities {
+            e.id.hash(&mut hasher);
+            e.mesh.0.hash(&mut hasher);
+            e.material.0.hash(&mut hasher);
+            e.visible.hash(&mut hasher);
+        }
+        let sig = hasher.finish();
+        if sig == self.snapshot_mm_sig && gpu.micromesh.is_some() {
+            return;
+        }
+
+        let mesh_map: std::collections::HashMap<u32, &bindless::RenderMeshAsset> =
+            snapshot.meshes.iter().map(|m| (m.handle.0, m)).collect();
+        let mat_map: std::collections::HashMap<u32, &bindless::RenderMaterialDesc> =
+            snapshot.materials.iter().map(|m| (m.handle.0, m)).collect();
+
+        let mut all_verts: Vec<DrawVertex> = Vec::new();
+        let mut all_indices: Vec<u32> = Vec::new();
+        let mut slices: Vec<MicroMeshInputSlice> = Vec::new();
+        let mut vis_sources: Vec<visbuffer::VisIndexedMaterialSource> = Vec::new();
+        let mut active_indices: Vec<usize> = Vec::new();
+
+        for (ei, ent) in snapshot.entities.iter().enumerate() {
+            if !ent.visible {
+                continue;
+            }
+            let Some(mesh) = mesh_map.get(&ent.mesh.0).copied() else {
+                continue;
+            };
+            if mesh.indices.is_empty()
+                || mesh.indices.len() % 3 != 0
+                || mesh.indices.iter().any(|&i| i as usize >= mesh.vertices.len())
+            {
+                continue;
+            }
+
+            let v_start = all_verts.len();
+            for (vi, v) in mesh.vertices.iter().enumerate() {
+                let uv = mesh.texcoords.get(vi).copied().unwrap_or([0.0, 0.0]);
+                let tangent = mesh.tangents.get(vi).copied().unwrap_or([0.0; 4]);
+                all_verts.push(DrawVertex {
+                    vertex: *v,
+                    uv,
+                    tangent,
+                });
+            }
+            let v_end = all_verts.len();
+            let i_start = all_indices.len() as u32;
+            all_indices.extend_from_slice(&mesh.indices);
+            let i_end = all_indices.len() as u32;
+
+            let mat = mat_map.get(&ent.material.0).copied();
+            let double_sided = mat.is_some_and(|m| m.double_sided);
+            let raw_cutoff = mat.map_or(0.0, |m| m.alpha_cutoff);
+            let has_alpha_tex = mat.is_some_and(|m| m.base_color_tex.is_some());
+            let alpha_masked = raw_cutoff > 0.0
+                && (has_alpha_tex || mat.is_some_and(|m| m.base_color_factor[3] < raw_cutoff));
+            let alpha_cutoff = if alpha_masked { raw_cutoff } else { 0.0 };
+            let alpha_blend = mat.is_some_and(|m| m.alpha_blend);
+
+            slices.push(MicroMeshInputSlice {
+                vertices: v_start..v_end,
+                indices: i_start..i_end,
+                material: None,
+                double_sided,
+                alpha_masked,
+                alpha_blend,
+            });
+
+            let extras = mat.map(|m| m.extras).unwrap_or_default();
+            let base = mat.map_or([1.0, 1.0, 1.0, 1.0], |m| m.base_color_factor);
+            let metallic = mat.map_or(0.0, |m| m.metallic);
+            let emissive = mat.map_or([0.0, 0.0, 0.0], |m| m.emissive_factor);
+            let roughness = mat.map_or(0.5, |m| m.roughness);
+            let vis_gpu = visbuffer::VisMaterialGpu {
+                base_color_metallic: [base[0], base[1], base[2], metallic],
+                emissive_roughness: [emissive[0], emissive[1], emissive[2], roughness],
+                normal_alpha_flags: [
+                    mat.map_or(1.0, |m| m.normal_scale),
+                    alpha_cutoff,
+                    if double_sided { 1.0 } else { 0.0 },
+                    if alpha_blend { 1.0 } else { 0.0 },
+                ],
+                sss_color_strength: [
+                    extras.sss_color[0],
+                    extras.sss_color[1],
+                    extras.sss_color[2],
+                    extras.sss_strength,
+                ],
+                coat_ior_aniso: [
+                    extras.clearcoat,
+                    extras.clearcoat_roughness,
+                    extras.ior,
+                    extras.sss_wrap,
+                ],
+                ..Default::default()
+            };
+            let lookup = |th: Option<bindless::RenderTextureHandle>| -> Option<wgpu::TextureView> {
+                let h = th?;
+                gpu.bindless.as_ref().and_then(|b| b.get_texture_view(h))
+            };
+            vis_sources.push(visbuffer::VisIndexedMaterialSource {
+                gpu: vis_gpu,
+                base_color_view: lookup(mat.and_then(|m| m.base_color_tex)),
+                mr_view: lookup(mat.and_then(|m| m.metallic_roughness_tex)),
+                emissive_view: lookup(mat.and_then(|m| m.emissive_tex)),
+                normal_view: lookup(mat.and_then(|m| m.normal_tex)),
+            });
+            active_indices.push(ei);
+        }
+
+        if slices.is_empty() {
+            self.snapshot_mm_sig = sig;
+            self.snapshot_mm_entities.clear();
+            gpu.micromesh = None;
+            return;
+        }
+
+        gpu.micromesh = MicroMeshSceneGpu::build(
+            &gpu.device,
+            self.render_width,
+            self.render_height,
+            &gpu.pbr.depth_view,
+            &all_verts,
+            &all_indices,
+            &slices,
+        );
+        if let Some(vis) = gpu.visbuffer.as_mut() {
+            vis.sync_materials(&gpu.device, &gpu.pbr.material, &vis_sources);
+            vis.invalidate_scene_binding();
+        }
+        self.snapshot_mm_sig = sig;
+        self.snapshot_mm_entities = active_indices;
+    }
+
     /// Enable or disable the `R32Uint` Visibility Buffer write + fullscreen MRT resolve pass
     /// for MicroMesh scenes (`Renderer::draw_timed_ex`).
     pub fn set_visbuffer_enabled(&mut self, enabled: bool) {
@@ -2794,9 +3092,11 @@ impl Renderer {
             if !self.micromesh_enabled {
                 self.micromesh_enabled = true;
             }
-            if let Some(gpu) = self.gpu.as_mut() {
-                if gpu.micromesh.is_none() && gpu.pbr.indexed.is_some() {
-                    self.rebuild_micromesh_scene();
+            if !self.snapshot_active {
+                if let Some(gpu) = self.gpu.as_mut() {
+                    if gpu.micromesh.is_none() && gpu.pbr.indexed.is_some() {
+                        self.rebuild_micromesh_scene();
+                    }
                 }
             }
             if let Some(gpu) = self.gpu.as_mut() {
@@ -2814,6 +3114,15 @@ impl Renderer {
                         pass.sync_materials(&gpu.device, &gpu.pbr.material, &indexed.vis_materials);
                     }
                     gpu.visbuffer = Some(pass);
+                }
+            }
+            if self.snapshot_active {
+                if let Some(snap) = self.last_snapshot.clone() {
+                    let hidden: std::collections::HashSet<RenderEntityId> =
+                        self.entity_material_graphs.keys().copied().collect();
+                    let filtered = mat_graph::copy_snapshot_filtered(&snap, &hidden);
+                    self.snapshot_mm_sig = 0;
+                    self.rebuild_micromesh_from_snapshot(&filtered);
                 }
             }
         }
@@ -4770,16 +5079,144 @@ impl Renderer {
             .skinning_rt
             .as_ref()
             .is_some_and(|sr| sr.has_indexed_bindings());
-        let use_micromesh = !self.snapshot_active
-            && !has_skinned_indexed
-            && self.micromesh_enabled
-            && gpu.micromesh.is_some()
-            && count > 0
+        let has_skinned_snapshot = self.snapshot_active
             && gpu
-                .device
-                .features()
-                .contains(wgpu::Features::MULTI_DRAW_INDIRECT_COUNT);
+                .skinning_rt
+                .as_ref()
+                .is_some_and(|sr| !sr.entries().is_empty());
+        let use_micromesh = if self.snapshot_active {
+            !has_skinned_snapshot
+                && self.water_volumes.is_empty()
+                && self.micromesh_enabled
+                && self.visbuffer_enabled
+                && gpu.micromesh.is_some()
+                && gpu.visbuffer.is_some()
+                && !self.snapshot_mm_entities.is_empty()
+                && gpu
+                    .device
+                    .features()
+                    .contains(wgpu::Features::MULTI_DRAW_INDIRECT_COUNT)
+        } else {
+            !has_skinned_indexed
+                && self.micromesh_enabled
+                && gpu.micromesh.is_some()
+                && count > 0
+                && gpu
+                    .device
+                    .features()
+                    .contains(wgpu::Features::MULTI_DRAW_INDIRECT_COUNT)
+        };
         let use_visbuffer = use_micromesh && self.visbuffer_enabled && gpu.visbuffer.is_some();
+        let (snap_has_ground, snap_ground_y) = self
+            .last_snapshot
+            .as_ref()
+            .map_or((false, 0.0), snapshot_ground_info);
+        let draw_snapshot_ground = self.snapshot_active
+            && self.snapshot_default_ground
+            && gpu.terrain.is_none()
+            && !snap_has_ground;
+        let active_ground_y = if draw_snapshot_ground {
+            snap_ground_y
+        } else {
+            0.0
+        };
+        {
+            let (g_albedo, g_metallic, g_roughness) = if draw_snapshot_ground {
+                ([0.16, 0.17, 0.19], 0.10, 0.70)
+            } else {
+                ([0.14, 0.15, 0.17], 0.95, 0.06)
+            };
+            let g_inst = InstanceGpu::from(&MeshInstance {
+                position: [0.0, active_ground_y, 0.0],
+                scale: 1.0,
+                yaw: 0.0,
+                albedo: g_albedo,
+                metallic: g_metallic,
+                roughness: g_roughness,
+            });
+            gpu.queue
+                .write_buffer(&gpu.pbr.ground_instance, 0, bytes_of(&g_inst));
+            if draw_snapshot_ground {
+                let grid_inst = InstanceGpu::from(&MeshInstance {
+                    position: [0.0, active_ground_y, 0.0],
+                    scale: 1.0,
+                    yaw: 0.0,
+                    albedo: [0.42, 0.44, 0.46],
+                    metallic: 0.10,
+                    roughness: 0.55,
+                });
+                gpu.queue.write_buffer(
+                    &gpu.pbr.snapshot_grid_instance,
+                    0,
+                    bytes_of(&grid_inst),
+                );
+            }
+        }
+
+        let mut snap_mm_insts: Vec<meshlet::MeshletInstanceGpu> = Vec::new();
+        let mut snap_vis_obj_ids: Vec<u64> = Vec::new();
+        if self.snapshot_active && use_micromesh {
+            if let Some(snap) = self.last_snapshot.as_ref() {
+                let hidden: std::collections::HashSet<RenderEntityId> =
+                    self.entity_material_graphs.keys().copied().collect();
+                let filtered = mat_graph::copy_snapshot_filtered(snap, &hidden);
+                let mat_map: std::collections::HashMap<u32, &bindless::RenderMaterialDesc> =
+                    filtered.materials.iter().map(|m| (m.handle.0, m)).collect();
+                let mesh_em: std::collections::HashMap<u32, [f32; 3]> =
+                    filtered.meshes.iter().map(|m| (m.handle.0, m.emission)).collect();
+                for &ei in &self.snapshot_mm_entities {
+                    let Some(ent) = filtered.entities.get(ei) else {
+                        continue;
+                    };
+                    let mat = mat_map.get(&ent.material.0).copied();
+                    let albedo = mat.map_or([1.0, 1.0, 1.0], |m| {
+                        [m.base_color_factor[0], m.base_color_factor[1], m.base_color_factor[2]]
+                    });
+                    let metallic = mat.map_or(0.0, |m| m.metallic);
+                    let roughness = mat.map_or(0.5, |m| m.roughness);
+                    let mut em = mat.map_or([0.0; 3], |m| m.emissive_factor);
+                    if let Some(me) = mesh_em.get(&ent.mesh.0) {
+                        em[0] += me[0];
+                        em[1] += me[1];
+                        em[2] += me[2];
+                    }
+                    let sx = glam::Vec3::new(ent.transform[0][0], ent.transform[0][1], ent.transform[0][2]).length();
+                    let sy = glam::Vec3::new(ent.transform[1][0], ent.transform[1][1], ent.transform[1][2]).length();
+                    let sz = glam::Vec3::new(ent.transform[2][0], ent.transform[2][1], ent.transform[2][2]).length();
+                    let max_scale = sx.max(sy).max(sz).max(1e-4);
+                    snap_mm_insts.push(meshlet::MeshletInstanceGpu {
+                        model: ent.transform,
+                        albedo_metallic: [albedo[0], albedo[1], albedo[2], metallic],
+                        roughness_scale: [roughness, max_scale, 1.0, 0.0],
+                    });
+                    gpu_inst_for_vis.push(InstanceGpu {
+                        model: ent.transform,
+                        albedo_metallic: [albedo[0], albedo[1], albedo[2], metallic],
+                        roughness_pad: [roughness, em[0], em[1], em[2]],
+                    });
+                    snap_vis_obj_ids.push(ent.id);
+                }
+                if !gpu_inst_for_vis.is_empty() {
+                    let needed = gpu_inst_for_vis.len() as u32;
+                    if needed > gpu.pbr.instance_capacity {
+                        let cap = needed.next_power_of_two().min(MAX_INSTANCES).max(needed);
+                        gpu.pbr.instance_buf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+                            label: Some("aether-instance-vb"),
+                            size: u64::from(cap) * std::mem::size_of::<InstanceGpu>() as u64,
+                            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                            mapped_at_creation: false,
+                        });
+                        gpu.pbr.instance_capacity = cap;
+                    }
+                    gpu.queue
+                        .write_buffer(&gpu.pbr.instance_buf, 0, cast_slice(&gpu_inst_for_vis));
+                    if let Some(temporal) = &mut gpu.temporal {
+                        temporal.prepare(&gpu.queue, &gpu_inst_for_vis, unjittered);
+                    }
+                }
+            }
+        }
+
         if use_visbuffer {
             if let Some(q) = queries {
                 encoder.write_timestamp(q.set, q.base + 1);
@@ -4787,25 +5224,44 @@ impl Renderer {
         }
         if use_micromesh {
             if let Some(mm) = &mut gpu.micromesh {
-                mm.cull_pass1(
-                    &gpu.queue,
-                    &mut encoder,
-                    unjittered,
-                    eye,
-                    self.camera.fovy_deg,
-                    self.camera.znear,
-                    self.render_height,
-                    &self.instances,
-                    self.micromesh_pixel_error,
-                );
+                if self.snapshot_active {
+                    mm.cull_pass1_raw(
+                        &gpu.queue,
+                        &mut encoder,
+                        unjittered,
+                        eye,
+                        self.camera.fovy_deg,
+                        self.camera.znear,
+                        self.render_height,
+                        &snap_mm_insts,
+                        self.micromesh_pixel_error,
+                    );
+                } else {
+                    mm.cull_pass1(
+                        &gpu.queue,
+                        &mut encoder,
+                        unjittered,
+                        eye,
+                        self.camera.fovy_deg,
+                        self.camera.znear,
+                        self.render_height,
+                        &self.instances,
+                        self.micromesh_pixel_error,
+                    );
+                }
                 if use_visbuffer {
                     if let Some(vis) = &mut gpu.visbuffer {
+                        let vis_ids = if self.snapshot_active {
+                            &snap_vis_obj_ids
+                        } else {
+                            &self.temporal_object_ids
+                        };
                         vis.upload_instances(
                             &gpu.device,
                             &gpu.queue,
                             vp,
                             &gpu_inst_for_vis,
-                            &self.temporal_object_ids,
+                            vis_ids,
                         );
                         vis.ensure_bound_to_micromesh(&gpu.device, mm);
                         vis.prepare_indirect(&mut encoder, mm, false);
@@ -5036,7 +5492,11 @@ impl Renderer {
                     .micromesh
                     .as_ref()
                     .is_some_and(|mm| mm.groups.iter().any(|g| g.alpha_blend));
-                if has_masked_mm || has_blend_mm || (!use_restir_albedo && !gpu.pbr.particles.is_empty()) {
+                if has_masked_mm
+                    || has_blend_mm
+                    || draw_snapshot_ground
+                    || (!use_restir_albedo && !gpu.pbr.particles.is_empty())
+                {
                     let load_target = |view| {
                         Some(wgpu::RenderPassColorAttachment {
                             view,
@@ -5089,6 +5549,18 @@ impl Renderer {
                     }
                     pass.set_bind_group(2, &gpu.pbr.environment.group, &[]);
                     pass.set_bind_group(1, &gpu.pbr.material.white, &[]);
+                    if draw_snapshot_ground {
+                        pass.set_pipeline(pipe_main);
+                        pass.set_vertex_buffer(0, gpu.pbr.ground_buf.slice(..));
+                        pass.set_vertex_buffer(1, gpu.pbr.ground_instance.slice(..));
+                        if let Some(temporal) = &gpu.temporal {
+                            pass.set_vertex_buffer(2, temporal.ground());
+                        }
+                        pass.draw(0..gpu.pbr.ground_count, 0..1);
+                        pass.set_vertex_buffer(0, gpu.pbr.snapshot_grid_buf.slice(..));
+                        pass.set_vertex_buffer(1, gpu.pbr.snapshot_grid_instance.slice(..));
+                        pass.draw(0..gpu.pbr.snapshot_grid_count, 0..1);
+                    }
                     if has_masked_mm || has_blend_mm {
                         if let Some(mm) = &gpu.micromesh {
                             pass.set_vertex_buffer(0, mm.vertex_buf.slice(..));
@@ -5218,6 +5690,24 @@ impl Renderer {
                             gpu.temporal.is_some(),
                         );
                     }
+                }
+                if draw_snapshot_ground {
+                    pass.set_pipeline(pipe_main);
+                    pass.set_bind_group(0, &gpu.pbr.bind_group, &[]);
+                    if let Some(shadows) = &gpu.pbr.ray_shadows {
+                        pass.set_bind_group(3, &shadows.bind_group, &[]);
+                    }
+                    pass.set_bind_group(2, &gpu.pbr.environment.group, &[]);
+                    pass.set_bind_group(1, &gpu.pbr.material.white, &[]);
+                    pass.set_vertex_buffer(0, gpu.pbr.ground_buf.slice(..));
+                    pass.set_vertex_buffer(1, gpu.pbr.ground_instance.slice(..));
+                    if let Some(temporal) = &gpu.temporal {
+                        pass.set_vertex_buffer(2, temporal.ground());
+                    }
+                    pass.draw(0..gpu.pbr.ground_count, 0..1);
+                    pass.set_vertex_buffer(0, gpu.pbr.snapshot_grid_buf.slice(..));
+                    pass.set_vertex_buffer(1, gpu.pbr.snapshot_grid_instance.slice(..));
+                    pass.draw(0..gpu.pbr.snapshot_grid_count, 0..1);
                 }
             } else if gpu.pbr.indexed.is_none() {
                 // Ground plane first (MirrorDepth receiver)
@@ -6457,6 +6947,15 @@ impl Renderer {
         }
         if let Some(shadows) = &mut gpu.pbr.ray_shadows {
             shadows.sync_snapshot(&gpu.device, &gpu.queue, snapshot, gpu.skinning_rt.as_ref());
+        }
+        if self.micromesh_enabled {
+            self.rebuild_micromesh_from_snapshot(&filtered_snapshot);
+        } else {
+            self.snapshot_mm_sig = 0;
+            self.snapshot_mm_entities.clear();
+            if let Some(gpu) = self.gpu.as_mut() {
+                gpu.micromesh = None;
+            }
         }
         Ok(sync_stats)
     }
@@ -8704,7 +9203,7 @@ mod tests {
         assert_eq!(px.len(), 128 * 128 * 4);
         if stats.gpu {
             let mut uniq = std::collections::HashSet::new();
-            for chunk in px.chunks_exact(4).step_by(17) {
+            for chunk in px.as_chunks::<4>().0.iter().step_by(17) {
                 uniq.insert([chunk[0], chunk[1], chunk[2]]);
                 if uniq.len() > 3 {
                     break;
@@ -8919,13 +9418,13 @@ mod tests {
         let inst = [MeshInstance::dielectric([0.0, 0.6, 0.0], 1.0, [0.72, 0.52, 0.42], 0.42)];
 
         // 1. Baseline plain dielectric vs SSS skin backlit.
-        r.set_indexed_materials_with_extras(&[mesh.clone()], &[None], &[MaterialExtras::default()])
+        r.set_indexed_materials_with_extras(std::slice::from_ref(&mesh), &[None], &[MaterialExtras::default()])
             .expect("plain");
         r.set_instances(&inst);
         r.frame();
         let base_px = pollster::block_on(r.capture_rgba()).expect("base");
 
-        r.set_indexed_materials_with_extras(&[mesh.clone()], &[None], &[MaterialExtras::skin()])
+        r.set_indexed_materials_with_extras(std::slice::from_ref(&mesh), &[None], &[MaterialExtras::skin()])
             .expect("skin");
         r.frame();
         let skin_px = pollster::block_on(r.capture_rgba()).expect("skin capture");
@@ -8938,7 +9437,7 @@ mod tests {
         );
 
         // 2. Marschner strand hair vs plain.
-        r.set_indexed_materials_with_extras(&[mesh.clone()], &[None], &[MaterialExtras::strand_hair()])
+        r.set_indexed_materials_with_extras(std::slice::from_ref(&mesh), &[None], &[MaterialExtras::strand_hair()])
             .expect("hair");
         r.frame();
         let hair_px = pollster::block_on(r.capture_rgba()).expect("hair capture");
@@ -8946,7 +9445,7 @@ mod tests {
         assert!(diff_hair > 2_000, "strand hair must alter shading: diff={diff_hair}");
 
         // 3. Animated water + caustics changes cleanly over time.
-        r.set_indexed_materials_with_extras(&[mesh.clone()], &[None], &[MaterialExtras::water()])
+        r.set_indexed_materials_with_extras(std::slice::from_ref(&mesh), &[None], &[MaterialExtras::water()])
             .expect("water");
         r.set_weather_params(0.0, 0.0, 0.0, 0.0);
         r.frame();
@@ -9172,7 +9671,7 @@ mod tests {
             "integrated Renderer MicroMesh Hi-Z must occlusion-cull hidden meshes: {s2:?}"
         );
         let rgba = pollster::block_on(r.capture_rgba()).expect("rgba");
-        let lit = rgba.chunks_exact(4).filter(|p| p[0] > 25 || p[1] > 25 || p[2] > 25).count();
+        let lit = rgba.as_chunks::<4>().0.iter().filter(|p| p[0] > 25 || p[1] > 25 || p[2] > 25).count();
         assert!(lit > 1_000, "integrated MicroMesh frame must shade pixels: {lit}");
     }
 
@@ -9516,7 +10015,9 @@ mod tests {
         r.frame();
         let img = pollster::block_on(r.capture_rgba()).expect("terrain capture");
         let non_black = img
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .filter(|px| px[0] > 12 || px[1] > 12 || px[2] > 12)
             .count();
         assert!(
@@ -9580,7 +10081,9 @@ mod tests {
         }
         let img = pollster::block_on(r.capture_rgba()).expect("particles capture");
         let bright = img
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .filter(|px| px[0] > 40 || px[1] > 25)
             .count();
         assert!(
@@ -10147,7 +10650,7 @@ mod tests {
         r.frame();
         let img = pollster::block_on(r.capture_rgba()).expect("capture SVGF frame");
         let mut finite_nonzero = 0usize;
-        for px in img.chunks_exact(4) {
+        for px in img.as_chunks::<4>().0 {
             if px[0] > 0 || px[1] > 0 || px[2] > 0 {
                 finite_nonzero += 1;
             }
@@ -10888,15 +11391,19 @@ mod tests {
         let with_gizmo = pollster::block_on(r.capture_rgba()).expect("with gizmo");
 
         let changed_px = no_gizmo
-            .chunks_exact(4)
-            .zip(with_gizmo.chunks_exact(4))
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(with_gizmo.as_chunks::<4>().0.iter())
             .filter(|(a, b)| a != b)
             .count();
         assert!(changed_px > 50, "{label}: gizmo should render visible triangles, changed={changed_px}");
 
         // Active X-axis must show bright gold pixels (R > 190, G > 160, B < 90)
         let gold_px = with_gizmo
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .filter(|p| p[0] > 190 && p[1] > 160 && p[2] < 90)
             .count();
         assert!(gold_px > 10, "{label}: active X-axis highlight gold pixels={gold_px}");
@@ -11080,12 +11587,16 @@ mod tests {
         assert!(wire.gpu_frame_ms > 0.0, "{label}: Wireframe gpu_frame_ms={}", wire.gpu_frame_ms);
         let dark_bg = wire
             .pixels
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .filter(|p| p[0] < 35 && p[1] < 35 && p[2] < 40)
             .count();
         let bright_edges = wire
             .pixels
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .filter(|p| p[1] > 180 && p[0] < 120)
             .count();
         assert!(
@@ -11287,7 +11798,7 @@ mod tests {
         let mut out = Vec::with_capacity((w * h) as usize);
         for y in 0..h as usize {
             let row = &mapped[y * padded as usize..y * padded as usize + row_bytes as usize];
-            for px in row.chunks_exact(4) {
+            for px in row.as_chunks::<4>().0 {
                 let vx = half::f16::from_le_bytes([px[0], px[1]]).to_f32();
                 let vy = half::f16::from_le_bytes([px[2], px[3]]).to_f32();
                 out.push([vx, vy]);
@@ -12166,7 +12677,9 @@ mod tests {
 
         let count_green_edges = |pixels: &[u8]| -> usize {
             pixels
-                .chunks_exact(4)
+                .as_chunks::<4>()
+                .0
+                .iter()
                 .filter(|p| p[1] > 180 && p[0] < 120)
                 .count()
         };
@@ -12205,8 +12718,10 @@ mod tests {
         // Verify ground plane diagonal pixels from ground_only remain present in ground_and_cube
         let preserved_ground_edges = ground_only
             .pixels
-            .chunks_exact(4)
-            .zip(ground_and_cube.pixels.chunks_exact(4))
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(ground_and_cube.pixels.as_chunks::<4>().0.iter())
             .filter(|(g, c)| g[1] > 180 && g[0] < 120 && c[1] > 180 && c[0] < 120)
             .count();
         assert!(
@@ -12522,7 +13037,9 @@ mod tests {
         assert!(wire.gpu_frame_ms > 0.0 && wire.cpu_frame_ms > 0.0 && wire.vram_bytes > 0);
         let bright_edges = wire
             .pixels
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .filter(|p| p[1] > 180 && p[0] < 120)
             .count();
         assert!(bright_edges > 20, "{label}: Wireframe bright_edges={bright_edges}");
@@ -15480,7 +15997,9 @@ mod tests {
         let wire = r.capture_diagnostic(DiagnosticMode::Wireframe, cam);
         let green_wire_pixels = wire
             .pixels
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .filter(|px| px[1] > px[0].saturating_add(40) && px[1] > px[2].saturating_add(40))
             .count();
         assert!(

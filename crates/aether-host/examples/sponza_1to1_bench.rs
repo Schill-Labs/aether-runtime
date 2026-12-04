@@ -111,7 +111,9 @@ for cam in ["Hero", "Holdout"]:
 print(json.dumps(report, indent=2))
 "#;
 
-fn load_hdr_panorama(path: &Path) -> Result<(u32, u32, Vec<[f32; 3]>), Box<dyn std::error::Error>> {
+type HdrPanorama = (u32, u32, Vec<[f32; 3]>);
+
+fn load_hdr_panorama(path: &Path) -> Result<HdrPanorama, Box<dyn std::error::Error>> {
     let bytes = fs::read(path)?;
     let decoder = HdrDecoder::new(Cursor::new(bytes))?;
     if decoder.color_type() != ColorType::Rgb32F {
@@ -121,7 +123,7 @@ fn load_hdr_panorama(path: &Path) -> Result<(u32, u32, Vec<[f32; 3]>), Box<dyn s
     let mut raw = vec![0u8; decoder.total_bytes() as usize];
     decoder.read_image(&mut raw)?;
     let mut rgb = Vec::with_capacity((w * h) as usize);
-    for px in raw.chunks_exact(12) {
+    for px in raw.as_chunks::<12>().0 {
         rgb.push([
             f32::from_le_bytes(px[0..4].try_into().unwrap()),
             f32::from_le_bytes(px[4..8].try_into().unwrap()),
@@ -413,7 +415,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let rgba = pollster::block_on(renderer.capture_rgba())?;
         let png_path = out_dir.join(format!("aether_{backend_name}_motion_stress.png"));
         save_png(&png_path, width, height, &rgba)?;
-        let nonzero = rgba.chunks_exact(4).filter(|p| p[0] > 0 || p[1] > 0 || p[2] > 0).count();
+        let nonzero = rgba.as_chunks::<4>().0.iter().filter(|p| p[0] > 0 || p[1] > 0 || p[2] > 0).count();
         let summary = json!({
             "adapter": adapter_info.name,
             "backend": format!("{:?}", adapter_info.backend),
