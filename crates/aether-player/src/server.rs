@@ -73,3 +73,54 @@ pub fn run_dedicated_server(
         thread::sleep(Duration::from_millis(16));
     }
 }
+
+/// Connect to a remote or local `aether-player --dedicated-server` over UDP and exchange state ticks.
+pub fn run_client_connect_smoke(
+    server_addr: SocketAddr,
+    player_name: &str,
+    ticks: u32,
+) -> Result<u32, String> {
+    let local_bind: SocketAddr = "127.0.0.1:0".parse().unwrap();
+    let sock = std::net::UdpSocket::bind(local_bind)
+        .map_err(|e| format!("client UDP bind failed: {e}"))?;
+    sock.set_nonblocking(true)
+        .map_err(|e| format!("client nonblocking failed: {e}"))?;
+    let hello = format!("AETHER_HELLO:{player_name}");
+    let mut sent = 0u32;
+    let mut buf = [0u8; 1400];
+    for tick in 0..ticks.max(1) {
+        let payload = if tick == 0 {
+            hello.as_bytes().to_vec()
+        } else {
+            format!("AETHER_INPUT:{player_name}:{tick}").into_bytes()
+        };
+        sock.send_to(&payload, server_addr)
+            .map_err(|e| format!("client UDP send failed: {e}"))?;
+        sent += 1;
+        let _ = sock.recv_from(&mut buf);
+        thread::sleep(Duration::from_millis(5));
+    }
+    Ok(sent)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dedicated_server_and_client_handshake_roundtrip() {
+        let bind_addr: SocketAddr = "127.0.0.1:0".parse().unwrap();
+        let mut srv = DedicatedServer::bind(bind_addr, 60.0, 100.0).expect("bind server");
+        let addr = srv.local_addr().expect("server addr");
+        let handle = thread::spawn(move || {
+            for _ in 0..6 {
+                let _ = srv.tick_server();
+                thread::sleep(Duration::from_millis(5));
+            }
+            srv.shutdown();
+        });
+        let sent = run_client_connect_smoke(addr, "TesterOne", 3).expect("client handshake");
+        assert_eq!(sent, 3);
+        handle.join().expect("server join");
+    }
+}

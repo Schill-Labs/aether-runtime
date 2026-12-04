@@ -5295,7 +5295,10 @@ fn eval_water_volume_core(in: WaterVsOut) -> WaterTempOut {
         frame.environment.w != 0.0,
     );
     let sun_spec = D_GGX(NoH, 0.035) * V_SmithGGXCorrelated(NoV, NoL, 0.035) * fresnel * sun_radiance * NoL;
-    let final_hdr = mix(body_color, sky_refl, clamp(fresnel, 0.02, 0.92)) + sun_spec;
+    let foam_mask = smoothstep(0.45, 0.03, water_depth) * (0.45 + 0.55 * clamp(length(caustics), 0.0, 1.0));
+    let foam_col = vec3<f32>(0.92, 0.96, 1.0) * (sun_radiance * 0.35 + frame.ibl_sky.w * 0.45);
+    let water_base = mix(body_color, sky_refl, clamp(fresnel, 0.02, 0.92)) + sun_spec;
+    let final_hdr = mix(water_base, foam_col, clamp(foam_mask * 0.55, 0.0, 0.65));
     let mapped = tone_map(final_hdr, frame.ibl_ground.w);
 
     var out: WaterTempOut;

@@ -622,6 +622,7 @@ fn run_capture_ultra(out_dir: &Path) -> Result<(), Box<dyn Error>> {
             samples_per_frame: 2,
             firefly_clamp: 16.0,
             sky_bounce_boost: 1.25,
+            ..Default::default()
         });
         r4k.set_volumetric_rt_config(VolumetricRtConfig {
             enabled: true,
@@ -703,6 +704,7 @@ fn run_capture_ultra(out_dir: &Path) -> Result<(), Box<dyn Error>> {
             samples_per_frame: 2,
             firefly_clamp: 16.0,
             sky_bounce_boost: 1.10,
+            ..Default::default()
         });
         let cam_courtyard = Camera {
             eye: [-6.8, 1.85, 0.42],
@@ -1042,6 +1044,7 @@ mod win_ultra_live {
                 samples_per_frame: 1,
                 firefly_clamp: 14.0,
                 sky_bounce_boost: 1.1,
+                ..Default::default()
             });
             r.set_rtao_config(RtaoConfig { enabled: rtao_on && !pt_on, ..RtaoConfig::default() });
             if !godrays_on {

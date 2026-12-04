@@ -329,6 +329,83 @@ impl UpscalerCapabilities {
     }
 }
 
+/// Live runtime telemetry for the active upscaler & frame-generation pipeline.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RuntimeUpscalerTelemetry {
+    pub active_backend: &'static str,
+    pub hardware_accelerated: bool,
+    pub input_extent: [u32; 2],
+    pub output_extent: [u32; 2],
+    pub render_scale: f32,
+    pub frame_gen_backend: &'static str,
+    pub frame_gen_active: bool,
+}
+
+/// Coordinates runtime vendor upscaler SDK resolution (XeSS 3.0 / DLSS 3.10 / FSR 2.4)
+/// with built-in zero-DLL Aether Catmull-Rom TSR + RCAS fallback.
+#[derive(Clone, Debug)]
+pub struct RuntimeUpscalerBridge {
+    capabilities: UpscalerCapabilities,
+    vendor_id: u32,
+    is_dx12: bool,
+    config: UpscalerConfig,
+    xess_runtime_ready: bool,
+}
+
+impl RuntimeUpscalerBridge {
+    pub fn new(vendor_id: u32, is_dx12: bool) -> Self {
+        let capabilities = UpscalerCapabilities::detect();
+        let xess_runtime_ready = is_dx12 && capabilities.xess_dll.is_some();
+        Self {
+            capabilities,
+            vendor_id,
+            is_dx12,
+            config: UpscalerConfig::default(),
+            xess_runtime_ready,
+        }
+    }
+
+    pub fn capabilities(&self) -> &UpscalerCapabilities {
+        &self.capabilities
+    }
+
+    pub fn config(&self) -> UpscalerConfig {
+        self.config
+    }
+
+    pub fn set_config(&mut self, cfg: UpscalerConfig) {
+        self.config = cfg;
+    }
+
+    pub fn active_backend_name(&self) -> &'static str {
+        let resolved = self
+            .capabilities
+            .resolved_upscaler(self.config.mode, self.vendor_id);
+        match resolved {
+            UpscalerMode::NvidiaDlss if self.is_dx12 => "nvidia_dlss_3.10",
+            UpscalerMode::AmdFsr if self.is_dx12 => "amd_fsr_2.4",
+            UpscalerMode::IntelXess if self.xess_runtime_ready => "intel_xess_3.0",
+            _ => "aether_tsr_rcas",
+        }
+    }
+
+    pub fn telemetry(&self, input_extent: [u32; 2], output_extent: [u32; 2]) -> RuntimeUpscalerTelemetry {
+        let backend = self.active_backend_name();
+        let fg = self
+            .capabilities
+            .resolved_frame_gen(self.config.frame_gen, self.vendor_id);
+        RuntimeUpscalerTelemetry {
+            active_backend: backend,
+            hardware_accelerated: backend != "aether_tsr_rcas",
+            input_extent,
+            output_extent,
+            render_scale: self.config.quality.render_scale(),
+            frame_gen_backend: fg.as_str(),
+            frame_gen_active: fg != FrameGenMode::Off,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -341,5 +418,21 @@ mod tests {
         assert_eq!(UpscalerMode::parse_name("dlss"), Some(UpscalerMode::NvidiaDlss));
         assert_eq!(UpscaleQuality::Quality.render_scale(), 0.67);
         assert_eq!(FrameGenMode::parse_name("2x"), Some(FrameGenMode::Auto));
+    }
+
+    #[test]
+    fn upscaler_runtime_bridge_reports_telemetry() {
+        let mut bridge = RuntimeUpscalerBridge::new(0x10de, true);
+        bridge.set_config(UpscalerConfig {
+            mode: UpscalerMode::Auto,
+            quality: UpscaleQuality::Quality,
+            frame_gen: FrameGenMode::Auto,
+        });
+        let tel = bridge.telemetry([1280, 720], [1920, 1080]);
+        assert_eq!(tel.input_extent, [1280, 720]);
+        assert_eq!(tel.output_extent, [1920, 1080]);
+        assert!((tel.render_scale - 0.67).abs() < 1e-4);
+        assert!(tel.frame_gen_active);
+        assert!(!tel.active_backend.is_empty());
     }
 }

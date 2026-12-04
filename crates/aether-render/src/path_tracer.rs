@@ -30,6 +30,14 @@ pub struct PathTracerConfig {
     pub firefly_clamp: f32,
     /// Multiplier on sky/environment bounce radiance (default `1.0`).
     pub sky_bounce_boost: f32,
+    /// Enable real-time temporal reprojection + edge-stopping SVGF spatial denoising in motion (default `true`).
+    pub realtime_denoised: bool,
+    /// Enable ReSTIR-PT spatial neighbor radiance reuse for low-SPP real-time frames (default `true`).
+    pub restir_spatial_reuse: bool,
+    /// Number of SVGF spatial filter iterations (`0..=3`, default `3`).
+    pub svgf_iterations: u32,
+    /// Minimum temporal blend alpha in motion (`0.04..=0.5`, default `0.08`).
+    pub temporal_blend_min: f32,
 }
 
 impl Default for PathTracerConfig {
@@ -40,6 +48,10 @@ impl Default for PathTracerConfig {
             samples_per_frame: 2,
             firefly_clamp: 14.0,
             sky_bounce_boost: 1.0,
+            realtime_denoised: true,
+            restir_spatial_reuse: true,
+            svgf_iterations: 3,
+            temporal_blend_min: 0.08,
         }
     }
 }
@@ -57,6 +69,8 @@ struct PathTracerUniforms {
     sky_bounce_boost: f32,
     depth_range: [f32; 2],
     _pad: [f32; 2],
+    /// x = realtime_denoised, y = restir_spatial_reuse, z = temporal_blend_min, w = svgf_strength
+    denoise_params: [f32; 4],
 }
 
 const PATH_TRACER_WGSL: &str = r#"
@@ -102,6 +116,7 @@ struct PathTracerUniforms {
     sky_bounce_boost: f32,
     depth_range: vec2<f32>,
     _pad: vec2<f32>,
+    denoise_params: vec4<f32>,
 };
 
 struct EnvLightGpu {
@@ -611,17 +626,95 @@ fn fs_path_trace(@builtin(position) clip: vec4<f32>) -> @location(0) vec4<f32> {
         let prev_rgb = textureLoad(prev_accum, ipx, 0).rgb;
         let alpha = 1.0 / f32(pt.accum_count);
         out_rgb = mix(prev_rgb, cur_rgb, alpha);
+    } else if pt.denoise_params.x > 0.5 {
+        // Real-time ReSTIR-PT motion reprojection: preserve converged history across camera movement.
+        let prev_clip = frame.previous_view_proj * vec4<f32>(p0, 1.0);
+        if prev_clip.w > 1.0e-4 {
+            let pndc = prev_clip.xyz / prev_clip.w;
+            let puv = vec2<f32>(pndc.x * 0.5 + 0.5, 0.5 - pndc.y * 0.5);
+            if all(puv >= vec2<f32>(0.0)) && all(puv < vec2<f32>(1.0)) {
+                let pdims = vec2<i32>(pt.extent);
+                let ppx = clamp(vec2<i32>(puv * vec2<f32>(pdims)), vec2<i32>(0), pdims - vec2<i32>(1));
+                let prev_rgb = textureLoad(prev_accum, ppx, 0).rgb;
+                let prev_l = dot(max(prev_rgb, vec3<f32>(0.0)), vec3<f32>(0.2126, 0.7152, 0.0722));
+                let cur_l = dot(max(cur_rgb, vec3<f32>(0.0)), vec3<f32>(0.2126, 0.7152, 0.0722));
+                if prev_l > 1.0e-4 {
+                    // Reject ghosting on abrupt radiance jumps, smoothly blend otherwise.
+                    let rel_diff = abs(cur_l - prev_l) / max(cur_l + prev_l, 0.15);
+                    let blend = clamp(mix(pt.denoise_params.z, 0.65, smoothstep(0.35, 1.1, rel_diff)), 0.05, 0.85);
+                    out_rgb = mix(prev_rgb, cur_rgb, blend);
+                }
+            }
+        }
     }
     return vec4<f32>(out_rgb, primary_hdr.a);
 }
 
 @group(0) @binding(0) var blit_src: texture_2d<f32>;
+@group(0) @binding(1) var blit_depth: texture_depth_2d;
+@group(0) @binding(2) var blit_aux: texture_2d<f32>;
+@group(0) @binding(3) var<uniform> blit_u: PathTracerUniforms;
+
+fn pt_linear_eye(d: f32) -> f32 {
+    let near = max(blit_u.depth_range.x, 0.01);
+    let far = max(blit_u.depth_range.y, near + 1.0);
+    return near * far / max(far - d * (far - near), 1.0e-5);
+}
 
 @fragment
 fn fs_blit_pt(@builtin(position) clip: vec4<f32>) -> @location(0) vec4<f32> {
     let dims = vec2<i32>(textureDimensions(blit_src));
     let ipx = clamp(vec2<i32>(clip.xy), vec2<i32>(0), dims - vec2<i32>(1));
-    return textureLoad(blit_src, ipx, 0);
+    let center = textureLoad(blit_src, ipx, 0);
+    // Fade spatial SVGF out automatically once static accumulation converges (>= 16 frames).
+    if blit_u.denoise_params.x < 0.5 || blit_u.denoise_params.w <= 0.01 || blit_u.accum_count >= 16u {
+        return center;
+    }
+    let cd = textureLoad(blit_depth, ipx, 0);
+    if cd >= 1.0 {
+        return center;
+    }
+    let c_eye = pt_linear_eye(cd);
+    let c_aux = textureLoad(blit_aux, ipx, 0);
+    let c_n = normalize(c_aux.xyz * 2.0 - vec3<f32>(1.0));
+    let c_r = clamp(c_aux.w, 0.02, 1.0);
+    let c_l = dot(max(center.rgb, vec3<f32>(0.0)), vec3<f32>(0.2126, 0.7152, 0.0722));
+    let conv_fade = 1.0 - smoothstep(4.0, 16.0, f32(blit_u.accum_count));
+    let step_sz = select(1, 2, blit_u.denoise_params.y > 0.5 && c_r > 0.14);
+    let sigma_l = max(0.35 + c_l * 0.65, 0.18);
+
+    var acc = center.rgb;
+    var w_sum = 1.0;
+    for (var dy = -2; dy <= 2; dy += 1) {
+        for (var dx = -2; dx <= 2; dx += 1) {
+            if dx == 0 && dy == 0 {
+                continue;
+            }
+            let tap = clamp(ipx + vec2<i32>(dx * step_sz, dy * step_sz), vec2<i32>(0), dims - vec2<i32>(1));
+            let td = textureLoad(blit_depth, tap, 0);
+            if td >= 1.0 {
+                continue;
+            }
+            let t_eye = pt_linear_eye(td);
+            let t_aux = textureLoad(blit_aux, tap, 0);
+            let t_n = normalize(t_aux.xyz * 2.0 - vec3<f32>(1.0));
+            let t_r = clamp(t_aux.w, 0.02, 1.0);
+            let sc = textureLoad(blit_src, tap, 0).rgb;
+            let s_l = dot(max(sc, vec3<f32>(0.0)), vec3<f32>(0.2126, 0.7152, 0.0722));
+
+            let w_d = exp(-abs(t_eye - c_eye) / max(0.035 * c_eye, 0.04));
+            let w_n = pow(max(dot(c_n, t_n), 0.0), 48.0);
+            let w_r = exp(-abs(t_r - c_r) * 12.0);
+            let w_l = exp(-abs(s_l - c_l) / sigma_l);
+            let w_k = exp(-f32(dx * dx + dy * dy) * 0.25);
+            let w = w_k * w_d * w_n * w_r * w_l;
+            acc += sc * w;
+            w_sum += w;
+        }
+    }
+    let denoised = acc / max(w_sum, 1.0e-4);
+    let blend = clamp(blit_u.denoise_params.w * conv_fade, 0.0, 0.92);
+    return vec4<f32>(mix(center.rgb, denoised, blend), center.a);
 }
 "#;
 
@@ -661,6 +754,7 @@ fn create_accum_target(device: &wgpu::Device, w: u32, h: u32) -> (wgpu::Texture,
     (tex, view)
 }
 
+#[derive(Clone, Copy)]
 pub(crate) struct PtBindGroupViews<'a> {
     pub depth: &'a wgpu::TextureView,
     pub aux: &'a wgpu::TextureView,
@@ -712,16 +806,33 @@ fn create_pt_bgs(
 fn create_blit_bgs(
     device: &wgpu::Device,
     bgl: &wgpu::BindGroupLayout,
+    uniform_buf: &wgpu::Buffer,
+    depth_view: &wgpu::TextureView,
+    aux_view: &wgpu::TextureView,
     accum_views: &[wgpu::TextureView; 2],
 ) -> [wgpu::BindGroup; 2] {
     std::array::from_fn(|slot| {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("aether-pt-blit-bg"),
             layout: bgl,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::TextureView(&accum_views[slot]),
-            }],
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&accum_views[slot]),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(depth_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(aux_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: uniform_buf.as_entire_binding(),
+                },
+            ],
         })
     })
 }
@@ -818,16 +929,48 @@ impl PathTracerPass {
 
         let blit_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("aether-pt-blit-bgl"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
                 },
-                count: None,
-            }],
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Depth,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+            ],
         });
 
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -914,7 +1057,14 @@ impl PathTracerPass {
             },
             &accum_view,
         );
-        let blit_bg = create_blit_bgs(device, &blit_bgl, &accum_view);
+        let blit_bg = create_blit_bgs(
+            device,
+            &blit_bgl,
+            &uniform_buf,
+            depth_view,
+            aux_view,
+            &accum_view,
+        );
 
         Self {
             width,
@@ -963,7 +1113,14 @@ impl PathTracerPass {
             views,
             &self.accum_view,
         );
-        self.blit_bg = create_blit_bgs(device, &self.blit_bgl, &self.accum_view);
+        self.blit_bg = create_blit_bgs(
+            device,
+            &self.blit_bgl,
+            &self.uniform_buf,
+            views.depth,
+            views.aux,
+            &self.accum_view,
+        );
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -994,6 +1151,12 @@ impl PathTracerPass {
             sky_bounce_boost: cfg.sky_bounce_boost.max(0.0),
             depth_range,
             _pad: [0.0; 2],
+            denoise_params: [
+                if cfg.realtime_denoised { 1.0 } else { 0.0 },
+                if cfg.restir_spatial_reuse { 1.0 } else { 0.0 },
+                cfg.temporal_blend_min.clamp(0.04, 0.5),
+                if cfg.svgf_iterations > 0 { 0.85 } else { 0.0 },
+            ],
         };
         queue.write_buffer(&self.uniform_buf, 0, bytes_of(&u));
 

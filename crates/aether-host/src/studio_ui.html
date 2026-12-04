@@ -1976,6 +1976,16 @@
                     </select>
                   </div>
                   <div class="prop-row"><span class="prop-lbl">Detected SDKs</span><span class="prop-val" id="urt-sdk-caps" style="font-size:10px;opacity:.85">TSR Native</span></div>
+                  <div class="prop-row">
+                    <span class="prop-lbl">Starter Template</span>
+                    <select id="urt-template" onchange="loadStarterTemplate(this.value)">
+                      <option value="photoreal_showcase">Photoreal Showcase</option>
+                      <option value="fps_arena">FPS Arena</option>
+                      <option value="third_person_action">3P Action</option>
+                      <option value="open_world_survival">Open-World Survival</option>
+                      <option value="top_down_rpg">Top-Down RPG</option>
+                    </select>
+                  </div>
                   <div class="prop-row"><span class="prop-lbl">RT Reflections+SVGF</span><div class="row" style="justify-content:flex-end"><input type="checkbox" id="urt-rtrefl" checked onchange="applyUltraConfig()"></div></div>
                   <div class="prop-row"><span class="prop-lbl">Auto-Exposure</span><div class="row" style="justify-content:flex-end"><input type="checkbox" id="urt-autoexp" checked onchange="applyUltraConfig()"></div></div>
                   <div class="prop-row"><span class="prop-lbl">Bokeh DoF</span><div class="row" style="justify-content:flex-end"><input type="checkbox" id="urt-dof" onchange="applyUltraConfig()"></div></div>
@@ -3870,6 +3880,15 @@
       if (el) el.textContent = tags.join(' / ');
       const ps = document.getElementById('urt-preset');
       if (ps && caps.active_preset) ps.value = caps.active_preset;
+    }
+
+    async function loadStarterTemplate(template) {
+      await callTool('native_load_template', { template });
+      await callTool('native_set_graphics_preset', { preset: 'ultra_cinema', atmosphere: true }, { silent: true });
+      await refreshGraphicsCaps();
+      await refreshStatus();
+      requestViewportFrame(false);
+      showToast('Loaded template: ' + template, 'ok');
     }
 
     async function applyGraphicsPreset(preset) {

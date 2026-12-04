@@ -100,15 +100,19 @@ fn fs_oit_accum(in: VsOut, @builtin(front_facing) front_facing: bool) -> OitAccu
         let bg_b = textureSampleLevel(opaque_color, opaque_sampler, uv_b, 0.0).b;
         let refracted = vec3<f32>(bg_r, bg_g, bg_b);
 
-        // Fresnel specular highlight + sky reflection
+        // Dual-lobe Fresnel specular highlight + Beer-Lambert optical glass absorption
         let fresnel = schlick_fresnel(ndv, ior);
-        let spec_exp = mix(196.0, 12.0, roughness);
-        let spec = pow(ndh, spec_exp) * (1.5 - roughness) * frame.light_dir_intensity.w;
+        let spec_exp = mix(220.0, 14.0, roughness);
+        let spec_tight = pow(ndh, spec_exp) * (1.6 - roughness);
+        let spec_broad = pow(ndh, max(spec_exp * 0.18, 4.0)) * 0.28;
+        let spec = (spec_tight + spec_broad) * frame.light_dir_intensity.w;
         let refl_dir = reflect(-v, n);
-        let env_refl = mix(vec3<f32>(0.08, 0.10, 0.14), vec3<f32>(0.42, 0.56, 0.78), refl_dir.y * 0.5 + 0.5);
+        let env_refl = mix(vec3<f32>(0.08, 0.10, 0.14), vec3<f32>(0.48, 0.64, 0.88), refl_dir.y * 0.5 + 0.5);
 
-        let transmitted = refracted * mix(vec3<f32>(1.0), tint, clamp(base_alpha + 0.25, 0.0, 1.0));
-        final_rgb = mix(transmitted, env_refl, clamp(fresnel * 0.85, 0.0, 0.92)) + vec3<f32>(spec);
+        let optical_path = 1.0 / max(ndv, 0.25);
+        let absorb = exp(-(vec3<f32>(1.0) - clamp(tint, vec3<f32>(0.05), vec3<f32>(1.0))) * (base_alpha * optical_path * 1.45));
+        let transmitted = refracted * absorb;
+        final_rgb = mix(transmitted, env_refl, clamp(fresnel * 0.88, 0.0, 0.94)) + vec3<f32>(spec);
     } else {
         // Non-refractive translucent layer (stained glass / smoke / holographic tint)
         let spec_exp = mix(96.0, 8.0, roughness);

@@ -6,6 +6,29 @@ use aether_host::HostCore;
 use serde::{Deserialize, Serialize};
 use std::any::Any;
 
+/// Secondary docked workstation tool overlays inside the Viewport slot (keeps `StudioTab::ALL.len() == 5`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum WorkspaceTool {
+    #[default]
+    None,
+    MaterialGraph,
+    AnimSequencer,
+    TerrainFoliage,
+    ShipAndPorter,
+}
+
+impl WorkspaceTool {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::None => "3D",
+            Self::MaterialGraph => "Mat",
+            Self::AnimSequencer => "Anim",
+            Self::TerrainFoliage => "Terr",
+            Self::ShipAndPorter => "Ship",
+        }
+    }
+}
+
 /// Top-level editor workspace tabs; M4.2.2 attaches specialized editors into these slots.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum StudioTab {

@@ -649,6 +649,28 @@ pub struct PrefabInstance {
     pub overrides: BTreeMap<String, String>,
 }
 
+/// Network replication component attached to entities synchronized over multiplayer sessions.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct NetworkReplicationComponent {
+    pub replicated: bool,
+    pub owner_peer: u32,
+    pub sync_transform: bool,
+    pub sync_rate_hz: u16,
+    pub interpolation_ms: f32,
+}
+
+impl Default for NetworkReplicationComponent {
+    fn default() -> Self {
+        Self {
+            replicated: true,
+            owner_peer: 0,
+            sync_transform: true,
+            sync_rate_hz: 60,
+            interpolation_ms: 50.0,
+        }
+    }
+}
+
 /// Unified entity owning hierarchy, transform, render, audio, physics, nav, and script components.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct UnifiedEntity {
@@ -672,6 +694,8 @@ pub struct UnifiedEntity {
     pub nav: Option<NavAgentRef>,
     pub audio: Option<AudioSourceRef>,
     pub script: Option<ScriptComponentRef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub network: Option<NetworkReplicationComponent>,
 }
 
 impl UnifiedEntity {
@@ -697,6 +721,7 @@ impl UnifiedEntity {
             nav: None,
             audio: None,
             script: None,
+            network: None,
         }
     }
 }

@@ -186,12 +186,15 @@ pub enum RenderBackend {
 }
 
 pub use cinema_post::CinemaPostConfig;
+pub use meshlet::{
+    MeshletPage, MeshletPageHeader, MeshletPageStreamer, MeshletStreamingStats,
+};
 pub use path_tracer::PathTracerConfig;
 pub use rt_reflections::RtReflectionsConfig;
 pub use rtao::RtaoConfig;
 pub use upscaler::{
-    FrameGenMode, GraphicsPreset, UpscaleQuality, UpscalerCapabilities, UpscalerConfig,
-    UpscalerMode,
+    FrameGenMode, GraphicsPreset, RuntimeUpscalerBridge, RuntimeUpscalerTelemetry, UpscaleQuality,
+    UpscalerCapabilities, UpscalerConfig, UpscalerMode,
 };
 pub use volumetric_rt::VolumetricRtConfig;
 
@@ -531,6 +534,7 @@ pub struct Renderer {
     snapshot_mm_entities: Vec<usize>,
     snapshot_default_ground: bool,
     openxr_state: Option<OpenXrSessionState>,
+    meshlet_streamer: meshlet::MeshletPageStreamer,
     gpu: Option<GpuState>,
     /// Stub path keeps a CPU framebuffer so capture still works for agent verify.
     stub_rgba: Option<Vec<u8>>,
@@ -656,6 +660,7 @@ impl Renderer {
             snapshot_mm_entities: Vec::new(),
             snapshot_default_ground: false,
             openxr_state: None,
+            meshlet_streamer: meshlet::MeshletPageStreamer::default(),
             gpu: None,
             stub_rgba: Some(vec![0; n]),
         }
@@ -1713,6 +1718,7 @@ impl Renderer {
             snapshot_mm_entities: Vec::new(),
             snapshot_default_ground: false,
             openxr_state: None,
+            meshlet_streamer: meshlet::MeshletPageStreamer::default(),
             gpu: Some(GpuState {
                 device,
                 queue,
@@ -3483,6 +3489,27 @@ impl Renderer {
         self.set_rcas_sharpness(cfg.quality.rcas_sharpness());
     }
 
+    /// Query active runtime upscaler & frame-generation backend telemetry.
+    pub fn upscaler_telemetry(&self) -> RuntimeUpscalerTelemetry {
+        let (vendor_id, is_dx12) = self.gpu.as_ref().map_or((0, false), |g| {
+            let info = g.device.adapter_info();
+            (info.vendor, info.backend == wgpu::Backend::Dx12)
+        });
+        let mut bridge = RuntimeUpscalerBridge::new(vendor_id, is_dx12);
+        bridge.set_config(self.upscaler_cfg);
+        bridge.telemetry([self.render_width, self.render_height], [self.width, self.height])
+    }
+
+    /// Configure VRAM byte budget for the virtualized meshlet DAG LRU page streamer.
+    pub fn configure_meshlet_streaming_budget(&mut self, budget_bytes: u64) {
+        self.meshlet_streamer.set_budget_bytes(budget_bytes);
+    }
+
+    /// Current virtualized meshlet DAG page streaming telemetry.
+    pub fn meshlet_streaming_stats(&self) -> MeshletStreamingStats {
+        self.meshlet_streamer.stats()
+    }
+
     /// Apply a cohesive AAA graphics quality preset across RT, GI, Reflections, Sky, CinemaPost & Upscaling.
     pub fn apply_graphics_preset(&mut self, preset: GraphicsPreset) {
         self.graphics_preset = preset;
@@ -3569,6 +3596,7 @@ impl Renderer {
                     samples_per_frame: 2,
                     firefly_clamp: 14.0,
                     sky_bounce_boost: 1.0,
+                    ..Default::default()
                 });
                 self.set_cinema_post_config(CinemaPostConfig {
                     enabled: true,
@@ -11217,6 +11245,7 @@ mod tests {
             samples_per_frame: 2,
             firefly_clamp: 12.0,
             sky_bounce_boost: 1.0,
+            ..Default::default()
         });
         r.set_cinema_post_config(CinemaPostConfig { enabled: true, ..CinemaPostConfig::default() });
         let inst = [
@@ -18989,5 +19018,69 @@ mod tests {
             non_black > 320 * 180 / 3,
             "expected rich lit UltraCinema+Sky+RtReflections frame, got {non_black} non-black px"
         );
+    }
+
+    #[test]
+    fn path_tracer_realtime_svgf_denoised_in_motion() {
+        let instance = wgpu::Instance::new(preferred_instance_descriptor(wgpu::Backends::DX12));
+        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            compatible_surface: None,
+            force_fallback_adapter: false,
+            apply_limit_buckets: false,
+        }))
+        .expect("DX12 adapter");
+        let mut r = pollster::block_on(Renderer::open_offscreen_taa_on_adapter(
+            320, 180, &adapter, true,
+        ))
+        .expect("DX12 RT TAA offscreen renderer");
+        r.set_atmosphere_config(AtmosphereConfig {
+            enabled: true,
+            ..Default::default()
+        });
+        r.apply_graphics_preset(GraphicsPreset::PathTracer);
+        r.set_instances(&[
+            MeshInstance {
+                position: [0.0, 0.0, 0.0],
+                scale: 6.0,
+                yaw: 0.0,
+                albedo: [0.72, 0.72, 0.76],
+                metallic: 0.75,
+                roughness: 0.22,
+            },
+            MeshInstance {
+                position: [0.0, 1.1, 0.0],
+                scale: 1.3,
+                yaw: 0.3,
+                albedo: [0.95, 0.76, 0.30],
+                metallic: 0.90,
+                roughness: 0.18,
+            },
+        ]);
+        // Pan camera across 4 frames to exercise ReSTIR-PT temporal reprojection + SVGF denoiser in motion.
+        for i in 0..4 {
+            r.set_camera(Camera {
+                eye: [i as f32 * 0.25, 2.2, 6.0 - i as f32 * 0.15],
+                target: [0.0, 0.9, 0.0],
+                up: [0.0, 1.0, 0.0],
+                fovy_deg: 50.0,
+                znear: 0.1,
+                zfar: 200.0,
+            });
+            assert!(r.frame(), "realtime denoised PT frame {i} should submit");
+        }
+        let px = pollster::block_on(r.capture_rgba()).expect("PT capture");
+        let non_black = px
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|p| p[0] > 5 || p[1] > 5 || p[2] > 5)
+            .count();
+        assert!(
+            non_black > 320 * 180 / 3,
+            "expected lit denoised ReSTIR-PT+Clouds frame, got {non_black} non-black px"
+        );
+        let tel = r.upscaler_telemetry();
+        assert_eq!(tel.output_extent, [320, 180]);
     }
 }

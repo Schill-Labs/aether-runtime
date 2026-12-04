@@ -411,6 +411,14 @@ impl<'window> SurfaceRenderer<'window> {
         self.renderer.set_upscaler_config(cfg);
     }
 
+    pub fn upscaler_telemetry(&self) -> crate::RuntimeUpscalerTelemetry {
+        self.renderer.upscaler_telemetry()
+    }
+
+    pub fn meshlet_streaming_stats(&self) -> crate::MeshletStreamingStats {
+        self.renderer.meshlet_streaming_stats()
+    }
+
     pub fn set_cinema_post_config(&mut self, cfg: CinemaPostConfig) {
         self.renderer.set_cinema_post_config(cfg);
     }

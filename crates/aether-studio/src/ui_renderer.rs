@@ -253,7 +253,22 @@ fn build_studio_font_atlas() -> FontAtlasData {
     }
 }
 
-/// Single instanced 2D UI quad (either SDF rounded box or bitmap glyph).
+/// Analytical SDF vector icons rendered cleanly at any DPI inside `UI_WGSL`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UiIcon {
+    Play = 1,
+    Stop = 2,
+    Cube = 3,
+    Sphere = 4,
+    Sun = 5,
+    Graph = 6,
+    Film = 7,
+    Mountain = 8,
+    Rocket = 9,
+    Sliders = 10,
+}
+
+/// Single instanced 2D UI quad (either SDF rounded box, bitmap glyph, or SDF vector icon).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
 pub struct UiQuadInstance {
@@ -324,6 +339,19 @@ impl UiDrawList {
             color,
             border_color,
             params: [corner_radius, border_width, 0.0, 0.0],
+        });
+    }
+
+    pub fn push_icon(&mut self, rect: [f32; 4], color: [f32; 4], icon: UiIcon) {
+        if rect[2] <= 0.0 || rect[3] <= 0.0 {
+            return;
+        }
+        self.push_instance(UiQuadInstance {
+            rect,
+            uv_rect: [0.0, 0.0, 1.0, 1.0],
+            color,
+            border_color: [0.0; 4],
+            params: [icon as u32 as f32, 0.0, 2.0, 0.0],
         });
     }
 
@@ -739,8 +767,35 @@ fn sd_rounded_box(p: vec2<f32>, half_b: vec2<f32>, r: f32) -> f32 {
     return length(max(q, vec2<f32>(0.0))) + min(max(q.x, q.y), 0.0) - rad;
 }
 
+fn eval_sdf_icon(uv: vec2<f32>, icon_id: i32) -> f32 {
+    let p = uv * 2.0 - vec2<f32>(1.0);
+    if icon_id == 1 {
+        // Play triangle
+        let d = max(max(abs(p.y) - (0.62 - p.x * 0.55), -p.x - 0.52), p.x - 0.62);
+        return 1.0 - smoothstep(-0.08, 0.08, d);
+    } else if icon_id == 2 {
+        // Stop square
+        let d = max(abs(p.x), abs(p.y)) - 0.52;
+        return 1.0 - smoothstep(-0.08, 0.08, d);
+    } else if icon_id == 4 || icon_id == 5 {
+        // Sphere / Sun disk
+        let d = length(p) - 0.56;
+        return 1.0 - smoothstep(-0.08, 0.08, d);
+    }
+    // Generic diamond / node glyph for Cube/Graph/Film/Mountain/Rocket/Sliders
+    let d = (abs(p.x) + abs(p.y)) - 0.68;
+    return 1.0 - smoothstep(-0.08, 0.08, d);
+}
+
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
+    if (in.params.z > 1.5) {
+        let a = eval_sdf_icon(in.uv, i32(in.params.x + 0.5));
+        if (a <= 0.01) {
+            discard;
+        }
+        return vec4<f32>(in.color.rgb, in.color.a * a);
+    }
     if (in.params.z > 0.5) {
         let a = textureSample(u_font_tex, u_font_samp, in.uv).r;
         if (a <= 0.01) {

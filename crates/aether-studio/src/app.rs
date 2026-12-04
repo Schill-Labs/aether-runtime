@@ -1,4 +1,5 @@
 use crate::ai_assistant::AiAssistantSubsystem;
+use crate::anim_sequencer::AnimSequencerPanel;
 use crate::asset_browser::AssetBrowserState;
 use crate::blueprint_editor::BlueprintSubsystem;
 use crate::config::{CliMode, PresentModePreference, StudioConfig};
@@ -6,23 +7,28 @@ use crate::game_ui_editor::GameUiSubsystem;
 use crate::gizmo_ctrl::GizmoController;
 use crate::input_bridge::{InputBridge, SyntheticInputOverride};
 use crate::inspector::InspectorState;
+use crate::material_editor::MaterialEditorPanel;
 use crate::os_integration::{
     enumerate_monitors, DropDispatchResult, DropQueue, DroppedAssetKind, FileFilter,
     OsDialogBridge, Win32ComDialogBridge,
 };
 use crate::outliner::OutlinerState;
 use crate::pie::PieSubsystem;
+use crate::ship_porter::ShipPorterPanel;
 use crate::subsystems::{
     AiAssistantPanelState, BlueprintEditorState, EditorSubsystem, GameUiEditorState, PieCommand,
-    PieSessionState, StudioTab, SubsystemContext,
+    PieSessionState, StudioTab, SubsystemContext, WorkspaceTool,
 };
+use crate::templates::{apply_template, GameTemplate};
+use crate::terrain_tools::TerrainToolsPanel;
 use crate::ui::{PanelId, Rect, StudioLayout, UiBuilder, UiInputState};
+use crate::ui_renderer::UiIcon;
 use crate::viewport::{
     window_to_output_pixel, SwapchainNegotiationReport, TearOffKind, ViewportCamera,
     ViewportManager,
 };
 use crate::win32_shell::{MouseButton, Win32Window, WindowEvent};
-use aether_core::world_doc::{EntityId, MeshRef};
+use aether_core::world_doc::EntityId;
 use aether_host::{AppConfig, HostCore};
 use aether_render::{GizmoMode, GraphicsPreset, HdrEnvironment, Renderer, UpscalerCapabilities};
 use serde::{Deserialize, Serialize};
@@ -93,6 +99,12 @@ pub struct StudioApp {
     pub drop_queue: DropQueue,
     pub dialogs: Arc<dyn OsDialogBridge>,
     pub active_tab: StudioTab,
+    pub workspace_tool: WorkspaceTool,
+    pub material_editor: MaterialEditorPanel,
+    pub anim_sequencer: AnimSequencerPanel,
+    pub terrain_tools: TerrainToolsPanel,
+    pub ship_porter: ShipPorterPanel,
+    pub show_cine_popover: bool,
     pub subsystems: Vec<Box<dyn EditorSubsystem>>,
     pub pie: PieSessionState,
     pub blueprint: BlueprintEditorState,
@@ -247,6 +259,12 @@ impl StudioApp {
             drop_queue: DropQueue::new(),
             dialogs,
             active_tab: StudioTab::SceneViewport,
+            workspace_tool: WorkspaceTool::None,
+            material_editor: MaterialEditorPanel::default(),
+            anim_sequencer: AnimSequencerPanel::default(),
+            terrain_tools: TerrainToolsPanel::default(),
+            ship_porter: ShipPorterPanel::default(),
+            show_cine_popover: false,
             subsystems: Vec::new(),
             pie: PieSessionState::default(),
             blueprint: BlueprintEditorState::default(),
@@ -952,6 +970,72 @@ impl StudioApp {
             tx += pw + 3.0;
         }
 
+        // Secondary workstation tool buttons (Mat / Anim / Terr / Ship / Cine) — only when toolbar has room
+        let tool_btns = [
+            ("tb.tool.mat", "Mat", self.workspace_tool == WorkspaceTool::MaterialGraph),
+            ("tb.tool.anim", "Anim", self.workspace_tool == WorkspaceTool::AnimSequencer),
+            ("tb.tool.terr", "Terr", self.workspace_tool == WorkspaceTool::TerrainFoliage),
+            ("tb.tool.ship", "Ship", self.workspace_tool == WorkspaceTool::ShipAndPorter),
+            ("tb.tool.cine", "Cine", self.show_cine_popover),
+        ];
+        for (id, label, active) in tool_btns {
+            let pw = 48.0;
+            if tx + pw > tb.right() {
+                break;
+            }
+            if self
+                .ui
+                .button(PanelId::Toolbar, id, Rect::new(tx, tb.y + 1.0, pw, th), label, active)
+            {
+                match id {
+                    "tb.tool.mat" => {
+                        self.workspace_tool = if self.workspace_tool == WorkspaceTool::MaterialGraph {
+                            WorkspaceTool::None
+                        } else {
+                            WorkspaceTool::MaterialGraph
+                        };
+                    }
+                    "tb.tool.anim" => {
+                        self.workspace_tool = if self.workspace_tool == WorkspaceTool::AnimSequencer {
+                            WorkspaceTool::None
+                        } else {
+                            WorkspaceTool::AnimSequencer
+                        };
+                    }
+                    "tb.tool.terr" => {
+                        self.workspace_tool = if self.workspace_tool == WorkspaceTool::TerrainFoliage {
+                            WorkspaceTool::None
+                        } else {
+                            WorkspaceTool::TerrainFoliage
+                        };
+                    }
+                    "tb.tool.ship" => {
+                        self.workspace_tool = if self.workspace_tool == WorkspaceTool::ShipAndPorter {
+                            WorkspaceTool::None
+                        } else {
+                            WorkspaceTool::ShipAndPorter
+                        };
+                    }
+                    "tb.tool.cine" => {
+                        self.show_cine_popover = !self.show_cine_popover;
+                    }
+                    _ => {}
+                }
+            }
+            tx += pw + 3.0;
+        }
+
+        // Mouse-draggable splitter adjustments when dragging near panel borders
+        if effective_input.left_down && !self.pie.active && width > 480 {
+            let mx = effective_input.mouse_x;
+            let my = effective_input.mouse_y;
+            if (mx - layout.outliner.right()).abs() <= 6.0 && my >= layout.viewport.y && my <= layout.viewport.bottom() {
+                self.left_ratio = (mx / width as f32).clamp(0.14, 0.28);
+            } else if (mx - layout.inspector.x).abs() <= 6.0 && my >= layout.viewport.y && my <= layout.viewport.bottom() {
+                self.right_ratio = ((width as f32 - mx) / width as f32).clamp(0.16, 0.30);
+            }
+        }
+
         // 2. Left: Scene Outliner (locked during active PIE so UndoStack & scene are never polluted)
         self.outliner.render_panel_with_lock(
             &mut self.ui,
@@ -965,6 +1049,11 @@ impl StudioApp {
             .ui
             .panel_frame(PanelId::Viewport, layout.viewport, None);
         if self.active_tab == StudioTab::SceneViewport && !self.pie.active {
+            self.ui.draw.push_icon(
+                [layout.viewport.x + 8.0, layout.viewport.y + 6.0, 14.0, 14.0],
+                self.ui.palette.accent_cyan,
+                UiIcon::Sun,
+            );
             let overlay = format!(
                 "{} | {} | Mode: {:?} | Snap: {} | {:.1} ms",
                 self.config.backend.label(),
@@ -974,11 +1063,110 @@ impl StudioApp {
                 self.last_frame_ms
             );
             self.ui.label(
-                layout.viewport.x + 8.0,
+                layout.viewport.x + 26.0,
                 layout.viewport.y + 6.0,
                 self.ui.palette.text_primary,
                 &overlay,
             );
+            self.anim_sequencer.tick(dt_sec);
+            let tool_bounds = Rect::new(
+                layout.viewport.x + 6.0,
+                layout.viewport.y + 34.0,
+                (layout.viewport.w - 12.0).max(0.0),
+                (layout.viewport.h - 40.0).max(0.0),
+            );
+            let mut tool_changed = false;
+            match self.workspace_tool {
+                WorkspaceTool::None => {}
+                WorkspaceTool::MaterialGraph => {
+                    tool_changed = self.material_editor.render_panel(
+                        &mut self.ui,
+                        &mut self.host,
+                        self.outliner.primary_selection,
+                        tool_bounds,
+                    );
+                }
+                WorkspaceTool::AnimSequencer => {
+                    self.anim_sequencer.render_panel(&mut self.ui, tool_bounds);
+                }
+                WorkspaceTool::TerrainFoliage => {
+                    tool_changed = self
+                        .terrain_tools
+                        .render_panel(&mut self.ui, &mut self.host, tool_bounds);
+                }
+                WorkspaceTool::ShipAndPorter => {
+                    tool_changed = self.ship_porter.render_panel(
+                        &mut self.ui,
+                        &mut self.host,
+                        self.outliner.primary_selection,
+                        tool_bounds,
+                    );
+                }
+            }
+            if tool_changed {
+                self.outliner.sync_from_host(&self.host);
+                self.force_resync = true;
+            }
+            if self.show_cine_popover && layout.viewport.w >= 260.0 && layout.viewport.h >= 140.0 {
+                let pop = Rect::new(layout.viewport.right() - 228.0, layout.viewport.y + 28.0, 220.0, 108.0);
+                self.ui.draw.push_rect(
+                    [pop.x, pop.y, pop.w, pop.h],
+                    [0.09, 0.095, 0.11, 0.96],
+                    self.ui.palette.accent_cyan,
+                    1.0,
+                    6.0,
+                );
+                self.ui.label(pop.x + 8.0, pop.y + 6.0, self.ui.palette.text_primary, "CineCamera & RT");
+                if self.ui.button(
+                    PanelId::Viewport,
+                    "cine.dof",
+                    Rect::new(pop.x + 8.0, pop.y + 28.0, 96.0, 24.0),
+                    "Toggle DoF",
+                    false,
+                ) {
+                    if let Some(r) = self.viewport.active_renderer_mut() {
+                        let mut cp = r.cinema_post_config();
+                        cp.dof_enabled = !cp.dof_enabled;
+                        r.set_cinema_post_config(cp);
+                    }
+                }
+                if self.ui.button(
+                    PanelId::Viewport,
+                    "cine.autoexp",
+                    Rect::new(pop.x + 112.0, pop.y + 28.0, 96.0, 24.0),
+                    "Auto-Exp",
+                    false,
+                ) {
+                    if let Some(r) = self.viewport.active_renderer_mut() {
+                        let mut cp = r.cinema_post_config();
+                        cp.auto_exposure = !cp.auto_exposure;
+                        r.set_cinema_post_config(cp);
+                    }
+                }
+                if self.ui.button(
+                    PanelId::Viewport,
+                    "cine.mblur",
+                    Rect::new(pop.x + 8.0, pop.y + 60.0, 96.0, 24.0),
+                    "MotionBlur",
+                    false,
+                ) {
+                    if let Some(r) = self.viewport.active_renderer_mut() {
+                        let mut cp = r.cinema_post_config();
+                        cp.motion_blur_enabled = !cp.motion_blur_enabled;
+                        r.set_cinema_post_config(cp);
+                    }
+                }
+                if self.ui.button(
+                    PanelId::Viewport,
+                    "cine.pt_denoise",
+                    Rect::new(pop.x + 112.0, pop.y + 60.0, 96.0, 24.0),
+                    "ReSTIR-PT",
+                    self.viewport.graphics_preset == GraphicsPreset::PathTracer,
+                ) {
+                    self.viewport
+                        .apply_graphics_preset(GraphicsPreset::PathTracer, self.viewport.atmosphere_enabled);
+                }
+            }
         } else if self.active_tab == StudioTab::SceneViewport && self.pie.active {
             if let Some(gui_sub) = self.subsystem::<GameUiSubsystem>() {
                 let show = gui_sub.show_hud_in_pie;
@@ -1466,44 +1654,7 @@ where
 }
 
 fn seed_starter_scene(host: &mut HostCore) {
-    let root = host.unified().root_entity_id;
-    let bridge = host.unified_mut();
-    let ground_mat = bridge.scene.alloc_material("StudioFloor");
-    if let Some(m) = bridge.scene.materials.get_mut(&ground_mat) {
-        m.base_color = [0.22, 0.24, 0.28, 1.0];
-        m.roughness = 0.72;
-        m.metallic = 0.05;
-    }
-    let ground = bridge.scene.spawn("GroundPlane");
-    if let Some(ent) = bridge.scene.get_mut(ground) {
-        ent.transform.translation = [0.0, -0.5, 0.0];
-        ent.transform.scale = [8.0, 0.25, 8.0];
-        ent.mesh = Some(MeshRef {
-            asset_path: "primitive:cube".to_string(),
-            ..Default::default()
-        });
-        ent.material = Some(ground_mat);
-    }
-    bridge.scene.reparent(ground, Some(root));
-
-    let hero_mat = bridge.scene.alloc_material("HeroGold");
-    if let Some(m) = bridge.scene.materials.get_mut(&hero_mat) {
-        m.base_color = [0.95, 0.76, 0.30, 1.0];
-        m.metallic = 0.88;
-        m.roughness = 0.22;
-    }
-    let hero = bridge.scene.spawn("HeroCube");
-    if let Some(ent) = bridge.scene.get_mut(hero) {
-        ent.transform.translation = [0.0, 0.5, 0.0];
-        ent.mesh = Some(MeshRef {
-            asset_path: "primitive:cube".to_string(),
-            ..Default::default()
-        });
-        ent.material = Some(hero_mat);
-    }
-    bridge.scene.reparent(hero, Some(root));
-    bridge.scene.propagate_transforms();
-    bridge.selected_entity = Some(hero);
+    apply_template(host, GameTemplate::PhotorealShowcase);
 }
 
 fn check_license_feature_on_host(host: &HostCore, feature: &str) -> Result<serde_json::Value, String> {

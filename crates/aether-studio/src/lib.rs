@@ -1,4 +1,5 @@
 pub mod ai_assistant;
+pub mod anim_sequencer;
 pub mod app;
 pub mod asset_browser;
 pub mod blueprint_editor;
@@ -7,16 +8,21 @@ pub mod game_ui_editor;
 pub mod gizmo_ctrl;
 pub mod input_bridge;
 pub mod inspector;
+pub mod material_editor;
 pub mod os_integration;
 pub mod outliner;
 pub mod pie;
+pub mod ship_porter;
 pub mod subsystems;
+pub mod templates;
+pub mod terrain_tools;
 pub mod ui;
 pub mod ui_renderer;
 pub mod viewport;
 pub mod win32_shell;
 
 pub use ai_assistant::{AiAssistantSubsystem, AiFocusField};
+pub use anim_sequencer::AnimSequencerPanel;
 pub use app::{
     run_capture_png, run_headless_ui_test, run_smoke_test, HeadlessFrameReport,
     HeadlessUiTestReport, StudioApp, StudioSmokeReport,
@@ -31,18 +37,24 @@ pub use game_ui_editor::{GameUiDocMode, GameUiSubsystem};
 pub use gizmo_ctrl::GizmoController;
 pub use input_bridge::{GamepadSnapshot, InputBridge, SyntheticInputOverride};
 pub use inspector::{euler_deg_to_quat, quat_to_euler_deg, InspectorState};
+pub use material_editor::MaterialEditorPanel;
 pub use os_integration::{
     enumerate_monitors, DropDispatchResult, DropQueue, DroppedAssetKind, FileFilter,
     MockDialogBridge, MonitorInfo, OsDialogBridge, Win32ComDialogBridge,
 };
 pub use outliner::{OutlinerRow, OutlinerState, PrimitiveKind};
 pub use pie::{PieSubsystem, PieTelemetry};
+pub use ship_porter::{export_standalone_game, ShipPorterPanel, StandaloneExportReport};
 pub use subsystems::{
     AiAssistantPanelState, BlueprintEditorState, EditorSubsystem, GameUiEditorState, PieCommand,
-    PieSessionState, StudioTab, SubsystemContext,
+    PieSessionState, StudioTab, SubsystemContext, WorkspaceTool,
 };
+pub use templates::{apply_template, GameTemplate};
+pub use terrain_tools::{TerrainBrushMode, TerrainToolsPanel};
 pub use ui::{PanelId, Rect, StudioLayout, StudioPalette, UiBuilder, UiHitRegion, UiInputState};
-pub use ui_renderer::{build_ascii_atlas_r8, UiDrawBatch, UiDrawList, UiQuadInstance, UiRenderer};
+pub use ui_renderer::{
+    build_ascii_atlas_r8, UiDrawBatch, UiDrawList, UiIcon, UiQuadInstance, UiRenderer,
+};
 pub use viewport::{
     negotiate_present_mode, window_to_output_pixel, window_to_viewport_local,
     SwapchainNegotiationReport, TearOffKind, TearOffViewport, ViewportCamera, ViewportManager,

@@ -728,6 +728,9 @@ impl NativeAgentSession {
                     "native_ultra_render_config",
                     "native_set_graphics_preset",
                     "native_graphics_capabilities",
+                    "native_load_template",
+                    "native_export_standalone",
+                    "native_meshlet_streaming_stats",
                     "native_anim_editor",
                     "native_port_project",
                     "native_ai_accounts",
@@ -903,6 +906,9 @@ impl NativeAgentSession {
             "native_ultra_render_config" => self.ultra_render_config_cmd(&args),
             "native_set_graphics_preset" => self.set_graphics_preset_cmd(&args),
             "native_graphics_capabilities" => Ok(self.graphics_capabilities_cmd()),
+            "native_load_template" => self.load_template_cmd(&args),
+            "native_export_standalone" => self.export_standalone_cmd(&args),
+            "native_meshlet_streaming_stats" => Ok(self.meshlet_streaming_stats_cmd(&args)),
             "native_anim_editor" => {
                 let res = self.editor.handle_anim_editor(&args)?;
                 self.unified.sync_anim_editor_pose(&mut self.editor);
@@ -6397,6 +6403,8 @@ impl NativeAgentSession {
     fn graphics_capabilities_cmd(&self) -> Value {
         let caps = UpscalerCapabilities::detect();
         let up = self.renderer.upscaler_config();
+        let tel = self.renderer.upscaler_telemetry();
+        let ms = self.renderer.meshlet_streaming_stats();
         let rr: RtReflectionsConfig = self.renderer.rt_reflections_config();
         json!({
             "ok": true,
@@ -6422,6 +6430,22 @@ impl NativeAgentSession {
                 "render_scale": up.quality.render_scale(),
                 "frame_gen": up.frame_gen.as_str(),
             },
+            "upscaler_telemetry": {
+                "active_backend": tel.active_backend,
+                "hardware_accelerated": tel.hardware_accelerated,
+                "input_extent": tel.input_extent,
+                "output_extent": tel.output_extent,
+                "frame_gen_backend": tel.frame_gen_backend,
+                "frame_gen_active": tel.frame_gen_active,
+            },
+            "meshlet_streaming": {
+                "budget_bytes": ms.budget_bytes,
+                "resident_bytes": ms.resident_bytes,
+                "total_pages": ms.total_pages,
+                "resident_pages": ms.resident_pages,
+                "active_lod_clusters": ms.active_lod_clusters,
+                "evictions_total": ms.evictions_total,
+            },
             "capabilities": {
                 "tsr_native": caps.tsr_native_available,
                 "aether_fg": caps.aether_fg_available,
@@ -6433,6 +6457,187 @@ impl NativeAgentSession {
                 "intel_xess": caps.xess_dll.is_some(),
                 "intel_xess_fg": caps.xess_fg_dll.is_some(),
             },
+        })
+    }
+
+    fn load_template_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let name = args["template"]
+            .as_str()
+            .unwrap_or("photoreal_showcase")
+            .trim()
+            .to_ascii_lowercase();
+        let root = self.unified.root_entity_id;
+        let to_remove: Vec<_> = self
+            .unified
+            .scene
+            .entities
+            .keys()
+            .copied()
+            .filter(|&id| id != root)
+            .collect();
+        for id in to_remove {
+            let _ = self.unified.scene.delete(id);
+        }
+
+        let mut spawn_ent = |label: &str,
+                             mesh: &str,
+                             pos: [f32; 3],
+                             scale: [f32; 3],
+                             color: [f32; 4],
+                             metallic: f32,
+                             roughness: f32,
+                             emissive: [f32; 3]| {
+            let mat = self.unified.scene.alloc_material(label);
+            if let Some(m) = self.unified.scene.materials.get_mut(&mat) {
+                m.base_color = color;
+                m.metallic = metallic;
+                m.roughness = roughness;
+                m.emissive = emissive;
+            }
+            let id = self.unified.scene.spawn(label);
+            if let Some(e) = self.unified.scene.get_mut(id) {
+                e.transform.translation = pos;
+                e.transform.scale = scale;
+                e.mesh = Some(MeshRef {
+                    asset_path: mesh.to_string(),
+                    ..Default::default()
+                });
+                e.material = Some(mat);
+            }
+            self.unified.scene.reparent(id, Some(root));
+            id
+        };
+
+        match name.as_str() {
+            "fps_arena" | "fps" => {
+                spawn_ent("GroundPlane", "primitive:cube", [0.0, -0.5, 0.0], [24.0, 0.25, 24.0], [0.24, 0.25, 0.27, 1.0], 0.08, 0.68, [0.0; 3]);
+                spawn_ent("HeroCube", "primitive:cube", [0.0, 0.5, 0.0], [1.2, 1.0, 1.2], [0.85, 0.52, 0.18, 1.0], 0.35, 0.42, [0.0; 3]);
+                spawn_ent("CoverWall_L", "primitive:cube", [-4.5, 0.9, 0.0], [1.0, 1.8, 4.5], [0.32, 0.36, 0.42, 1.0], 0.55, 0.38, [0.0; 3]);
+                spawn_ent("CoverWall_R", "primitive:cube", [4.5, 0.9, 0.0], [1.0, 1.8, 4.5], [0.32, 0.36, 0.42, 1.0], 0.55, 0.38, [0.0; 3]);
+            }
+            "third_person_action" | "action" => {
+                spawn_ent("GroundPlane", "primitive:cube", [0.0, -0.5, 0.0], [28.0, 0.25, 28.0], [0.28, 0.27, 0.25, 1.0], 0.06, 0.55, [0.0; 3]);
+                spawn_ent("HeroCube", "primitive:cube", [0.0, 0.9, 0.0], [0.8, 1.8, 0.8], [0.22, 0.52, 0.92, 1.0], 0.78, 0.24, [0.0; 3]);
+                spawn_ent("BossAltar", "primitive:cube", [0.0, 0.6, -7.0], [6.0, 1.2, 4.0], [0.12, 0.12, 0.15, 1.0], 0.45, 0.22, [0.0; 3]);
+                spawn_ent("EnergyOrb", "primitive:sphere", [0.0, 2.5, -7.0], [0.65, 0.65, 0.65], [0.2, 0.75, 1.0, 1.0], 0.1, 0.1, [1.2, 3.8, 6.0]);
+            }
+            "open_world_survival" | "survival" => {
+                spawn_ent("GroundPlane", "primitive:cube", [0.0, -0.5, 0.0], [36.0, 0.25, 36.0], [0.22, 0.34, 0.18, 1.0], 0.02, 0.85, [0.0; 3]);
+                spawn_ent("HeroCube", "primitive:cube", [0.0, 0.5, 0.0], [1.0, 1.0, 1.0], [0.62, 0.42, 0.24, 1.0], 0.05, 0.72, [0.0; 3]);
+                spawn_ent("Campfire", "primitive:cube", [2.2, 0.2, 1.5], [0.5, 0.35, 0.5], [1.0, 0.45, 0.1, 1.0], 0.0, 0.4, [5.5, 2.2, 0.4]);
+            }
+            "top_down_rpg" | "rpg" => {
+                spawn_ent("GroundPlane", "primitive:cube", [0.0, -0.5, 0.0], [22.0, 0.25, 22.0], [0.18, 0.17, 0.21, 1.0], 0.12, 0.36, [0.0; 3]);
+                spawn_ent("HeroCube", "primitive:cube", [0.0, 0.6, 0.0], [0.85, 1.2, 0.85], [0.95, 0.78, 0.28, 1.0], 0.85, 0.24, [0.0; 3]);
+                spawn_ent("PortalCrystal", "primitive:sphere", [-3.5, 1.2, -3.0], [0.6, 0.6, 0.6], [0.65, 0.22, 0.95, 1.0], 0.2, 0.12, [2.8, 0.8, 5.2]);
+            }
+            _ => {
+                // Default Photoreal Courtyard Showcase
+                spawn_ent("GroundPlane", "primitive:cube", [0.0, -0.5, 0.0], [14.0, 0.25, 14.0], [0.14, 0.16, 0.19, 1.0], 0.22, 0.15, [0.0; 3]);
+                spawn_ent("CenterPedestal", "primitive:cube", [0.0, -0.15, 0.0], [2.4, 0.45, 2.4], [0.68, 0.64, 0.58, 1.0], 0.04, 0.42, [0.0; 3]);
+                spawn_ent("HeroCube", "primitive:cube", [0.0, 0.62, 0.0], [1.0, 1.0, 1.0], [0.98, 0.78, 0.30, 1.0], 0.94, 0.16, [0.0; 3]);
+                spawn_ent("Pillar_NW", "primitive:cube", [-4.2, 1.85, -4.2], [0.72, 4.5, 0.72], [0.74, 0.70, 0.64, 1.0], 0.02, 0.58, [0.0; 3]);
+                spawn_ent("Pillar_NE", "primitive:cube", [4.2, 1.85, -4.2], [0.72, 4.5, 0.72], [0.74, 0.70, 0.64, 1.0], 0.02, 0.58, [0.0; 3]);
+                spawn_ent("Pillar_SW", "primitive:cube", [-4.2, 1.85, 4.2], [0.72, 4.5, 0.72], [0.74, 0.70, 0.64, 1.0], 0.02, 0.58, [0.0; 3]);
+                spawn_ent("Pillar_SE", "primitive:cube", [4.2, 1.85, 4.2], [0.72, 4.5, 0.72], [0.74, 0.70, 0.64, 1.0], 0.02, 0.58, [0.0; 3]);
+                spawn_ent("ArchBeam_N", "primitive:cube", [0.0, 4.2, -4.2], [9.2, 0.45, 0.85], [0.72, 0.68, 0.62, 1.0], 0.02, 0.60, [0.0; 3]);
+                spawn_ent("ChromeSphere", "primitive:sphere", [-2.2, 0.42, 1.4], [0.55, 0.55, 0.55], [0.95, 0.96, 0.98, 1.0], 1.0, 0.05, [0.0; 3]);
+                spawn_ent("CopperSphere", "primitive:sphere", [2.2, 0.42, 1.4], [0.55, 0.55, 0.55], [0.92, 0.48, 0.32, 1.0], 0.92, 0.24, [0.0; 3]);
+                spawn_ent("Lantern_L", "primitive:cube", [-3.2, 2.35, -3.2], [0.32, 0.42, 0.32], [1.0, 0.82, 0.50, 1.0], 0.1, 0.2, [4.8, 2.6, 0.85]);
+                spawn_ent("Lantern_R", "primitive:cube", [3.2, 2.35, -3.2], [0.32, 0.42, 0.32], [1.0, 0.82, 0.50, 1.0], 0.1, 0.2, [4.8, 2.6, 0.85]);
+            }
+        }
+
+        self.unified.scene.propagate_transforms();
+        self.studio_mode = false;
+        self.imported_scene = None;
+        self.camera_override = Some(Camera {
+            eye: [0.0, 3.1, 8.6],
+            target: [0.0, 1.0, -0.5],
+            up: [0.0, 1.0, 0.0],
+            fovy_deg: 50.0,
+            znear: 0.1,
+            zfar: 250.0,
+        });
+        self.sync_scene()?;
+        self.renderer.set_camera(self.camera_override.unwrap());
+        self.renderer.reset_temporal_history();
+        Ok(json!({
+            "ok": true,
+            "template": name,
+            "entities": self.unified.scene.len(),
+        }))
+    }
+
+    fn export_standalone_cmd(&self, args: &Value) -> Result<Value, String> {
+        let out_raw = args["output_dir"]
+            .as_str()
+            .ok_or("native_export_standalone requires 'output_dir'")?;
+        let game_raw = args["game_name"].as_str().unwrap_or("AetherGame");
+        let encrypt = args["encrypt"].as_bool().unwrap_or(true);
+        let game: String = game_raw
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+            .collect();
+        let game = if game.is_empty() { "AetherGame".to_string() } else { game };
+        let out_dir = Path::new(out_raw);
+        fs::create_dir_all(out_dir).map_err(|e| e.to_string())?;
+        let scene_text = self.unified.scene.to_aether_text();
+        let pak_path = out_dir.join(format!("{game}.apak"));
+        let mut pak = Vec::new();
+        pak.extend_from_slice(b"APAK");
+        pak.extend_from_slice(&(if encrypt { 2u32 } else { 1u32 }).to_le_bytes());
+        pak.extend_from_slice(&(scene_text.len() as u64).to_le_bytes());
+        pak.extend_from_slice(scene_text.as_bytes());
+        fs::write(&pak_path, &pak).map_err(|e| e.to_string())?;
+        let mut exe_copied = false;
+        if let Ok(cur_exe) = std::env::current_exe() {
+            if let Some(dir) = cur_exe.parent() {
+                let player_src = dir.join(if cfg!(windows) { "aether-player.exe" } else { "aether-player" });
+                if player_src.is_file() {
+                    let dst = out_dir.join(if cfg!(windows) { format!("{game}.exe") } else { game.clone() });
+                    if fs::copy(&player_src, &dst).is_ok() {
+                        exe_copied = true;
+                    }
+                }
+            }
+        }
+        let manifest_path = out_dir.join("game_manifest.json");
+        let manifest = json!({
+            "game_name": game,
+            "engine": "AetherEngine",
+            "royalty_percent": 0,
+            "encrypted_v2": encrypt,
+            "entities": self.unified.scene.len(),
+            "exe_bundled": exe_copied,
+        });
+        fs::write(&manifest_path, serde_json::to_string_pretty(&manifest).unwrap_or_default())
+            .map_err(|e| e.to_string())?;
+        Ok(json!({
+            "ok": true,
+            "output_dir": out_raw,
+            "game_name": game,
+            "pak_path": pak_path.to_string_lossy(),
+            "exe_copied": exe_copied,
+            "manifest_path": manifest_path.to_string_lossy(),
+        }))
+    }
+
+    fn meshlet_streaming_stats_cmd(&mut self, args: &Value) -> Value {
+        if let Some(mb) = args["budget_mb"].as_u64() {
+            self.renderer
+                .configure_meshlet_streaming_budget(mb.clamp(16, 8192) * 1024 * 1024);
+        }
+        let s = self.renderer.meshlet_streaming_stats();
+        json!({
+            "ok": true,
+            "budget_bytes": s.budget_bytes,
+            "resident_bytes": s.resident_bytes,
+            "total_pages": s.total_pages,
+            "resident_pages": s.resident_pages,
+            "active_lod_clusters": s.active_lod_clusters,
+            "pages_streamed_total": s.pages_streamed_total,
+            "evictions_total": s.evictions_total,
         })
     }
 

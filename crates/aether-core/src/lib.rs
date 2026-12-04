@@ -22,6 +22,7 @@ pub mod net_transport;
 pub mod netcode;
 pub mod physics;
 pub mod physics_ext;
+pub mod plugin_abi;
 pub mod scene;
 pub mod scripting;
 pub mod shooter;
@@ -82,6 +83,10 @@ pub use netcode::{
     AudioCue, CameraKeyframe, ClientInput, DedicatedServer, EventCue, NetMessage, NetSession,
     QuantizedDelta, ReplicatedEntity, Sequencer, SequencerFrame, ServerTickStats,
     TransformKeyframe, TransformTrack, WeatherCue,
+};
+pub use plugin_abi::{
+    plugin_caps, AetherHostApiV1, AetherPlugin, AetherPluginDescriptor, PluginInfo, PluginRegistry,
+    AETHER_PLUGIN_ABI_VERSION,
 };
 pub use physics::{
     BodyType, Collider, ConvexHullEntry, PhysicsWorld, RaycastHit, RigidBody, TriMeshEntry,

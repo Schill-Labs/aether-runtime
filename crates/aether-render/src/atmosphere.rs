@@ -1349,20 +1349,58 @@ fn fs_sky_hdr(in: SkyVsOut) -> @location(0) vec4<f32> {
         sky += sun_col * disk;
     }
 
-    // Procedural volumetric cloud layer when coverage > 0.
+    // 8-step ray-marched volumetric cumulus cloud layer with Beer-Powder & Henyey-Greenstein silver lining.
     let cov = atmos.cloud_params_extra.x;
-    if cov > 0.01 && dir.y > 0.02 {
-        let alt = max(atmos.cloud_params_extra.z, 250.0);
-        let t_cloud = alt / max(dir.y, 0.05);
-        let p_c = atmos.camera_pos_exposure.xyz + dir * min(t_cloud, 18000.0);
+    if cov > 0.01 && dir.y > 0.015 {
+        let alt_base = max(atmos.cloud_params_extra.z, 250.0);
+        let thickness = alt_base * 0.65;
+        let t0 = alt_base / max(dir.y, 0.04);
+        let t1 = (alt_base + thickness) / max(dir.y, 0.04);
+        let t_start = min(t0, 16000.0);
+        let t_end = min(t1, 26000.0);
+        let dt = max((t_end - t_start) / 8.0, 12.0);
         let t_s = atmos.cloud_params_extra.w;
-        let wind = atmos.cloud_wind_extra.xy * t_s * 18.0;
-        let uvw = vec3<f32>((p_c.x + wind.x) * 0.00018, 0.35, (p_c.z + wind.y) * 0.00018);
-        let n_val = textureSampleLevel(cloud_shape, cloud_samp, uvw, 0.0).r;
-        let dens = smoothstep(1.0 - cov, 1.0, n_val) * smoothstep(0.02, 0.18, dir.y);
-        let hg = 0.55 + 0.45 * pow(max(cos_sun, 0.0), 4.0) * atmos.cloud_wind_extra.z;
-        let cloud_lit = atmos.sun_color_radius.rgb * max(atmos.sun_dir_intensity.w, 0.35) * hg * 0.95 + sky * 0.45;
-        sky = mix(sky, cloud_lit, clamp(dens * 0.85, 0.0, 0.92));
+        let wind = atmos.cloud_wind_extra.xy * t_s * 22.0;
+        let density_mul = max(atmos.cloud_params_extra.y, 0.25);
+
+        // Dual-lobe Henyey-Greenstein phase (forward silver lining + soft back-scatter)
+        let g = clamp(atmos.cloud_wind_extra.z, 0.2, 0.85);
+        let g2 = g * g;
+        let hg_fwd = (1.0 - g2) / max(4.0 * PI * pow(1.0 + g2 - 2.0 * g * cos_sun, 1.5), 0.05);
+        let phase = mix(0.35, min(hg_fwd * 3.8, 3.2), 0.65);
+
+        let sun_rgb = atmos.sun_color_radius.rgb * max(atmos.sun_dir_intensity.w, 0.45);
+        var trans = 1.0;
+        var light_acc = vec3<f32>(0.0);
+
+        for (var i = 0u; i < 8u; i += 1u) {
+            let h_frac = (f32(i) + 0.5) / 8.0;
+            let p_c = atmos.camera_pos_exposure.xyz + dir * (t_start + (f32(i) + 0.5) * dt);
+            let h_prof = smoothstep(0.0, 0.22, h_frac) * smoothstep(1.0, 0.55, h_frac);
+            let uvw = vec3<f32>((p_c.x + wind.x) * 0.00016, h_frac * 0.85 + 0.08, (p_c.z + wind.y) * 0.00016);
+            let n_s = textureSampleLevel(cloud_shape, cloud_samp, uvw, 0.0);
+            let fbm = n_s.r * 0.62 + n_s.g * 0.24 + n_s.b * 0.14;
+            let thresh = mix(0.76, 0.30, cov);
+            let dens = clamp((fbm - thresh) / max(1.0 - thresh, 0.12), 0.0, 1.0) * h_prof * density_mul;
+            if dens > 0.002 {
+                // Single-tap sun-ward optical depth for Beer-Powder self-shadowing
+                let p_sun = p_c + sun_dir * (thickness * 0.32);
+                let uvw_s = vec3<f32>((p_sun.x + wind.x) * 0.00016, clamp(h_frac + 0.28, 0.05, 0.95), (p_sun.z + wind.y) * 0.00016);
+                let d_sun = clamp((textureSampleLevel(cloud_shape, cloud_samp, uvw_s, 0.0).r - thresh) / max(1.0 - thresh, 0.12), 0.0, 1.0);
+                let beer = exp(-d_sun * 2.6);
+                let powder = 1.0 - exp(-dens * 3.5);
+                let lit = sun_rgb * (0.28 + 1.35 * beer * powder * phase) + sky * (0.38 + 0.25 * h_frac);
+                let step_alpha = 1.0 - exp(-dens * dt * 0.0018);
+                light_acc += trans * lit * step_alpha;
+                trans *= (1.0 - step_alpha);
+                if trans < 0.03 {
+                    break;
+                }
+            }
+        }
+        let horizon_fade = smoothstep(0.015, 0.16, dir.y);
+        let cloud_alpha = clamp((1.0 - trans) * horizon_fade, 0.0, 0.96);
+        sky = sky * (1.0 - cloud_alpha) + light_acc * horizon_fade;
     }
 
     return vec4<f32>(max(sky, vec3<f32>(0.0)), 1.0);

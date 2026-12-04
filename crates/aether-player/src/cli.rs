@@ -46,6 +46,8 @@ pub struct CliConfig {
     pub pak_path: Option<PathBuf>,
     pub title_key: Option<TitleKey>,
     pub dedicated_server: Option<SocketAddr>,
+    pub connect_addr: Option<SocketAddr>,
+    pub player_name: String,
     pub smoke_frames: Option<u32>,
     pub backend: BackendChoice,
     pub width: u32,
@@ -59,7 +61,7 @@ pub enum CliAction {
 }
 
 pub fn usage_text() -> &'static str {
-    "Usage: aether-player --pak <path.apak> [--key-hex <64-hex> | --key-env <VAR>] [--dedicated-server <addr>] [--smoke-frames <N>] [--dx12 | --vulkan] [--width <W>] [--height <H>] [--help]"
+    "Usage: aether-player --pak <path.apak> [--key-hex <64-hex> | --key-env <VAR>] [--dedicated-server <addr> | --connect <addr>] [--player-name <name>] [--smoke-frames <N>] [--dx12 | --vulkan] [--width <W>] [--height <H>] [--help]"
 }
 
 pub fn parse_key_hex(hex_str: &str) -> Result<TitleKey, String> {
@@ -117,6 +119,8 @@ where
     let mut key_hex: Option<String> = None;
     let mut key_env: Option<String> = None;
     let mut dedicated_server_raw: Option<String> = None;
+    let mut connect_addr_raw: Option<String> = None;
+    let mut player_name = "Player".to_string();
     let mut smoke_frames: Option<u32> = None;
     let mut backend = BackendChoice::Auto;
     let mut saw_dx12 = false;
@@ -156,6 +160,21 @@ where
                     .next()
                     .ok_or_else(|| "--dedicated-server requires a host:port address".to_string())?;
                 dedicated_server_raw = Some(val);
+            }
+            "--connect" => {
+                let val = iter
+                    .next()
+                    .ok_or_else(|| "--connect requires a host:port address".to_string())?;
+                connect_addr_raw = Some(val);
+            }
+            "--player-name" => {
+                let val = iter
+                    .next()
+                    .ok_or_else(|| "--player-name requires a non-empty name".to_string())?;
+                if val.trim().is_empty() {
+                    return Err("--player-name cannot be empty".to_string());
+                }
+                player_name = val.trim().to_string();
             }
             "--smoke-frames" => {
                 let val = iter
@@ -234,9 +253,18 @@ where
         None
     };
 
-    if pak_path.is_none() && dedicated_server.is_none() {
+    let connect_addr = if let Some(addr_raw) = connect_addr_raw {
+        let parsed: SocketAddr = addr_raw
+            .parse()
+            .map_err(|e| format!("invalid --connect address '{addr_raw}': {e}"))?;
+        Some(parsed)
+    } else {
+        None
+    };
+
+    if pak_path.is_none() && dedicated_server.is_none() && connect_addr.is_none() {
         return Err(format!(
-            "either --pak <path.apak> or --dedicated-server <addr> is required; {}",
+            "either --pak <path.apak>, --dedicated-server <addr>, or --connect <addr> is required; {}",
             usage_text()
         ));
     }
@@ -245,6 +273,8 @@ where
         pak_path,
         title_key,
         dedicated_server,
+        connect_addr,
+        player_name,
         smoke_frames,
         backend,
         width,

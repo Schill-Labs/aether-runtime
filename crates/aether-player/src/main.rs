@@ -47,6 +47,16 @@ fn run_player(cfg: &CliConfig) -> Result<(), String> {
         return Ok(());
     }
 
+    if let Some(connect_addr) = cfg.connect_addr {
+        let ticks = cfg.smoke_frames.unwrap_or(5);
+        let sent = server::run_client_connect_smoke(connect_addr, &cfg.player_name, ticks)?;
+        println!(
+            "aether-player client-connect ok server={} player={} packets_sent={sent}",
+            connect_addr, cfg.player_name
+        );
+        return Ok(());
+    }
+
     if let Some(frames) = cfg.smoke_frames {
         let (backend_name, rendered_frames, shader_keys) =
             run_offscreen_smoke(cfg, loaded_pak.as_ref(), frames)?;
@@ -572,6 +582,8 @@ mod tests {
             pak_path: None,
             title_key: None,
             dedicated_server: None,
+            connect_addr: None,
+            player_name: "Player".to_string(),
             smoke_frames: Some(2),
             backend: BackendChoice::Auto,
             width: 160,

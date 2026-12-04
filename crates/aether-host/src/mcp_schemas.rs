@@ -742,6 +742,23 @@ struct NativeSetGraphicsPresetArgs {
 struct NativeGraphicsCapabilitiesArgs {}
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativeLoadTemplateArgs {
+    template: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativeExportStandaloneArgs {
+    output_dir: String,
+    game_name: Option<String>,
+    encrypt: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativeMeshletStreamingStatsArgs {
+    budget_mb: Option<u64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 enum AnimEditorActionArg {
     Inspect,
@@ -1844,6 +1861,21 @@ impl McpDispatcher {
             "native_graphics_capabilities",
             "Inspect hardware ray tracing, active graphics preset, and detected DLSS 3.10 / FSR 2.4 / XeSS 3.0 / TSR upscaler SDKs.",
             strict_schema_for::<NativeGraphicsCapabilitiesArgs>(false),
+        );
+        push(
+            "native_load_template",
+            "Load a built-in starter game template (photoreal_showcase|fps_arena|third_person_action|open_world_survival|top_down_rpg).",
+            strict_schema_for::<NativeLoadTemplateArgs>(false),
+        );
+        push(
+            "native_export_standalone",
+            "Package active UnifiedScene into a standalone game folder (.apak + aether-player binary + launcher + manifest).",
+            strict_schema_for::<NativeExportStandaloneArgs>(false),
+        );
+        push(
+            "native_meshlet_streaming_stats",
+            "Query or configure virtualized 64KB Meshlet DAG LRU page streaming VRAM budget and residency stats.",
+            strict_schema_for::<NativeMeshletStreamingStatsArgs>(false),
         );
         push(
             "native_anim_editor",
