@@ -148,6 +148,10 @@ def _pair_delta_metrics(a: np.ndarray, b: np.ndarray) -> dict[str, float]:
     }
 
 
+SETTLE_ABS_MEAN_THRESHOLD_8BIT = 0.50
+SETTLE_ABS_P99_THRESHOLD_8BIT = 4.0
+
+
 def compute_temporal_stability(temporal_dir: Path) -> dict[str, Any]:
     """Measure static flicker/crawl and post-move settle stability from captured frame sequences."""
     static_paths = sorted(temporal_dir.glob("static_*.png"))
@@ -156,6 +160,7 @@ def compute_temporal_stability(temporal_dir: Path) -> dict[str, Any]:
         raise ValueError(f"{temporal_dir}: expected at least 2 static_*.png frames")
 
     static_frames = [load_srgb_rgb(p) for p in static_paths]
+    static_hashes = [{"file": p.name, "sha256": sha256_file(p)} for p in static_paths]
     static_pairs = [
         _pair_delta_metrics(static_frames[i], static_frames[i + 1])
         for i in range(len(static_frames) - 1)
@@ -165,6 +170,7 @@ def compute_temporal_stability(temporal_dir: Path) -> dict[str, Any]:
 
     result: dict[str, Any] = {
         "static_frame_count": len(static_frames),
+        "static_frame_hashes": static_hashes,
         "static_mean_abs_diff_8bit": float(np.mean([p["mean_abs_diff_8bit"] for p in static_pairs])),
         "static_max_pair_mean_abs_diff_8bit": float(np.max([p["mean_abs_diff_8bit"] for p in static_pairs])),
         "static_p99_abs_diff_8bit": float(np.mean([p["p99_abs_diff_8bit"] for p in static_pairs])),
@@ -176,6 +182,7 @@ def compute_temporal_stability(temporal_dir: Path) -> dict[str, Any]:
 
     if len(settle_paths) >= 2:
         settle_frames = [load_srgb_rgb(p) for p in settle_paths]
+        settle_hashes = [{"file": p.name, "sha256": sha256_file(p)} for p in settle_paths]
         settle_pairs = [
             _pair_delta_metrics(settle_frames[i], settle_frames[i + 1])
             for i in range(len(settle_frames) - 1)
@@ -188,19 +195,29 @@ def compute_temporal_stability(temporal_dir: Path) -> dict[str, Any]:
         hyst_flip, _, _ = compute_flip(static_frames[-1], settle_frames[-1])
         hyst_pair = _pair_delta_metrics(static_frames[-1], settle_frames[-1])
 
-        # First frame index where consecutive mean abs diff <= max(0.25, 2 * static_mean)
-        thresh = max(0.25, 2.0 * result["static_mean_abs_diff_8bit"] + 0.05)
-        frames_to_settle = len(settle_pairs)
-        for idx, p in enumerate(settle_pairs):
-            if p["mean_abs_diff_8bit"] <= thresh:
+        # Absolute stability threshold: earliest frame index where consecutive mean_abs_diff_8bit
+        # <= 0.50 AND p99_abs_diff_8bit <= 4.0 and remains below threshold for all subsequent frames.
+        frames_to_settle: int | None = None
+        for idx in range(len(settle_pairs)):
+            if all(
+                p["mean_abs_diff_8bit"] <= SETTLE_ABS_MEAN_THRESHOLD_8BIT
+                and p["p99_abs_diff_8bit"] <= SETTLE_ABS_P99_THRESHOLD_8BIT
+                for p in settle_pairs[idx:]
+            ):
                 frames_to_settle = idx + 1
                 break
 
         result.update(
             {
                 "settle_frame_count": len(settle_frames),
+                "settle_frame_hashes": settle_hashes,
+                "settle_abs_mean_threshold_8bit": SETTLE_ABS_MEAN_THRESHOLD_8BIT,
+                "settle_abs_p99_threshold_8bit": SETTLE_ABS_P99_THRESHOLD_8BIT,
                 "post_move_settle_curve_mean_abs_diff_8bit": [
                     round(p["mean_abs_diff_8bit"], 4) for p in settle_pairs
+                ],
+                "post_move_settle_curve_p99_abs_diff_8bit": [
+                    round(p["p99_abs_diff_8bit"], 4) for p in settle_pairs
                 ],
                 "post_move_settled_mean_abs_diff_8bit": float(
                     np.mean([p["mean_abs_diff_8bit"] for p in tail_pairs])
@@ -218,7 +235,8 @@ def compute_temporal_stability(temporal_dir: Path) -> dict[str, Any]:
                 "post_move_vs_static_flip_mean": float(hyst_flip["mean"]),
                 "post_move_vs_static_mean_abs_diff_8bit": float(hyst_pair["mean_abs_diff_8bit"]),
                 "post_move_vs_static_psnr_db": float(hyst_pair["psnr_db"]),
-                "frames_to_settle": int(frames_to_settle),
+                "settled_within_abs_threshold": frames_to_settle is not None,
+                "frames_to_settle": frames_to_settle,
             }
         )
 

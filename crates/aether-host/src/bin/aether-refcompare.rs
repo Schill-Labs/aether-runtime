@@ -13,9 +13,8 @@ use aether_host::studio::StudioScene;
 use aether_host::unified_bridge::{MaterialPresetInfo, UnifiedBridge};
 use aether_render::{
     preferred_instance_descriptor, Camera, ClearColor, Light, PointLight, ReferenceBackground,
-    ReferencePtConfig, RenderEntityDesc, RenderMaterialDesc, RenderMaterialHandle,
-    RenderMeshAsset, RenderMeshHandle, RenderSceneSnapshot, Renderer, ToneMap, Vertex,
-    VolumetricCloudsConfig,
+    ReferencePtConfig, RenderEntityDesc, RenderMaterialDesc, RenderMaterialHandle, RenderMeshAsset,
+    RenderMeshHandle, RenderSceneSnapshot, Renderer, ToneMap, Vertex, VolumetricCloudsConfig,
 };
 use glam::{Mat4, Vec3};
 use serde_json::{json, Value};
@@ -54,7 +53,11 @@ struct CliArgs {
 fn parse_vec3(s: &str) -> Result<[f32; 3], String> {
     let parts: Vec<f32> = s
         .split(',')
-        .map(|p| p.trim().parse::<f32>().map_err(|e| format!("bad float '{p}': {e}")))
+        .map(|p| {
+            p.trim()
+                .parse::<f32>()
+                .map_err(|e| format!("bad float '{p}': {e}"))
+        })
         .collect::<Result<Vec<_>, _>>()?;
     if parts.len() != 3 {
         return Err(format!("expected X,Y,Z, got '{s}'"));
@@ -89,27 +92,80 @@ fn parse_args() -> Result<CliArgs, String> {
 
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
-        let next = |flag: &str, it: &mut std::iter::Skip<std::env::Args>| -> Result<String, String> {
-            it.next().ok_or_else(|| format!("{flag} requires a value"))
-        };
+        let next =
+            |flag: &str, it: &mut std::iter::Skip<std::env::Args>| -> Result<String, String> {
+                it.next().ok_or_else(|| format!("{flag} requires a value"))
+            };
         match arg.as_str() {
             "--scene" => scene = Some(PathBuf::from(next("--scene", &mut it)?)),
             "--camera" => camera = Some(next("--camera", &mut it)?),
             "--eye" => eye = Some(parse_vec3(&next("--eye", &mut it)?)?),
             "--target" => target = Some(parse_vec3(&next("--target", &mut it)?)?),
-            "--fov" => fov = Some(next("--fov", &mut it)?.parse().map_err(|e| format!("--fov: {e}"))?),
+            "--fov" => {
+                fov = Some(
+                    next("--fov", &mut it)?
+                        .parse()
+                        .map_err(|e| format!("--fov: {e}"))?,
+                )
+            }
             "--camera-path" => camera_path = Some(PathBuf::from(next("--camera-path", &mut it)?)),
-            "--width" => width = next("--width", &mut it)?.parse().map_err(|e| format!("--width: {e}"))?,
-            "--height" => height = next("--height", &mut it)?.parse().map_err(|e| format!("--height: {e}"))?,
-            "--warmup" => warmup = next("--warmup", &mut it)?.parse().map_err(|e| format!("--warmup: {e}"))?,
-            "--measure-frames" => measure_frames = next("--measure-frames", &mut it)?.parse().map_err(|e| format!("--measure-frames: {e}"))?,
-            "--static-frames" => static_frames = next("--static-frames", &mut it)?.parse().map_err(|e| format!("--static-frames: {e}"))?,
-            "--move-frames" => move_frames = next("--move-frames", &mut it)?.parse().map_err(|e| format!("--move-frames: {e}"))?,
-            "--settle-frames" => settle_frames = next("--settle-frames", &mut it)?.parse().map_err(|e| format!("--settle-frames: {e}"))?,
-            "--spp" => spp = next("--spp", &mut it)?.parse().map_err(|e| format!("--spp: {e}"))?,
-            "--max-bounces" => max_bounces = next("--max-bounces", &mut it)?.parse().map_err(|e| format!("--max-bounces: {e}"))?,
-            "--seed" => seed = next("--seed", &mut it)?.parse().map_err(|e| format!("--seed: {e}"))?,
-            "--second-ref-seed" => second_ref_seed = Some(next("--second-ref-seed", &mut it)?.parse().map_err(|e| format!("--second-ref-seed: {e}"))?),
+            "--width" => {
+                width = next("--width", &mut it)?
+                    .parse()
+                    .map_err(|e| format!("--width: {e}"))?
+            }
+            "--height" => {
+                height = next("--height", &mut it)?
+                    .parse()
+                    .map_err(|e| format!("--height: {e}"))?
+            }
+            "--warmup" => {
+                warmup = next("--warmup", &mut it)?
+                    .parse()
+                    .map_err(|e| format!("--warmup: {e}"))?
+            }
+            "--measure-frames" => {
+                measure_frames = next("--measure-frames", &mut it)?
+                    .parse()
+                    .map_err(|e| format!("--measure-frames: {e}"))?
+            }
+            "--static-frames" => {
+                static_frames = next("--static-frames", &mut it)?
+                    .parse()
+                    .map_err(|e| format!("--static-frames: {e}"))?
+            }
+            "--move-frames" => {
+                move_frames = next("--move-frames", &mut it)?
+                    .parse()
+                    .map_err(|e| format!("--move-frames: {e}"))?
+            }
+            "--settle-frames" => {
+                settle_frames = next("--settle-frames", &mut it)?
+                    .parse()
+                    .map_err(|e| format!("--settle-frames: {e}"))?
+            }
+            "--spp" => {
+                spp = next("--spp", &mut it)?
+                    .parse()
+                    .map_err(|e| format!("--spp: {e}"))?
+            }
+            "--max-bounces" => {
+                max_bounces = next("--max-bounces", &mut it)?
+                    .parse()
+                    .map_err(|e| format!("--max-bounces: {e}"))?
+            }
+            "--seed" => {
+                seed = next("--seed", &mut it)?
+                    .parse()
+                    .map_err(|e| format!("--seed: {e}"))?
+            }
+            "--second-ref-seed" => {
+                second_ref_seed = Some(
+                    next("--second-ref-seed", &mut it)?
+                        .parse()
+                        .map_err(|e| format!("--second-ref-seed: {e}"))?,
+                )
+            }
             "--backend" => {
                 let b = next("--backend", &mut it)?;
                 backend = match b.to_ascii_lowercase().as_str() {
@@ -166,26 +222,82 @@ fn parse_args() -> Result<CliArgs, String> {
 
 fn build_box_mesh(hx: f32, hy: f32, hz: f32) -> (Vec<Vertex>, Vec<u32>) {
     let faces: &[([f32; 3], [[f32; 3]; 4])] = &[
-        ([0.0, 0.0, 1.0], [[-hx, 0.0, hz], [hx, 0.0, hz], [hx, hy * 2.0, hz], [-hx, hy * 2.0, hz]]),
-        ([0.0, 0.0, -1.0], [[hx, 0.0, -hz], [-hx, 0.0, -hz], [-hx, hy * 2.0, -hz], [hx, hy * 2.0, -hz]]),
-        ([1.0, 0.0, 0.0], [[hx, 0.0, hz], [hx, 0.0, -hz], [hx, hy * 2.0, -hz], [hx, hy * 2.0, hz]]),
-        ([-1.0, 0.0, 0.0], [[-hx, 0.0, -hz], [-hx, 0.0, hz], [-hx, hy * 2.0, hz], [-hx, hy * 2.0, -hz]]),
-        ([0.0, 1.0, 0.0], [[-hx, hy * 2.0, hz], [hx, hy * 2.0, hz], [hx, hy * 2.0, -hz], [-hx, hy * 2.0, -hz]]),
-        ([0.0, -1.0, 0.0], [[-hx, 0.0, -hz], [hx, 0.0, -hz], [hx, 0.0, hz], [-hx, 0.0, hz]]),
+        (
+            [0.0, 0.0, 1.0],
+            [
+                [-hx, 0.0, hz],
+                [hx, 0.0, hz],
+                [hx, hy * 2.0, hz],
+                [-hx, hy * 2.0, hz],
+            ],
+        ),
+        (
+            [0.0, 0.0, -1.0],
+            [
+                [hx, 0.0, -hz],
+                [-hx, 0.0, -hz],
+                [-hx, hy * 2.0, -hz],
+                [hx, hy * 2.0, -hz],
+            ],
+        ),
+        (
+            [1.0, 0.0, 0.0],
+            [
+                [hx, 0.0, hz],
+                [hx, 0.0, -hz],
+                [hx, hy * 2.0, -hz],
+                [hx, hy * 2.0, hz],
+            ],
+        ),
+        (
+            [-1.0, 0.0, 0.0],
+            [
+                [-hx, 0.0, -hz],
+                [-hx, 0.0, hz],
+                [-hx, hy * 2.0, hz],
+                [-hx, hy * 2.0, -hz],
+            ],
+        ),
+        (
+            [0.0, 1.0, 0.0],
+            [
+                [-hx, hy * 2.0, hz],
+                [hx, hy * 2.0, hz],
+                [hx, hy * 2.0, -hz],
+                [-hx, hy * 2.0, -hz],
+            ],
+        ),
+        (
+            [0.0, -1.0, 0.0],
+            [
+                [-hx, 0.0, -hz],
+                [hx, 0.0, -hz],
+                [hx, 0.0, hz],
+                [-hx, 0.0, hz],
+            ],
+        ),
     ];
     let mut verts = Vec::with_capacity(24);
     let mut idxs = Vec::with_capacity(36);
     for &(n, pts) in faces {
         let base = verts.len() as u32;
         for pos in pts {
-            verts.push(Vertex { position: pos, normal: n });
+            verts.push(Vertex {
+                position: pos,
+                normal: n,
+            });
         }
         idxs.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
     }
     (verts, idxs)
 }
 
-fn build_sphere_mesh(radius: f32, y_center: f32, stacks: u32, slices: u32) -> (Vec<Vertex>, Vec<u32>) {
+fn build_sphere_mesh(
+    radius: f32,
+    y_center: f32,
+    stacks: u32,
+    slices: u32,
+) -> (Vec<Vertex>, Vec<u32>) {
     let mut verts = Vec::new();
     let mut idxs = Vec::new();
     for i in 0..=stacks {
@@ -253,10 +365,22 @@ fn build_prefab_mesh(kind: &str) -> (Vec<Vertex>, Vec<u32>) {
         "plane" => {
             let s = 40.0_f32;
             let verts = vec![
-                Vertex { position: [-s, 0.0, s], normal: [0.0, 1.0, 0.0] },
-                Vertex { position: [s, 0.0, s], normal: [0.0, 1.0, 0.0] },
-                Vertex { position: [s, 0.0, -s], normal: [0.0, 1.0, 0.0] },
-                Vertex { position: [-s, 0.0, -s], normal: [0.0, 1.0, 0.0] },
+                Vertex {
+                    position: [-s, 0.0, s],
+                    normal: [0.0, 1.0, 0.0],
+                },
+                Vertex {
+                    position: [s, 0.0, s],
+                    normal: [0.0, 1.0, 0.0],
+                },
+                Vertex {
+                    position: [s, 0.0, -s],
+                    normal: [0.0, 1.0, 0.0],
+                },
+                Vertex {
+                    position: [-s, 0.0, -s],
+                    normal: [0.0, 1.0, 0.0],
+                },
             ];
             (verts, vec![0, 1, 2, 0, 2, 3])
         }
@@ -343,338 +467,327 @@ fn load_scene_into_renderer(
     let mut bridge = UnifiedBridge::new(BTreeMap::<String, MaterialPresetInfo>::new());
     let weather = WeatherSystem::default();
 
-    // Disable atmosphere & screen-space cheats so real-time & reference share exact sky/clear & exposure
+    // Preserve shipped renderer defaults (ssr=true, bounce_field=true, ray_traced_gi=false,
+    // half_res_rt_gi=false, vignette=0.0) and match aether-host/src/app.rs:594-597 & 2543
+    // (skylight_samples=4, reflections=1 when RT shadows are enabled; ToneMap::AcesFilmic).
     let mut atmo = renderer.atmosphere_config();
     atmo.enabled = false;
     renderer.set_atmosphere_config(atmo);
-    renderer.set_ssr(false);
-    renderer.set_bounce_field(false);
-    renderer.set_vignette_intensity(0.0);
     renderer.set_tone_map(ToneMap::AcesFilmic);
     renderer.set_exposure(1.0).map_err(|e| format!("{e:?}"))?;
 
     if !args.disable_rt_shadows && renderer.has_hardware_ray_tracing() {
-        let _ = renderer.set_ray_traced_gi(true);
-        let _ = renderer.set_ray_traced_skylight_samples(2);
-        let _ = renderer.set_ray_traced_reflections(2);
+        let _ = renderer.set_ray_traced_skylight_samples(4);
+        let _ = renderer.set_ray_traced_reflections(1);
     } else {
         let _ = renderer.set_ray_traced_gi(false);
         let _ = renderer.set_ray_traced_skylight_samples(0);
         let _ = renderer.set_ray_traced_reflections(0);
     }
 
-    let (scene_name, mut camera, mut camera_name, background, triangles) =
-        if file_stem == "photoreal_studio" {
-            let asset_root = scene_path
-                .parent()
-                .and_then(|p| p.parent())
-                .map(Path::to_path_buf)
-                .unwrap_or_else(|| PathBuf::from("public"));
-            let studio = StudioScene::load(&asset_root).map_err(|e| e.to_string())?;
-            renderer.set_clear(studio.clear);
-            let zero_light = Light {
-                intensity: 0.0,
-                ..Light::default()
-            };
-            renderer.set_light(zero_light);
-            renderer
-                .set_hdr_environment(Some(studio.hdr_environment()))
-                .map_err(|e| format!("{e:?}"))?;
-            renderer.set_ibl_intensity(studio.environment_intensity);
-            renderer.set_point_lights(&[]);
-            renderer.set_snapshot_default_ground(false);
-            bridge.ingest_studio(&studio, renderer);
+    let (scene_name, mut camera, mut camera_name, background, triangles) = if file_stem
+        == "photoreal_studio"
+    {
+        let asset_root = scene_path
+            .parent()
+            .and_then(|p| p.parent())
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| PathBuf::from("public"));
+        let studio = StudioScene::load(&asset_root).map_err(|e| e.to_string())?;
+        renderer.set_clear(studio.clear);
+        let zero_light = Light {
+            intensity: 0.0,
+            ..Light::default()
+        };
+        renderer.set_light(zero_light);
+        renderer
+            .set_hdr_environment(Some(studio.hdr_environment()))
+            .map_err(|e| format!("{e:?}"))?;
+        renderer.set_ibl_intensity(studio.environment_intensity);
+        renderer.set_point_lights(&[]);
+        renderer.set_snapshot_default_ground(false);
+        bridge.ingest_studio(&studio, renderer);
 
-            let cam_req = args.camera.as_deref().unwrap_or("hero");
-            let cam = match cam_req {
-                "closeup" => Camera {
-                    eye: [-1.75, 1.85, 2.55],
-                    target: [0.0, 1.52, 0.0],
-                    up: [0.0, 1.0, 0.0],
-                    fovy_deg: 38.0,
-                    znear: 0.05,
-                    zfar: 200.0,
-                },
-                _ => studio.camera,
-            };
-            let _stats = bridge
-                .sync_to_renderer(renderer, Some(cam), zero_light, &[], &[], &weather)
-                .map_err(|e| format!("{e:?}"))?;
-            // Ensure studio scene has no default UnifiedScene sun light
-            renderer.set_light(zero_light);
-            renderer.set_point_lights(&[]);
-            let bg = ReferenceBackground::SolidClear([
-                studio.clear.r as f32,
-                studio.clear.g as f32,
-                studio.clear.b as f32,
-            ]);
-            (
-                "photoreal_studio".to_string(),
-                cam,
-                cam_req.to_string(),
-                bg,
-                (studio.geometry.indices.len() / 3 + studio.floor.geometry.indices.len() / 3) as u32,
-            )
-        } else if file_stem.contains("sponza") || ext == "gltf" || ext == "glb" {
-            let gltf_path = if ext == "gltf" || ext == "glb" {
-                scene_path.clone()
-            } else {
-                args.asset_dir
-                    .clone()
-                    .unwrap_or_else(|| PathBuf::from("target/sponza-source"))
-                    .join("Sponza.gltf")
-            };
-            let imported = import_asset(
-                &gltf_path,
-                &ImportOptions {
-                    convention: ChannelConvention::Gltf,
-                    flip_normal_y: false,
-                    normalize_extent: None,
-                    scale: 1.0,
-                    max_texture_dim: 1024,
-                },
-            )?;
-            let clear = ClearColor {
-                r: 0.14,
-                g: 0.20,
-                b: 0.28,
-                a: 1.0,
-            };
-            renderer.set_clear(clear);
-            let sun = Light {
-                direction: [-0.22, 0.94, 0.25],
-                color: [1.0, 0.94, 0.84],
-                intensity: 4.5,
-            };
-            renderer.set_light(sun);
-            let _ = renderer.set_sun_angular_radius(2.5);
-            let _ = renderer.set_hdr_environment(None);
-            renderer.set_ibl_intensity(0.95);
-            let cast_sh = !args.disable_rt_shadows && renderer.has_hardware_ray_tracing();
-            let point_lights = vec![
-                PointLight::point([-4.95, 1.75, -1.76], [1.0, 0.56, 0.20], 12.0, 8.5, cast_sh),
-                PointLight::point([-4.95, 1.75, 1.15], [1.0, 0.56, 0.20], 12.0, 8.5, cast_sh),
-                PointLight::point([3.90, 1.75, -1.76], [1.0, 0.56, 0.20], 12.0, 8.5, cast_sh),
-                PointLight::point([3.90, 1.75, 1.15], [1.0, 0.56, 0.20], 12.0, 8.5, cast_sh),
-            ];
-            renderer.set_point_lights(&point_lights);
-            renderer.set_snapshot_default_ground(false);
-            bridge.ingest_imported(&imported, false, renderer);
-
-            let cam_req = args.camera.as_deref().unwrap_or("hero");
-            let cam = match cam_req {
-                "holdout" => Camera {
-                    eye: [4.5, 2.2, -3.2],
-                    target: [-5.5, 2.4, 2.5],
-                    up: [0.0, 1.0, 0.0],
-                    fovy_deg: 55.0,
-                    znear: 0.1,
-                    zfar: 200.0,
-                },
-                "hero" => Camera {
-                    eye: [-9.7, 1.75, 0.1],
-                    target: [6.0, 3.3, 0.1],
-                    up: [0.0, 1.0, 0.0],
-                    fovy_deg: 55.0,
-                    znear: 0.1,
-                    zfar: 200.0,
-                },
-                _ => imported.suggested_camera(),
-            };
-            let _stats = bridge
-                .sync_to_renderer(renderer, Some(cam), sun, &point_lights, &[], &weather)
-                .map_err(|e| format!("{e:?}"))?;
-            let bg = ReferenceBackground::SolidClear([
-                clear.r as f32,
-                clear.g as f32,
-                clear.b as f32,
-            ]);
-            let tris = imported.total_triangles as u32;
-            ("sponza".to_string(), cam, cam_req.to_string(), bg, tris)
+        let cam_req = args.camera.as_deref().unwrap_or("hero");
+        let cam = match cam_req {
+            "closeup" => Camera {
+                eye: [-1.75, 1.85, 2.55],
+                target: [0.0, 1.52, 0.0],
+                up: [0.0, 1.0, 0.0],
+                fovy_deg: 38.0,
+                znear: 0.05,
+                zfar: 200.0,
+            },
+            _ => studio.camera,
+        };
+        let _stats = bridge
+            .sync_to_renderer(renderer, Some(cam), zero_light, &[], &[], &weather)
+            .map_err(|e| format!("{e:?}"))?;
+        // Ensure studio scene has no default UnifiedScene sun light
+        renderer.set_light(zero_light);
+        renderer.set_point_lights(&[]);
+        let bg = ReferenceBackground::SolidClear([
+            studio.clear.r as f32,
+            studio.clear.g as f32,
+            studio.clear.b as f32,
+        ]);
+        (
+            "photoreal_studio".to_string(),
+            cam,
+            cam_req.to_string(),
+            bg,
+            (studio.geometry.indices.len() / 3 + studio.floor.geometry.indices.len() / 3) as u32,
+        )
+    } else if file_stem.contains("sponza") || ext == "gltf" || ext == "glb" {
+        let gltf_path = if ext == "gltf" || ext == "glb" {
+            scene_path.clone()
         } else {
-            // Built-in Aether JSON scene (arena.json, vault.json, agent_demo.json, etc.)
-            let raw = fs::read_to_string(scene_path)
-                .map_err(|e| format!("read {}: {e}", scene_path.display()))?;
-            let doc: Value = serde_json::from_str(&raw)
-                .map_err(|e| format!("parse {}: {e}", scene_path.display()))?;
-            let name = doc["name"]
-                .as_str()
-                .unwrap_or(&file_stem)
-                .to_string();
+            args.asset_dir
+                .clone()
+                .unwrap_or_else(|| PathBuf::from("target/sponza-source"))
+                .join("Sponza.gltf")
+        };
+        let imported = import_asset(
+            &gltf_path,
+            &ImportOptions {
+                convention: ChannelConvention::Gltf,
+                flip_normal_y: false,
+                normalize_extent: None,
+                scale: 1.0,
+                max_texture_dim: 1024,
+            },
+        )?;
+        let clear = ClearColor {
+            r: 0.14,
+            g: 0.20,
+            b: 0.28,
+            a: 1.0,
+        };
+        renderer.set_clear(clear);
+        let sun = Light {
+            direction: [-0.22, 0.94, 0.25],
+            color: [1.0, 0.94, 0.84],
+            intensity: 4.5,
+        };
+        renderer.set_light(sun);
+        let _ = renderer.set_sun_angular_radius(2.5);
+        let _ = renderer.set_hdr_environment(None);
+        renderer.set_ibl_intensity(0.95);
+        let cast_sh = !args.disable_rt_shadows && renderer.has_hardware_ray_tracing();
+        let point_lights = vec![
+            PointLight::point([-4.95, 1.75, -1.76], [1.0, 0.56, 0.20], 12.0, 8.5, cast_sh),
+            PointLight::point([-4.95, 1.75, 1.15], [1.0, 0.56, 0.20], 12.0, 8.5, cast_sh),
+            PointLight::point([3.90, 1.75, -1.76], [1.0, 0.56, 0.20], 12.0, 8.5, cast_sh),
+            PointLight::point([3.90, 1.75, 1.15], [1.0, 0.56, 0.20], 12.0, 8.5, cast_sh),
+        ];
+        renderer.set_point_lights(&point_lights);
+        renderer.set_snapshot_default_ground(false);
+        bridge.ingest_imported(&imported, false, renderer);
 
-            let clear = ClearColor {
-                r: 0.03,
-                g: 0.04,
-                b: 0.07,
-                a: 1.0,
-            };
-            renderer.set_clear(clear);
-            let sun = Light {
-                direction: [0.35, 0.85, 0.40],
-                color: [0.95, 0.96, 1.0],
-                intensity: 2.2,
-            };
-            renderer.set_light(sun);
-            let _ = renderer.set_sun_angular_radius(1.5);
-            let _ = renderer.set_hdr_environment(None);
-            renderer.set_ibl_intensity(0.45);
-            let cast_sh = !args.disable_rt_shadows && renderer.has_hardware_ray_tracing();
-            let point_lights = vec![
-                PointLight::point([0.0, 3.8, 5.2], [1.0, 0.78, 0.35], 28.0, 18.0, cast_sh),
-                PointLight::point([0.0, 4.2, -2.0], [0.25, 0.85, 1.0], 22.0, 18.0, cast_sh),
-            ];
-            renderer.set_point_lights(&point_lights);
-            renderer.set_snapshot_default_ground(false);
+        let cam_req = args.camera.as_deref().unwrap_or("hero");
+        let cam = match cam_req {
+            "holdout" => Camera {
+                eye: [4.5, 2.2, -3.2],
+                target: [-5.5, 2.4, 2.5],
+                up: [0.0, 1.0, 0.0],
+                fovy_deg: 55.0,
+                znear: 0.1,
+                zfar: 200.0,
+            },
+            "hero" => Camera {
+                eye: [-9.7, 1.75, 0.1],
+                target: [6.0, 3.3, 0.1],
+                up: [0.0, 1.0, 0.0],
+                fovy_deg: 55.0,
+                znear: 0.1,
+                zfar: 200.0,
+            },
+            _ => imported.suggested_camera(),
+        };
+        let _stats = bridge
+            .sync_to_renderer(renderer, Some(cam), sun, &point_lights, &[], &weather)
+            .map_err(|e| format!("{e:?}"))?;
+        let bg = ReferenceBackground::SolidClear([clear.r as f32, clear.g as f32, clear.b as f32]);
+        let tris = imported.total_triangles as u32;
+        ("sponza".to_string(), cam, cam_req.to_string(), bg, tris)
+    } else {
+        // Built-in Aether JSON scene (arena.json, vault.json, agent_demo.json, etc.)
+        let raw = fs::read_to_string(scene_path)
+            .map_err(|e| format!("read {}: {e}", scene_path.display()))?;
+        let doc: Value = serde_json::from_str(&raw)
+            .map_err(|e| format!("parse {}: {e}", scene_path.display()))?;
+        let name = doc["name"].as_str().unwrap_or(&file_stem).to_string();
 
-            let mut meshes = Vec::new();
-            let mut materials = Vec::new();
-            let mut entities = Vec::new();
-            let mut mesh_by_kind: BTreeMap<String, RenderMeshHandle> = BTreeMap::new();
-            let mut mat_by_name: BTreeMap<String, RenderMaterialHandle> = BTreeMap::new();
+        let clear = ClearColor {
+            r: 0.03,
+            g: 0.04,
+            b: 0.07,
+            a: 1.0,
+        };
+        renderer.set_clear(clear);
+        let sun = Light {
+            direction: [0.35, 0.85, 0.40],
+            color: [0.95, 0.96, 1.0],
+            intensity: 2.2,
+        };
+        renderer.set_light(sun);
+        let _ = renderer.set_sun_angular_radius(1.5);
+        let _ = renderer.set_hdr_environment(None);
+        renderer.set_ibl_intensity(0.45);
+        let cast_sh = !args.disable_rt_shadows && renderer.has_hardware_ray_tracing();
+        let point_lights = vec![
+            PointLight::point([0.0, 3.8, 5.2], [1.0, 0.78, 0.35], 28.0, 18.0, cast_sh),
+            PointLight::point([0.0, 4.2, -2.0], [0.25, 0.85, 1.0], 22.0, 18.0, cast_sh),
+        ];
+        renderer.set_point_lights(&point_lights);
+        renderer.set_snapshot_default_ground(false);
 
-            let mut ensure_mesh = |kind: &str| -> RenderMeshHandle {
-                if let Some(&h) = mesh_by_kind.get(kind) {
-                    return h;
-                }
-                let h = RenderMeshHandle((meshes.len() + 1) as u32);
-                let (vertices, indices) = build_prefab_mesh(kind);
-                meshes.push(RenderMeshAsset {
-                    handle: h,
-                    vertices,
-                    indices,
-                    texcoords: Vec::new(),
-                    tangents: Vec::new(),
-                    emission: [0.0; 3],
-                    generation: 1,
-                });
-                mesh_by_kind.insert(kind.to_string(), h);
-                h
-            };
+        let mut meshes = Vec::new();
+        let mut materials = Vec::new();
+        let mut entities = Vec::new();
+        let mut mesh_by_kind: BTreeMap<String, RenderMeshHandle> = BTreeMap::new();
+        let mut mat_by_name: BTreeMap<String, RenderMaterialHandle> = BTreeMap::new();
 
-            let mut ensure_mat = |mname: &str| -> RenderMaterialHandle {
-                if let Some(&h) = mat_by_name.get(mname) {
-                    return h;
-                }
-                let h = RenderMaterialHandle((materials.len() + 1) as u32);
-                materials.push(prefab_material_desc(mname, h));
-                mat_by_name.insert(mname.to_string(), h);
-                h
-            };
-
-            // Ground plane
-            let plane_mesh = ensure_mesh("plane");
-            let ground_mat = ensure_mat("ground_glossy");
-            entities.push(RenderEntityDesc {
-                id: 1,
-                transform: Mat4::IDENTITY.to_cols_array_2d(),
-                prev_transform: None,
-                mesh: plane_mesh,
-                material: ground_mat,
-                visible: true,
-                cast_shadows: true,
+        let mut ensure_mesh = |kind: &str| -> RenderMeshHandle {
+            if let Some(&h) = mesh_by_kind.get(kind) {
+                return h;
+            }
+            let h = RenderMeshHandle((meshes.len() + 1) as u32);
+            let (vertices, indices) = build_prefab_mesh(kind);
+            meshes.push(RenderMeshAsset {
+                handle: h,
+                vertices,
+                indices,
+                texcoords: Vec::new(),
+                tangents: Vec::new(),
+                emission: [0.0; 3],
                 generation: 1,
             });
+            mesh_by_kind.insert(kind.to_string(), h);
+            h
+        };
 
-            if let Some(arr) = doc["entities"].as_array() {
-                for (i, ent) in arr.iter().enumerate() {
-                    let prefab = ent["prefab"].as_str().unwrap_or("monolith");
-                    let mat_name = ent["material"].as_str().unwrap_or("metal_dark");
-                    let pos = ent["position"].as_array().map_or([0.0, 0.0, 0.0], |a| {
-                        [
-                            a.first().and_then(Value::as_f64).unwrap_or(0.0) as f32,
-                            a.get(1).and_then(Value::as_f64).unwrap_or(0.0) as f32,
-                            a.get(2).and_then(Value::as_f64).unwrap_or(0.0) as f32,
-                        ]
-                    });
-                    let scale = ent["scale"].as_f64().unwrap_or(1.0) as f32;
-                    let mh = ensure_mesh(prefab);
-                    let math = ensure_mat(mat_name);
-                    let xform = Mat4::from_translation(Vec3::from_array(pos))
-                        * Mat4::from_scale(Vec3::splat(scale));
-                    entities.push(RenderEntityDesc {
-                        id: (i + 2) as u64,
-                        transform: xform.to_cols_array_2d(),
-                        prev_transform: None,
-                        mesh: mh,
-                        material: math,
-                        visible: true,
-                        cast_shadows: true,
-                        generation: 1,
-                    });
-                }
+        let mut ensure_mat = |mname: &str| -> RenderMaterialHandle {
+            if let Some(&h) = mat_by_name.get(mname) {
+                return h;
             }
+            let h = RenderMaterialHandle((materials.len() + 1) as u32);
+            materials.push(prefab_material_desc(mname, h));
+            mat_by_name.insert(mname.to_string(), h);
+            h
+        };
 
-            // Camera from JSON
-            let cam_obj = &doc["camera"];
-            let cx = cam_obj["x"].as_f64().unwrap_or(0.0) as f32;
-            let cy = cam_obj["y"].as_f64().unwrap_or(6.0) as f32;
-            let cz = cam_obj["z"].as_f64().unwrap_or(16.0) as f32;
-            let yaw = cam_obj["yaw"].as_f64().unwrap_or(0.0) as f32;
-            let pitch = cam_obj["pitch"].as_f64().unwrap_or(-0.25) as f32;
-            let fwd = Vec3::new(
-                -yaw.sin() * pitch.cos(),
-                pitch.sin(),
-                -yaw.cos() * pitch.cos(),
-            )
-            .normalize_or_zero();
-            let default_cam = Camera {
-                eye: [cx, cy, cz],
-                target: (Vec3::new(cx, cy, cz) + fwd * 12.0).to_array(),
+        // Ground plane
+        let plane_mesh = ensure_mesh("plane");
+        let ground_mat = ensure_mat("ground_glossy");
+        entities.push(RenderEntityDesc {
+            id: 1,
+            transform: Mat4::IDENTITY.to_cols_array_2d(),
+            prev_transform: None,
+            mesh: plane_mesh,
+            material: ground_mat,
+            visible: true,
+            cast_shadows: true,
+            generation: 1,
+        });
+
+        if let Some(arr) = doc["entities"].as_array() {
+            for (i, ent) in arr.iter().enumerate() {
+                let prefab = ent["prefab"].as_str().unwrap_or("monolith");
+                let mat_name = ent["material"].as_str().unwrap_or("metal_dark");
+                let pos = ent["position"].as_array().map_or([0.0, 0.0, 0.0], |a| {
+                    [
+                        a.first().and_then(Value::as_f64).unwrap_or(0.0) as f32,
+                        a.get(1).and_then(Value::as_f64).unwrap_or(0.0) as f32,
+                        a.get(2).and_then(Value::as_f64).unwrap_or(0.0) as f32,
+                    ]
+                });
+                let scale = ent["scale"].as_f64().unwrap_or(1.0) as f32;
+                let mh = ensure_mesh(prefab);
+                let math = ensure_mat(mat_name);
+                let xform = Mat4::from_translation(Vec3::from_array(pos))
+                    * Mat4::from_scale(Vec3::splat(scale));
+                entities.push(RenderEntityDesc {
+                    id: (i + 2) as u64,
+                    transform: xform.to_cols_array_2d(),
+                    prev_transform: None,
+                    mesh: mh,
+                    material: math,
+                    visible: true,
+                    cast_shadows: true,
+                    generation: 1,
+                });
+            }
+        }
+
+        // Camera from JSON
+        let cam_obj = &doc["camera"];
+        let cx = cam_obj["x"].as_f64().unwrap_or(0.0) as f32;
+        let cy = cam_obj["y"].as_f64().unwrap_or(6.0) as f32;
+        let cz = cam_obj["z"].as_f64().unwrap_or(16.0) as f32;
+        let yaw = cam_obj["yaw"].as_f64().unwrap_or(0.0) as f32;
+        let pitch = cam_obj["pitch"].as_f64().unwrap_or(-0.25) as f32;
+        let fwd = Vec3::new(
+            -yaw.sin() * pitch.cos(),
+            pitch.sin(),
+            -yaw.cos() * pitch.cos(),
+        )
+        .normalize_or_zero();
+        let default_cam = Camera {
+            eye: [cx, cy, cz],
+            target: (Vec3::new(cx, cy, cz) + fwd * 12.0).to_array(),
+            up: [0.0, 1.0, 0.0],
+            fovy_deg: 45.0,
+            znear: 0.1,
+            zfar: 200.0,
+        };
+
+        let cam_req = args.camera.as_deref().unwrap_or("hero");
+        let cam = match cam_req {
+            "close_emissive" => Camera {
+                eye: [4.2, 3.2, 11.5],
+                target: [0.0, 2.0, 2.0],
                 up: [0.0, 1.0, 0.0],
                 fovy_deg: 45.0,
                 znear: 0.1,
                 zfar: 200.0,
-            };
-
-            let cam_req = args.camera.as_deref().unwrap_or("hero");
-            let cam = match cam_req {
-                "close_emissive" => Camera {
-                    eye: [4.2, 3.2, 11.5],
-                    target: [0.0, 2.0, 2.0],
-                    up: [0.0, 1.0, 0.0],
-                    fovy_deg: 45.0,
-                    znear: 0.1,
-                    zfar: 200.0,
-                },
-                _ => default_cam,
-            };
-
-            let snapshot = RenderSceneSnapshot {
-                camera: Some(cam.into()),
-                directional_light: Some(sun),
-                point_lights,
-                meshes,
-                textures: Vec::new(),
-                materials,
-                entities,
-                ..Default::default()
-            };
-            let tris: u32 = snapshot
-                .entities
-                .iter()
-                .map(|e| {
-                    snapshot
-                        .meshes
-                        .iter()
-                        .find(|m| m.handle == e.mesh)
-                        .map_or(0, |m| (m.indices.len() / 3) as u32)
-                })
-                .sum();
-            let _stats = renderer
-                .try_sync_scene_snapshot(&snapshot)
-                .map_err(|e| format!("{e:?}"))?;
-            let bg = ReferenceBackground::SolidClear([
-                clear.r as f32,
-                clear.g as f32,
-                clear.b as f32,
-            ]);
-            (name, cam, cam_req.to_string(), bg, tris)
+            },
+            _ => default_cam,
         };
+
+        let snapshot = RenderSceneSnapshot {
+            camera: Some(cam.into()),
+            directional_light: Some(sun),
+            point_lights,
+            meshes,
+            textures: Vec::new(),
+            materials,
+            entities,
+            ..Default::default()
+        };
+        let tris: u32 = snapshot
+            .entities
+            .iter()
+            .map(|e| {
+                snapshot
+                    .meshes
+                    .iter()
+                    .find(|m| m.handle == e.mesh)
+                    .map_or(0, |m| (m.indices.len() / 3) as u32)
+            })
+            .sum();
+        let _stats = renderer
+            .try_sync_scene_snapshot(&snapshot)
+            .map_err(|e| format!("{e:?}"))?;
+        let bg = ReferenceBackground::SolidClear([clear.r as f32, clear.g as f32, clear.b as f32]);
+        (name, cam, cam_req.to_string(), bg, tris)
+    };
 
     // Apply optional camera-path JSON or explicit CLI overrides
     if let Some(ref cp) = args.camera_path {
         let raw = fs::read_to_string(cp).map_err(|e| format!("read {}: {e}", cp.display()))?;
-        let doc: Value = serde_json::from_str(&raw).map_err(|e| format!("parse {}: {e}", cp.display()))?;
+        let doc: Value =
+            serde_json::from_str(&raw).map_err(|e| format!("parse {}: {e}", cp.display()))?;
         let key = args.camera.as_deref().unwrap_or("hero");
         if let Some(entry) = doc.get(key) {
             if let Ok(e) = serde_json::from_value::<[f32; 3]>(entry["eye"].clone()) {
@@ -758,6 +871,8 @@ fn run() -> Result<(), String> {
         rt_shadows,
     ))
     .map_err(|e| format!("open renderer: {e:?}"))?;
+    // Opt in to CPU HDR panorama retention ONLY for the offline reference path tracer.
+    renderer.set_retain_hdr_panorama_cpu(true);
 
     let ctx = load_scene_into_renderer(&args, &mut renderer)?;
     let (gpu_name, backend_str) = renderer
@@ -769,24 +884,57 @@ fn run() -> Result<(), String> {
         renderer.set_exposure(exp).map_err(|e| format!("{e:?}"))?;
     }
 
+    // Snapshot every live real-time renderer setting before timing/capture
+    let rt_settings = renderer.reference_renderer_settings();
+    let tone_map_str = match rt_settings.tone_map {
+        ToneMap::Reinhard => "Reinhard",
+        ToneMap::AcesFilmic => "AcesFilmic",
+        ToneMap::AgX => "AgX",
+    };
+
     // 1. Warm-up frames on real-time path
     renderer.reset_temporal_history();
     for _ in 0..args.warmup {
         let _ = renderer.frame_stats();
     }
 
-    // 2. Measured real-time frames (wall-clock per frame + GPU sync)
-    let mut frame_times_ms = Vec::with_capacity(args.measure_frames as usize);
+    // 2a. Pure GPU timestamp timing (no CPU readback inside timed intervals)
+    let gpu_timestamps_supported = renderer.supports_gpu_timestamps();
+    let (gpu_total_p50_ms, gpu_total_p95_ms, gpu_total_mean_ms, gpu_pbr_p50_ms, gpu_post_p50_ms) =
+        if gpu_timestamps_supported && args.measure_frames > 0 {
+            let samples = renderer
+                .profile_gpu_frames(args.measure_frames, |_, _, _| Ok(()))
+                .map_err(|e| format!("profile_gpu_frames: {e:?}"))?;
+            let mut totals: Vec<f64> = samples.iter().map(|s| s.total_ms).collect();
+            let mut pbrs: Vec<f64> = samples.iter().map(|s| s.pbr_ms).collect();
+            let mut posts: Vec<f64> = samples.iter().map(|s| s.post_ms).collect();
+            totals.sort_by(|a, b| a.total_cmp(b));
+            pbrs.sort_by(|a, b| a.total_cmp(b));
+            posts.sort_by(|a, b| a.total_cmp(b));
+            let mean = totals.iter().sum::<f64>() / totals.len().max(1) as f64;
+            (
+                Some(percentile(&totals, 0.50)),
+                Some(percentile(&totals, 0.95)),
+                Some(mean),
+                Some(percentile(&pbrs, 0.50)),
+                Some(percentile(&posts, 0.50)),
+            )
+        } else {
+            (None, None, None, None, None)
+        };
+
+    // 2b. Wall-clock timing including CPU readback (explicitly separated from GPU timestamps)
+    let mut wall_times_ms = Vec::with_capacity(args.measure_frames as usize);
     for _ in 0..args.measure_frames {
         let t0 = Instant::now();
         let _ = renderer.frame_stats();
         let _ = pollster::block_on(renderer.capture_rgba()).map_err(|e| format!("{e:?}"))?;
-        frame_times_ms.push(t0.elapsed().as_secs_f64() * 1000.0);
+        wall_times_ms.push(t0.elapsed().as_secs_f64() * 1000.0);
     }
-    frame_times_ms.sort_by(|a, b| a.total_cmp(b));
-    let rt_p50_ms = percentile(&frame_times_ms, 0.50);
-    let rt_p95_ms = percentile(&frame_times_ms, 0.95);
-    let rt_mean_ms = frame_times_ms.iter().sum::<f64>() / frame_times_ms.len().max(1) as f64;
+    wall_times_ms.sort_by(|a, b| a.total_cmp(b));
+    let wall_p50_ms = percentile(&wall_times_ms, 0.50);
+    let wall_p95_ms = percentile(&wall_times_ms, 0.95);
+    let wall_mean_ms = wall_times_ms.iter().sum::<f64>() / wall_times_ms.len().max(1) as f64;
 
     // Save warmed-up real-time frame
     let rt_pixels = pollster::block_on(renderer.capture_rgba()).map_err(|e| format!("{e:?}"))?;
@@ -830,7 +978,8 @@ fn run() -> Result<(), String> {
             renderer.set_camera(ctx.camera);
             for s in 0..args.settle_frames {
                 let _ = renderer.frame_stats();
-                let px = pollster::block_on(renderer.capture_rgba()).map_err(|e| format!("{e:?}"))?;
+                let px =
+                    pollster::block_on(renderer.capture_rgba()).map_err(|e| format!("{e:?}"))?;
                 write_rgba8_png(
                     &temporal_dir.join(format!("settle_{s:02}.png")),
                     args.width,
@@ -841,7 +990,7 @@ fn run() -> Result<(), String> {
         }
     }
 
-    // 4. Unbiased Offline Reference Path Tracer (always uses exposure=1.0 unless comparing)
+    // 4. Offline Reference Path Tracer (always uses exposure=1.0 unless comparing)
     let mut ref_stats_json = Value::Null;
     let mut ref_run2_ms: Option<f64> = None;
     if !args.skip_reference {
@@ -853,7 +1002,7 @@ fn run() -> Result<(), String> {
             samples_per_batch: 8,
             max_bounces: args.max_bounces,
             seed: args.seed,
-            tone_map: ToneMap::AcesFilmic,
+            tone_map: rt_settings.tone_map,
             exposure: 1.0,
         };
         let ref_out = renderer
@@ -866,8 +1015,10 @@ fn run() -> Result<(), String> {
             &ref_out.srgb_rgba8,
         )?;
         ref_stats_json = json!({
+            "mode": "offline_reference_path_tracer",
             "spp": ref_out.stats.spp,
             "max_bounces": ref_out.stats.max_bounces,
+            "alpha_traversal_cap": 64,
             "seed": ref_out.stats.seed,
             "render_ms": ref_out.stats.render_ms,
             "triangles": ref_out.stats.triangles,
@@ -910,17 +1061,45 @@ fn run() -> Result<(), String> {
         "resolution": [args.width, args.height],
         "gpu": gpu_name,
         "backend": backend_str,
-        "tone_map": "AcesFilmic",
-        "exposure": args.rt_exposure_override.unwrap_or(1.0),
+        "tone_map": tone_map_str,
+        "exposure": rt_settings.exposure,
         "triangles": ctx.triangles,
+        "renderer_settings": {
+            "ssr": rt_settings.ssr,
+            "bounce_field": rt_settings.bounce_field,
+            "taa": rt_settings.taa,
+            "rt_shadows": rt_settings.rt_shadows,
+            "rt_gi": rt_settings.rt_gi,
+            "half_res_rt_gi": rt_settings.half_res_rt_gi,
+            "rt_skylight_samples": rt_settings.rt_skylight_samples,
+            "rt_reflection_samples": rt_settings.rt_reflection_samples,
+            "ibl_intensity": rt_settings.ibl_intensity,
+            "tone_map": tone_map_str,
+            "exposure": rt_settings.exposure,
+            "atmosphere_enabled": rt_settings.atmosphere_enabled,
+            "fog_density": rt_settings.fog_density,
+            "bloom_intensity": rt_settings.bloom_intensity,
+            "cloud_coverage": rt_settings.cloud_coverage,
+            "vignette_intensity": rt_settings.vignette_intensity,
+            "render_scale": rt_settings.render_scale,
+        },
         "realtime": {
             "warmup_frames": args.warmup,
             "measured_frames": args.measure_frames,
-            "frame_time_p50_ms": rt_p50_ms,
-            "frame_time_p95_ms": rt_p95_ms,
-            "frame_time_mean_ms": rt_mean_ms,
-            "rt_shadows": rt_shadows,
-            "taa": true,
+            "gpu_timestamps_supported": gpu_timestamps_supported,
+            "gpu_total_p50_ms": gpu_total_p50_ms,
+            "gpu_total_p95_ms": gpu_total_p95_ms,
+            "gpu_total_mean_ms": gpu_total_mean_ms,
+            "gpu_pbr_p50_ms": gpu_pbr_p50_ms,
+            "gpu_post_p50_ms": gpu_post_p50_ms,
+            "wall_plus_readback_p50_ms": wall_p50_ms,
+            "wall_plus_readback_p95_ms": wall_p95_ms,
+            "wall_plus_readback_mean_ms": wall_mean_ms,
+            "frame_time_p50_ms": gpu_total_p50_ms.unwrap_or(wall_p50_ms),
+            "frame_time_p95_ms": gpu_total_p95_ms.unwrap_or(wall_p95_ms),
+            "frame_time_mean_ms": gpu_total_mean_ms.unwrap_or(wall_mean_ms),
+            "rt_shadows": rt_settings.rt_shadows,
+            "taa": rt_settings.taa,
         },
         "temporal_capture": {
             "static_frames": args.static_frames,
@@ -937,9 +1116,12 @@ fn run() -> Result<(), String> {
     )
     .map_err(|e| format!("write capture_meta.json: {e}"))?;
 
+    let gpu_str = gpu_total_p50_ms
+        .map(|v| format!("{v:.2}ms"))
+        .unwrap_or_else(|| "n/a".to_string());
     println!(
-        "aether-refcompare ok: scene={} cam={} {}x{} rt_p50={:.2}ms ref_spp={}",
-        ctx.scene_name, ctx.camera_name, args.width, args.height, rt_p50_ms, args.spp
+        "aether-refcompare ok: scene={} cam={} {}x{} gpu_p50={} wall_p50={:.2}ms ref_spp={}",
+        ctx.scene_name, ctx.camera_name, args.width, args.height, gpu_str, wall_p50_ms, args.spp
     );
     Ok(())
 }

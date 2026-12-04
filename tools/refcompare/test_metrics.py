@@ -89,6 +89,10 @@ class TestRefCompareMetrics(unittest.TestCase):
             self.assertAlmostEqual(st["static_mean_abs_diff_8bit"], 0.0, places=4)
             self.assertGreater(st["post_move_settled_mean_abs_diff_8bit"], 8.0)
             self.assertGreater(st["post_move_settled_flicker_pct_gt2"], 90.0)
+            self.assertFalse(st["settled_within_abs_threshold"])
+            self.assertIsNone(st["frames_to_settle"])
+            self.assertEqual(len(st["static_frame_hashes"]), 6)
+            self.assertEqual(len(st["settle_frame_hashes"]), 8)
 
     def test_score_subcommand_writes_heatmap_and_result_json(self) -> None:
         import json

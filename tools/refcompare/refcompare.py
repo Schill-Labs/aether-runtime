@@ -49,6 +49,20 @@ def git_commit_hash() -> str:
         return "unknown"
 
 
+def git_dirty_state() -> tuple[bool, list[str]]:
+    """Return (is_dirty, modified_tracked_files) for the current git worktree."""
+    try:
+        out = subprocess.check_output(
+            ["git", "-C", str(REPO_ROOT), "status", "--porcelain", "--untracked-files=no"],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        )
+        files = [line[3:].strip().replace("\\", "/") for line in out.splitlines() if line.strip()]
+        return (len(files) > 0, files)
+    except Exception:
+        return (False, [])
+
+
 def ensure_sponza_assets(cache_dir: Path) -> Path:
     """Ensure Khronos Sponza glTF assets (CC BY 4.0) are cached and SHA-256 verified."""
     manifest_path = REPO_ROOT / "scripts" / "sponza-assets.json"
@@ -138,10 +152,13 @@ def score_pair(
             "linear_rmse": n_sp["linear_rmse"],
         }
 
+    is_dirty, dirty_files = git_dirty_state()
     result: dict[str, Any] = {
         "schema": "aether.refcompare/1",
         "date_utc": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "commit": git_commit_hash(),
+        "git_dirty": is_dirty,
+        "git_dirty_files": dirty_files,
         "command": command_str,
         "resolution": [w, h],
         "files": {
@@ -175,6 +192,7 @@ def score_pair(
         result["tone_map"] = capture_meta.get("tone_map")
         result["exposure"] = capture_meta.get("exposure")
         result["triangles"] = capture_meta.get("triangles")
+        result["renderer_settings"] = capture_meta.get("renderer_settings")
         result["realtime"] = capture_meta.get("realtime")
         result["reference"] = capture_meta.get("reference")
     if extra_metadata:
