@@ -9,7 +9,7 @@
 ## Quick Start
 
 ### Option 1 — Download Prebuilt Release (Windows x64, Zero Build Required)
-1. Download from [Releases (`v1.0.2`)](https://github.com/daschill/aether-runtime/releases/latest):
+1. Download from [Releases (`v1.0.2`)](https://github.com/Schill-Labs/aether-runtime/releases/latest):
    - **`AetherEngine-v1.0.2-windows-x64.zip`** — Full Portable Suite (Engine + Native Studio + Host + Player + Pipeline + Harness v1.2).
    - **`AetherStudio-Setup-1.0.2-x64.exe`** — Windows x64 Inno Setup Installer (Start Menu, Desktop shortcut, `.aether`/`.apak` file associations).
    - **`AetherStudio-1.0.2-x64.msix`** — Windows 11 MSIX Package.
@@ -22,7 +22,7 @@
 Prerequisites: [Rust](https://rustup.rs/) (toolchain is automatically pinned by [`rust-toolchain.toml`](./rust-toolchain.toml), MSRV **1.90**) and a DX12 / Vulkan / Metal GPU.
 
 ```powershell
-git clone https://github.com/daschill/aether-runtime.git
+git clone https://github.com/Schill-Labs/aether-runtime.git
 cd aether-runtime
 
 # Launch Native Desktop Studio (DX12 + Hardware Ray Tracing + Ultra Cinema)

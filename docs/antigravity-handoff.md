@@ -1,6 +1,6 @@
 # Aether Runtime handoff for Antigravity
 
-Start from `codex/browser-boot` in `daschill/aether-runtime`. The integrated code through `8fa5330` includes the Apple build entrypoints, the browser Studio, native HDR Studio with authored floor visibility and glTF normal maps, hardware sun shadows, and native Orb Rush with optional AMD, NVIDIA, and Intel providers.
+Start from `codex/browser-boot` in `Schill-Labs/aether-runtime`. The integrated code through `8fa5330` includes the Apple build entrypoints, the browser Studio, native HDR Studio with authored floor visibility and glTF normal maps, hardware sun shadows, and native Orb Rush with optional AMD, NVIDIA, and Intel providers.
 
 ## Continue on MikeTest
 

@@ -21,7 +21,7 @@ Subscription-gated, **zero-install** agent runtime (`aether.agent.v1`). Default 
 
 | Asset | Why |
 |-------|-----|
-| Full git history / source (`daschill/aether-runtime`) | IP; SaaS is the product |
+| Full git history / source (`Schill-Labs/aether-runtime`) | IP; SaaS is the product |
 | `bench:*`, `eval:*`, scorecard harness, competitor est tables | Trust in claims; don’t ship methodology |
 | `evals/recordings/*`, margin / lavapipe notes | Internal evidence |
 | Unreleased photoreal / netcode / invention R&D | Competitive edge |
