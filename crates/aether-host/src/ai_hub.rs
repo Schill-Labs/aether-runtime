@@ -20,10 +20,34 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const DEFAULT_FORGE3D_DIR: &str = r"C:\Users\mikes\Projects\forge3d";
+const DEFAULT_COMFYUI_URL: &str = "http://127.0.0.1:8189";
 const HTTP_STATUS_MARKER: &str = "\n__AETHER_HTTP_STATUS__:";
 const DPAPI_ENTROPY: &[u8] = b"AetherEngine.AiHub.v1";
 
 static NONCE_COUNTER: AtomicU64 = AtomicU64::new(1);
+/// Single-GPU mutual exclusion lock between `forge3d_local` and `comfyui_local` jobs.
+static LOCAL_GPU_JOB_LOCK: Mutex<()> = Mutex::new(());
+
+/// Reject banned local models/workflows (Ubisoft LaForge Chord & TangoFlux) from prompts, models, and workflows.
+pub fn check_banned_local_model(text: &str) -> Result<(), String> {
+    let lower = text.to_ascii_lowercase();
+    for banned in ["ubisoft-laforge-chord", "comfyui-chord", "tangoflux"] {
+        if lower.contains(banned) {
+            return Err(format!(
+                "banned model/workflow '{banned}' is prohibited in Aether local AI pipelines"
+            ));
+        }
+    }
+    if lower
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|tok| tok == "chord")
+    {
+        return Err(
+            "banned model/workflow 'chord' is prohibited in Aether local AI pipelines".to_string(),
+        );
+    }
+    Ok(())
+}
 
 /// High-level provider category inside the AI Studio Hub.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -182,9 +206,31 @@ pub const PROVIDER_CATALOG: &[ProviderSpec] = &[
     },
 ];
 
+/// Built-in local GPU service catalog kept separate from `PROVIDER_CATALOG` (11 providers)
+/// for legacy provider-count compatibility.
+pub const LOCAL_SERVICE_CATALOG: &[ProviderSpec] = &[ProviderSpec {
+    id: "comfyui_local",
+    name: "Local ComfyUI (SDXL / Flux PBR)",
+    kind: ProviderKind::AssetGen,
+    default_model: "sdxl_tiling_pbr",
+    default_base_url: DEFAULT_COMFYUI_URL,
+    env_var: Some("COMFYUI_URL"),
+    signin_url: "https://github.com/comfyanonymous/ComfyUI",
+    requires_key: false,
+    capabilities: &[
+        "text_to_texture",
+        "pbr_texture",
+        "2d_concept",
+        "zero_cloud_cost",
+    ],
+}];
+
 pub fn find_provider(id: &str) -> Option<&'static ProviderSpec> {
     let needle = id.trim().to_ascii_lowercase();
-    PROVIDER_CATALOG.iter().find(|p| p.id == needle)
+    PROVIDER_CATALOG
+        .iter()
+        .chain(LOCAL_SERVICE_CATALOG.iter())
+        .find(|p| p.id == needle)
 }
 
 /// Normalize a `local_ollama` endpoint so host-only URLs (`http://127.0.0.1:11434`)
@@ -616,11 +662,27 @@ impl AiHub {
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(ToString::to_string);
+        if let Some(ref m) = clean_model {
+            check_banned_local_model(m)?;
+        }
 
-        let effective_endpoint = clean_endpoint
-            .as_deref()
-            .unwrap_or(spec.default_base_url)
-            .to_string();
+        let effective_endpoint = if let Some(ref ep) = clean_endpoint {
+            ep.clone()
+        } else if spec.id == "comfyui_local" {
+            std::env::var("COMFYUI_URL")
+                .ok()
+                .map(|s| s.trim().trim_end_matches('/').to_string())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| spec.default_base_url.to_string())
+        } else if spec.id == "forge3d_local" {
+            std::env::var("FORGE3D_API_URL")
+                .ok()
+                .map(|s| s.trim().trim_end_matches('/').to_string())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| spec.default_base_url.to_string())
+        } else {
+            spec.default_base_url.to_string()
+        };
 
         let (verified, credit_balance, note) = if self.allow_network {
             self.probe_provider(spec, &clean_key, &effective_endpoint)
@@ -684,6 +746,11 @@ impl AiHub {
             .filter(|p| p.get("signed_in").and_then(Value::as_bool).unwrap_or(false))
             .count();
 
+        let local_services: Vec<Value> = LOCAL_SERVICE_CATALOG
+            .iter()
+            .map(|spec| self.provider_status_json(spec))
+            .collect();
+
         json!({
             "ok": true,
             "vault_path": self.vault_path.to_string_lossy(),
@@ -692,6 +759,7 @@ impl AiHub {
             "coding_agents": coding_agents,
             "asset_providers": asset_providers,
             "providers": all,
+            "local_services": local_services,
         })
     }
 
@@ -776,14 +844,69 @@ impl AiHub {
         if clean_prompt.is_empty() {
             return Err("asset generation prompt must not be empty".to_string());
         }
+        check_banned_local_model(clean_prompt)?;
         let clean_mode = if mode.trim().is_empty() {
             "text_to_3d"
         } else {
             mode.trim()
         };
+        check_banned_local_model(clean_mode)?;
         let provider_lc = provider.trim().to_ascii_lowercase();
+        if let Some(acct_model) = self
+            .accounts
+            .get(&provider_lc)
+            .and_then(|a| a.model.as_deref())
+        {
+            check_banned_local_model(acct_model)?;
+        }
 
-        // Zero-credit local procedural / Forge3D path
+        if provider_lc == "forge3d_local" {
+            if let Some(http_base) = self.resolve_forge3d_http_base() {
+                if !self.allow_network {
+                    return Ok(json!({
+                        "ok": false,
+                        "offline": true,
+                        "provider": "forge3d_local",
+                        "provider_name": "Local Forge3D / TRELLIS.2",
+                        "message": "Offline mode enabled; cannot submit live forge3d_local HTTP job.",
+                    }));
+                }
+                return self.run_forge3d_http_job(
+                    &http_base,
+                    clean_prompt,
+                    clean_mode,
+                    image_url,
+                    cache_dir_override,
+                );
+            }
+        }
+
+        if provider_lc == "comfyui_local" {
+            if !self.allow_network {
+                return Ok(json!({
+                    "ok": false,
+                    "offline": true,
+                    "provider": "comfyui_local",
+                    "provider_name": "Local ComfyUI (SDXL / Flux PBR)",
+                    "message": "Offline mode enabled; cannot submit live comfyui_local job.",
+                }));
+            }
+            let base = self.resolve_comfyui_base();
+            let model = self
+                .accounts
+                .get("comfyui_local")
+                .and_then(|a| a.model.as_deref())
+                .unwrap_or("sdxl_tiling_pbr");
+            return self.run_comfyui_http_job(
+                &base,
+                clean_prompt,
+                clean_mode,
+                model,
+                cache_dir_override,
+            );
+        }
+
+        // Zero-credit local procedural / Forge3D directory fallback path
         if provider_lc == "local_procedural" || provider_lc == "forge3d_local" {
             let forge_dir = detect_forge3d_dir();
             let lower = clean_prompt.to_ascii_lowercase();
@@ -1068,7 +1191,7 @@ impl AiHub {
         timeout_s: u32,
     ) -> Result<Value, String> {
         let provider_lc = provider.trim().to_ascii_lowercase();
-        if provider_lc == "local_procedural" || provider_lc == "forge3d_local" {
+        if provider_lc == "local_procedural" {
             return Ok(json!({
                 "ok": true,
                 "provider": provider_lc,
@@ -1076,6 +1199,58 @@ impl AiHub {
                 "status": "ready_local",
                 "asset_kind": "local_procedural",
             }));
+        }
+        if provider_lc == "forge3d_local" {
+            if let Some(http_base) = self.resolve_forge3d_http_base() {
+                if !task_id.trim().is_empty() && task_id != "local_procedural" {
+                    if !self.allow_network {
+                        return Ok(json!({
+                            "ok": false,
+                            "offline": true,
+                            "provider": "forge3d_local",
+                            "message": "Offline mode enabled; cannot poll forge3d_local job.",
+                        }));
+                    }
+                    let _gpu_guard = LOCAL_GPU_JOB_LOCK
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner());
+                    return self.poll_and_download_forge3d_job(
+                        &http_base,
+                        task_id,
+                        cache_dir_override,
+                        wait,
+                        timeout_s,
+                    );
+                }
+            }
+            return Ok(json!({
+                "ok": true,
+                "provider": provider_lc,
+                "task_id": task_id,
+                "status": "ready_local",
+                "asset_kind": "local_procedural",
+            }));
+        }
+        if provider_lc == "comfyui_local" {
+            if !self.allow_network {
+                return Ok(json!({
+                    "ok": false,
+                    "offline": true,
+                    "provider": "comfyui_local",
+                    "message": "Offline mode enabled; cannot poll comfyui_local prompt.",
+                }));
+            }
+            let _gpu_guard = LOCAL_GPU_JOB_LOCK
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            let base = self.resolve_comfyui_base();
+            return self.poll_and_download_comfyui_prompt(
+                &base,
+                task_id,
+                cache_dir_override,
+                wait,
+                timeout_s,
+            );
         }
 
         let spec = find_provider(&provider_lc)
@@ -1506,7 +1681,37 @@ impl AiHub {
                 Some("Ready via native stdio MCP (`aether-host --mcp`)".to_string()),
             ),
             "forge3d_local" => {
-                if let Some(dir) = detect_forge3d_dir() {
+                let http_url = if endpoint.to_ascii_lowercase().starts_with("http://")
+                    || endpoint.to_ascii_lowercase().starts_with("https://")
+                {
+                    Some(base.to_string())
+                } else {
+                    std::env::var("FORGE3D_API_URL")
+                        .ok()
+                        .map(|s| s.trim().trim_end_matches('/').to_string())
+                        .filter(|s| {
+                            let lc = s.to_ascii_lowercase();
+                            lc.starts_with("http://") || lc.starts_with("https://")
+                        })
+                };
+                if let Some(api_base) = http_url {
+                    let url = format!("{api_base}/api/health");
+                    match curl_json_strict("GET", &url, &[], None, 5) {
+                        Ok(v) => {
+                            let ok = v.get("ok").and_then(Value::as_bool).unwrap_or(true);
+                            (
+                                ok,
+                                Some(json!({ "credits": "unlimited_local" })),
+                                Some(format!("Connected to Forge3D HTTP API at {api_base}")),
+                            )
+                        }
+                        Err(err) => (
+                            false,
+                            Some(json!({ "credits": "unlimited_local" })),
+                            Some(format!("Forge3D HTTP API unavailable at {api_base} ({err})")),
+                        ),
+                    }
+                } else if let Some(dir) = detect_forge3d_dir() {
                     (
                         true,
                         Some(json!({ "credits": "unlimited_local" })),
@@ -1517,9 +1722,24 @@ impl AiHub {
                         false,
                         Some(json!({ "credits": "unlimited_local" })),
                         Some(format!(
-                            "Local Forge3D not found at {DEFAULT_FORGE3D_DIR} (set FORGE3D_HOME)"
+                            "Local Forge3D not found at {DEFAULT_FORGE3D_DIR} (set FORGE3D_HOME or FORGE3D_API_URL)"
                         )),
                     )
+                }
+            }
+            "comfyui_local" => {
+                let url = format!("{base}/system_stats");
+                match curl_json_strict("GET", &url, &[], None, 5) {
+                    Ok(_) => (
+                        true,
+                        Some(json!({ "credits": "unlimited_local" })),
+                        Some(format!("Connected to local ComfyUI at {base}")),
+                    ),
+                    Err(err) => (
+                        false,
+                        Some(json!({ "credits": "unlimited_local" })),
+                        Some(format!("Saved endpoint; ComfyUI not reachable ({err})")),
+                    ),
                 }
             }
             "tripo" => {
@@ -1717,34 +1937,64 @@ impl AiHub {
         } else {
             None
         };
+        let forge_http = if spec.id == "forge3d_local" {
+            self.resolve_forge3d_http_base()
+        } else {
+            None
+        };
+        let comfy_env = if spec.id == "comfyui_local" {
+            std::env::var("COMFYUI_URL")
+                .ok()
+                .map(|s| s.trim().trim_end_matches('/').to_string())
+                .filter(|s| !s.is_empty())
+        } else {
+            None
+        };
 
         let signed_in = match spec.id {
             "antigravity" => true,
-            "forge3d_local" => forge_dir.is_some() || acct.is_some(),
+            "forge3d_local" => forge_dir.is_some() || acct.is_some() || forge_http.is_some(),
             "local_ollama" => acct.is_some(),
+            "comfyui_local" => acct.is_some() || comfy_env.is_some(),
             _ => !resolved_key.is_empty(),
         };
 
         let source = match spec.id {
             "antigravity" => "native_mcp",
+            "forge3d_local" if forge_http.is_some() => "http_api",
             "forge3d_local" if forge_dir.is_some() => "local_detected",
             "local_ollama" if acct.is_some() => "vault",
+            "comfyui_local" if acct.is_some() => "vault",
+            "comfyui_local" if comfy_env.is_some() => "env",
             _ => key_source,
         };
 
         let model = acct
             .and_then(|a| a.model.as_deref())
             .unwrap_or(spec.default_model);
-        let endpoint = acct
-            .and_then(|a| a.endpoint.as_deref())
-            .unwrap_or(spec.default_base_url);
+        let endpoint_owned: String = if spec.id == "comfyui_local" {
+            self.resolve_comfyui_base()
+        } else if spec.id == "forge3d_local" {
+            forge_http
+                .clone()
+                .or_else(|| acct.and_then(|a| a.endpoint.clone()))
+                .unwrap_or_else(|| spec.default_base_url.to_string())
+        } else {
+            acct.and_then(|a| a.endpoint.as_deref())
+                .unwrap_or(spec.default_base_url)
+                .to_string()
+        };
+        let endpoint = endpoint_owned.as_str();
         let verified = match spec.id {
             "antigravity" => true,
-            "forge3d_local" => forge_dir.is_some(),
+            "forge3d_local" => acct.map(|a| a.verified).unwrap_or(false) || forge_dir.is_some(),
             _ => acct.map(|a| a.verified).unwrap_or(false),
         };
         let credit_balance = acct.and_then(|a| a.credit_balance.clone()).or_else(|| {
-            if spec.id == "forge3d_local" || spec.id == "local_ollama" {
+            if matches!(
+                spec.id,
+                "forge3d_local" | "local_ollama" | "comfyui_local"
+            ) {
                 Some(json!("0 cloud credits (local)"))
             } else {
                 None
@@ -1833,6 +2083,434 @@ impl AiHub {
         fs::write(&self.vault_path, text)
             .map_err(|e| format!("failed to write AI vault: {e}"))?;
         Ok(())
+    }
+
+    fn resolve_forge3d_http_base(&self) -> Option<String> {
+        if let Some(ep) = self
+            .accounts
+            .get("forge3d_local")
+            .and_then(|a| a.endpoint.as_deref())
+        {
+            let clean = ep.trim().trim_end_matches('/');
+            let lc = clean.to_ascii_lowercase();
+            if lc.starts_with("http://") || lc.starts_with("https://") {
+                return Some(clean.to_string());
+            }
+        }
+        if let Ok(env_url) = std::env::var("FORGE3D_API_URL") {
+            let clean = env_url.trim().trim_end_matches('/');
+            let lc = clean.to_ascii_lowercase();
+            if lc.starts_with("http://") || lc.starts_with("https://") {
+                return Some(clean.to_string());
+            }
+        }
+        None
+    }
+
+    fn resolve_comfyui_base(&self) -> String {
+        if let Some(ep) = self
+            .accounts
+            .get("comfyui_local")
+            .and_then(|a| a.endpoint.as_deref())
+        {
+            let clean = ep.trim().trim_end_matches('/');
+            let lc = clean.to_ascii_lowercase();
+            if lc.starts_with("http://") || lc.starts_with("https://") {
+                return clean.to_string();
+            }
+        }
+        if let Ok(env_url) = std::env::var("COMFYUI_URL") {
+            let clean = env_url.trim().trim_end_matches('/');
+            let lc = clean.to_ascii_lowercase();
+            if lc.starts_with("http://") || lc.starts_with("https://") {
+                return clean.to_string();
+            }
+        }
+        DEFAULT_COMFYUI_URL.to_string()
+    }
+
+    fn forge3d_headers(&self) -> Vec<(&'static str, String)> {
+        let mut headers = Vec::new();
+        let vault_key = self
+            .accounts
+            .get("forge3d_local")
+            .map(|a| a.api_key.trim().to_string())
+            .filter(|k| !k.is_empty());
+        let env_key = std::env::var("FORGE3D_API_KEY")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        if let Some(k) = vault_key.or(env_key) {
+            headers.push(("X-API-Key", k));
+        }
+        headers
+    }
+
+    fn run_forge3d_http_job(
+        &self,
+        base: &str,
+        clean_prompt: &str,
+        clean_mode: &str,
+        image_url: Option<&str>,
+        cache_dir_override: Option<&Path>,
+    ) -> Result<Value, String> {
+        let _gpu_guard = LOCAL_GPU_JOB_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+
+        // Best-effort VRAM release from ComfyUI if configured (short 1s timeout, non-fatal)
+        let comfy_configured = self
+            .accounts
+            .get("comfyui_local")
+            .and_then(|a| a.endpoint.as_deref())
+            .map(|s| !s.trim().is_empty())
+            .unwrap_or(false)
+            || std::env::var("COMFYUI_URL")
+                .map(|s| !s.trim().is_empty())
+                .unwrap_or(false);
+        if comfy_configured {
+            let comfy_base = self.resolve_comfyui_base();
+            let free_url = format!("{comfy_base}/free");
+            let free_body = json!({ "unload_models": true, "free_memory": true });
+            let _ = curl_json("POST", &free_url, &[], Some(&free_body), 1);
+        }
+
+        let image_bytes = image_url
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .and_then(|p| fs::read(p).ok())
+            .filter(|b| !b.is_empty())
+            .unwrap_or_else(build_minimal_png_bytes);
+        let asset_name = sanitize_filename(&clean_prompt.chars().take(32).collect::<String>());
+        let (boundary, multipart_body) = build_forge3d_multipart_body(
+            &image_bytes,
+            "game",
+            "1.0",
+            &asset_name,
+        );
+        let headers = self.forge3d_headers();
+        let submit_url = format!("{base}/api/jobs");
+        let resp = curl_multipart_json_strict(
+            &submit_url,
+            &headers,
+            &boundary,
+            &multipart_body,
+            30,
+        )?;
+        let task_id = resp
+            .get("id")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| format!("forge3d_local /api/jobs response missing 'id': {resp}"))?
+            .to_string();
+
+        let mut polled = self.poll_and_download_forge3d_job(
+            base,
+            &task_id,
+            cache_dir_override,
+            true,
+            45,
+        )?;
+        if let Some(obj) = polled.as_object_mut() {
+            let forge_dir = detect_forge3d_dir();
+            obj.insert("mode".into(), json!(clean_mode));
+            obj.insert("prompt".into(), json!(clean_prompt));
+            obj.insert("estimated_credits".into(), json!(0));
+            obj.insert("forge3d_detected".into(), json!(forge_dir.is_some()));
+            if let Some(dir) = forge_dir {
+                obj.insert("forge3d_path".into(), json!(dir.to_string_lossy().to_string()));
+            }
+        }
+        Ok(polled)
+    }
+
+    fn poll_and_download_forge3d_job(
+        &self,
+        base: &str,
+        task_id: &str,
+        cache_dir_override: Option<&Path>,
+        wait: bool,
+        timeout_s: u32,
+    ) -> Result<Value, String> {
+        let safe_id = sanitize_filename(task_id);
+        let poll_url = format!("{base}/api/jobs/{safe_id}");
+        let headers = self.forge3d_headers();
+        let deadline = std::time::Instant::now() + Duration::from_secs(timeout_s.max(1) as u64);
+        let mut attempts: u32 = 0;
+
+        loop {
+            attempts += 1;
+            let job = curl_json_strict("GET", &poll_url, &headers, None, 15)?;
+            let status = job
+                .get("status")
+                .and_then(Value::as_str)
+                .unwrap_or("unknown")
+                .to_string();
+            let status_lc = status.to_ascii_lowercase();
+
+            if matches!(status_lc.as_str(), "failed" | "error" | "cancelled" | "canceled") {
+                return Err(format!("forge3d_local job '{task_id}' failed: {job}"));
+            }
+
+            if matches!(
+                status_lc.as_str(),
+                "done" | "succeeded" | "success" | "complete" | "completed"
+            ) {
+                let files: Vec<String> = job
+                    .get("files")
+                    .and_then(Value::as_array)
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(Value::as_str)
+                            .map(ToString::to_string)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let glb_file = files
+                    .iter()
+                    .find(|f| f.to_ascii_lowercase().ends_with(".glb"))
+                    .cloned()
+                    .ok_or_else(|| {
+                        format!("forge3d_local job '{task_id}' completed with no .glb file in {files:?}")
+                    })?;
+
+                let dl_url = format!("{base}/api/jobs/{safe_id}/files/{glb_file}");
+                let (_code, bytes) = curl_bytes("GET", &dl_url, &headers, None, 45)?;
+                let cache_root = cache_dir_override.unwrap_or(&self.cache_dir);
+                fs::create_dir_all(cache_root)
+                    .map_err(|e| format!("failed to create cache dir: {e}"))?;
+                let file_name = format!(
+                    "forge3d_{}_{}_{}",
+                    safe_id,
+                    NONCE_COUNTER.fetch_add(1, Ordering::Relaxed),
+                    sanitize_filename(&glb_file)
+                );
+                let out_path = cache_root.join(file_name);
+                fs::write(&out_path, &bytes)
+                    .map_err(|e| format!("failed to write forge3d .glb: {e}"))?;
+                let out_str = out_path.to_string_lossy().to_string();
+
+                return Ok(json!({
+                    "ok": true,
+                    "provider": "forge3d_local",
+                    "task_id": task_id,
+                    "status": "done",
+                    "attempts": attempts,
+                    "estimated_credits": 0,
+                    "asset_kind": "glb",
+                    "output_path": out_str,
+                    "path": out_str,
+                    "downloaded_path": out_str,
+                    "bytes_len": bytes.len(),
+                    "files": files,
+                    "poll_url": poll_url,
+                    "poll_response": job,
+                }));
+            }
+
+            if !wait || std::time::Instant::now() >= deadline {
+                return Ok(json!({
+                    "ok": true,
+                    "provider": "forge3d_local",
+                    "task_id": task_id,
+                    "status": status,
+                    "attempts": attempts,
+                    "pending": true,
+                    "poll_url": poll_url,
+                    "poll_response": job,
+                }));
+            }
+            std::thread::sleep(Duration::from_millis(80));
+        }
+    }
+
+    fn run_comfyui_http_job(
+        &self,
+        base: &str,
+        clean_prompt: &str,
+        clean_mode: &str,
+        model: &str,
+        cache_dir_override: Option<&Path>,
+    ) -> Result<Value, String> {
+        let _gpu_guard = LOCAL_GPU_JOB_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+
+        check_banned_local_model(model)?;
+        let workflow = build_comfyui_pbr_workflow_json(clean_prompt, clean_mode, model);
+        let wf_text = serde_json::to_string(&workflow)
+            .map_err(|e| format!("failed to serialize ComfyUI workflow: {e}"))?;
+        check_banned_local_model(&wf_text)?;
+
+        let submit_body = json!({
+            "prompt": workflow,
+            "client_id": "aether_engine",
+        });
+        let submit_url = format!("{base}/prompt");
+        let resp = curl_json_strict("POST", &submit_url, &[], Some(&submit_body), 20)?;
+
+        let prompt_id = resp
+            .get("prompt_id")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| format!("comfyui_local /prompt missing valid 'prompt_id': {resp}"))?
+            .to_string();
+
+        let has_node_errors = match resp.get("node_errors") {
+            None | Some(Value::Null) => false,
+            Some(Value::Object(m)) => !m.is_empty(),
+            Some(Value::Array(a)) => !a.is_empty(),
+            Some(Value::String(s)) => !s.trim().is_empty(),
+            Some(_) => true,
+        };
+        if has_node_errors {
+            return Err(format!(
+                "comfyui_local /prompt returned node_errors: {}",
+                resp["node_errors"]
+            ));
+        }
+
+        let mut polled = self.poll_and_download_comfyui_prompt(
+            base,
+            &prompt_id,
+            cache_dir_override,
+            true,
+            45,
+        )?;
+        if let Some(obj) = polled.as_object_mut() {
+            obj.insert("mode".into(), json!(clean_mode));
+            obj.insert("prompt".into(), json!(clean_prompt));
+            obj.insert("prompt_id".into(), json!(prompt_id));
+            obj.insert("estimated_credits".into(), json!(0));
+        }
+        Ok(polled)
+    }
+
+    fn poll_and_download_comfyui_prompt(
+        &self,
+        base: &str,
+        prompt_id: &str,
+        cache_dir_override: Option<&Path>,
+        wait: bool,
+        timeout_s: u32,
+    ) -> Result<Value, String> {
+        let safe_pid = sanitize_filename(prompt_id);
+        let history_url = format!("{base}/history/{safe_pid}");
+        let deadline = std::time::Instant::now() + Duration::from_secs(timeout_s.max(1) as u64);
+        let mut attempts: u32 = 0;
+
+        loop {
+            attempts += 1;
+            let hist = curl_json_strict("GET", &history_url, &[], None, 15)?;
+            if let Some(entry) = hist.get(prompt_id).or_else(|| hist.get(&safe_pid)) {
+                let status_str = entry
+                    .pointer("/status/status_str")
+                    .and_then(Value::as_str)
+                    .unwrap_or("unknown");
+                if status_str.eq_ignore_ascii_case("error")
+                    || status_str.eq_ignore_ascii_case("failed")
+                {
+                    return Err(format!(
+                        "comfyui_local prompt '{prompt_id}' failed: {entry}"
+                    ));
+                }
+
+                let mut images: Vec<(String, String, String)> = Vec::new();
+                if let Some(outputs) = entry.get("outputs").and_then(Value::as_object) {
+                    for (_node_id, node_out) in outputs {
+                        if let Some(arr) = node_out.get("images").and_then(Value::as_array) {
+                            for img in arr {
+                                if let Some(fname) = img.get("filename").and_then(Value::as_str) {
+                                    let sf = img
+                                        .get("subfolder")
+                                        .and_then(Value::as_str)
+                                        .unwrap_or("");
+                                    let tp = img
+                                        .get("type")
+                                        .and_then(Value::as_str)
+                                        .unwrap_or("output");
+                                    images.push((fname.to_string(), sf.to_string(), tp.to_string()));
+                                }
+                            }
+                        }
+                    }
+                }
+
+                let completed = entry
+                    .pointer("/status/completed")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false)
+                    || status_str.eq_ignore_ascii_case("success");
+
+                if !images.is_empty() || completed {
+                    if images.is_empty() {
+                        return Err(format!(
+                            "comfyui_local prompt '{prompt_id}' completed with zero output images"
+                        ));
+                    }
+                    let cache_root = cache_dir_override.unwrap_or(&self.cache_dir);
+                    fs::create_dir_all(cache_root)
+                        .map_err(|e| format!("failed to create cache dir: {e}"))?;
+                    let mut downloaded_files = Vec::new();
+                    let mut total_bytes = 0usize;
+
+                    for (fname, subfolder, img_type) in &images {
+                        let view_url = format!(
+                            "{base}/view?filename={}&subfolder={}&type={}",
+                            url_encode_component(fname),
+                            url_encode_component(subfolder),
+                            url_encode_component(img_type),
+                        );
+                        let (_code, bytes) = curl_bytes("GET", &view_url, &[], None, 30)?;
+                        total_bytes += bytes.len();
+                        let out_name = format!(
+                            "comfyui_{}_{}_{}",
+                            safe_pid,
+                            NONCE_COUNTER.fetch_add(1, Ordering::Relaxed),
+                            sanitize_filename(fname),
+                        );
+                        let out_path = cache_root.join(out_name);
+                        fs::write(&out_path, &bytes)
+                            .map_err(|e| format!("failed to write ComfyUI output image: {e}"))?;
+                        downloaded_files.push(out_path.to_string_lossy().to_string());
+                    }
+
+                    let first = downloaded_files[0].clone();
+                    return Ok(json!({
+                        "ok": true,
+                        "provider": "comfyui_local",
+                        "prompt_id": prompt_id,
+                        "task_id": prompt_id,
+                        "status": "done",
+                        "attempts": attempts,
+                        "estimated_credits": 0,
+                        "asset_kind": "png",
+                        "output_path": first,
+                        "path": first,
+                        "downloaded_path": first,
+                        "bytes_len": total_bytes,
+                        "files": downloaded_files,
+                        "poll_url": history_url,
+                    }));
+                }
+            }
+
+            if !wait || std::time::Instant::now() >= deadline {
+                return Ok(json!({
+                    "ok": true,
+                    "provider": "comfyui_local",
+                    "prompt_id": prompt_id,
+                    "task_id": prompt_id,
+                    "status": "pending",
+                    "attempts": attempts,
+                    "pending": true,
+                    "poll_url": history_url,
+                }));
+            }
+            std::thread::sleep(Duration::from_millis(80));
+        }
     }
 }
 
@@ -1980,6 +2658,227 @@ pub fn curl_json(
         Ok(v) => Ok(v),
         Err(_) => Ok(json!({ "ok": true, "status": status_code, "raw": resp_body })),
     }
+}
+
+/// Strict HTTPS JSON bridge that fails on empty or non-JSON responses (in addition to HTTP >= 400).
+pub fn curl_json_strict(
+    method: &str,
+    url: &str,
+    headers: &[(&str, String)],
+    body: Option<&Value>,
+    timeout_s: u32,
+) -> Result<Value, String> {
+    let (_status_code, raw_bytes) = curl_bytes(method, url, headers, body, timeout_s)?;
+    let stdout = String::from_utf8_lossy(&raw_bytes);
+    let resp_body = stdout.trim();
+    if resp_body.is_empty() {
+        return Err("empty JSON response body".to_string());
+    }
+    serde_json::from_str::<Value>(resp_body)
+        .map_err(|e| format!("invalid JSON response: {e}"))
+}
+
+/// Strict HTTPS multipart/form-data JSON bridge backed by `curl.exe` / `curl`.
+pub fn curl_multipart_json_strict(
+    url: &str,
+    headers: &[(&str, String)],
+    boundary: &str,
+    multipart_body: &[u8],
+    timeout_s: u32,
+) -> Result<Value, String> {
+    let clean_url = validate_http_url(url)?;
+    let bin = if cfg!(windows) { "curl.exe" } else { "curl" };
+    let mut cmd = Command::new(bin);
+    cmd.arg("--silent")
+        .arg("--show-error")
+        .arg("--location")
+        .arg("--proto")
+        .arg("=http,https")
+        .arg("--proto-redir")
+        .arg("=http,https")
+        .arg("--max-time")
+        .arg(timeout_s.max(1).to_string())
+        .arg("-X")
+        .arg("POST")
+        .arg("--write-out")
+        .arg(format!("{HTTP_STATUS_MARKER}%{{http_code}}"))
+        .arg("-H")
+        .arg(format!("Content-Type: multipart/form-data; boundary={boundary}"))
+        .arg("--data-binary")
+        .arg("@-");
+
+    for (k, v) in headers {
+        cmd.arg("-H").arg(format!("{k}: {v}"));
+    }
+
+    cmd.arg("--")
+        .arg(clean_url)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("failed to invoke {bin}: {e}"))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin
+            .write_all(multipart_body)
+            .map_err(|e| format!("failed to pipe multipart body to {bin}: {e}"))?;
+    }
+    let output = child
+        .wait_with_output()
+        .map_err(|e| format!("{bin} wait error: {e}"))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        let brief: String = stderr.chars().take(200).collect();
+        return Err(if brief.is_empty() {
+            format!("HTTP client exited with status {}", output.status)
+        } else {
+            format!("HTTP request failed: {brief}")
+        });
+    }
+
+    let stdout = &output.stdout;
+    let marker = HTTP_STATUS_MARKER.as_bytes();
+    let (resp_bytes, status_code) = if let Some(pos) = stdout
+        .windows(marker.len())
+        .rposition(|window| window == marker)
+    {
+        let code_slice = &stdout[pos + marker.len()..];
+        let code = String::from_utf8_lossy(code_slice)
+            .trim()
+            .parse::<u16>()
+            .unwrap_or(0);
+        (&stdout[..pos], code)
+    } else {
+        (stdout.as_slice(), 200)
+    };
+    if status_code >= 400 || status_code == 0 {
+        let preview_lossy = String::from_utf8_lossy(resp_bytes);
+        let preview: String = preview_lossy.trim().chars().take(200).collect();
+        return Err(format!("HTTP {status_code}: {preview}"));
+    }
+    let text = String::from_utf8_lossy(resp_bytes);
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return Err("empty JSON response body".to_string());
+    }
+    serde_json::from_str::<Value>(trimmed).map_err(|e| format!("invalid JSON response: {e}"))
+}
+
+fn build_minimal_png_bytes() -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut encoder = png::Encoder::new(&mut out, 1, 1);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    if let Ok(mut writer) = encoder.write_header() {
+        let _ = writer.write_image_data(&[180, 180, 180, 255]);
+    }
+    out
+}
+
+/// Build an RFC 7578 `multipart/form-data` body for Forge3D `/api/jobs`.
+pub fn build_forge3d_multipart_body(
+    image_bytes: &[u8],
+    preset: &str,
+    height: &str,
+    name: &str,
+) -> (String, Vec<u8>) {
+    let seq = NONCE_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let boundary = format!("----AetherForge3dBoundary{seq}");
+    let mut body = Vec::with_capacity(image_bytes.len() + 512);
+
+    let push_field = |dst: &mut Vec<u8>, field: &str, val: &str| {
+        dst.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
+        dst.extend_from_slice(
+            format!("Content-Disposition: form-data; name=\"{field}\"\r\n\r\n").as_bytes(),
+        );
+        dst.extend_from_slice(val.as_bytes());
+        dst.extend_from_slice(b"\r\n");
+    };
+
+    body.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
+    body.extend_from_slice(
+        b"Content-Disposition: form-data; name=\"image\"; filename=\"input.png\"\r\nContent-Type: image/png\r\n\r\n",
+    );
+    body.extend_from_slice(image_bytes);
+    body.extend_from_slice(b"\r\n");
+
+    push_field(&mut body, "preset", preset);
+    push_field(&mut body, "height", height);
+    push_field(&mut body, "name", name);
+    body.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
+    (boundary, body)
+}
+
+/// Build an SDXL / Flux tiling PBR ComfyUI workflow graph JSON.
+pub fn build_comfyui_pbr_workflow_json(prompt: &str, mode: &str, model: &str) -> Value {
+    let ckpt = if model.to_ascii_lowercase().contains("flux") {
+        "flux1-dev-fp8.safetensors"
+    } else {
+        "sd_xl_base_1.0.safetensors"
+    };
+    let tiling_suffix = if mode.eq_ignore_ascii_case("pbr_texture")
+        || mode.eq_ignore_ascii_case("text_to_texture")
+    {
+        ", seamless tileable PBR texture, flat orthographic lighting, diffuse albedo, normal, roughness"
+    } else {
+        ", high detail game concept art"
+    };
+    let full_prompt = format!("{prompt}{tiling_suffix}");
+    json!({
+        "3": {
+            "class_type": "KSampler",
+            "inputs": {
+                "seed": 42,
+                "steps": 20,
+                "cfg": 7.0,
+                "sampler_name": "euler",
+                "scheduler": "normal",
+                "denoise": 1.0,
+                "model": ["4", 0],
+                "positive": ["6", 0],
+                "negative": ["7", 0],
+                "latent_image": ["5", 0]
+            }
+        },
+        "4": {
+            "class_type": "CheckpointLoaderSimple",
+            "inputs": { "ckpt_name": ckpt }
+        },
+        "5": {
+            "class_type": "EmptyLatentImage",
+            "inputs": { "width": 1024, "height": 1024, "batch_size": 1 }
+        },
+        "6": {
+            "class_type": "CLIPTextEncode",
+            "inputs": { "text": full_prompt, "clip": ["4", 1] }
+        },
+        "7": {
+            "class_type": "CLIPTextEncode",
+            "inputs": { "text": "blurry, watermark, seam, perspective distortion", "clip": ["4", 1] }
+        },
+        "8": {
+            "class_type": "VAEDecode",
+            "inputs": { "samples": ["3", 0], "vae": ["4", 2] }
+        },
+        "9": {
+            "class_type": "SaveImage",
+            "inputs": { "filename_prefix": "aether_pbr", "images": ["8", 0] }
+        }
+    })
+}
+
+fn url_encode_component(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for b in raw.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
 }
 
 /// Deterministic offline-capable Aether Agent Planner translating natural-language intents
@@ -2625,6 +3524,7 @@ pub enum AssetKind {
     MeshGlb,
     AudioWav,
     HdriPanorama,
+    TexturePng,
     LocalProcedural,
 }
 
@@ -2634,6 +3534,7 @@ impl AssetKind {
             Self::MeshGlb => "glb",
             Self::AudioWav => "wav",
             Self::HdriPanorama => "hdr",
+            Self::TexturePng => "png",
             Self::LocalProcedural => "local_procedural",
         }
     }
@@ -2795,6 +3696,19 @@ impl AssetGenManager {
             }
 
             if prov == "local_procedural" || prov == "forge3d_local" {
+                if let Some(dl_path) = submit["downloaded_path"].as_str() {
+                    let bytes_len = submit["bytes_len"].as_u64().unwrap_or(0) as usize;
+                    update_job(&|j| {
+                        j.task_id = submit["task_id"].as_str().map(ToString::to_string);
+                        j.poll_url = submit["poll_url"].as_str().map(ToString::to_string);
+                        j.status = AssetGenJobStatus::ReadyToImport {
+                            local_path: PathBuf::from(dl_path),
+                            kind: AssetKind::MeshGlb,
+                            bytes_len,
+                        };
+                    });
+                    return;
+                }
                 let suggested = submit.get("suggested_tool_call").cloned();
                 update_job(&|j| {
                     j.suggested_tool_call = suggested.clone();
@@ -2805,6 +3719,22 @@ impl AssetGenManager {
                     };
                 });
                 return;
+            }
+
+            if prov == "comfyui_local" {
+                if let Some(dl_path) = submit["downloaded_path"].as_str() {
+                    let bytes_len = submit["bytes_len"].as_u64().unwrap_or(0) as usize;
+                    update_job(&|j| {
+                        j.task_id = submit["task_id"].as_str().map(ToString::to_string);
+                        j.poll_url = submit["poll_url"].as_str().map(ToString::to_string);
+                        j.status = AssetGenJobStatus::ReadyToImport {
+                            local_path: PathBuf::from(dl_path),
+                            kind: AssetKind::TexturePng,
+                            bytes_len,
+                        };
+                    });
+                    return;
+                }
             }
 
             if prov == "elevenlabs" {
@@ -2853,6 +3783,7 @@ impl AssetGenManager {
                         let kind = match polled["asset_kind"].as_str().unwrap_or("glb") {
                             "wav" => AssetKind::AudioWav,
                             "hdr" => AssetKind::HdriPanorama,
+                            "png" => AssetKind::TexturePng,
                             "local_procedural" => AssetKind::LocalProcedural,
                             _ => AssetKind::MeshGlb,
                         };
@@ -3511,5 +4442,83 @@ mod tests {
             normalize_local_ollama_base("http://127.0.0.1:9999/ollama/v1"),
             "http://127.0.0.1:9999/ollama/v1"
         );
+    }
+
+    #[test]
+    fn provider_catalog_remains_11_while_local_service_catalog_exposes_comfyui() {
+        assert_eq!(PROVIDER_CATALOG.len(), 11);
+        assert_eq!(LOCAL_SERVICE_CATALOG.len(), 1);
+        let comfy = find_provider("comfyui_local").expect("comfyui_local must be resolvable");
+        assert_eq!(comfy.default_base_url, "http://127.0.0.1:8189");
+        assert_eq!(comfy.env_var, Some("COMFYUI_URL"));
+        assert!(!comfy.requires_key);
+
+        let path = temp_vault_path("local_services");
+        let hub = AiHub::new_offline(path.clone());
+        let list = hub.list_accounts_json();
+        assert_eq!(list["total_providers"], 11);
+        let local_services = list["local_services"].as_array().unwrap();
+        assert_eq!(local_services.len(), 1);
+        assert_eq!(local_services[0]["id"], "comfyui_local");
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn banned_chord_and_tangoflux_models_are_rejected() {
+        let path = temp_vault_path("banned_models");
+        let mut hub = AiHub::new_offline(path.clone());
+
+        for bad in [
+            "chord",
+            "ubisoft-laforge-chord",
+            "comfyui-chord",
+            "ubisoft_chord",
+            "tangoflux",
+            "Generate PBR using Ubisoft-LaForge-Chord",
+        ] {
+            assert!(check_banned_local_model(bad).is_err(), "expected rejection for {bad}");
+            let err = hub
+                .generate_asset("comfyui_local", bad, "text_to_texture", None)
+                .unwrap_err();
+            assert!(err.contains("banned"), "{err}");
+        }
+
+        for allowed in [
+            "harpsichord",
+            "ornate baroque harpsichord texture",
+            "monochord instrument prop",
+        ] {
+            assert!(
+                check_banned_local_model(allowed).is_ok(),
+                "expected allowed prompt/model for {allowed}"
+            );
+        }
+
+        let err_signin = hub
+            .sign_in("comfyui_local", "", None, Some("ubisoft-laforge-chord"))
+            .unwrap_err();
+        assert!(err_signin.contains("banned"), "{err_signin}");
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn forge3d_multipart_builder_and_comfyui_workflow_are_valid() {
+        let png_bytes = build_minimal_png_bytes();
+        assert!(png_bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
+        let (boundary, body) = build_forge3d_multipart_body(&png_bytes, "game", "1.0", "crate_prop");
+        let body_str = String::from_utf8_lossy(&body);
+        assert!(body_str.contains(&format!("--{boundary}")));
+        assert!(body_str.contains("name=\"image\"; filename=\"input.png\""));
+        assert!(body_str.contains("name=\"preset\"\r\n\r\ngame"));
+        assert!(body_str.contains("name=\"height\"\r\n\r\n1.0"));
+        assert!(body_str.contains("name=\"name\"\r\n\r\ncrate_prop"));
+
+        let wf = build_comfyui_pbr_workflow_json("weathered mossy brick wall", "pbr_texture", "sdxl_tiling_pbr");
+        assert_eq!(wf["4"]["class_type"], "CheckpointLoaderSimple");
+        assert_eq!(wf["9"]["class_type"], "SaveImage");
+        assert!(wf["6"]["inputs"]["text"]
+            .as_str()
+            .unwrap()
+            .contains("weathered mossy brick wall"));
     }
 }

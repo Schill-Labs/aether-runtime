@@ -1073,6 +1073,42 @@ impl NativeAgentSession {
             }));
         }
 
+        if path.exists()
+            && path.is_file()
+            && matches!(
+                ext_lower.as_str(),
+                "png" | "jpg" | "jpeg" | "webp" | "exr" | "tga" | "bmp"
+            )
+        {
+            let decoded = crate::asset_import::decode_image_file(path)?;
+            let mut asset_id_str: Option<String> = None;
+            if let Ok(meta) = AssetRegistry::load_or_create_meta(path, "texture", None) {
+                asset_id_str = Some(meta.asset_id.to_string());
+                self.unified.register_asset_meta(path, meta);
+            }
+            let tex_key = format!("generated:tex:{asset_path}");
+            self.unified.upsert_texture_asset(
+                tex_key.clone(),
+                decoded.width,
+                decoded.height,
+                decoded.rgba,
+                true,
+            );
+            return Ok(json!({
+                "ok": true,
+                "imported": true,
+                "asset_kind": "texture",
+                "name": name,
+                "texture_key": tex_key,
+                "width": decoded.width,
+                "height": decoded.height,
+                "asset_path": asset_path,
+                "asset_id": asset_id_str,
+                "entities": self.unified.scene.len(),
+                "world_hash": self.unified.deterministic_scene_hash(),
+            }));
+        }
+
         let mut spawn_args = json!({
             "action": "spawn",
             "name": name,
@@ -1173,7 +1209,14 @@ impl NativeAgentSession {
                     "native_asset_registry",
                     "native_asset_meta",
                     "native_hot_reload",
-                    "hot_reload_status"
+                    "hot_reload_status",
+                    "narrative_load_story",
+                    "narrative_choose",
+                    "narrative_get_state",
+                    "native_narrative",
+                    "native_quest",
+                    "native_locale",
+                    "native_vo_generate"
                 ],
                 "m3_tools": [
                     "begin_tx",
@@ -1324,6 +1367,13 @@ impl NativeAgentSession {
             "native_license" => self.license_cmd(&args),
             "native_asset_registry" | "native_asset_meta" => self.asset_registry_cmd(&args),
             "native_hot_reload" | "hot_reload_status" => self.hot_reload_cmd(&args),
+            "narrative_load_story" => self.narrative_load_story_cmd(&args),
+            "narrative_choose" => self.narrative_choose_cmd(&args),
+            "narrative_get_state" => Ok(self.narrative_get_state_cmd()),
+            "native_narrative" => self.narrative_cmd(&args),
+            "native_quest" => self.quest_cmd(&args),
+            "native_locale" => self.locale_cmd(&args),
+            "native_vo_generate" => self.vo_generate_cmd(&args),
             "boot_playable" => {
                 let implicit_tx = if self.unified.scene.active_tx_depth() == 0 {
                     let aux = self.capture_aux_snapshot();
@@ -1412,6 +1462,11 @@ impl NativeAgentSession {
                     }
                 };
                 if mutates {
+                    if tool == "clear" {
+                        self.unified.scene.narrative =
+                            aether_core::narrative::NarrativeState::default();
+                        self.editor.ui_hud.locale = aether_core::LocaleTable::default();
+                    }
                     self.unified.reconcile_runtime(&self.runtime, &mut self.renderer);
                     self.unified.sync_editor_from_unified(&mut self.editor);
                     let _ = self.sync_scene();
@@ -1959,8 +2014,12 @@ impl NativeAgentSession {
         let scene = import_asset(p, &options)?;
         let mut meta_asset_id: Option<String> = None;
         let mut meta_warning: Option<String> = None;
+        let meta_kind = match ext.as_str() {
+            "map" | "ldtk" | "tmj" | "tmx" => "level",
+            _ => "mesh",
+        };
         if p.is_file() {
-            match AssetRegistry::load_or_create_meta(p, "mesh", None) {
+            match AssetRegistry::load_or_create_meta(p, meta_kind, None) {
                 Ok(meta) => {
                     meta_asset_id = Some(meta.asset_id.to_string());
                     self.unified.register_asset_meta(p, meta);
@@ -2376,7 +2435,7 @@ impl NativeAgentSession {
             })
             .collect();
         let cam = self.camera_override.unwrap_or_else(|| self.world_camera());
-        let project = json!({
+        let mut project = json!({
             "version": "aether.project.v1",
             "entities": entities,
             "camera": {
@@ -2416,6 +2475,10 @@ impl NativeAgentSession {
                 "convention": s.convention.as_str(),
             })),
         });
+        if !self.unified.scene.narrative.is_empty() {
+            project["narrative"] =
+                serde_json::to_value(&self.unified.scene.narrative).map_err(|e| e.to_string())?;
+        }
         if let Some(parent) = p.parent() {
             if !parent.as_os_str().is_empty() {
                 fs::create_dir_all(parent).map_err(|e| e.to_string())?;
@@ -2463,6 +2526,7 @@ impl NativeAgentSession {
                 self.renderer.set_camera(cam);
             }
             self.apply_weather_to_renderer(0.0);
+            self.editor.ui_hud.locale = self.unified.scene.narrative.locale.clone();
             self.unified.sync_editor_from_unified(&mut self.editor);
             self.sync_scene()?;
             let mut status = self.status_json();
@@ -2530,6 +2594,13 @@ impl NativeAgentSession {
 
         self.unified
             .reconcile_runtime(&self.runtime, &mut self.renderer);
+        if let Some(nar_val) = project.get("narrative").filter(|v| !v.is_null()) {
+            let nar: aether_core::narrative::NarrativeState =
+                serde_json::from_value(nar_val.clone())
+                    .map_err(|e| format!("parse project narrative: {e}"))?;
+            self.unified.scene.narrative = nar;
+            self.editor.ui_hud.locale = self.unified.scene.narrative.locale.clone();
+        }
         self.unified.sync_editor_from_unified(&mut self.editor);
 
         if let Some(asset) = project["imported_asset"].as_object() {
@@ -4737,6 +4808,12 @@ impl NativeAgentSession {
                 "registered_assets": self.unified.asset_registry.len(),
             },
             "hot_reload": self.hot_reload.status_json(),
+            "narrative": self.narrative_get_state_cmd(),
+            "quest_graph": {
+                "quests": &self.unified.scene.narrative.quests.quests,
+                "edges": &self.unified.scene.narrative.quests.edges,
+            },
+            "ai_local_services": ["comfyui_local", "forge3d_local", "local_ollama"],
             "ai_accounts_summary": accounts["summary"],
             "license": {
                 "tier": license["tier"],
@@ -5026,9 +5103,24 @@ impl NativeAgentSession {
                         res["imported"] = json!(true);
                         res["import_report"] = report;
                     }
+                } else if let Some(dl_path) = res["downloaded_path"]
+                    .as_str()
+                    .or_else(|| res["output_path"].as_str())
+                    .map(ToString::to_string)
+                {
+                    let report =
+                        self.import_generated_asset_to_scene(&name, &dl_path, pos, tags.clone())?;
+                    res["imported"] = json!(true);
+                    res["import_report"] = report;
+                } else {
+                    res["imported"] = json!(false);
                 }
-            } else if prov_lc == "elevenlabs" {
-                if let Some(dl_path) = res["downloaded_path"].as_str().map(ToString::to_string) {
+            } else if prov_lc == "elevenlabs" || prov_lc == "comfyui_local" {
+                if let Some(dl_path) = res["downloaded_path"]
+                    .as_str()
+                    .or_else(|| res["output_path"].as_str())
+                    .map(ToString::to_string)
+                {
                     let report =
                         self.import_generated_asset_to_scene(&name, &dl_path, pos, tags.clone())?;
                     res["imported"] = json!(true);
@@ -5076,22 +5168,35 @@ impl NativeAgentSession {
             && res["ok"].as_bool().unwrap_or(false)
             && !res["needs_signin"].as_bool().unwrap_or(false)
         {
-            let spawned = self
-                .unified
-                .handle_scene_graph(
-                    &json!({
-                        "action": "spawn",
-                        "name": format!("AI_{}", prompt.chars().take(18).collect::<String>().replace(' ', "_")),
-                        "pos": pos,
-                        "tags": tags,
-                    }),
-                    &mut self.editor,
-                )
-                .ok();
-            if let Some(sp) = spawned {
-                self.unified.sync_runtime_from_unified(&mut self.runtime);
-                let _ = self.sync_scene();
-                res["spawned"] = sp;
+            if let Some(dl_path) = res["downloaded_path"]
+                .as_str()
+                .or_else(|| res["output_path"].as_str())
+                .map(ToString::to_string)
+            {
+                if let Ok(report) =
+                    self.import_generated_asset_to_scene(&name, &dl_path, pos, tags.clone())
+                {
+                    res["imported"] = json!(true);
+                    res["import_report"] = report;
+                }
+            } else {
+                let spawned = self
+                    .unified
+                    .handle_scene_graph(
+                        &json!({
+                            "action": "spawn",
+                            "name": format!("AI_{}", prompt.chars().take(18).collect::<String>().replace(' ', "_")),
+                            "pos": pos,
+                            "tags": tags,
+                        }),
+                        &mut self.editor,
+                    )
+                    .ok();
+                if let Some(sp) = spawned {
+                    self.unified.sync_runtime_from_unified(&mut self.runtime);
+                    let _ = self.sync_scene();
+                    res["spawned"] = sp;
+                }
             }
         }
         Ok(res)
@@ -5742,6 +5847,547 @@ impl NativeAgentSession {
                 "unknown native_license action '{other}' (expected status|activate|deactivate)"
             )),
         }
+    }
+
+    fn narrative_load_story_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let path_str = args["path"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .ok_or("narrative_load_story requires non-empty 'path'")?;
+        let p = Path::new(path_str);
+        let raw = fs::read_to_string(p)
+            .map_err(|e| format!("failed to read story file '{}': {e}", p.display()))?;
+        let explicit_fmt = args["format"]
+            .as_str()
+            .map(|s| s.trim().to_ascii_lowercase())
+            .filter(|s| !s.is_empty());
+        let is_yarn = match explicit_fmt.as_deref() {
+            Some("yarn") => true,
+            Some("ink" | "ink_json" | "json") => false,
+            Some(other) => {
+                return Err(format!(
+                    "unsupported narrative format '{other}' (expected ink|yarn)"
+                ))
+            }
+            None => p
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| e.eq_ignore_ascii_case("yarn")),
+        };
+        let start_knot = args["knot"]
+            .as_str()
+            .or_else(|| args["node"].as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let snap = if is_yarn {
+            self.unified.scene.narrative.load_yarn_str(&raw, start_knot)?
+        } else {
+            self.unified.scene.narrative.load_ink_str(&raw, start_knot)?
+        };
+        self.editor.ui_hud.locale = self.unified.scene.narrative.locale.clone();
+        let mut out = serde_json::to_value(&snap).map_err(|e| e.to_string())?;
+        if let Some(obj) = out.as_object_mut() {
+            obj.insert("format".into(), json!(if is_yarn { "yarn" } else { "ink" }));
+            obj.insert("path".into(), json!(path_str));
+            obj.insert("world_hash".into(), json!(self.unified.deterministic_scene_hash()));
+        }
+        Ok(out)
+    }
+
+    fn narrative_choose_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let idx = args["choice_index"]
+            .as_i64()
+            .or_else(|| args["index"].as_i64())
+            .ok_or("narrative_choose requires integer 'choice_index' or 'index'")?;
+        let snap = self.unified.scene.narrative.choose(idx as isize)?;
+        self.editor.ui_hud.locale = self.unified.scene.narrative.locale.clone();
+        let mut out = serde_json::to_value(&snap).map_err(|e| e.to_string())?;
+        if let Some(obj) = out.as_object_mut() {
+            obj.insert("world_hash".into(), json!(self.unified.deterministic_scene_hash()));
+        }
+        Ok(out)
+    }
+
+    fn narrative_get_state_cmd(&self) -> Value {
+        let snap = self.unified.scene.narrative.current_state();
+        let mut out = serde_json::to_value(&snap).unwrap_or_else(|_| json!({ "ok": true }));
+        if let Some(obj) = out.as_object_mut() {
+            obj.insert(
+                "locale".into(),
+                json!(self.unified.scene.narrative.locale.current_locale()),
+            );
+            obj.insert(
+                "locales".into(),
+                json!(self.unified.scene.narrative.locale.locales()),
+            );
+            obj.insert(
+                "quest_graph".into(),
+                json!({
+                    "quests": &self.unified.scene.narrative.quests.quests,
+                    "edges": &self.unified.scene.narrative.quests.edges,
+                }),
+            );
+            obj.insert("world_hash".into(), json!(self.unified.deterministic_scene_hash()));
+        }
+        out
+    }
+
+    fn narrative_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let action = args["action"]
+            .as_str()
+            .ok_or("native_narrative requires string 'action'")?
+            .trim()
+            .to_ascii_lowercase();
+        match action.as_str() {
+            "load" => self.narrative_load_story_cmd(args),
+            "load_ink" => {
+                let mut a = args.clone();
+                a["format"] = json!("ink");
+                self.narrative_load_story_cmd(&a)
+            }
+            "load_yarn" => {
+                let mut a = args.clone();
+                a["format"] = json!("yarn");
+                self.narrative_load_story_cmd(&a)
+            }
+            "choose" => self.narrative_choose_cmd(args),
+            "get_state" | "inspect" | "state" => Ok(self.narrative_get_state_cmd()),
+            "set_var" => {
+                let key = args["key"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .ok_or("set_var requires non-empty 'key'")?;
+                let val_json = args.get("value").ok_or("set_var requires 'value'")?;
+                let nv = if let Some(b) = val_json.as_bool() {
+                    aether_core::narrative::NarrativeValue::Bool(b)
+                } else if let Some(f) = val_json.as_f64() {
+                    aether_core::narrative::NarrativeValue::Number(f as f32)
+                } else if let Some(s) = val_json.as_str() {
+                    aether_core::narrative::NarrativeValue::Text(s.to_string())
+                } else {
+                    return Err("set_var 'value' must be bool, number, or string".to_string());
+                };
+                self.unified.scene.narrative.runner.set_var(key, nv);
+                Ok(self.narrative_get_state_cmd())
+            }
+            "quest_add" | "add_quest" => {
+                let mut a = args.clone();
+                a["action"] = json!("add");
+                self.quest_cmd(&a)
+            }
+            "quest_advance" | "advance_quest" => {
+                let mut a = args.clone();
+                a["action"] = json!("advance");
+                self.quest_cmd(&a)
+            }
+            "quest_add_edge" | "add_quest_edge" => {
+                let mut a = args.clone();
+                a["action"] = json!("add_edge");
+                self.quest_cmd(&a)
+            }
+            "export_locale" => {
+                let mut a = args.clone();
+                a["action"] = json!("export");
+                self.locale_cmd(&a)
+            }
+            "set_locale" => {
+                let mut a = args.clone();
+                a["action"] = json!("set_locale");
+                self.locale_cmd(&a)
+            }
+            other => Err(format!("unknown native_narrative action '{other}'")),
+        }
+    }
+
+    fn quest_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let action = args["action"]
+            .as_str()
+            .unwrap_or("inspect")
+            .trim()
+            .to_ascii_lowercase();
+        match action.as_str() {
+            "load" | "load_ink" | "load_yarn" => {
+                let mut a = args.clone();
+                a["action"] = json!(action);
+                self.narrative_cmd(&a)
+            }
+            "inspect" | "list" => Ok(json!({
+                "ok": true,
+                "quests": &self.unified.scene.narrative.quests.quests,
+                "edges": &self.unified.scene.narrative.quests.edges,
+                "world_hash": self.unified.deterministic_scene_hash(),
+            })),
+            "add" | "add_quest" => {
+                let qid = args["quest_id"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .ok_or("native_quest add requires non-empty 'quest_id'")?;
+                let title = args["title"].as_str().unwrap_or(qid);
+                let objectives: Vec<String> = args["objectives"]
+                    .as_array()
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|v| v.as_str().map(str::to_string))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let status = if let Some(st) = args["status"].as_str() {
+                    aether_core::narrative::QuestStatus::from_str(st)?
+                } else {
+                    aether_core::narrative::QuestStatus::Active
+                };
+                self.unified
+                    .scene
+                    .narrative
+                    .quests
+                    .add_quest(qid, title, objectives, status)?;
+                Ok(json!({
+                    "ok": true,
+                    "quest_id": qid,
+                    "status": status.as_str(),
+                    "quests": &self.unified.scene.narrative.quests.quests,
+                    "world_hash": self.unified.deterministic_scene_hash(),
+                }))
+            }
+            "advance" | "quest_advance" => {
+                let qid = args["quest_id"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .ok_or("native_quest advance requires non-empty 'quest_id'")?;
+                let st_str = args["status"]
+                    .as_str()
+                    .ok_or("native_quest advance requires 'status'")?;
+                let status = aether_core::narrative::QuestStatus::from_str(st_str)?;
+                self.unified.scene.narrative.advance_quest(qid, status)?;
+                Ok(json!({
+                    "ok": true,
+                    "quest_id": qid,
+                    "status": status.as_str(),
+                    "quests": &self.unified.scene.narrative.quests.quests,
+                    "world_hash": self.unified.deterministic_scene_hash(),
+                }))
+            }
+            "add_edge" | "quest_add_edge" => {
+                let from = args["from"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .ok_or("native_quest add_edge requires 'from'")?;
+                let to = args["to"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .ok_or("native_quest add_edge requires 'to'")?;
+                self.unified.scene.narrative.add_quest_edge(from, to)?;
+                Ok(json!({
+                    "ok": true,
+                    "from": from,
+                    "to": to,
+                    "edges": &self.unified.scene.narrative.quests.edges,
+                    "world_hash": self.unified.deterministic_scene_hash(),
+                }))
+            }
+            other => Err(format!("unknown native_quest action '{other}'")),
+        }
+    }
+
+    fn locale_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let action = args["action"]
+            .as_str()
+            .unwrap_or("inspect")
+            .trim()
+            .to_ascii_lowercase();
+        match action.as_str() {
+            "inspect" | "list" => Ok(json!({
+                "ok": true,
+                "current_locale": self.unified.scene.narrative.locale.current_locale(),
+                "locales": self.unified.scene.narrative.locale.locales(),
+                "world_hash": self.unified.deterministic_scene_hash(),
+            })),
+            "set_locale" => {
+                let loc = args["locale"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .ok_or("set_locale requires non-empty 'locale'")?;
+                self.unified.scene.narrative.locale.set_locale(loc);
+                self.editor.ui_hud.locale.set_locale(loc);
+                Ok(json!({
+                    "ok": true,
+                    "current_locale": self.unified.scene.narrative.locale.current_locale(),
+                    "locales": self.unified.scene.narrative.locale.locales(),
+                    "world_hash": self.unified.deterministic_scene_hash(),
+                }))
+            }
+            "insert" | "set" => {
+                let key = args["key"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .ok_or("native_locale insert requires non-empty 'key'")?;
+                let text = args["text"]
+                    .as_str()
+                    .ok_or("native_locale insert requires string 'text'")?;
+                let loc = args["locale"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string)
+                    .unwrap_or_else(|| {
+                        self.unified
+                            .scene
+                            .narrative
+                            .locale
+                            .current_locale()
+                            .to_string()
+                    });
+                self.unified.scene.narrative.locale.insert(&loc, key, text);
+                self.editor.ui_hud.locale = self.unified.scene.narrative.locale.clone();
+                Ok(json!({
+                    "ok": true,
+                    "locale": loc,
+                    "key": key,
+                    "world_hash": self.unified.deterministic_scene_hash(),
+                }))
+            }
+            "export" => {
+                let req_loc = args["locale"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty());
+                let avail_locales = self.unified.scene.narrative.locale.locales();
+                let fallback = req_loc.is_some_and(|l| !avail_locales.iter().any(|a| a == l));
+                let path_opt = args["path"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty());
+                let fmt = args["format"]
+                    .as_str()
+                    .map(|s| s.trim().to_ascii_lowercase())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| {
+                        if path_opt.is_some_and(|p| p.to_ascii_lowercase().ends_with(".json")) {
+                            "json".to_string()
+                        } else {
+                            "csv".to_string()
+                        }
+                    });
+                let content = match fmt.as_str() {
+                    "json" => {
+                        let val = self.unified.scene.narrative.locale.to_json_value(req_loc);
+                        serde_json::to_string_pretty(&val).map_err(|e| e.to_string())?
+                    }
+                    "csv" => self.unified.scene.narrative.locale.to_csv(req_loc),
+                    other => {
+                        return Err(format!(
+                            "unsupported locale export format '{other}' (expected csv|json)"
+                        ))
+                    }
+                };
+                if let Some(p_str) = path_opt {
+                    let p = Path::new(p_str);
+                    if let Some(parent) = p.parent().filter(|d| !d.as_os_str().is_empty()) {
+                        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+                    }
+                    fs::write(p, &content)
+                        .map_err(|e| format!("failed to write locale export '{}': {e}", p.display()))?;
+                }
+                Ok(json!({
+                    "ok": true,
+                    "format": fmt,
+                    "path": path_opt,
+                    "requested_locale": req_loc,
+                    "fallback": fallback,
+                    "locales": avail_locales,
+                    "bytes": content.len(),
+                    "world_hash": self.unified.deterministic_scene_hash(),
+                }))
+            }
+            "import" => {
+                let fmt = args["format"]
+                    .as_str()
+                    .map(|s| s.trim().to_ascii_lowercase())
+                    .unwrap_or_else(|| "csv".to_string());
+                let count = if let Some(data_val) = args.get("data").filter(|v| !v.is_null()) {
+                    if let Some(s) = data_val.as_str() {
+                        if fmt == "json" {
+                            let val: Value = serde_json::from_str(s)
+                                .map_err(|e| format!("invalid locale JSON: {e}"))?;
+                            self.unified.scene.narrative.locale.from_json_value(&val)?
+                        } else {
+                            self.unified.scene.narrative.locale.from_csv(s)?
+                        }
+                    } else {
+                        self.unified
+                            .scene
+                            .narrative
+                            .locale
+                            .from_json_value(data_val)?
+                    }
+                } else if let Some(p_str) = args["path"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                    let raw = fs::read_to_string(Path::new(p_str))
+                        .map_err(|e| format!("failed to read locale file '{p_str}': {e}"))?;
+                    if fmt == "json" || p_str.to_ascii_lowercase().ends_with(".json") {
+                        let val: Value = serde_json::from_str(&raw)
+                            .map_err(|e| format!("invalid locale JSON '{p_str}': {e}"))?;
+                        self.unified.scene.narrative.locale.from_json_value(&val)?
+                    } else {
+                        self.unified.scene.narrative.locale.from_csv(&raw)?
+                    }
+                } else {
+                    return Err("native_locale import requires 'path' or 'data'".to_string());
+                };
+                self.editor.ui_hud.locale = self.unified.scene.narrative.locale.clone();
+                Ok(json!({
+                    "ok": true,
+                    "imported_entries": count,
+                    "locales": self.unified.scene.narrative.locale.locales(),
+                    "world_hash": self.unified.deterministic_scene_hash(),
+                }))
+            }
+            other => Err(format!("unknown native_locale action '{other}'")),
+        }
+    }
+
+    fn vo_generate_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let text = args["text"].as_str().map(str::trim).filter(|s| !s.is_empty());
+        let ink_path = args["ink_path"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let input_audio = args["input_audio"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        if text.is_none() && ink_path.is_none() && input_audio.is_none() {
+            return Err("native_vo_generate requires 'text', 'ink_path', or 'input_audio'".to_string());
+        }
+
+        let manifest_root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let worker_path = [
+            std::path::PathBuf::from("scripts/vo_facs_worker.py"),
+            manifest_root.join("../../scripts/vo_facs_worker.py"),
+        ]
+        .into_iter()
+        .find(|p| p.is_file())
+        .ok_or_else(|| "scripts/vo_facs_worker.py not found".to_string())?;
+
+        let python_bin = std::env::var("AETHER_PYTHON_BIN")
+            .ok()
+            .map(std::path::PathBuf::from)
+            .filter(|p| p.is_file())
+            .or_else(|| {
+                let p = manifest_root.join("../../.venv312/Scripts/python.exe");
+                p.is_file().then_some(p)
+            })
+            .or_else(|| {
+                let p = manifest_root.join("../../../.venv312/Scripts/python.exe");
+                p.is_file().then_some(p)
+            })
+            .or_else(|| {
+                let p = std::path::PathBuf::from(
+                    r"C:\Users\mikes\Projects\AetherEngine\.venv312\Scripts\python.exe",
+                );
+                p.is_file().then_some(p)
+            })
+            .unwrap_or_else(|| std::path::PathBuf::from("python"));
+
+        let default_dir = std::env::var_os("LOCALAPPDATA")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir)
+            .join("AetherEngine")
+            .join("vo_cache");
+        let _ = fs::create_dir_all(&default_dir);
+
+        let mut cmd = std::process::Command::new(&python_bin);
+        cmd.arg(&worker_path);
+        if let Some(t) = text {
+            cmd.arg("--text").arg(t);
+        }
+        if let Some(ink) = ink_path {
+            cmd.arg("--ink").arg(ink);
+            let out_dir = args["output_dir"]
+                .as_str()
+                .map(std::path::PathBuf::from)
+                .unwrap_or_else(|| default_dir.join("ink_batch"));
+            let _ = fs::create_dir_all(&out_dir);
+            cmd.arg("--output-dir").arg(&out_dir);
+        }
+        if let Some(ia) = input_audio {
+            cmd.arg("--input-audio").arg(ia);
+        }
+
+        let out_wav = args["output_wav"]
+            .as_str()
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| default_dir.join("vo_line.wav"));
+        let out_json = args["output_json"]
+            .as_str()
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| default_dir.join("vo_line.json"));
+        if ink_path.is_none() {
+            if let Some(p) = out_wav.parent().filter(|d| !d.as_os_str().is_empty()) {
+                let _ = fs::create_dir_all(p);
+            }
+            if let Some(p) = out_json.parent().filter(|d| !d.as_os_str().is_empty()) {
+                let _ = fs::create_dir_all(p);
+            }
+            cmd.arg("--output-wav").arg(&out_wav);
+            cmd.arg("--output-json").arg(&out_json);
+        }
+        if let Some(v) = args["voice"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+            cmd.arg("--voice").arg(v);
+        }
+        if let Some(lufs) = args["target_lufs"].as_f64() {
+            cmd.arg("--target-lufs").arg(format!("{lufs}"));
+        }
+        if let Some(fps) = args["fps"].as_f64() {
+            cmd.arg("--fps").arg(format!("{fps}"));
+        }
+
+        let output = cmd
+            .output()
+            .map_err(|e| format!("failed to launch vo_facs_worker.py: {e}"))?;
+        let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        if !output.status.success() {
+            return Err(format!(
+                "vo_facs_worker.py exited with {}: {} {}",
+                output.status, stderr, stdout
+            ));
+        }
+
+        let mut loaded_into_anim_editor = false;
+        let mut track_doc = Value::Null;
+        if ink_path.is_none() && out_json.is_file() {
+            if let Ok(raw) = fs::read_to_string(&out_json) {
+                track_doc = serde_json::from_str(&raw).unwrap_or(Value::Null);
+                if args["load_into_anim_editor"].as_bool().unwrap_or(true) {
+                    if let Ok(track) = aether_core::FacsCurveTrack::from_worker_json(&raw) {
+                        self.editor.anim_editor.load_facs_track(track);
+                        self.editor.anim_editor.apply_facs_at(0.0);
+                        self.unified.sync_anim_editor_pose(&mut self.editor);
+                        let _ = self.sync_scene();
+                        loaded_into_anim_editor = true;
+                    }
+                }
+            }
+        }
+        let summary = serde_json::from_str::<Value>(&stdout).unwrap_or(json!({ "stdout": stdout }));
+        Ok(json!({
+            "ok": true,
+            "output_wav": if ink_path.is_none() { Some(out_wav.display().to_string()) } else { None },
+            "output_json": if ink_path.is_none() { Some(out_json.display().to_string()) } else { None },
+            "loaded_into_anim_editor": loaded_into_anim_editor,
+            "worker_summary": summary,
+            "integrated_lufs": track_doc.get("integrated_lufs").cloned().unwrap_or(Value::Null),
+            "word_count": track_doc.get("words").and_then(Value::as_array).map(|a| a.len()).unwrap_or(0),
+            "facs_frame_count": track_doc.get("facs_frames").and_then(Value::as_array).map(|a| a.len()).unwrap_or(0),
+        }))
     }
 
     fn refresh_registry_from_known_roots(&mut self, root_opt: Option<&Path>) {
@@ -7086,6 +7732,12 @@ pub fn handle_mcp_message(session: &mut NativeAgentSession, msg: &Value) -> Opti
                             "name": "Strict MCP Tool JSON Schemas",
                             "description": "Draft-07 strict JSON Schemas generated via schemars for all AetherEngine MCP tools.",
                             "mimeType": "application/json"
+                        },
+                        {
+                            "uri": "aether://engine/narrative",
+                            "name": "Narrative, QuestGraph & Locale State",
+                            "description": "Active DialogueRunner state, Ink/Yarn nodes, QuestGraph DAG, and LocaleTable.",
+                            "mimeType": "application/json"
                         }
                     ]
                 }
@@ -7100,6 +7752,7 @@ pub fn handle_mcp_message(session: &mut NativeAgentSession, msg: &Value) -> Opti
                 "aether://engine/animation" => session.call("native_anim_editor", json!({ "action": "inspect" })),
                 "aether://engine/tools-guide" => Ok(session.engine_introspect_json()["first_try_guide"].clone()),
                 "aether://engine/schemas" => Ok(McpDispatcher::schemas_resource_json()),
+                "aether://engine/narrative" => session.call("native_narrative", json!({ "action": "get_state" })),
                 _ => Err(format!("unknown resource uri '{uri}'")),
             };
             match text_val {
@@ -8786,7 +9439,7 @@ End Actor"#,
             &json!({ "jsonrpc": "2.0", "id": 1, "method": "resources/list", "params": {} }),
         )
         .unwrap();
-        assert_eq!(res_list["result"]["resources"].as_array().unwrap().len(), 5);
+        assert_eq!(res_list["result"]["resources"].as_array().unwrap().len(), 6);
         let (res_read, _) = handle_mcp_message(
             &mut session,
             &json!({ "jsonrpc": "2.0", "id": 2, "method": "resources/read", "params": { "uri": "aether://engine/animation" } }),
@@ -9220,5 +9873,196 @@ End Actor"#,
         assert_eq!(audio_entries.len(), 3);
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn m3_p09_narrative_quest_locale_project_roundtrip_and_clear() {
+        let mut session = NativeAgentSession::open(AppConfig {
+            width: 160,
+            height: 90,
+            backend: wgpu::Backends::empty(),
+            ray_traced_shadows: false,
+            taa: false,
+        })
+        .expect("open stub session");
+
+        let dir = std::env::temp_dir().join(format!("aether_m3_p09_host_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let ink_path = dir.join("story.ink.json");
+        fs::write(
+            &ink_path,
+            json!({
+                "inkVersion": 21,
+                "root": [
+                    ["ev", {"^->": "start"}, "/ev", "done"],
+                    "done",
+                    {
+                        "start": [
+                            "^The vault gate is sealed.",
+                            ["ev", "str", "^Inspect relay", "/str", "/ev", {"*": ".^.c-0", "flg": 20}, {"c-0": ["\n", {"->": "done_node"}, null]}],
+                            "done"
+                        ],
+                        "done_node": ["^Relay inspected.", "done"]
+                    }
+                ]
+            })
+            .to_string(),
+        )
+        .unwrap();
+
+        let h0 = session.call("world_hash", json!({})).unwrap()["hash"]
+            .as_str()
+            .unwrap()
+            .to_string();
+
+        let loaded = session
+            .call(
+                "narrative_load_story",
+                json!({ "path": ink_path.display().to_string(), "format": "ink", "knot": "start" }),
+            )
+            .unwrap();
+        assert_eq!(loaded["ok"], true);
+        assert_eq!(loaded["current_node"], "start");
+
+        // Invalid choice index must fail without mutating world_hash
+        let h_pre_bad = session.call("world_hash", json!({})).unwrap()["hash"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(session
+            .call("narrative_choose", json!({ "choice_index": -1 }))
+            .is_err());
+        assert_eq!(
+            session.call("world_hash", json!({})).unwrap()["hash"],
+            json!(h_pre_bad)
+        );
+
+        let chosen = session
+            .call("narrative_choose", json!({ "choice_index": 0 }))
+            .unwrap();
+        assert_eq!(chosen["completed"], true);
+
+        session
+            .call(
+                "native_quest",
+                json!({ "action": "add", "quest_id": "q_intro", "title": "Intro", "status": "active" }),
+            )
+            .unwrap();
+        assert!(session
+            .call(
+                "native_quest",
+                json!({ "action": "add_edge", "from": "q_loop", "to": "q_loop" }),
+            )
+            .is_err());
+        session
+            .call(
+                "native_quest",
+                json!({ "action": "advance", "quest_id": "q_intro", "status": "completed" }),
+            )
+            .unwrap();
+
+        let proj_path = dir.join("nar_proj.aether.json");
+        let saved = session
+            .call(
+                "native_save_project",
+                json!({ "path": proj_path.display().to_string() }),
+            )
+            .unwrap();
+        let saved_hash = saved["world_hash"].as_str().unwrap().to_string();
+        assert_ne!(saved_hash, h0);
+
+        session.call("clear", json!({})).unwrap();
+        assert!(session.unified.scene.narrative.is_empty());
+
+        let reloaded = session
+            .call(
+                "native_load_project",
+                json!({ "path": proj_path.display().to_string() }),
+            )
+            .unwrap();
+        assert_eq!(reloaded["world_hash"], json!(saved_hash));
+
+        let csv_path = dir.join("loc.csv");
+        let exp = session
+            .call(
+                "native_locale",
+                json!({ "action": "export", "format": "csv", "locale": "xx-MISSING", "path": csv_path.display().to_string() }),
+            )
+            .unwrap();
+        assert_eq!(exp["ok"], true);
+        assert_eq!(exp["fallback"], true);
+        assert!(csv_path.is_file());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn m3_p10_anim_editor_facs_array_and_load_facs_track() {
+        let mut session = NativeAgentSession::open(AppConfig {
+            width: 160,
+            height: 90,
+            backend: wgpu::Backends::empty(),
+            ray_traced_shadows: false,
+            taa: false,
+        })
+        .expect("open stub session");
+
+        let mut arr = vec![0.0f32; 52];
+        let jaw_idx = aether_core::MorphTargetRig::channel_index("jawOpen").unwrap();
+        arr[jaw_idx] = 0.65;
+        let res = session
+            .call(
+                "native_anim_editor",
+                json!({ "action": "set_facs", "facs_array": arr }),
+            )
+            .unwrap();
+        assert_eq!(res["ok"], true);
+        assert!(
+            res["active_facs"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|x| x["channel"] == "jawOpen"),
+            "jawOpen must be active"
+        );
+
+        let w0 = vec![0.0f32; 52];
+        let mut w1 = vec![0.0f32; 52];
+        w1[jaw_idx] = 0.8;
+        let track_json = json!({
+            "integrated_lufs": -20.0,
+            "duration_s": 1.0,
+            "words": [{"word": "Open", "start": 0.0, "end": 0.5}],
+            "facs_frames": [
+                {"time": 0.0, "weights": w0},
+                {"time": 1.0, "weights": w1}
+            ]
+        })
+        .to_string();
+        let loaded = session
+            .call(
+                "native_anim_editor",
+                json!({ "action": "load_facs_track", "json": track_json, "time": 0.5 }),
+            )
+            .unwrap();
+        assert_eq!(loaded["ok"], true);
+        assert_eq!(loaded["facs_frames"], 2);
+
+        let eval = session
+            .call(
+                "native_anim_editor",
+                json!({ "action": "evaluate", "time": 0.5 }),
+            )
+            .unwrap();
+        let jaw_w = eval["active_facs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|x| x["channel"] == "jawOpen")
+            .and_then(|x| x["weight"].as_f64())
+            .expect("jawOpen active at t=0.5");
+        assert!((jaw_w - 0.4).abs() < 1e-3);
     }
 }

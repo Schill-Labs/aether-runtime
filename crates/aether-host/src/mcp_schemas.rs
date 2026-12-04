@@ -489,6 +489,7 @@ enum TerrainActionArg {
     Sculpt,
     ScatterFoliage,
     Clear,
+    ImportHeightfield,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -513,6 +514,10 @@ struct NativeTerrainFoliageArgs {
     radius: Option<f32>,
     strength: Option<f32>,
     target_h: Option<f32>,
+    heightfield_path: Option<String>,
+    splatmap_path: Option<String>,
+    height_scale: Option<f32>,
+    world_size: Option<f32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -633,6 +638,87 @@ struct NativeAssetRegistryArgs {
 struct NativeHotReloadArgs {
     action: Option<String>,
     path: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NarrativeLoadStoryArgs {
+    path: String,
+    format: Option<String>,
+    knot: Option<String>,
+    node: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NarrativeChooseArgs {
+    choice_index: Option<i64>,
+    index: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NarrativeGetStateArgs {
+    knot: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativeNarrativeArgs {
+    action: String,
+    path: Option<String>,
+    format: Option<String>,
+    knot: Option<String>,
+    node: Option<String>,
+    choice_index: Option<i64>,
+    index: Option<i64>,
+    quest_id: Option<String>,
+    status: Option<String>,
+    from: Option<String>,
+    to: Option<String>,
+    locale: Option<String>,
+    key: Option<String>,
+    text: Option<String>,
+    value: Option<Value>,
+    title: Option<String>,
+    objectives: Option<Vec<String>>,
+    data: Option<Value>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativeQuestArgs {
+    action: Option<String>,
+    quest_id: Option<String>,
+    title: Option<String>,
+    status: Option<String>,
+    from: Option<String>,
+    to: Option<String>,
+    objectives: Option<Vec<String>>,
+    path: Option<String>,
+    format: Option<String>,
+    knot: Option<String>,
+    node: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativeLocaleArgs {
+    action: Option<String>,
+    format: Option<String>,
+    path: Option<String>,
+    locale: Option<String>,
+    key: Option<String>,
+    text: Option<String>,
+    data: Option<Value>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativeVoGenerateArgs {
+    text: Option<String>,
+    ink_path: Option<String>,
+    input_audio: Option<String>,
+    output_wav: Option<String>,
+    output_json: Option<String>,
+    output_dir: Option<String>,
+    voice: Option<String>,
+    target_lufs: Option<f32>,
+    fps: Option<f32>,
+    load_into_anim_editor: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -799,6 +885,7 @@ enum AnimEditorActionArg {
     SetBlendspace,
     SetIk,
     SetFacs,
+    LoadFacsTrack,
     Retarget,
     Evaluate,
 }
@@ -853,7 +940,10 @@ struct NativeAnimEditorArgs {
     target: Option<[f32; 3]>,
     weight: Option<f32>,
     weights: Option<BTreeMap<String, f32>>,
+    facs_array: Option<Vec<f32>>,
     channel: Option<String>,
+    path: Option<String>,
+    json: Option<String>,
     source_bones: Option<Vec<String>>,
 }
 
@@ -886,6 +976,7 @@ enum AiAccountsActionArg {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 struct NativeAiAccountsArgs {
     action: Option<AiAccountsActionArg>,
+    #[schemars(description = "Provider id (coding: openai_codex, anthropic_claude, google_gemini, antigravity, local_ollama; asset/local: meshy, tripo, rodin, elevenlabs, skybox, forge3d_local, comfyui_local).")]
     provider: Option<String>,
     api_key: Option<String>,
     endpoint: Option<String>,
@@ -900,12 +991,15 @@ enum AiGenModeArg {
     #[serde(rename = "image_to_3d")]
     ImageTo3d,
     TextToTexture,
+    #[serde(rename = "pbr_texture")]
+    PbrTexture,
     Sfx,
     HdriSkybox,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 struct NativeAiGenerateAssetArgs {
+    #[schemars(description = "Asset provider id (meshy, tripo, rodin, elevenlabs, skybox, forge3d_local, comfyui_local, local_procedural).")]
     provider: Option<String>,
     prompt: String,
     mode: Option<AiGenModeArg>,
@@ -1392,7 +1486,7 @@ impl McpDispatcher {
         );
         push(
             "native_import_asset",
-            "Import glTF/GLB/OBJ/FBX/STL/PLY meshes or .wav, .flac, .ogg, .opus audio assets (with Unity/Unreal PBR conversions) into UnifiedScene, AudioEngine, & GPU.",
+            "Import glTF/GLB/OBJ/FBX/STL/PLY meshes, TrenchBroom (.map), LDtk (.ldtk), Tiled (.tmj/.tmx) levels, or .wav, .flac, .ogg, .opus audio assets into UnifiedScene, AudioEngine, & GPU.",
             strict_schema_for::<NativeImportAssetArgs>(false),
         );
         push(
@@ -1522,7 +1616,7 @@ impl McpDispatcher {
         );
         push(
             "native_terrain_foliage",
-            "Generate procedural heightmap terrain, sculpt brushes, and scatter instanced foliage.",
+            "Generate procedural heightmap terrain, import 16-bit PNG/EXR/RAW heightfield + RGBA splatmap, sculpt brushes, and scatter instanced foliage.",
             strict_schema_for::<NativeTerrainFoliageArgs>(false),
         );
         push(
@@ -1693,6 +1787,41 @@ impl McpDispatcher {
             "hot_reload_status",
             "Alias for native_hot_reload: watch directories or poll hot-reload status.",
             strict_schema_for::<NativeHotReloadArgs>(false),
+        );
+        push(
+            "narrative_load_story",
+            "Load a compiled .ink.json or .yarn story into UnifiedScene.narrative and start the DialogueRunner.",
+            strict_schema_for::<NarrativeLoadStoryArgs>(false),
+        );
+        push(
+            "narrative_choose",
+            "Select a dialogue choice by zero-based index in the active DialogueRunner.",
+            strict_schema_for::<NarrativeChooseArgs>(false),
+        );
+        push(
+            "narrative_get_state",
+            "Return the current DialogueRunner node, speaker, text, choices, variables, and QuestGraph statuses.",
+            strict_schema_for::<NarrativeGetStateArgs>(false),
+        );
+        push(
+            "native_narrative",
+            "Unified narrative authoring & runtime tool for .ink.json/.yarn stories, DialogueRunner stepping, QuestGraph, and LocaleTable.",
+            strict_schema_for::<NativeNarrativeArgs>(false),
+        );
+        push(
+            "native_quest",
+            "Inspect, add, link (DAG cycle-checked), or advance quests in UnifiedScene.narrative.quests.",
+            strict_schema_for::<NativeQuestArgs>(false),
+        );
+        push(
+            "native_locale",
+            "Inspect, switch, insert, import, or export LocaleTable entries as CSV or JSON.",
+            strict_schema_for::<NativeLocaleArgs>(false),
+        );
+        push(
+            "native_vo_generate",
+            "Generate -20 LUFS local Kokoro-82M + faster-whisper VO WAV and 52-FACS lip-sync JSON via scripts/vo_facs_worker.py.",
+            strict_schema_for::<NativeVoGenerateArgs>(false),
         );
 
         // 2. M3.2 Transactional, `.aether`, Undo/Redo, & Multi-Mode Diagnostic Capture Tools

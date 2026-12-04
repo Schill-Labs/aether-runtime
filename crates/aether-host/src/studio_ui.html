@@ -2188,6 +2188,7 @@
               <button class="drawer-tab" data-drawer="sequencer" onclick="switchDrawer('sequencer')">Sequencer</button>
               <button class="drawer-tab" data-drawer="profiler" onclick="switchDrawer('profiler')">GPU Profiler</button>
               <button class="drawer-tab" data-drawer="audio" onclick="switchDrawer('audio')">Audio</button>
+              <button class="drawer-tab" data-drawer="narrative" onclick="switchDrawer('narrative')">Narrative &amp; Quests</button>
               <button class="drawer-tab" data-drawer="mcp" onclick="switchDrawer('mcp')">Output &amp; MCP</button>
               <div class="spacer"></div>
               <button class="flat xs" id="drawer-toggle-btn" onclick="toggleBottomDrawer()" title="Hide drawer (Ctrl+Space)">&#9662;</button>
@@ -2358,7 +2359,55 @@
               </div>
             </div>
 
-            <!-- Drawer 5: Output & MCP Console -->
+            <!-- Drawer 5: Narrative DialogueTree, QuestGraph, LocaleTable & Local VO/52-FACS -->
+            <div class="drawer-pane" id="drawer-narrative">
+              <div class="drawer-grid" style="grid-template-columns: repeat(3, minmax(0, 1fr));">
+                <div class="prof-col" style="gap:5px">
+                  <div class="row" style="justify-content:space-between">
+                    <strong>Dialogue Story (.ink.json / .yarn)</strong>
+                    <button class="xs" onclick="refreshNarrativePanel()">Refresh</button>
+                  </div>
+                  <div class="row" style="gap:4px">
+                    <input id="nar-story-path" class="mono-input" type="text" placeholder="story.ink.json or outpost.yarn" style="flex:1;min-width:0">
+                    <button class="xs primary" onclick="loadNarrativeStory()">Load</button>
+                  </div>
+                  <div id="nar-dialogue-box" class="log-box" style="min-height:66px;max-height:92px;overflow:auto">No story loaded.</div>
+                  <div id="nar-choices-list" class="row" style="gap:4px;flex-wrap:wrap"></div>
+                </div>
+                <div class="prof-col" style="gap:5px">
+                  <div class="row" style="justify-content:space-between">
+                    <strong>QuestGraph Progression</strong>
+                    <span class="mono dim" id="nar-quest-count" style="font-size:10.5px">0 quests</span>
+                  </div>
+                  <div class="row" style="gap:4px">
+                    <input id="quest-id-input" class="mono-input" type="text" placeholder="quest_id (e.g. q_intro)" style="flex:1;min-width:0">
+                    <select id="quest-status-sel" style="width:94px">
+                      <option value="active">Active</option>
+                      <option value="completed">Completed</option>
+                      <option value="failed">Failed</option>
+                      <option value="locked">Locked</option>
+                    </select>
+                    <button class="xs primary" onclick="advanceQuestStatus()">Set</button>
+                  </div>
+                  <div id="quest-list-box" class="log-box" style="min-height:66px;max-height:92px;overflow:auto">No quests registered.</div>
+                </div>
+                <div class="prof-col" style="gap:5px">
+                  <strong>LocaleTable Export &amp; VO / 52-FACS</strong>
+                  <div class="row" style="gap:4px">
+                    <input id="locale-export-path" class="mono-input" type="text" value="locale_export.csv" style="flex:1;min-width:0">
+                    <button class="xs" onclick="exportLocaleTable('csv')">CSV</button>
+                    <button class="xs" onclick="exportLocaleTable('json')">JSON</button>
+                  </div>
+                  <div class="row" style="gap:4px">
+                    <input id="vo-line-text" type="text" placeholder="Speak line -> -20 LUFS WAV + 52 FACS" style="flex:1;min-width:0">
+                    <button class="xs primary" onclick="generateVoFacsLine()">Gen VO</button>
+                  </div>
+                  <div id="nar-vo-status" class="mono dim" style="font-size:10.5px">Kokoro-82M + faster-whisper + ffmpeg (-20 LUFS)</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Drawer 6: Output & MCP Console -->
             <div class="drawer-pane" id="drawer-mcp">
               <div class="drawer-grid" style="grid-template-columns: 296px minmax(0, 1fr);">
                 <div class="prof-col" style="gap:6px">
@@ -2772,12 +2821,14 @@
                     <option value="elevenlabs">ElevenLabs SFX</option>
                     <option value="skybox">Skybox HDRI</option>
                     <option value="forge3d_local">Local Forge3D</option>
+                    <option value="comfyui_local">Local ComfyUI (PBR)</option>
                     <option value="local_procedural" selected>Local Procedural</option>
                   </select>
                   <select id="asset-gen-mode">
                     <option value="text_to_3d">Text to 3D</option>
                     <option value="image_to_3d">Image to 3D</option>
                     <option value="text_to_texture">Text to Texture</option>
+                    <option value="pbr_texture">PBR Texture (ComfyUI)</option>
                     <option value="sfx">Audio SFX</option>
                   </select>
                 </div>
@@ -2901,6 +2952,7 @@
       </button>
       <button class="sb-btn" onclick="switchDrawer('sequencer')">Sequencer</button>
       <button class="sb-btn" onclick="switchDrawer('profiler')">GPU Profiler</button>
+      <button class="sb-btn" onclick="switchDrawer('narrative')">Narrative</button>
       <button class="sb-btn" onclick="switchDrawer('mcp')">Output Log</button>
       <div class="sb-sep"></div>
       <span id="sb-status-text" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Ready</span>
@@ -2931,8 +2983,8 @@
       <div class="pop-head"><span>Import 3D Asset &amp; Project File</span><button class="flat xs" onclick="closeImportModal()">&#10005;</button></div>
       <div class="pop-body">
         <div class="col">
-          <span class="muted">3D Mesh Path (.glb, .gltf, .fbx, .obj)</span>
-          <input id="import-path" type="text" placeholder="C:\Assets\character.glb">
+          <span class="muted">3D Mesh or Level Path (.glb, .gltf, .fbx, .obj, .map, .ldtk, .tmj, .tmx)</span>
+          <input id="import-path" type="text" placeholder="C:\Assets\character.glb or level.map">
           <div class="row">
             <select id="import-conv">
               <option value="gltf">glTF PBR</option>
@@ -2940,7 +2992,18 @@
               <option value="unreal">Unreal</option>
               <option value="blender">Blender</option>
             </select>
-            <button class="primary" onclick="importAsset(); closeImportModal();">Import Mesh</button>
+            <button class="primary" onclick="importAsset(); closeImportModal();">Import Asset</button>
+          </div>
+        </div>
+        <div class="menu-sep"></div>
+        <div class="col">
+          <span class="muted">16-bit Heightfield &amp; RGBA Splatmap Terrain</span>
+          <input id="hf-path" class="mono-input" type="text" placeholder="terrain_height16.png (.png / .exr / .raw)">
+          <input id="hf-splat-path" class="mono-input" type="text" placeholder="optional terrain_splat.png (RGBA)">
+          <div class="row">
+            <input id="hf-world-size" type="number" step="1" value="128" style="width:78px" title="World size (m)">
+            <input id="hf-height-scale" type="number" step="1" value="18" style="width:78px" title="Height scale (m)">
+            <button style="flex:1" onclick="importTerrainHeightfield(); closeImportModal();">Import Heightfield</button>
           </div>
         </div>
         <div class="menu-sep"></div>
@@ -3268,6 +3331,7 @@
       if (layout.classList.contains('drawer-collapsed')) toggleBottomDrawer();
       if (name === 'profiler') refreshProfiler();
       if (name === 'audio') refreshAudioDevice();
+      if (name === 'narrative') refreshNarrativePanel();
     }
 
     function toggleBottomDrawer() {
@@ -3997,6 +4061,18 @@
       requestViewportFrame(false);
       showToast('Imported asset', 'ok');
     }
+    async function importTerrainHeightfield() {
+      const heightfield_path = (document.getElementById('hf-path') || {}).value.trim();
+      if (!heightfield_path) { showToast('Enter a 16-bit heightfield path', 'warn'); return; }
+      const splatmap_path = (document.getElementById('hf-splat-path') || {}).value.trim();
+      const world_size = parseFloat((document.getElementById('hf-world-size') || {}).value || '128') || 128;
+      const height_scale = parseFloat((document.getElementById('hf-height-scale') || {}).value || '18') || 18;
+      const payload = { action: 'import_heightfield', heightfield_path, world_size, height_scale };
+      if (splatmap_path) payload.splatmap_path = splatmap_path;
+      await callTool('native_terrain_foliage', payload);
+      requestViewportFrame(false);
+      showToast('Imported heightfield terrain', 'ok');
+    }
     async function saveProject() {
       const pEl = document.getElementById('project-path');
       await callTool('native_save_project', { path: (pEl && pEl.value.trim()) || 'scene.aether.json' });
@@ -4175,6 +4251,78 @@
       const lbl = document.getElementById('audio-import-lbl');
       if (lbl && r.format) lbl.textContent = 'Loaded ' + r.name + ' (' + r.format + ', ' + r.sample_rate + 'Hz, ' + r.channels + 'ch)';
       showToast('Imported audio asset', 'ok');
+    }
+
+    function renderNarrativeSnapshot(r) {
+      const box = document.getElementById('nar-dialogue-box');
+      const choicesEl = document.getElementById('nar-choices-list');
+      const qBox = document.getElementById('quest-list-box');
+      const qCount = document.getElementById('nar-quest-count');
+      if (!r) return;
+      if (box) {
+        if (r.current_node) {
+          box.textContent = `[${r.current_node}] ${r.speaker || 'Narrator'}: ${r.text || ''}` + (r.completed ? '\n(Story completed)' : '');
+        } else {
+          box.textContent = 'No story loaded.';
+        }
+      }
+      if (choicesEl) {
+        choicesEl.innerHTML = '';
+        (r.choices || []).forEach((ch, idx) => {
+          const btn = document.createElement('button');
+          btn.className = 'xs primary';
+          btn.textContent = `${idx + 1}. ${ch.text || ch.id}`;
+          btn.onclick = () => chooseNarrativeOption(idx);
+          choicesEl.appendChild(btn);
+        });
+      }
+      const qMap = r.quests || {};
+      const qEntries = Object.entries(qMap);
+      if (qCount) qCount.textContent = qEntries.length + ' quests';
+      if (qBox) {
+        qBox.textContent = qEntries.length
+          ? qEntries.map(([id, st]) => `${id}: ${st}`).join('\n')
+          : 'No quests registered.';
+      }
+    }
+    async function refreshNarrativePanel() {
+      const res = await callTool('narrative_get_state', {}, { silent: true });
+      renderNarrativeSnapshot(res && res.result);
+    }
+    async function loadNarrativeStory() {
+      const path = (document.getElementById('nar-story-path') || {}).value.trim();
+      if (!path) { showToast('Enter a .ink.json or .yarn path', 'warn'); return; }
+      const res = await callTool('narrative_load_story', { path });
+      renderNarrativeSnapshot(res && res.result);
+      showToast('Loaded narrative story', 'ok');
+    }
+    async function chooseNarrativeOption(idx) {
+      const res = await callTool('narrative_choose', { choice_index: idx });
+      renderNarrativeSnapshot(res && res.result);
+    }
+    async function advanceQuestStatus() {
+      const quest_id = (document.getElementById('quest-id-input') || {}).value.trim();
+      const status = (document.getElementById('quest-status-sel') || {}).value || 'active';
+      if (!quest_id) { showToast('Enter a quest_id', 'warn'); return; }
+      await callTool('native_quest', { action: 'advance', quest_id, status });
+      await refreshNarrativePanel();
+      showToast(`Quest ${quest_id} -> ${status}`, 'ok');
+    }
+    async function exportLocaleTable(format) {
+      const path = (document.getElementById('locale-export-path') || {}).value.trim();
+      const res = await callTool('native_locale', { action: 'export', format, path: path || undefined });
+      const r = (res && res.result) || {};
+      showToast(`Exported ${format.toUpperCase()} (${r.bytes || 0} bytes)`, 'ok');
+    }
+    async function generateVoFacsLine() {
+      const text = (document.getElementById('vo-line-text') || {}).value.trim();
+      if (!text) { showToast('Enter dialogue text for VO synthesis', 'warn'); return; }
+      const st = document.getElementById('nar-vo-status');
+      if (st) st.textContent = 'Synthesizing -20 LUFS WAV + 52 FACS...';
+      const res = await callTool('native_vo_generate', { text, target_lufs: -20.0, load_into_anim_editor: true });
+      const r = (res && res.result) || {};
+      if (st) st.textContent = `LUFS: ${r.integrated_lufs ?? '--'} | Words: ${r.word_count ?? 0} | FACS frames: ${r.facs_frame_count ?? 0}`;
+      showToast('Generated VO + 52 FACS track', 'ok');
     }
 
     /* Unreal-Exact Viewport Camera Controls (Zero Drift, Single-In-Flight Pump) */
@@ -5225,7 +5373,8 @@
       { id: 'rodin', name: 'Hyper3D Rodin', desc: 'High-detail sculpted assets' },
       { id: 'elevenlabs', name: 'ElevenLabs', desc: 'Spatial SFX & voice' },
       { id: 'skybox', name: 'Skybox HDRI', desc: '360° IBL environments' },
-      { id: 'forge3d_local', name: 'Local Forge3D', desc: 'On-device zero-cost 3D gen' }
+      { id: 'forge3d_local', name: 'Local Forge3D', desc: 'On-device zero-cost 3D gen' },
+      { id: 'comfyui_local', name: 'Local ComfyUI', desc: 'On-device SDXL / Flux PBR textures' }
     ];
     const AGENT_PROVIDERS = [
       { id: 'openai_codex', name: 'OpenAI / Codex', desc: 'Code, blueprints & world planning' },
@@ -5252,7 +5401,7 @@
         const acc = accountsMap[p.id] || {};
         const connected = !!(acc.signed_in || acc.connected || acc.masked_key || acc.api_key_masked);
         const masked = acc.masked_key || acc.api_key_masked || (connected ? '••••-configured' : 'Not signed in');
-        const credits = acc.balance ?? acc.credits ?? (p.id === 'forge3d_local' || p.id === 'local_ollama' ? 'Local' : '--');
+        const credits = acc.balance ?? acc.credits ?? (p.id === 'forge3d_local' || p.id === 'comfyui_local' || p.id === 'local_ollama' ? 'Local' : '--');
         const card = document.createElement('div');
         card.className = 'provider-row' + (connected ? ' connected' : '');
         card.innerHTML = `
@@ -5272,7 +5421,7 @@
       document.getElementById('signin-provider-id').value = providerId;
       document.getElementById('signin-title').textContent = 'Sign In — ' + providerName;
       document.getElementById('signin-api-key').value = '';
-      document.getElementById('signin-endpoint').value = providerId === 'local_ollama' ? 'http://127.0.0.1:11434/v1' : (providerId === 'forge3d_local' ? 'http://127.0.0.1:8000' : '');
+      document.getElementById('signin-endpoint').value = providerId === 'local_ollama' ? 'http://127.0.0.1:11434/v1' : (providerId === 'forge3d_local' ? 'http://127.0.0.1:8000' : (providerId === 'comfyui_local' ? 'http://127.0.0.1:8189' : ''));
       document.getElementById('signin-model').value = '';
       document.getElementById('signin-modal').classList.add('open');
       setTimeout(() => document.getElementById('signin-api-key').focus(), 40);
@@ -5430,6 +5579,7 @@
       { title: 'Open Photoreal Studio', cat: 'Level', run: () => { switchWorkspace('level'); loadStudio(); } },
       { title: 'Toggle Maximize Viewport (F11)', cat: 'View', run: () => toggleMaximizeViewport() },
       { title: 'Toggle Content Drawer (Ctrl+Space)', cat: 'View', run: () => toggleBottomDrawer() },
+      { title: 'Open Narrative & Quests Drawer', cat: 'Narrative', run: () => switchDrawer('narrative') },
       { title: 'Toggle Live Viewport Stream', cat: 'Viewport', run: () => { switchWorkspace('level'); toggleLiveStream(); } },
       { title: 'Open Ultra RT & Cinema Post', cat: 'Ultra RT', run: () => { switchWorkspace('level'); toggleUltraPopover(); } },
       { title: 'Toggle Path Tracer', cat: 'Ultra RT', run: () => togglePathTracerQuick() },

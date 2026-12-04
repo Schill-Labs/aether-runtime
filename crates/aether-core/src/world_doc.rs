@@ -2,6 +2,7 @@
 //! deterministic `UndoStack`, `SceneGraph` interop, and lossless diffable `.aether` text codec.
 
 use crate::asset_meta::{AssetId, AssetRegistry};
+use crate::narrative::NarrativeState;
 use crate::scene::{EntityNode, SceneGraph};
 use crate::weather::{WeatherPreset, WeatherSystem};
 use glam::{EulerRot, Mat4, Quat, Vec3};
@@ -728,6 +729,8 @@ pub struct SceneSnapshot {
     pub prefabs: BTreeMap<String, PrefabDef>,
     pub weather: WeatherState,
     pub active_camera: Option<EntityId>,
+    #[serde(default)]
+    pub narrative: NarrativeState,
     pub next_entity_id: u64,
     pub next_material_id: u64,
 }
@@ -870,6 +873,8 @@ pub struct UnifiedScene {
     pub prefabs: BTreeMap<String, PrefabDef>,
     pub weather: WeatherState,
     pub active_camera: Option<EntityId>,
+    #[serde(default)]
+    pub narrative: NarrativeState,
     next_entity_id: u64,
     next_material_id: u64,
     next_tx_id: u64,
@@ -894,6 +899,7 @@ impl UnifiedScene {
             prefabs: BTreeMap::new(),
             weather: WeatherState::default(),
             active_camera: None,
+            narrative: NarrativeState::default(),
             next_entity_id: 1,
             next_material_id: 1,
             next_tx_id: 1,
@@ -1148,6 +1154,7 @@ impl UnifiedScene {
             prefabs: self.prefabs.clone(),
             weather: self.weather.clone(),
             active_camera: self.active_camera,
+            narrative: self.narrative.clone(),
             next_entity_id: self.next_entity_id,
             next_material_id: self.next_material_id,
         }
@@ -1161,6 +1168,7 @@ impl UnifiedScene {
         self.prefabs = snap.prefabs.clone();
         self.weather = snap.weather.clone();
         self.active_camera = snap.active_camera;
+        self.narrative = snap.narrative.clone();
         self.next_entity_id = snap.next_entity_id;
         self.next_material_id = snap.next_material_id;
         self.dirty_entities.extend(self.entities.keys().copied());
@@ -1610,6 +1618,14 @@ impl UnifiedScene {
             out.push_str("}\n");
         }
 
+        if !self.narrative.is_empty() {
+            if let Ok(json_str) = self.narrative.to_canonical_compact_json() {
+                out.push_str("# aether_narrative_v1 ");
+                out.push_str(&json_str);
+                out.push('\n');
+            }
+        }
+
         out
     }
 
@@ -1671,6 +1687,10 @@ impl UnifiedScene {
                 mix(&mut h, b"script_id:");
                 mix(&mut h, aid.as_bytes());
             }
+        }
+        if !self.narrative.is_empty() {
+            mix(&mut h, b"narrative:");
+            mix(&mut h, &self.narrative.deterministic_hash().to_le_bytes());
         }
         format!("{h:016x}")
     }
@@ -1875,18 +1895,34 @@ fn escape_str(s: &str) -> String {
 
 struct AetherParser<'a> {
     lines: Vec<(usize, &'a str)>,
+    narrative_v1_lines: Vec<(usize, &'a str)>,
     idx: usize,
 }
 
 impl<'a> AetherParser<'a> {
     fn new(input: &'a str) -> Self {
-        let lines = input
-            .lines()
-            .enumerate()
-            .map(|(i, l)| (i + 1, l.trim()))
-            .filter(|(_, l)| !l.is_empty() && !l.starts_with('#') && !l.starts_with("//"))
-            .collect();
-        Self { lines, idx: 0 }
+        let mut lines = Vec::new();
+        let mut narrative_v1_lines = Vec::new();
+        for (i, raw) in input.lines().enumerate() {
+            let lno = i + 1;
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            if let Some(rest) = trimmed.strip_prefix("# aether_narrative_v1 ") {
+                narrative_v1_lines.push((lno, rest.trim()));
+                continue;
+            }
+            if trimmed.starts_with('#') || trimmed.starts_with("//") {
+                continue;
+            }
+            lines.push((lno, trimmed));
+        }
+        Self {
+            lines,
+            narrative_v1_lines,
+            idx: 0,
+        }
     }
 
     fn err(&self, line: usize, message: impl Into<String>) -> AetherTextError {
@@ -1951,6 +1987,8 @@ impl<'a> AetherParser<'a> {
         while let Some((lno, line)) = self.next_line() {
             if line == "weather {" {
                 scene.weather = self.parse_weather()?;
+            } else if line == "narrative {" {
+                scene.narrative = self.parse_narrative_block()?;
             } else if line.starts_with("material ") && line.ends_with('{') {
                 let mat = self.parse_material(lno, line)?;
                 if mat.id.0 >= scene.next_material_id {
@@ -1969,6 +2007,11 @@ impl<'a> AetherParser<'a> {
             } else {
                 return Err(self.err(lno, format!("unexpected top-level line '{line}'")));
             }
+        }
+
+        for &(nlno, njson) in &self.narrative_v1_lines {
+            scene.narrative = NarrativeState::from_json_str(njson)
+                .map_err(|e| self.err(nlno, format!("invalid aether_narrative_v1 payload: {e}")))?;
         }
 
         // Rebuild consistent parent->children vectors if needed and propagate world matrices.
@@ -2009,6 +2052,11 @@ impl<'a> AetherParser<'a> {
 
         while let Some((lno, line)) = self.next_line() {
             if line == "}" {
+                for &(nlno, njson) in &self.narrative_v1_lines {
+                    scene.narrative = NarrativeState::from_json_str(njson).map_err(|e| {
+                        self.err(nlno, format!("invalid aether_narrative_v1 payload: {e}"))
+                    })?;
+                }
                 let parent_links: Vec<(EntityId, EntityId)> = scene
                     .entities
                     .values()
@@ -2029,6 +2077,8 @@ impl<'a> AetherParser<'a> {
             }
             if line == "weather {" {
                 scene.weather = self.parse_weather()?;
+            } else if line == "narrative {" {
+                scene.narrative = self.parse_narrative_block()?;
             } else if line.starts_with("material ") && line.ends_with('{') {
                 let mat = self.parse_material(lno, line)?;
                 if mat.id.0 >= scene.next_material_id {
@@ -2234,6 +2284,38 @@ impl<'a> AetherParser<'a> {
             }
         }
         Err(self.err(self.last_line_no(), "unclosed light block"))
+    }
+
+    fn parse_narrative_block(&mut self) -> Result<NarrativeState, AetherTextError> {
+        let mut parsed: Option<NarrativeState> = None;
+        while let Some((lno, line)) = self.next_line() {
+            if line == "}" {
+                return Ok(parsed.unwrap_or_default());
+            }
+            if line.starts_with('{') {
+                parsed = Some(
+                    NarrativeState::from_json_str(line)
+                        .map_err(|e| self.err(lno, format!("invalid narrative JSON: {e}")))?,
+                );
+                continue;
+            }
+            let (k, v) = split_kv(line, lno)?;
+            match k {
+                "json" => {
+                    let json_str = if v.starts_with('"') {
+                        parse_quoted_exact(v, lno)?
+                    } else {
+                        v.to_string()
+                    };
+                    parsed = Some(
+                        NarrativeState::from_json_str(&json_str)
+                            .map_err(|e| self.err(lno, format!("invalid narrative json: {e}")))?,
+                    );
+                }
+                other => return Err(self.err(lno, format!("unknown narrative key '{other}'"))),
+            }
+        }
+        Err(self.err(self.last_line_no(), "unclosed narrative block"))
     }
 
     fn parse_weather(&mut self) -> Result<WeatherState, AetherTextError> {
@@ -3655,5 +3737,96 @@ scene "BaselineAether" {
         );
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn narrative_state_world_hash_aether_text_roundtrip_and_undo_rollback() {
+        use crate::narrative::QuestStatus;
+
+        let mut scene = UnifiedScene::new("NarrativeWorld");
+        let e1 = scene.spawn("Quartermaster");
+        let base_hash = scene.deterministic_world_hash();
+        let base_text = scene.to_aether_text();
+        assert!(!base_text.contains("aether_narrative_v1"));
+
+        let ink_json = r##"{
+          "inkVersion": 21,
+          "root": [
+            [{"^->": "start"}, "done"],
+            "done",
+            {
+              "start": [
+                "#speaker:Quartermaster",
+                "#quest:q_intro:active",
+                "^Vault gate sealed.",
+                "\n",
+                ["ev", "str", "^Inspect relay", "/str", "/ev", {"*": ".^.c-0", "flg": 20}, {"c-0": ["\n", {"->": "inspect_relay"}, {"#f": 5}]}]
+              ],
+              "inspect_relay": [
+                "#speaker:Quartermaster",
+                "#quest:q_intro:completed",
+                "^Relay online.",
+                "\n",
+                "done"
+              ]
+            }
+          ]
+        }"##;
+
+        let tx = scene.begin_tx("load narrative");
+        scene.narrative.load_ink_str(ink_json, Some("start")).unwrap();
+        let loaded_hash = scene.deterministic_world_hash();
+        assert_ne!(loaded_hash, base_hash);
+        assert_eq!(
+            scene.narrative.quests.quests.get("q_intro").map(|q| q.status),
+            Some(QuestStatus::Active)
+        );
+
+        // Rollback restores empty narrative and original world hash
+        scene.rollback(tx).unwrap();
+        assert!(scene.narrative.is_empty());
+        assert_eq!(scene.deterministic_world_hash(), base_hash);
+
+        // Commit + choose + UndoStack undo/redo
+        let tx2 = scene.begin_tx("commit narrative");
+        scene.narrative.load_ink_str(ink_json, Some("start")).unwrap();
+        scene.commit(tx2).unwrap();
+        let tx3 = scene.begin_tx("choose relay");
+        scene.narrative.choose(0).unwrap();
+        scene.commit(tx3).unwrap();
+        let after_choose_hash = scene.deterministic_world_hash();
+        assert_eq!(
+            scene.narrative.quests.quests.get("q_intro").map(|q| q.status),
+            Some(QuestStatus::Completed)
+        );
+
+        // Deterministic .aether text round-trip (comment-prefixed # aether_narrative_v1)
+        let text1 = scene.to_aether_text();
+        assert!(text1.contains("# aether_narrative_v1 "));
+        let parsed = UnifiedScene::from_aether_text(&text1).expect("parse .aether with narrative");
+        assert_eq!(parsed.deterministic_world_hash(), after_choose_hash);
+        assert_eq!(parsed.to_aether_text(), text1);
+        assert_eq!(parsed.narrative, scene.narrative);
+
+        // UndoStack undoes choice and restores Active quest state
+        assert!(scene.undo());
+        assert_eq!(scene.deterministic_world_hash(), loaded_hash);
+        assert_eq!(
+            scene.narrative.quests.quests.get("q_intro").map(|q| q.status),
+            Some(QuestStatus::Active)
+        );
+        assert!(scene.redo());
+        assert_eq!(scene.deterministic_world_hash(), after_choose_hash);
+
+        // Tolerate `narrative { json = "..." }` block form as well
+        let block_doc = format!(
+            "aether_scene v1 \"BlockDoc\" next_entity_id=2 next_material_id=1 active_camera=none\n\
+             entity 1 \"Quartermaster\" {{\n  visible = true\n}}\n\
+             narrative {{\n  json = {}\n}}\n",
+            escape_str(&scene.narrative.to_canonical_compact_json().unwrap())
+        );
+        let parsed_block = UnifiedScene::from_aether_text(&block_doc).expect("narrative block");
+        assert_eq!(parsed_block.narrative, scene.narrative);
+        let _ = e1;
     }
 }

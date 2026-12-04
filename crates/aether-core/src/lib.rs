@@ -18,6 +18,7 @@ pub mod audio_device;
 pub mod character_ai;
 pub mod human_ai;
 pub mod motion;
+pub mod narrative;
 pub mod nav;
 pub mod net_transport;
 pub mod netcode;
@@ -72,6 +73,11 @@ pub use motion::{
     solve_biped_foot_ik, solve_fabrik, solve_hand_weapon_ik, solve_two_bone_ik, ClothGrid,
     FootIkRigConfig, HandWeaponIkTarget, Inertializer, MotionDatabase, MotionFeature, MotionMatch,
     MotionMatcher, PhysicalHitReaction, TwoBoneIkResult, VerletChain,
+};
+pub use narrative::{
+    DialogueChoiceSnapshot, DialogueRunner, DialogueStepSnapshot, ImportedStory, InkImporter,
+    NarrativeEffect, NarrativeState, NarrativeValue, QuestGraph, QuestNode, QuestStatus,
+    YarnImporter,
 };
 pub use nav::{
     lane_bake, path_stretch, simulate_follow, BakeObstacle, CompactCell, CompactHeightfield,

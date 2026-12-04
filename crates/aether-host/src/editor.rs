@@ -28,6 +28,7 @@ use glam::{EulerRot, Mat4, Quat, Vec3};
 use serde_json::{json, Value};
 use std::collections::{BTreeSet, HashMap};
 use std::fs;
+use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -1022,16 +1023,96 @@ impl EditorState {
                 renderer.set_terrain(None);
                 renderer.set_foliage(&[]);
             }
+            "import_heightfield" => {
+                let hf_raw = args["heightfield_path"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| "import_heightfield requires non-empty 'heightfield_path'".to_string())?;
+                let hf_path = Path::new(hf_raw);
+                let world_size = args["world_size"].as_f64().unwrap_or(128.0) as f32;
+                let height_scale = args["height_scale"].as_f64().unwrap_or(18.0) as f32;
+                if !world_size.is_finite() || world_size <= 0.0 {
+                    return Err(format!("world_size must be finite and > 0 (got {world_size})"));
+                }
+                if !height_scale.is_finite() || height_scale <= 0.0 {
+                    return Err(format!("height_scale must be finite and > 0 (got {height_scale})"));
+                }
+
+                let req_w = args["width"].as_u64().map(|v| v as u32);
+                let req_d = args["depth"].as_u64().map(|v| v as u32);
+                let (w, d, heights) = load_heightfield_samples(hf_path, height_scale, req_w, req_d)?;
+
+                let splat_weights = if let Some(splat_raw) = args["splatmap_path"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    Some(load_splatmap_weights(Path::new(splat_raw), w, d)?)
+                } else {
+                    None
+                };
+
+                let terrain = TerrainSystem::from_heightfield(
+                    w,
+                    d,
+                    world_size,
+                    height_scale,
+                    heights,
+                    splat_weights,
+                )?;
+                let foliage_count = args["foliage_count"]
+                    .as_u64()
+                    .unwrap_or(0)
+                    .min(16_384) as usize;
+                let foliage = if foliage_count > 0 {
+                    let seed = args["seed"].as_u64().unwrap_or(42) as u32;
+                    FoliageField::scatter_on_terrain(&terrain, foliage_count, seed)
+                } else {
+                    Vec::new()
+                };
+                renderer.set_terrain(Some(&terrain));
+                renderer.set_foliage(&foliage);
+                self.terrain = Some(terrain);
+                self.foliage = foliage;
+            }
             other => {
                 return Err(format!("unknown native_terrain_foliage action '{other}'"));
             }
         }
 
         self.last_cpu_tick_ms = t0.elapsed().as_secs_f64() * 1000.0;
-        let (width, depth, center_height, center_normal) = match self.terrain.as_ref() {
-            Some(t) => (t.width, t.depth, t.height_at(0.0, 0.0), t.normal_at(0.0, 0.0)),
-            None => (0, 0, 0.0, [0.0, 1.0, 0.0]),
-        };
+        let (width, depth, has_splatmap, min_height, max_height, center_height, center_normal) =
+            match self.terrain.as_ref() {
+                Some(t) => {
+                    let mut min_h = f32::INFINITY;
+                    let mut max_h = f32::NEG_INFINITY;
+                    for &h in &t.heights {
+                        if h < min_h {
+                            min_h = h;
+                        }
+                        if h > max_h {
+                            max_h = h;
+                        }
+                    }
+                    if !min_h.is_finite() {
+                        min_h = 0.0;
+                    }
+                    if !max_h.is_finite() {
+                        max_h = 0.0;
+                    }
+                    (
+                        t.width,
+                        t.depth,
+                        t.splat_weights.is_some(),
+                        min_h,
+                        max_h,
+                        t.height_at(0.0, 0.0),
+                        t.normal_at(0.0, 0.0),
+                    )
+                }
+                None => (0, 0, false, 0.0, 0.0, 0.0, [0.0, 1.0, 0.0]),
+            };
 
         Ok(json!({
             "ok": true,
@@ -1039,6 +1120,9 @@ impl EditorState {
             "has_terrain": self.terrain.is_some(),
             "width": width,
             "depth": depth,
+            "has_splatmap": has_splatmap,
+            "min_height": min_height,
+            "max_height": max_height,
             "center_height": center_height,
             "center_normal": center_normal,
             "foliage_count": self.foliage.len(),
@@ -2186,7 +2270,16 @@ impl EditorState {
                 Ok(self.anim_editor_inspect_json())
             }
             "set_facs" => {
-                if let Some(map) = args["weights"].as_object() {
+                if let Some(arr_val) = args["facs_array"].as_array() {
+                    let mut weights = Vec::with_capacity(arr_val.len());
+                    for (idx, v) in arr_val.iter().enumerate() {
+                        let w = v.as_f64().ok_or_else(|| {
+                            format!("facs_array[{idx}] must be a finite number")
+                        })?;
+                        weights.push(w as f32);
+                    }
+                    self.anim_editor.set_facs_array(&weights)?;
+                } else if let Some(map) = args["weights"].as_object() {
                     for (ch, v) in map {
                         if let Some(w) = v.as_f64() {
                             let _ = self.anim_editor.set_facs(ch, w as f32);
@@ -2200,6 +2293,37 @@ impl EditorState {
                     .anim_editor
                     .evaluate(self.anim_editor.playback_time, 1.0 / 60.0);
                 Ok(eval_frame_to_json(&frame))
+            }
+            "load_facs_track" => {
+                let raw_json = if let Some(js) = args["json"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                    js.to_string()
+                } else if let Some(p) = args["path"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                    fs::read_to_string(Path::new(p))
+                        .map_err(|e| format!("failed to read FACS track '{p}': {e}"))?
+                } else {
+                    return Err("load_facs_track requires 'path' or 'json'".to_string());
+                };
+                let track = aether_core::FacsCurveTrack::from_worker_json(&raw_json)?;
+                let duration_s = track.duration_s;
+                let frame_count = track.frames.len();
+                let word_count = track.words.len();
+                let integrated_lufs = track.integrated_lufs;
+                self.anim_editor.load_facs_track(track);
+                let time_s = args["time_s"]
+                    .as_f64()
+                    .or_else(|| args["time"].as_f64())
+                    .map(|v| v as f32)
+                    .unwrap_or(self.anim_editor.playback_time);
+                self.anim_editor.apply_facs_at(time_s);
+                let frame = self.anim_editor.evaluate(time_s, 1.0 / 60.0);
+                let mut out = eval_frame_to_json(&frame);
+                if let Some(obj) = out.as_object_mut() {
+                    obj.insert("duration_s".into(), json!(duration_s));
+                    obj.insert("facs_frames".into(), json!(frame_count));
+                    obj.insert("words".into(), json!(word_count));
+                    obj.insert("integrated_lufs".into(), json!(integrated_lufs));
+                }
+                Ok(out)
             }
             "retarget" => {
                 let bones: Vec<String> = args["source_bones"]
@@ -2238,12 +2362,15 @@ impl EditorState {
                     .or_else(|| args["time"].as_f64())
                     .map(|v| v as f32)
                     .unwrap_or(self.anim_editor.playback_time);
+                if self.anim_editor.facs_track.is_some() {
+                    self.anim_editor.apply_facs_at(time_s);
+                }
                 let dt_s = args["dt_s"].as_f64().unwrap_or(1.0 / 60.0) as f32;
                 let frame = self.anim_editor.evaluate(time_s, dt_s);
                 Ok(eval_frame_to_json(&frame))
             }
             other => Err(format!(
-                "unknown native_anim_editor action '{other}' (expected inspect|load_preset|create_clip|set_keyframe|delete_keyframe|mirror_pose|add_notify|remove_notify|add_state|add_transition|set_param|set_blendspace|set_ik|set_facs|retarget|evaluate)"
+                "unknown native_anim_editor action '{other}' (expected inspect|load_preset|create_clip|set_keyframe|delete_keyframe|mirror_pose|add_notify|remove_notify|add_state|add_transition|set_param|set_blendspace|set_ik|set_facs|load_facs_track|retarget|evaluate)"
             )),
         }
     }
@@ -2378,4 +2505,335 @@ fn eval_frame_to_json(frame: &aether_core::EvaluatedAnimFrame) -> Value {
         "ik_targets": frame.ik_targets.iter().map(|(n, t, r)| json!({ "name": n, "target": t, "reached": r })).collect::<Vec<_>>(),
         "active_facs": frame.active_facs.iter().map(|(n, w)| json!({ "channel": n, "weight": w })).collect::<Vec<_>>(),
     })
+}
+
+pub(crate) fn load_heightfield_samples(
+    path: &Path,
+    height_scale: f32,
+    req_w: Option<u32>,
+    req_d: Option<u32>,
+) -> Result<(u32, u32, Vec<f32>), String> {
+    if !path.is_file() {
+        return Err(format!("heightfield file not found: {}", path.display()));
+    }
+    let bytes = fs::read(path).map_err(|e| format!("read heightfield {}: {e}", path.display()))?;
+    if bytes.is_empty() {
+        return Err(format!("empty heightfield file: {}", path.display()));
+    }
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
+
+    match ext.as_str() {
+        "png" => {
+            let mut decoder = png::Decoder::new(Cursor::new(&bytes));
+            // Preserve 16-bit precision: do NOT apply STRIP_16.
+            decoder.set_transformations(png::Transformations::EXPAND);
+            let mut reader = decoder
+                .read_info()
+                .map_err(|e| format!("PNG heightfield header error ({}): {e}", path.display()))?;
+            let mut buf = vec![0u8; reader.output_buffer_size()];
+            let info = reader
+                .next_frame(&mut buf)
+                .map_err(|e| format!("PNG heightfield decode error ({}): {e}", path.display()))?;
+            buf.truncate(info.buffer_size());
+
+            let w = info.width;
+            let d = info.height;
+            if w < 2 || d < 2 {
+                return Err(format!(
+                    "heightfield dimensions must be >= 2x2 (got {w}x{d})"
+                ));
+            }
+            let pixel_count = (w as usize)
+                .checked_mul(d as usize)
+                .ok_or_else(|| "heightfield dimensions overflow".to_string())?;
+            let mut heights = Vec::with_capacity(pixel_count);
+
+            match info.bit_depth {
+                png::BitDepth::Sixteen => match info.color_type {
+                    png::ColorType::Grayscale => {
+                        for px in buf.as_chunks::<2>().0 {
+                            let v = u16::from_be_bytes(*px) as f32 / 65535.0;
+                            heights.push(v * height_scale);
+                        }
+                    }
+                    png::ColorType::GrayscaleAlpha => {
+                        for px in buf.as_chunks::<4>().0 {
+                            let v = u16::from_be_bytes([px[0], px[1]]) as f32 / 65535.0;
+                            heights.push(v * height_scale);
+                        }
+                    }
+                    png::ColorType::Rgb => {
+                        for px in buf.as_chunks::<6>().0 {
+                            let r = u16::from_be_bytes([px[0], px[1]]) as f32;
+                            let g = u16::from_be_bytes([px[2], px[3]]) as f32;
+                            let b = u16::from_be_bytes([px[4], px[5]]) as f32;
+                            heights.push(((r + g + b) / (3.0 * 65535.0)) * height_scale);
+                        }
+                    }
+                    png::ColorType::Rgba => {
+                        for px in buf.as_chunks::<8>().0 {
+                            let r = u16::from_be_bytes([px[0], px[1]]) as f32;
+                            let g = u16::from_be_bytes([px[2], px[3]]) as f32;
+                            let b = u16::from_be_bytes([px[4], px[5]]) as f32;
+                            heights.push(((r + g + b) / (3.0 * 65535.0)) * height_scale);
+                        }
+                    }
+                    other => {
+                        return Err(format!("unsupported 16-bit PNG color type: {other:?}"));
+                    }
+                },
+                png::BitDepth::Eight => match info.color_type {
+                    png::ColorType::Grayscale => {
+                        for &b in &buf {
+                            heights.push((b as f32 / 255.0) * height_scale);
+                        }
+                    }
+                    png::ColorType::GrayscaleAlpha => {
+                        for px in buf.as_chunks::<2>().0 {
+                            heights.push((px[0] as f32 / 255.0) * height_scale);
+                        }
+                    }
+                    png::ColorType::Rgb => {
+                        for px in buf.as_chunks::<3>().0 {
+                            let avg = (px[0] as f32 + px[1] as f32 + px[2] as f32) / (3.0 * 255.0);
+                            heights.push(avg * height_scale);
+                        }
+                    }
+                    png::ColorType::Rgba => {
+                        for px in buf.as_chunks::<4>().0 {
+                            let avg = (px[0] as f32 + px[1] as f32 + px[2] as f32) / (3.0 * 255.0);
+                            heights.push(avg * height_scale);
+                        }
+                    }
+                    other => {
+                        return Err(format!("unsupported 8-bit PNG color type: {other:?}"));
+                    }
+                },
+                other => {
+                    return Err(format!(
+                        "unsupported PNG heightfield bit depth {other:?} (expected 8 or 16)"
+                    ));
+                }
+            }
+
+            if heights.len() != pixel_count {
+                return Err(format!(
+                    "PNG heightfield sample count {} != expected {}",
+                    heights.len(),
+                    pixel_count
+                ));
+            }
+            Ok((w, d, heights))
+        }
+        "exr" => {
+            use image::{codecs::openexr::OpenExrDecoder, ColorType, ImageDecoder};
+            let decoder = OpenExrDecoder::with_alpha_preference(Cursor::new(&bytes), Some(true))
+                .map_err(|e| format!("EXR heightfield decode error ({}): {e}", path.display()))?;
+            let (w, d) = decoder.dimensions();
+            if w < 2 || d < 2 {
+                return Err(format!(
+                    "EXR heightfield dimensions must be >= 2x2 (got {w}x{d})"
+                ));
+            }
+            let ct = decoder.color_type();
+            let mut raw = vec![0u8; decoder.total_bytes() as usize];
+            decoder
+                .read_image(&mut raw)
+                .map_err(|e| format!("EXR heightfield read error ({}): {e}", path.display()))?;
+            let pixel_count = (w as usize)
+                .checked_mul(d as usize)
+                .ok_or_else(|| "EXR heightfield dimensions overflow".to_string())?;
+            let mut heights = Vec::with_capacity(pixel_count);
+            match ct {
+                ColorType::Rgba32F => {
+                    for px in raw.as_chunks::<16>().0 {
+                        let r = f32::from_le_bytes(px[0..4].try_into().unwrap());
+                        if !r.is_finite() {
+                            return Err("EXR heightfield contains non-finite f32 sample".into());
+                        }
+                        heights.push(r * height_scale);
+                    }
+                }
+                ColorType::Rgb32F => {
+                    for px in raw.as_chunks::<12>().0 {
+                        let r = f32::from_le_bytes(px[0..4].try_into().unwrap());
+                        if !r.is_finite() {
+                            return Err("EXR heightfield contains non-finite f32 sample".into());
+                        }
+                        heights.push(r * height_scale);
+                    }
+                }
+                other => {
+                    return Err(format!("unsupported EXR heightfield color type: {other:?}"));
+                }
+            }
+            if heights.len() != pixel_count {
+                return Err(format!(
+                    "EXR heightfield sample count {} != expected {}",
+                    heights.len(),
+                    pixel_count
+                ));
+            }
+            Ok((w, d, heights))
+        }
+        "raw" | "r16" => {
+            if !bytes.len().is_multiple_of(2) {
+                return Err(format!(
+                    "16-bit RAW heightfield '{}' has odd byte length {}",
+                    path.display(),
+                    bytes.len()
+                ));
+            }
+            let samples = bytes.len() / 2;
+            let (w, d) = match (req_w, req_d) {
+                (Some(w), Some(d)) => {
+                    if (w as usize).saturating_mul(d as usize) != samples {
+                        return Err(format!(
+                            "RAW heightfield byte length {} does not match {w}x{d}x2",
+                            bytes.len()
+                        ));
+                    }
+                    (w, d)
+                }
+                _ => {
+                    let side = (samples as f64).sqrt().round() as u32;
+                    if side < 2 || (side as usize) * (side as usize) != samples {
+                        return Err(format!(
+                            "RAW heightfield sample count {samples} is not a square >= 2x2; specify width and depth"
+                        ));
+                    }
+                    (side, side)
+                }
+            };
+            let heights = bytes
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|c| (u16::from_le_bytes(*c) as f32 / 65535.0) * height_scale)
+                .collect();
+            Ok((w, d, heights))
+        }
+        other => Err(format!(
+            "unsupported heightfield format '.{other}' (supported: .png [8/16-bit], .exr, .raw/.r16)"
+        )),
+    }
+}
+
+pub(crate) fn load_splatmap_weights(
+    path: &Path,
+    expected_w: u32,
+    expected_d: u32,
+) -> Result<Vec<[f32; 4]>, String> {
+    if !path.is_file() {
+        return Err(format!("splatmap file not found: {}", path.display()));
+    }
+    let img = crate::asset_import::decode_image_file(path)?;
+    if img.width != expected_w || img.height != expected_d {
+        return Err(format!(
+            "splatmap dimensions {}x{} do not match heightfield {}x{}",
+            img.width, img.height, expected_w, expected_d
+        ));
+    }
+    let expected_px = (expected_w as usize)
+        .checked_mul(expected_d as usize)
+        .ok_or_else(|| "splatmap dimensions overflow".to_string())?;
+    let mut out = Vec::with_capacity(expected_px);
+    for px in img.rgba.as_chunks::<4>().0 {
+        let w = [
+            px[0] as f32 / 255.0,
+            px[1] as f32 / 255.0,
+            px[2] as f32 / 255.0,
+            px[3] as f32 / 255.0,
+        ];
+        let sum = w[0] + w[1] + w[2] + w[3];
+        if !sum.is_finite() || sum <= 1e-6 {
+            out.push([0.0, 1.0, 0.0, 0.0]);
+        } else {
+            out.push([w[0] / sum, w[1] / sum, w[2] / sum, w[3] / sum]);
+        }
+    }
+    if out.len() != expected_px {
+        return Err(format!(
+            "splatmap decoded pixel count {} != expected {}",
+            out.len(),
+            expected_px
+        ));
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn write_png16_gray(path: &Path, w: u32, d: u32, vals: &[u16]) {
+        let file = fs::File::create(path).unwrap();
+        let mut encoder = png::Encoder::new(file, w, d);
+        encoder.set_color(png::ColorType::Grayscale);
+        encoder.set_depth(png::BitDepth::Sixteen);
+        let mut writer = encoder.write_header().unwrap();
+        let mut bytes = Vec::with_capacity(vals.len() * 2);
+        for &v in vals {
+            bytes.extend_from_slice(&v.to_be_bytes());
+        }
+        writer.write_image_data(&bytes).unwrap();
+    }
+
+    fn write_png8_rgba(path: &Path, w: u32, d: u32, rgba: &[u8]) {
+        let file = fs::File::create(path).unwrap();
+        let mut encoder = png::Encoder::new(file, w, d);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder.write_header().unwrap();
+        writer.write_image_data(rgba).unwrap();
+    }
+
+    #[test]
+    fn import_heightfield_preserves_16bit_precision_and_normalizes_splatmap() {
+        let dir = std::env::temp_dir().join(format!("aether_hf_test_{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+
+        let hf_path = dir.join("hf16.png");
+        let vals = vec![
+            0u16, 16384, 32768, 65535,
+            1, 257, 258, 40000,
+            1000, 2000, 3000, 4000,
+            5000, 10000, 20000, 50000,
+        ];
+        write_png16_gray(&hf_path, 4, 4, &vals);
+
+        let (w, d, heights) = load_heightfield_samples(&hf_path, 100.0, None, None).unwrap();
+        assert_eq!((w, d), (4, 4));
+        // Distinct 16-bit values 257 and 258 must NOT collapse (would collapse if STRIP_16 were enabled)
+        assert!((heights[5] - heights[6]).abs() > 1e-4, "16-bit precision lost: {} vs {}", heights[5], heights[6]);
+
+        // Mismatched splatmap rejected
+        let bad_splat = dir.join("splat2x2.png");
+        write_png8_rgba(&bad_splat, 2, 2, &[255; 16]);
+        let err = load_splatmap_weights(&bad_splat, 4, 4).unwrap_err();
+        assert!(err.contains("do not match"), "{err}");
+
+        // All-zero and all-255 splatmaps produce finite normalized weights
+        let zero_splat = dir.join("zero.png");
+        write_png8_rgba(&zero_splat, 4, 4, &[0; 64]);
+        let zw = load_splatmap_weights(&zero_splat, 4, 4).unwrap();
+        assert_eq!(zw.len(), 16);
+        assert_eq!(zw[0], [0.0, 1.0, 0.0, 0.0]);
+
+        let sat_splat = dir.join("sat.png");
+        write_png8_rgba(&sat_splat, 4, 4, &[255; 64]);
+        let sw = load_splatmap_weights(&sat_splat, 4, 4).unwrap();
+        assert_eq!(sw.len(), 16);
+        for w_px in &sw {
+            let sum: f32 = w_px.iter().sum();
+            assert!((sum - 1.0).abs() < 1e-5);
+            assert!(w_px.iter().all(|c| c.is_finite()));
+        }
+
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

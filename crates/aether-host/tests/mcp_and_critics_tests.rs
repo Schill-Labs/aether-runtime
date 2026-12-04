@@ -110,7 +110,7 @@ fn strict_mcp_schemas_cover_all_tools_and_reject_invalid_args() {
         "ToolRuntime smoke_latch tool must be exposed once"
     );
 
-    // MCP resources/list must include 5 resources including aether://engine/schemas
+    // MCP resources/list must include 6 resources including aether://engine/schemas & aether://engine/narrative
     let mut session = open_gpu_session(160, 90);
     let (res_list, _) = handle_mcp_message(
         &mut session,
@@ -118,10 +118,13 @@ fn strict_mcp_schemas_cover_all_tools_and_reject_invalid_args() {
     )
     .unwrap();
     let resources = res_list["result"]["resources"].as_array().unwrap();
-    assert_eq!(resources.len(), 5);
+    assert_eq!(resources.len(), 6);
     assert!(resources
         .iter()
         .any(|r| r["uri"].as_str() == Some("aether://engine/schemas")));
+    assert!(resources
+        .iter()
+        .any(|r| r["uri"].as_str() == Some("aether://engine/narrative")));
 
     let (schemas_res, _) = handle_mcp_message(
         &mut session,

@@ -14,6 +14,7 @@ struct TerrainVsIn {
     @location(0) position: vec3<f32>,
     @location(1) normal: vec3<f32>,
     @location(2) uv: vec2<f32>,
+    @location(3) splat_weights: vec4<f32>,
 };
 
 struct TerrainVsOut {
@@ -21,6 +22,7 @@ struct TerrainVsOut {
     @location(0) world_pos: vec3<f32>,
     @location(1) normal: vec3<f32>,
     @location(2) uv: vec2<f32>,
+    @location(3) splat_weights: vec4<f32>,
 };
 
 struct TerrainFsOut {
@@ -67,6 +69,7 @@ fn vs_terrain(in: TerrainVsIn) -> TerrainVsOut {
     out.world_pos = in.position;
     out.normal = normalize(in.normal);
     out.uv = in.uv;
+    out.splat_weights = in.splat_weights;
     return out;
 }
 
@@ -85,17 +88,28 @@ fn shade_terrain(in: TerrainVsOut) -> TerrainTemporalOut {
     let rock_col = vec3<f32>(0.30, 0.29, 0.28) * (1.0 + detail);
     let snow_col = vec3<f32>(0.90, 0.94, 0.98) * (1.0 + detail * 0.2);
 
-    let w_sand = 1.0 - smoothstep(0.06, 0.22, norm_h + detail * 0.12);
-    let w_snow = smoothstep(0.62, 0.84, norm_h + detail * 0.15) * (1.0 - smoothstep(0.28, 0.55, slope));
-    let w_rock = smoothstep(0.22, 0.48, slope + detail * 0.08);
+    let splat_pos = max(in.splat_weights, vec4<f32>(0.0));
+    let splat_sum = dot(splat_pos, vec4<f32>(1.0));
 
-    var albedo = mix(grass_col, sand_col, w_sand);
-    albedo = mix(albedo, rock_col, w_rock);
-    albedo = mix(albedo, snow_col, w_snow);
+    var albedo: vec3<f32>;
+    var roughness: f32;
+    if splat_sum >= 0.001 {
+        let sw = splat_pos / splat_sum;
+        albedo = sand_col * sw.x + grass_col * sw.y + rock_col * sw.z + snow_col * sw.w;
+        roughness = 0.72 * sw.x + 0.84 * sw.y + 0.90 * sw.z + 0.42 * sw.w;
+    } else {
+        let w_sand = 1.0 - smoothstep(0.06, 0.22, norm_h + detail * 0.12);
+        let w_snow = smoothstep(0.62, 0.84, norm_h + detail * 0.15) * (1.0 - smoothstep(0.28, 0.55, slope));
+        let w_rock = smoothstep(0.22, 0.48, slope + detail * 0.08);
 
-    var roughness = mix(0.84, 0.72, w_sand);
-    roughness = mix(roughness, 0.90, w_rock);
-    roughness = mix(roughness, 0.42, w_snow);
+        albedo = mix(grass_col, sand_col, w_sand);
+        albedo = mix(albedo, rock_col, w_rock);
+        albedo = mix(albedo, snow_col, w_snow);
+
+        roughness = mix(0.84, 0.72, w_sand);
+        roughness = mix(roughness, 0.90, w_rock);
+        roughness = mix(roughness, 0.42, w_snow);
+    }
 
     let l = normalize(u.light_dir_intensity.xyz);
     let v = normalize(u.camera_pos_time.xyz - in.world_pos);

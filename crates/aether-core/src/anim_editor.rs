@@ -17,6 +17,7 @@ use crate::motion::{
 };
 use crate::scene::CompareOp;
 use glam::{EulerRot, Mat4, Quat, Vec3};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::collections::HashMap;
 use std::f32::consts::TAU;
 
@@ -269,6 +270,294 @@ pub struct EvaluatedAnimFrame {
 }
 
 // ============================================================================
+// 52-FACS Lip-Sync Curve Ingestion & Sampling (P10)
+// ============================================================================
+
+mod serde_weights_52 {
+    use super::*;
+    use serde::de::{Error as DeError, SeqAccess, Visitor};
+    use serde::ser::SerializeSeq;
+    use std::fmt;
+
+    pub fn serialize<S>(weights: &[f32; 52], serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        let mut seq = serializer.serialize_seq(Some(52))?;
+        for w in weights.iter() {
+            seq.serialize_element(w)?;
+        }
+        seq.end()
+    }
+
+    pub fn deserialize<'de, D>(deserializer: D) -> Result<[f32; 52], D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        struct WeightsVisitor;
+        impl<'de> Visitor<'de> for WeightsVisitor {
+            type Value = [f32; 52];
+
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str("an array of 52 f32 FACS weights")
+            }
+
+            fn visit_seq<A>(self, mut seq: A) -> Result<[f32; 52], A::Error>
+            where
+                A: SeqAccess<'de>,
+            {
+                let mut out = [0.0f32; 52];
+                for (idx, slot) in out.iter_mut().enumerate() {
+                    *slot = seq
+                        .next_element()?
+                        .ok_or_else(|| DeError::invalid_length(idx, &self))?;
+                }
+                if seq.next_element::<f32>()?.is_some() {
+                    return Err(DeError::custom("expected 52 FACS weights, got > 52"));
+                }
+                Ok(out)
+            }
+        }
+        deserializer.deserialize_seq(WeightsVisitor)
+    }
+}
+
+/// Word timing entry emitted by `vo_facs_worker.py` (`faster-whisper`).
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct FacsWordTiming {
+    pub word: String,
+    pub start_s: f32,
+    pub end_s: f32,
+}
+
+/// Single 52-channel ARKit/FACS morph keyframe at timestamp `time_s`.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct FacsCurveFrame {
+    pub time_s: f32,
+    #[serde(with = "serde_weights_52")]
+    pub weights: [f32; 52],
+}
+
+impl Default for FacsCurveFrame {
+    fn default() -> Self {
+        Self {
+            time_s: 0.0,
+            weights: [0.0; 52],
+        }
+    }
+}
+
+/// Timed 52-FACS lip-sync curve track with integrated loudness and word alignment metadata.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct FacsCurveTrack {
+    pub duration_s: f32,
+    pub integrated_lufs: f32,
+    pub words: Vec<FacsWordTiming>,
+    pub frames: Vec<FacsCurveFrame>,
+}
+
+fn parse_finite_f32(val: &serde_json::Value, label: &str) -> Result<f32, String> {
+    let f = val
+        .as_f64()
+        .ok_or_else(|| format!("{label} must be a finite number"))?;
+    if !f.is_finite() {
+        return Err(format!("{label} must be finite, got {f}"));
+    }
+    let f32_val = f as f32;
+    if !f32_val.is_finite() {
+        return Err(format!("{label} overflows f32"));
+    }
+    Ok(f32_val)
+}
+
+impl FacsCurveTrack {
+    /// Parse and validate a `vo_facs_worker.py` JSON payload.
+    /// Supports both 52-element array weights and `{channel: weight}` object weights,
+    /// rejects malformed weight counts (`!= 52`) or non-finite values, and clamps weights to `[0.0, 1.0]`.
+    pub fn from_worker_json(json_str: &str) -> Result<Self, String> {
+        let root: serde_json::Value = serde_json::from_str(json_str)
+            .map_err(|e| format!("failed to parse VO/FACS JSON: {e}"))?;
+        let obj = root
+            .as_object()
+            .ok_or_else(|| "VO/FACS JSON root must be an object".to_string())?;
+
+        let integrated_lufs = match obj.get("integrated_lufs").or_else(|| obj.get("lufs")) {
+            Some(v) => parse_finite_f32(v, "integrated_lufs")?,
+            None => 0.0,
+        };
+
+        let mut words = Vec::new();
+        if let Some(words_val) = obj.get("words").or_else(|| obj.get("word_timestamps")) {
+            let arr = words_val
+                .as_array()
+                .ok_or_else(|| "words must be a JSON array".to_string())?;
+            for (idx, item) in arr.iter().enumerate() {
+                let wobj = item
+                    .as_object()
+                    .ok_or_else(|| format!("words[{idx}] must be an object"))?;
+                let word = wobj
+                    .get("word")
+                    .or_else(|| wobj.get("text"))
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| format!("words[{idx}] missing non-empty word text"))?
+                    .to_string();
+                let start_s = wobj
+                    .get("start")
+                    .or_else(|| wobj.get("start_s"))
+                    .ok_or_else(|| format!("words[{idx}] missing start timestamp"))
+                    .and_then(|v| parse_finite_f32(v, &format!("words[{idx}].start")))?;
+                let end_s = wobj
+                    .get("end")
+                    .or_else(|| wobj.get("end_s"))
+                    .ok_or_else(|| format!("words[{idx}] missing end timestamp"))
+                    .and_then(|v| parse_finite_f32(v, &format!("words[{idx}].end")))?;
+                if start_s < 0.0 || end_s < start_s {
+                    return Err(format!(
+                        "words[{idx}] has invalid timestamp range [{start_s}, {end_s}]"
+                    ));
+                }
+                words.push(FacsWordTiming {
+                    word,
+                    start_s,
+                    end_s,
+                });
+            }
+        }
+
+        let frames_val = obj
+            .get("facs_frames")
+            .or_else(|| obj.get("frames"))
+            .or_else(|| obj.get("keyframes"))
+            .ok_or_else(|| "missing facs_frames/frames/keyframes array".to_string())?;
+        let frames_arr = frames_val
+            .as_array()
+            .ok_or_else(|| "facs_frames must be a JSON array".to_string())?;
+
+        let mut frames = Vec::with_capacity(frames_arr.len());
+        for (idx, item) in frames_arr.iter().enumerate() {
+            let fobj = item
+                .as_object()
+                .ok_or_else(|| format!("facs_frames[{idx}] must be an object"))?;
+            let time_s = fobj
+                .get("time")
+                .or_else(|| fobj.get("time_s"))
+                .ok_or_else(|| format!("facs_frames[{idx}] missing time/time_s"))
+                .and_then(|v| parse_finite_f32(v, &format!("facs_frames[{idx}].time")))?;
+            if time_s < 0.0 {
+                return Err(format!("facs_frames[{idx}].time must be >= 0, got {time_s}"));
+            }
+
+            let raw_weights = fobj
+                .get("weights")
+                .or_else(|| fobj.get("morphs"))
+                .ok_or_else(|| format!("facs_frames[{idx}] missing weights/morphs"))?;
+
+            let mut weights = [0.0f32; 52];
+            match raw_weights {
+                serde_json::Value::Array(arr) => {
+                    if arr.len() != 52 {
+                        return Err(format!(
+                            "facs_frames[{idx}] expected 52 FACS weights, got {}",
+                            arr.len()
+                        ));
+                    }
+                    for (w_idx, w_val) in arr.iter().enumerate() {
+                        let f = parse_finite_f32(
+                            w_val,
+                            &format!("facs_frames[{idx}].weights[{w_idx}]"),
+                        )?;
+                        weights[w_idx] = f.clamp(0.0, 1.0);
+                    }
+                }
+                serde_json::Value::Object(map) => {
+                    for (ch_name, w_val) in map {
+                        let ch_idx = MorphTargetRig::channel_index(ch_name)
+                            .or_else(|| {
+                                FACS_CHANNELS
+                                    .iter()
+                                    .position(|&c| c.eq_ignore_ascii_case(ch_name))
+                            })
+                            .ok_or_else(|| {
+                                format!("facs_frames[{idx}] unknown FACS channel '{ch_name}'")
+                            })?;
+                        let f = parse_finite_f32(
+                            w_val,
+                            &format!("facs_frames[{idx}].weights.{ch_name}"),
+                        )?;
+                        weights[ch_idx] = f.clamp(0.0, 1.0);
+                    }
+                }
+                _ => {
+                    return Err(format!(
+                        "facs_frames[{idx}].weights must be an array of 52 floats or a channel map"
+                    ));
+                }
+            }
+
+            frames.push(FacsCurveFrame { time_s, weights });
+        }
+
+        frames.sort_by(|a, b| a.time_s.total_cmp(&b.time_s));
+
+        let duration_s = match obj.get("duration_s").or_else(|| obj.get("duration")) {
+            Some(v) => {
+                let d = parse_finite_f32(v, "duration_s")?;
+                if d < 0.0 {
+                    return Err(format!("duration_s must be >= 0, got {d}"));
+                }
+                d
+            }
+            None => {
+                let max_frame_t = frames.last().map_or(0.0, |f| f.time_s);
+                let max_word_t = words.iter().map(|w| w.end_s).fold(0.0f32, f32::max);
+                max_frame_t.max(max_word_t)
+            }
+        };
+
+        Ok(Self {
+            duration_s,
+            integrated_lufs,
+            words,
+            frames,
+        })
+    }
+
+    /// Sample the 52 FACS weights at `time_s` using linear interpolation between adjacent frames.
+    pub fn sample_at(&self, time_s: f32) -> [f32; 52] {
+        if self.frames.is_empty() || !time_s.is_finite() {
+            return [0.0; 52];
+        }
+        if self.frames.len() == 1 || time_s <= self.frames[0].time_s {
+            return self.frames[0].weights;
+        }
+        let last = &self.frames[self.frames.len() - 1];
+        if time_s >= last.time_s {
+            return last.weights;
+        }
+        let idx = self.frames.partition_point(|f| f.time_s <= time_s);
+        let f0 = &self.frames[idx - 1];
+        let f1 = &self.frames[idx];
+        let dt = f1.time_s - f0.time_s;
+        let alpha = if dt > 1.0e-6 {
+            ((time_s - f0.time_s) / dt).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let mut out = [0.0f32; 52];
+        for (slot, (&w0, &w1)) in out
+            .iter_mut()
+            .zip(f0.weights.iter().zip(f1.weights.iter()))
+        {
+            let v = w0 + (w1 - w0) * alpha;
+            *slot = v.clamp(0.0, 1.0);
+        }
+        out
+    }
+}
+
+// ============================================================================
 // AnimEditorState
 // ============================================================================
 
@@ -289,6 +578,7 @@ pub struct AnimEditorState {
     pub ik_constraints: Vec<IkConstraintSpec>,
     pub morph_rig: MorphTargetRig,
     pub imported_morph_names: Vec<String>,
+    pub facs_track: Option<FacsCurveTrack>,
     pub playback_time: f32,
     pub playback_speed: f32,
     pub playing: bool,
@@ -337,6 +627,7 @@ impl AnimEditorState {
             ik_constraints: Vec::new(),
             morph_rig: MorphTargetRig::new(),
             imported_morph_names: Vec::new(),
+            facs_track: None,
             playback_time: 0.0,
             playback_speed: 1.0,
             playing: true,
@@ -380,6 +671,7 @@ impl AnimEditorState {
         self.ik_constraints.clear();
         self.morph_rig = MorphTargetRig::new();
         self.imported_morph_names.clear();
+        self.facs_track = None;
         self.playback_time = 0.0;
         self.playback_speed = 1.0;
         self.playing = true;
@@ -438,6 +730,7 @@ impl AnimEditorState {
         self.ik_constraints.clear();
         self.morph_rig = MorphTargetRig::new();
         self.imported_morph_names = morph_names;
+        self.facs_track = None;
         self.playback_time = 0.0;
         self.playback_speed = 1.0;
         self.playing = true;
@@ -828,6 +1121,9 @@ impl AnimEditorState {
 
     /// Set one of the 52 ARKit/FACS facial blendshape weights by channel name.
     pub fn set_facs(&mut self, channel: &str, weight: f32) -> Result<(), String> {
+        if !weight.is_finite() {
+            return Err(format!("FACS weight for '{channel}' must be finite"));
+        }
         let idx = MorphTargetRig::channel_index(channel).or_else(|| {
             FACS_CHANNELS
                 .iter()
@@ -838,6 +1134,41 @@ impl AnimEditorState {
         };
         self.morph_rig.set_weight(ch_idx, weight.clamp(0.0, 1.0));
         Ok(())
+    }
+
+    /// Set all 52 ARKit/FACS facial blendshape weights from a dense slice aligned to `FACS_CHANNELS`.
+    /// Rejects slices whose length is not 52 or containing non-finite weights.
+    pub fn set_facs_array(&mut self, weights: &[f32]) -> Result<(), String> {
+        if weights.len() != 52 {
+            return Err(format!("expected 52 FACS weights, got {}", weights.len()));
+        }
+        for (idx, &w) in weights.iter().enumerate() {
+            if !w.is_finite() {
+                return Err(format!(
+                    "FACS weight at channel {idx} ('{}') must be finite",
+                    FACS_CHANNELS[idx]
+                ));
+            }
+        }
+        for (idx, &w) in weights.iter().enumerate() {
+            self.morph_rig.set_weight(idx, w.clamp(0.0, 1.0));
+        }
+        Ok(())
+    }
+
+    /// Attach a timed 52-FACS lip-sync track (e.g. from `vo_facs_worker.py`).
+    pub fn load_facs_track(&mut self, track: FacsCurveTrack) {
+        self.facs_track = Some(track);
+    }
+
+    /// Sample the attached `FacsCurveTrack` (if any) at `time_s` and apply the 52 weights to `morph_rig`.
+    pub fn apply_facs_at(&mut self, time_s: f32) {
+        if let Some(track) = &self.facs_track {
+            let sampled = track.sample_at(time_s);
+            for (idx, &w) in sampled.iter().enumerate() {
+                self.morph_rig.set_weight(idx, w.clamp(0.0, 1.0));
+            }
+        }
     }
 
     /// Auto-detect external rig convention (Mixamo, UE5 Mannequin, Unity Humanoid, glTF) and map
@@ -3705,5 +4036,118 @@ mod tests {
         assert_eq!(frame.joints.len(), 3);
         assert_eq!(gpu.bone_matrices.len(), 3);
         assert!(frame.joints[1].local_rot_deg[0].abs() > 5.0);
+    }
+
+    #[test]
+    fn facs_curve_track_ingests_array_and_dict_clamps_and_interpolates() {
+        let mut f0 = vec![0.0f32; 52];
+        let mut f1 = vec![0.0f32; 52];
+        let jaw_idx = FACS_CHANNELS.iter().position(|&c| c == "jawOpen").unwrap();
+        let smile_idx = FACS_CHANNELS
+            .iter()
+            .position(|&c| c == "mouthSmileLeft")
+            .unwrap();
+        f0[jaw_idx] = -0.25; // should clamp to 0.0
+        f1[jaw_idx] = 1.6; // should clamp to 1.0
+        f1[smile_idx] = 0.4;
+
+        let arr_json = serde_json::json!({
+            "integrated_lufs": -20.1,
+            "duration_s": 0.5,
+            "words": [
+                {"word": "Hello", "start": 0.0, "end": 0.25},
+                {"word": "world", "start": 0.25, "end": 0.5}
+            ],
+            "facs_frames": [
+                {"time": 0.2, "weights": f1},
+                {"time": 0.0, "weights": f0}
+            ]
+        })
+        .to_string();
+
+        let track = FacsCurveTrack::from_worker_json(&arr_json).expect("valid 52-array track");
+        assert!((track.integrated_lufs - (-20.1)).abs() < 1e-4);
+        assert_eq!(track.words.len(), 2);
+        assert_eq!(track.frames.len(), 2);
+        // Sorted ascending by time_s
+        assert!((track.frames[0].time_s - 0.0).abs() < 1e-6);
+        assert!((track.frames[1].time_s - 0.2).abs() < 1e-6);
+        assert!((track.frames[0].weights[jaw_idx] - 0.0).abs() < 1e-6);
+        assert!((track.frames[1].weights[jaw_idx] - 1.0).abs() < 1e-6);
+
+        // Before start, midpoint, and after end sampling
+        assert!((track.sample_at(-0.5)[jaw_idx] - 0.0).abs() < 1e-6);
+        let mid = track.sample_at(0.1);
+        assert!((mid[jaw_idx] - 0.5).abs() < 1e-5);
+        assert!((mid[smile_idx] - 0.2).abs() < 1e-5);
+        assert!((track.sample_at(1.0)[jaw_idx] - 1.0).abs() < 1e-6);
+
+        // Dict weights support + clamping + AnimEditorState application
+        let dict_json = serde_json::json!({
+            "lufs": -19.8,
+            "facs_frames": [
+                {"time_s": 0.0, "weights": {"jawOpen": 0.0}},
+                {"time_s": 0.4, "weights": {"jawOpen": 2.0, "mouthPucker": 0.6}}
+            ]
+        })
+        .to_string();
+        let dict_track = FacsCurveTrack::from_worker_json(&dict_json).expect("valid dict track");
+        let pucker_idx = FACS_CHANNELS
+            .iter()
+            .position(|&c| c == "mouthPucker")
+            .unwrap();
+        let sampled_mid = dict_track.sample_at(0.2);
+        assert!((sampled_mid[jaw_idx] - 0.5).abs() < 1e-5);
+        assert!((sampled_mid[pucker_idx] - 0.3).abs() < 1e-5);
+
+        let mut ed = AnimEditorState::new();
+        ed.load_facs_track(dict_track);
+        ed.apply_facs_at(0.2);
+        assert!((ed.morph_rig.weights[jaw_idx] - 0.5).abs() < 1e-5);
+        assert!((ed.morph_rig.weights[pucker_idx] - 0.3).abs() < 1e-5);
+
+        // Serde round-trip of FacsCurveTrack
+        let serialized = serde_json::to_string(&ed.facs_track.as_ref().unwrap()).unwrap();
+        let deserialized: FacsCurveTrack = serde_json::from_str(&serialized).unwrap();
+        assert_eq!(&deserialized, ed.facs_track.as_ref().unwrap());
+    }
+
+    #[test]
+    fn facs_curve_track_and_set_facs_array_reject_invalid_counts_and_non_finite() {
+        let bad_51 = serde_json::json!({
+            "integrated_lufs": -20.0,
+            "facs_frames": [{"time": 0.0, "weights": vec![0.1f32; 51]}]
+        })
+        .to_string();
+        let err51 = FacsCurveTrack::from_worker_json(&bad_51).unwrap_err();
+        assert!(err51.contains("52"), "unexpected error: {err51}");
+
+        let bad_53 = serde_json::json!({
+            "integrated_lufs": -20.0,
+            "facs_frames": [{"time": 0.0, "weights": vec![0.1f32; 53]}]
+        })
+        .to_string();
+        assert!(FacsCurveTrack::from_worker_json(&bad_53).is_err());
+
+        let bad_channel = serde_json::json!({
+            "integrated_lufs": -20.0,
+            "facs_frames": [{"time": 0.0, "weights": {"nonexistentChannel": 0.5}}]
+        })
+        .to_string();
+        assert!(FacsCurveTrack::from_worker_json(&bad_channel).is_err());
+
+        let mut ed = AnimEditorState::new();
+        assert!(ed.set_facs_array(&[0.0; 51]).is_err());
+        assert!(ed.set_facs_array(&[0.0; 53]).is_err());
+        let mut non_finite = [0.0f32; 52];
+        non_finite[0] = f32::NAN;
+        assert!(ed.set_facs_array(&non_finite).is_err());
+
+        let mut valid = [0.0f32; 52];
+        valid[24] = 1.75; // jawOpen clamped to 1.0
+        valid[26] = -0.3; // mouthClose clamped to 0.0
+        ed.set_facs_array(&valid).expect("52 finite weights accepted");
+        assert!((ed.morph_rig.weights[24] - 1.0).abs() < 1e-6);
+        assert!((ed.morph_rig.weights[26] - 0.0).abs() < 1e-6);
     }
 }

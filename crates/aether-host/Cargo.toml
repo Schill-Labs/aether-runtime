@@ -33,6 +33,7 @@ basisu.workspace = true
 meshopt.workspace = true
 pollster.workspace = true
 gltf = { version = "1.4.1", default-features = false, features = ["utils"] }
+xml-rs = "0.8.29"
 png = "0.17.16"
 image = { version = "=0.25.6", default-features = false, features = ["hdr", "webp", "exr"] }
 bytemuck.workspace = true

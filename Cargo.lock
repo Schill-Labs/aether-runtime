@@ -82,6 +82,7 @@ dependencies = [
  "wgpu",
  "windows",
  "windows-sys",
+ "xml-rs",
 ]
 
 [[package]]

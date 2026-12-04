@@ -119,6 +119,10 @@ pub struct ImportedPart {
     pub skin_weights: Vec<[f32; 4]>,
     /// Mesh-local bind-pose vertices (positions + normals before node `world` transform) for exact glTF 2.0 skinning.
     pub bind_vertices: Vec<Vertex>,
+    /// Optional raw glTF/asset node name (used for exact collider suffix matching).
+    pub node_name: Option<String>,
+    /// Optional raw glTF/asset mesh name (used for exact collider suffix matching).
+    pub mesh_name: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -467,6 +471,10 @@ pub fn import_asset(path: &Path, options: &ImportOptions) -> Result<ImportedScen
         "usd" | "usda" | "usdc" => transcode_via_blender(path, "usd", options),
         "stl" => load_stl(path, options),
         "ply" => load_ply(path, options),
+        "map" => load_trenchbroom_map(path, options),
+        "ldtk" => load_ldtk_json(path, options),
+        "tmj" => load_tiled_tmj(path, options),
+        "tmx" => load_tiled_tmx(path, options),
         "wav" | "flac" | "ogg" | "opus" => {
             let (asset, _) = decode_audio_file(path)?;
             Ok(ImportedScene {
@@ -493,7 +501,7 @@ pub fn import_asset(path: &Path, options: &ImportOptions) -> Result<ImportedScen
             })
         }
         _ => Err(format!(
-            "unsupported extension '.{ext}' for {}; supported legal exports: .gltf, .glb, .obj, .fbx, .usd/.usda/.usdc, .stl, .ply, .wav, .flac, .ogg, .opus (or pass a pack directory)",
+            "unsupported extension '.{ext}' for {}; supported legal exports: .gltf, .glb, .obj, .fbx, .usd/.usda/.usdc, .stl, .ply, .map, .ldtk, .tmj, .tmx, .wav, .flac, .ogg, .opus (or pass a pack directory)",
             path.display()
         )),
     }
@@ -607,6 +615,8 @@ pub fn import_pack_directory(
         skin_joints: Vec::new(),
         skin_weights: Vec::new(),
         bind_vertices: Vec::new(),
+        node_name: None,
+        mesh_name: None,
     };
     let conversions_applied = apply_channel_conventions(&mut images, &[part.clone()], options);
     normalize_or_scale_parts(&mut [&mut part], options);
@@ -1558,15 +1568,15 @@ fn load_gltf_or_glb(path: &Path, options: &ImportOptions) -> Result<ImportedScen
     }
     let mut images = decode_images_batch(&pending_images, options.max_texture_dim)?;
 
-    // Gather all (node_transform, mesh_index) instances across the default scene (or all meshes).
-    let mut mesh_instances: Vec<(Mat4, gltf::Mesh<'_>)> = Vec::new();
+    // Gather all (gltf_node_index, node_transform, mesh_index) instances across the default scene (or all meshes).
+    let mut mesh_instances: Vec<(Option<usize>, Mat4, gltf::Mesh<'_>)> = Vec::new();
     if let Some(scene) = gltf.default_scene().or_else(|| gltf.scenes().next()) {
         for root in scene.nodes() {
             collect_gltf_nodes(&root, Mat4::IDENTITY, &mut mesh_instances);
         }
     } else {
         for mesh in gltf.meshes() {
-            mesh_instances.push((Mat4::IDENTITY, mesh));
+            mesh_instances.push((None, Mat4::IDENTITY, mesh));
         }
     }
 
@@ -1587,7 +1597,7 @@ fn load_gltf_or_glb(path: &Path, options: &ImportOptions) -> Result<ImportedScen
 
     let raw_json_for_names = parse_gltf_raw_json(&raw);
     let mut parts: Vec<ImportedPart> = Vec::new();
-    for (node_idx, (world, mesh)) in mesh_instances.into_iter().enumerate() {
+    for (node_idx, (gltf_node_idx, world, mesh)) in mesh_instances.into_iter().enumerate() {
         let normal_mat = Mat3::from_mat4(world).inverse().transpose();
         for (prim_idx, primitive) in mesh.primitives().enumerate() {
             if parts.len() >= MAX_INSTANCES as usize {
@@ -1704,13 +1714,25 @@ fn load_gltf_or_glb(path: &Path, options: &ImportOptions) -> Result<ImportedScen
                 .map(|(position, normal)| Vertex { position, normal })
                 .collect();
 
-            let mesh_label = raw_json_for_names
+            let node_name = gltf_node_idx.and_then(|ni| {
+                raw_json_for_names
+                    .as_ref()
+                    .and_then(|j| j.get("nodes"))
+                    .and_then(|n| n.get(ni))
+                    .and_then(|n| n.get("name"))
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string)
+            });
+            let mesh_name = raw_json_for_names
                 .as_ref()
                 .and_then(|j| j.get("meshes"))
                 .and_then(|m| m.get(mesh.index()))
                 .and_then(|m| m.get("name"))
                 .and_then(Value::as_str)
-                .unwrap_or("");
+                .filter(|s| !s.is_empty())
+                .map(str::to_string);
+            let mesh_label = mesh_name.as_deref().unwrap_or("");
             let mat_label = material
                 .index()
                 .and_then(|mi| {
@@ -1764,6 +1786,8 @@ fn load_gltf_or_glb(path: &Path, options: &ImportOptions) -> Result<ImportedScen
                 skin_joints,
                 skin_weights,
                 bind_vertices,
+                node_name,
+                mesh_name,
             });
         }
     }
@@ -1973,12 +1997,12 @@ fn extract_gltf_skeleton_and_morphs(
 fn collect_gltf_nodes<'a>(
     node: &gltf::Node<'a>,
     parent: Mat4,
-    out: &mut Vec<(Mat4, gltf::Mesh<'a>)>,
+    out: &mut Vec<(Option<usize>, Mat4, gltf::Mesh<'a>)>,
 ) {
     let local = Mat4::from_cols_array_2d(&node.transform().matrix());
     let world = parent * local;
     if let Some(mesh) = node.mesh() {
-        out.push((world, mesh));
+        out.push((Some(node.index()), world, mesh));
     }
     for child in node.children() {
         collect_gltf_nodes(&child, world, out);
@@ -2227,6 +2251,8 @@ fn load_obj_with_mtl(path: &Path, options: &ImportOptions) -> Result<ImportedSce
             skin_joints: Vec::new(),
             skin_weights: Vec::new(),
             bind_vertices: Vec::new(),
+            node_name: None,
+            mesh_name: None,
         });
     }
 
@@ -3338,6 +3364,8 @@ fn load_fbx_ascii(path: &Path, options: &ImportOptions) -> Result<ImportedScene,
             skin_joints: Vec::new(),
             skin_weights: Vec::new(),
             bind_vertices: Vec::new(),
+            node_name: None,
+            mesh_name: None,
         });
     }
 
@@ -3486,6 +3514,8 @@ fn load_stl(path: &Path, options: &ImportOptions) -> Result<ImportedScene, Strin
         skin_joints: Vec::new(),
         skin_weights: Vec::new(),
         bind_vertices: Vec::new(),
+        node_name: None,
+        mesh_name: None,
     }];
     let conversions_applied = apply_channel_conventions(&mut images, &parts, options);
     let mut part_refs: Vec<&mut ImportedPart> = parts.iter_mut().collect();
@@ -3668,6 +3698,8 @@ fn load_ply(path: &Path, options: &ImportOptions) -> Result<ImportedScene, Strin
         skin_joints: Vec::new(),
         skin_weights: Vec::new(),
         bind_vertices: Vec::new(),
+        node_name: None,
+        mesh_name: None,
     }];
     let conversions_applied = apply_channel_conventions(&mut images, &parts, options);
     let mut part_refs: Vec<&mut ImportedPart> = parts.iter_mut().collect();
@@ -3747,6 +3779,8 @@ pub fn generate_lod_for_scene(scene: &ImportedScene, target_ratio: f32) -> Impor
             skin_joints: Vec::new(),
             skin_weights: Vec::new(),
             bind_vertices: Vec::new(),
+            node_name: part.node_name.clone(),
+            mesh_name: part.mesh_name.clone(),
         });
     }
     let mut conversions = scene.conversions_applied.clone();
@@ -3767,6 +3801,1322 @@ pub fn generate_lod_for_scene(scene: &ImportedScene, target_ratio: f32) -> Impor
         morph_target_count: scene.morph_target_count,
         morph_target_names: scene.morph_target_names.clone(),
     }
+}
+
+// ---------------------------------------------------------------------------
+// Pure-Rust Level Importers: TrenchBroom .map, LDtk .ldtk, Tiled .tmj / .tmx
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug)]
+struct MapPlane {
+    normal: Vec3,
+    dist: f32,
+    texture: String,
+    u_axis: Option<(Vec3, f32)>,
+    v_axis: Option<(Vec3, f32)>,
+    scale: [f32; 2],
+}
+
+#[derive(Clone, Debug)]
+struct MapEntity {
+    props: BTreeMap<String, String>,
+    brushes: Vec<Vec<MapPlane>>,
+}
+
+fn strip_map_line_comment(line: &str) -> &str {
+    let mut in_quotes = false;
+    let mut escaped = false;
+    let bytes = line.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if escaped {
+            escaped = false;
+            i += 1;
+            continue;
+        }
+        if b == b'\\' && in_quotes {
+            escaped = true;
+            i += 1;
+            continue;
+        }
+        if b == b'"' {
+            in_quotes = !in_quotes;
+        } else if !in_quotes && b == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'/' {
+            return &line[..i];
+        }
+        i += 1;
+    }
+    line
+}
+
+fn parse_map_key_value(line: &str) -> Result<(String, String), String> {
+    let trimmed = line.trim();
+    let mut chars = trimmed.char_indices().peekable();
+    let read_quoted = |chars: &mut std::iter::Peekable<std::str::CharIndices<'_>>| -> Result<String, String> {
+        while let Some(&(_, c)) = chars.peek() {
+            if c.is_whitespace() {
+                chars.next();
+            } else {
+                break;
+            }
+        }
+        match chars.next() {
+            Some((_, '"')) => {}
+            _ => return Err(format!("expected quoted string in .map property line: '{trimmed}'")),
+        }
+        let mut out = String::new();
+        let mut esc = false;
+        for (_, c) in chars.by_ref() {
+            if esc {
+                out.push(c);
+                esc = false;
+            } else if c == '\\' {
+                esc = true;
+            } else if c == '"' {
+                return Ok(out);
+            } else {
+                out.push(c);
+            }
+        }
+        Err(format!("unclosed quote in .map property line: '{trimmed}'"))
+    };
+    let key = read_quoted(&mut chars)?;
+    let val = read_quoted(&mut chars)?;
+    for (_, rem) in chars {
+        if !rem.is_whitespace() {
+            return Err(format!("unexpected trailing token '{rem}' in .map property line: '{trimmed}'"));
+        }
+    }
+    Ok((key, val))
+}
+
+fn parse_map_plane_line(line: &str) -> Result<MapPlane, String> {
+    let mut rest = line.trim();
+    let mut pts = [Vec3::ZERO; 3];
+    for pt in &mut pts {
+        rest = rest.trim_start();
+        let Some(after_open) = rest.strip_prefix('(') else {
+            return Err(format!("malformed TrenchBroom .map plane (missing '('): '{line}'"));
+        };
+        let Some(close_idx) = after_open.find(')') else {
+            return Err(format!("malformed TrenchBroom .map plane (missing ')'): '{line}'"));
+        };
+        let inner = after_open[..close_idx].trim();
+        let coords: Vec<&str> = inner.split_whitespace().collect();
+        if coords.len() != 3 {
+            return Err(format!(
+                "malformed TrenchBroom .map plane point '({inner})' (expected 3 coordinates)"
+            ));
+        }
+        let x: f32 = coords[0]
+            .parse()
+            .map_err(|_| format!("invalid plane coordinate '{}' in '{line}'", coords[0]))?;
+        let y: f32 = coords[1]
+            .parse()
+            .map_err(|_| format!("invalid plane coordinate '{}' in '{line}'", coords[1]))?;
+        let z: f32 = coords[2]
+            .parse()
+            .map_err(|_| format!("invalid plane coordinate '{}' in '{line}'", coords[2]))?;
+        if !x.is_finite() || !y.is_finite() || !z.is_finite() {
+            return Err(format!("non-finite plane coordinate in '{line}'"));
+        }
+        *pt = Vec3::new(x, y, z);
+        rest = &after_open[close_idx + 1..];
+    }
+
+    rest = rest.trim_start();
+    if rest.is_empty() {
+        return Err(format!("malformed TrenchBroom .map plane (missing texture name): '{line}'"));
+    }
+    let (texture, after_tex) = if let Some(quoted) = rest.strip_prefix('"') {
+        let Some(end_q) = quoted.find('"') else {
+            return Err(format!("unclosed texture quote in .map plane: '{line}'"));
+        };
+        (quoted[..end_q].to_string(), quoted[end_q + 1..].trim_start())
+    } else {
+        let split_at = rest.find(char::is_whitespace).unwrap_or(rest.len());
+        (rest[..split_at].to_string(), rest[split_at..].trim_start())
+    };
+    if texture.is_empty() {
+        return Err(format!("empty texture name in .map plane: '{line}'"));
+    }
+
+    let mut u_axis = None;
+    let mut v_axis = None;
+    let mut scale = [1.0f32, 1.0f32];
+    if after_tex.starts_with('[') {
+        // Valve 220 UV axes: [ ux uy uz u_off ] [ vx vy vz v_off ] rot sx sy
+        fn parse_bracket<'a>(s: &'a str, line: &str) -> Result<((Vec3, f32), &'a str), String> {
+            let s = s.trim_start();
+            let Some(inner_start) = s.strip_prefix('[') else {
+                return Err(format!("malformed Valve 220 UV bracket in '{line}'"));
+            };
+            let Some(end_b) = inner_start.find(']') else {
+                return Err(format!("unclosed Valve 220 UV bracket in '{line}'"));
+            };
+            let toks: Vec<&str> = inner_start[..end_b].split_whitespace().collect();
+            if toks.len() != 4 {
+                return Err(format!("expected 4 values in Valve 220 UV axis in '{line}'"));
+            }
+            let x: f32 = toks[0].parse().map_err(|_| format!("invalid UV axis float in '{line}'"))?;
+            let y: f32 = toks[1].parse().map_err(|_| format!("invalid UV axis float in '{line}'"))?;
+            let z: f32 = toks[2].parse().map_err(|_| format!("invalid UV axis float in '{line}'"))?;
+            let off: f32 = toks[3].parse().map_err(|_| format!("invalid UV offset float in '{line}'"))?;
+            if !x.is_finite() || !y.is_finite() || !z.is_finite() || !off.is_finite() {
+                return Err(format!("non-finite UV axis value in '{line}'"));
+            }
+            Ok(((Vec3::new(x, y, z), off), &inner_start[end_b + 1..]))
+        }
+        let (ua, rem1) = parse_bracket(after_tex, line)?;
+        let (va, rem2) = parse_bracket(rem1, line)?;
+        u_axis = Some(ua);
+        v_axis = Some(va);
+        let tail: Vec<&str> = rem2.split_whitespace().collect();
+        if tail.len() >= 3 {
+            if let (Ok(sx), Ok(sy)) = (tail[1].parse::<f32>(), tail[2].parse::<f32>()) {
+                if sx.is_finite() && sx.abs() > 1e-5 {
+                    scale[0] = sx;
+                }
+                if sy.is_finite() && sy.abs() > 1e-5 {
+                    scale[1] = sy;
+                }
+            }
+        }
+    } else if !after_tex.is_empty() {
+        // Standard Quake: off_x off_y rot scale_x scale_y
+        let tail: Vec<&str> = after_tex.split_whitespace().collect();
+        if tail.len() < 5 {
+            return Err(format!(
+                "malformed standard .map plane texture parameters in '{line}'"
+            ));
+        }
+        for tok in &tail[..5] {
+            let v: f32 = tok
+                .parse()
+                .map_err(|_| format!("invalid plane texture parameter '{tok}' in '{line}'"))?;
+            if !v.is_finite() {
+                return Err(format!("non-finite plane texture parameter in '{line}'"));
+            }
+        }
+        if let (Ok(sx), Ok(sy)) = (tail[3].parse::<f32>(), tail[4].parse::<f32>()) {
+            if sx.abs() > 1e-5 {
+                scale[0] = sx;
+            }
+            if sy.abs() > 1e-5 {
+                scale[1] = sy;
+            }
+        }
+    }
+
+    // Quake/Valve .map plane winding: outward normal is (p2 - p0) x (p1 - p0)
+    let normal = (pts[2] - pts[0])
+        .cross(pts[1] - pts[0])
+        .try_normalize()
+        .ok_or_else(|| format!("degenerate collinear plane points in .map line: '{line}'"))?;
+    let dist = normal.dot(pts[0]);
+    Ok(MapPlane {
+        normal,
+        dist,
+        texture,
+        u_axis,
+        v_axis,
+        scale,
+    })
+}
+
+fn parse_trenchbroom_map_text(text: &str) -> Result<Vec<MapEntity>, String> {
+    let mut entities: Vec<MapEntity> = Vec::new();
+    let mut depth: u32 = 0;
+    let mut current_entity: Option<MapEntity> = None;
+    let mut current_brush: Vec<MapPlane> = Vec::new();
+
+    for (line_idx, raw_line) in text.lines().enumerate() {
+        let clean = strip_map_line_comment(raw_line).trim();
+        if clean.is_empty() {
+            continue;
+        }
+        if clean == "{" {
+            match depth {
+                0 => {
+                    depth = 1;
+                    current_entity = Some(MapEntity {
+                        props: BTreeMap::new(),
+                        brushes: Vec::new(),
+                    });
+                }
+                1 => {
+                    depth = 2;
+                    current_brush.clear();
+                }
+                _ => {
+                    return Err(format!(
+                        "unexpected nested '{{' inside brush at line {}",
+                        line_idx + 1
+                    ));
+                }
+            }
+            continue;
+        }
+        if clean == "}" {
+            match depth {
+                2 => {
+                    if current_brush.len() < 4 {
+                        return Err(format!(
+                            "TrenchBroom .map brush ending at line {} has only {} plane(s) (minimum 4)",
+                            line_idx + 1,
+                            current_brush.len()
+                        ));
+                    }
+                    if let Some(ent) = current_entity.as_mut() {
+                        ent.brushes.push(std::mem::take(&mut current_brush));
+                    }
+                    depth = 1;
+                }
+                1 => {
+                    if let Some(ent) = current_entity.take() {
+                        entities.push(ent);
+                    }
+                    depth = 0;
+                }
+                _ => {
+                    return Err(format!("unexpected '}}' at line {}", line_idx + 1));
+                }
+            }
+            continue;
+        }
+
+        match depth {
+            1 => {
+                let (k, v) = parse_map_key_value(clean)
+                    .map_err(|e| format!("line {}: {e}", line_idx + 1))?;
+                if let Some(ent) = current_entity.as_mut() {
+                    ent.props.insert(k, v);
+                }
+            }
+            2 => {
+                let plane = parse_map_plane_line(clean)
+                    .map_err(|e| format!("line {}: {e}", line_idx + 1))?;
+                current_brush.push(plane);
+            }
+            _ => {
+                return Err(format!(
+                    "unexpected token outside entity block at line {}: '{clean}'",
+                    line_idx + 1
+                ));
+            }
+        }
+    }
+
+    if depth != 0 {
+        return Err("unclosed '{' block in TrenchBroom .map file".to_string());
+    }
+    if entities.is_empty() {
+        return Err("TrenchBroom .map contains no entities".to_string());
+    }
+    Ok(entities)
+}
+
+fn quake_to_aether(v: Vec3, scale_meters: f32) -> [f32; 3] {
+    [v.x * scale_meters, v.z * scale_meters, -v.y * scale_meters]
+}
+
+fn quake_normal_to_aether(n: Vec3) -> [f32; 3] {
+    Vec3::new(n.x, n.z, -n.y)
+        .try_normalize()
+        .unwrap_or(Vec3::Y)
+        .to_array()
+}
+
+type BrushMeshResult = Result<(IndexedMesh, Vec<[f32; 2]>, Vec<[f32; 4]>), String>;
+
+fn build_brush_mesh(planes: &[MapPlane], scale_meters: f32) -> BrushMeshResult {
+    let n = planes.len();
+    let mut face_verts: Vec<Vec<Vec3>> = vec![Vec::new(); n];
+    const EPS_PLANE: f32 = 0.05;
+    const EPS_DEDUP: f32 = 0.01;
+
+    for i in 0..n {
+        for j in (i + 1)..n {
+            for k in (j + 1)..n {
+                let mat = Mat3::from_cols(planes[i].normal, planes[j].normal, planes[k].normal)
+                    .transpose();
+                if mat.determinant().abs() <= 1e-6 {
+                    continue;
+                }
+                let pt = mat.inverse() * Vec3::new(planes[i].dist, planes[j].dist, planes[k].dist);
+                if !pt.is_finite() {
+                    continue;
+                }
+                let inside = planes
+                    .iter()
+                    .all(|p| p.normal.dot(pt) - p.dist <= EPS_PLANE);
+                if !inside {
+                    continue;
+                }
+                for (m, plane) in planes.iter().enumerate() {
+                    if (plane.normal.dot(pt) - plane.dist).abs() <= EPS_PLANE {
+                        let list = &mut face_verts[m];
+                        if !list.iter().any(|existing| existing.distance(pt) <= EPS_DEDUP) {
+                            list.push(pt);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let mut positions = Vec::new();
+    let mut normals = Vec::new();
+    let mut uvs = Vec::new();
+    let mut indices = Vec::new();
+
+    for (face_idx, verts) in face_verts.iter().enumerate() {
+        if verts.len() < 3 {
+            continue;
+        }
+        let plane = &planes[face_idx];
+        let centroid = verts.iter().copied().sum::<Vec3>() / (verts.len() as f32);
+        let ref_u = (verts[0] - centroid)
+            .try_normalize()
+            .unwrap_or_else(|| {
+                let axis = if plane.normal.x.abs() < 0.9 { Vec3::X } else { Vec3::Z };
+                plane.normal.cross(axis).normalize()
+            });
+        let ref_v = plane.normal.cross(ref_u).normalize();
+
+        let mut ordered = verts.clone();
+        ordered.sort_by(|a, b| {
+            let da = *a - centroid;
+            let db = *b - centroid;
+            let ang_a = da.dot(ref_v).atan2(da.dot(ref_u));
+            let ang_b = db.dot(ref_v).atan2(db.dot(ref_u));
+            ang_a.total_cmp(&ang_b)
+        });
+
+        let aether_n = quake_normal_to_aether(plane.normal);
+        let base_idx = positions.len() as u32;
+        for qv in &ordered {
+            positions.push(quake_to_aether(*qv, scale_meters));
+            normals.push(aether_n);
+            let (u, v) = if let (Some((ua, uo)), Some((va, vo))) = (plane.u_axis, plane.v_axis) {
+                (
+                    (qv.dot(ua) / plane.scale[0] + uo) / 64.0,
+                    (qv.dot(va) / plane.scale[1] + vo) / 64.0,
+                )
+            } else {
+                (
+                    qv.dot(ref_u) / (64.0 * plane.scale[0]),
+                    qv.dot(ref_v) / (64.0 * plane.scale[1]),
+                )
+            };
+            uvs.push([u, v]);
+        }
+        for k in 1..(ordered.len() - 1) {
+            indices.extend_from_slice(&[base_idx, base_idx + k as u32, base_idx + k as u32 + 1]);
+        }
+    }
+
+    if indices.is_empty() {
+        return Err("TrenchBroom .map brush intersection produced zero faces".to_string());
+    }
+    let tangents = compute_tangents(&positions, &normals, &uvs, &indices);
+    let vertices = positions
+        .into_iter()
+        .zip(normals)
+        .map(|(position, normal)| Vertex { position, normal })
+        .collect();
+    Ok((
+        IndexedMesh {
+            vertices,
+            indices,
+            emission: [0.0; 3],
+        },
+        uvs,
+        tangents,
+    ))
+}
+
+fn append_box_mesh(
+    positions: &mut Vec<[f32; 3]>,
+    normals: &mut Vec<[f32; 3]>,
+    uvs: &mut Vec<[f32; 2]>,
+    indices: &mut Vec<u32>,
+    min: Vec3,
+    max: Vec3,
+) {
+    let faces: [([Vec3; 4], [f32; 3]); 6] = [
+        // +Y top
+        (
+            [
+                Vec3::new(min.x, max.y, max.z),
+                Vec3::new(max.x, max.y, max.z),
+                Vec3::new(max.x, max.y, min.z),
+                Vec3::new(min.x, max.y, min.z),
+            ],
+            [0.0, 1.0, 0.0],
+        ),
+        // -Y bottom
+        (
+            [
+                Vec3::new(min.x, min.y, min.z),
+                Vec3::new(max.x, min.y, min.z),
+                Vec3::new(max.x, min.y, max.z),
+                Vec3::new(min.x, min.y, max.z),
+            ],
+            [0.0, -1.0, 0.0],
+        ),
+        // +Z front
+        (
+            [
+                Vec3::new(min.x, min.y, max.z),
+                Vec3::new(max.x, min.y, max.z),
+                Vec3::new(max.x, max.y, max.z),
+                Vec3::new(min.x, max.y, max.z),
+            ],
+            [0.0, 0.0, 1.0],
+        ),
+        // -Z back
+        (
+            [
+                Vec3::new(max.x, min.y, min.z),
+                Vec3::new(min.x, min.y, min.z),
+                Vec3::new(min.x, max.y, min.z),
+                Vec3::new(max.x, max.y, min.z),
+            ],
+            [0.0, 0.0, -1.0],
+        ),
+        // +X right
+        (
+            [
+                Vec3::new(max.x, min.y, max.z),
+                Vec3::new(max.x, min.y, min.z),
+                Vec3::new(max.x, max.y, min.z),
+                Vec3::new(max.x, max.y, max.z),
+            ],
+            [1.0, 0.0, 0.0],
+        ),
+        // -X left
+        (
+            [
+                Vec3::new(min.x, min.y, min.z),
+                Vec3::new(min.x, min.y, max.z),
+                Vec3::new(min.x, max.y, max.z),
+                Vec3::new(min.x, max.y, min.z),
+            ],
+            [-1.0, 0.0, 0.0],
+        ),
+    ];
+    let quad_uvs = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
+    for (corners, n) in faces {
+        let base = positions.len() as u32;
+        for (idx, c) in corners.iter().enumerate() {
+            positions.push(c.to_array());
+            normals.push(n);
+            uvs.push(quad_uvs[idx]);
+        }
+        indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+    }
+}
+
+fn make_box_part(name: String, center: Vec3, half_extents: Vec3, albedo_idx: usize, mr_idx: usize) -> ImportedPart {
+    let mut positions = Vec::new();
+    let mut normals = Vec::new();
+    let mut uvs = Vec::new();
+    let mut indices = Vec::new();
+    append_box_mesh(
+        &mut positions,
+        &mut normals,
+        &mut uvs,
+        &mut indices,
+        center - half_extents,
+        center + half_extents,
+    );
+    let tangents = compute_tangents(&positions, &normals, &uvs, &indices);
+    let vertices = positions
+        .into_iter()
+        .zip(normals)
+        .map(|(position, normal)| Vertex { position, normal })
+        .collect();
+    ImportedPart {
+        name,
+        mesh: IndexedMesh {
+            vertices,
+            indices,
+            emission: [0.0; 3],
+        },
+        texcoords: uvs,
+        tangents,
+        base_color: Some(albedo_idx),
+        metallic_roughness: Some(mr_idx),
+        emissive: None,
+        normal: None,
+        normal_scale: 1.0,
+        alpha_cutoff: 0.0,
+        double_sided: false,
+        alpha_blend: false,
+        base_color_factor: [1.0; 3],
+        metallic_factor: 0.0,
+        roughness_factor: 0.8,
+        skin_joints: Vec::new(),
+        skin_weights: Vec::new(),
+        bind_vertices: Vec::new(),
+        node_name: None,
+        mesh_name: None,
+    }
+}
+
+fn default_level_images() -> Vec<DecodedImage> {
+    vec![
+        // 0: neutral stone/greybox albedo
+        DecodedImage {
+            width: 2,
+            height: 2,
+            rgba: [188, 192, 198, 255].repeat(4),
+        },
+        // 1: roughness-metallic (R=255 AO, G=200 roughness, B=0 metallic)
+        DecodedImage {
+            width: 2,
+            height: 2,
+            rgba: [255, 200, 0, 255].repeat(4),
+        },
+        // 2: entity marker accent albedo
+        DecodedImage {
+            width: 2,
+            height: 2,
+            rgba: [64, 210, 145, 255].repeat(4),
+        },
+    ]
+}
+
+fn load_trenchbroom_map(path: &Path, options: &ImportOptions) -> Result<ImportedScene, String> {
+    let text = fs::read_to_string(path)
+        .map_err(|e| format!("read TrenchBroom .map {}: {e}", path.display()))?;
+    let entities = parse_trenchbroom_map_text(&text)?;
+    let scale_meters = 1.0f32 / 32.0;
+
+    let mut images = default_level_images();
+    let mut parts: Vec<ImportedPart> = Vec::new();
+    let mut conversions = Vec::new();
+    let mut brush_count = 0usize;
+    let mut entity_count = 0usize;
+
+    for (ent_idx, ent) in entities.iter().enumerate() {
+        let classname = ent
+            .props
+            .get("classname")
+            .map(String::as_str)
+            .unwrap_or("entity");
+        if ent.brushes.is_empty() {
+            entity_count += 1;
+            let origin_q = ent
+                .props
+                .get("origin")
+                .map(|raw| {
+                    let nums: Vec<f32> = raw
+                        .split_whitespace()
+                        .filter_map(|s| s.parse::<f32>().ok())
+                        .collect();
+                    if nums.len() >= 3 {
+                        Vec3::new(nums[0], nums[1], nums[2])
+                    } else {
+                        Vec3::ZERO
+                    }
+                })
+                .unwrap_or(Vec3::ZERO);
+            let pos = Vec3::from_array(quake_to_aether(origin_q, scale_meters));
+            parts.push(make_box_part(
+                format!("entity_{classname}_{ent_idx}"),
+                pos,
+                Vec3::splat(0.25),
+                2,
+                1,
+            ));
+            conversions.push(format!(
+                "map_entity:{classname}@{:.2},{:.2},{:.2}",
+                pos.x, pos.y, pos.z
+            ));
+        } else {
+            for (b_idx, brush) in ent.brushes.iter().enumerate() {
+                brush_count += 1;
+                let (mesh, uvs, tangents) = build_brush_mesh(brush, scale_meters)?;
+                let tex_hint = brush
+                    .first()
+                    .map(|p| p.texture.as_str())
+                    .unwrap_or("brush");
+                parts.push(ImportedPart {
+                    name: format!("{classname}_brush_{ent_idx}_{b_idx}_{tex_hint}"),
+                    mesh,
+                    texcoords: uvs,
+                    tangents,
+                    base_color: Some(0),
+                    metallic_roughness: Some(1),
+                    emissive: None,
+                    normal: None,
+                    normal_scale: 1.0,
+                    alpha_cutoff: 0.0,
+                    double_sided: false,
+                    alpha_blend: false,
+                    base_color_factor: [1.0; 3],
+                    metallic_factor: 0.0,
+                    roughness_factor: 0.85,
+                    skin_joints: Vec::new(),
+                    skin_weights: Vec::new(),
+                    bind_vertices: Vec::new(),
+                    node_name: None,
+                    mesh_name: None,
+                });
+            }
+        }
+    }
+
+    if parts.is_empty() {
+        return Err(format!("TrenchBroom .map '{}' produced no geometry or entities", path.display()));
+    }
+
+    let mut conv_notes = apply_channel_conventions(&mut images, &parts, options);
+    conv_notes.push(format!(
+        "trenchbroom_map:brushes={brush_count}:entities={entity_count}:scale=1_32"
+    ));
+    conv_notes.extend(conversions);
+    let mut part_refs: Vec<&mut ImportedPart> = parts.iter_mut().collect();
+    normalize_or_scale_parts(&mut part_refs, options);
+    let (bounds_min, bounds_max, total_vertices, total_triangles) = compute_scene_stats(&parts);
+
+    Ok(ImportedScene {
+        source_path: path.display().to_string(),
+        format: "trenchbroom_map".into(),
+        convention: options.convention,
+        images,
+        parts,
+        bounds_min,
+        bounds_max,
+        total_vertices,
+        total_triangles,
+        conversions_applied: conv_notes,
+        skeleton_joints: Vec::new(),
+        animations: Vec::new(),
+        morph_target_count: 0,
+        morph_target_names: Vec::new(),
+    })
+}
+
+fn load_ldtk_json(path: &Path, options: &ImportOptions) -> Result<ImportedScene, String> {
+    let raw = fs::read(path).map_err(|e| format!("read LDtk {}: {e}", path.display()))?;
+    let doc: Value = serde_json::from_slice(&raw)
+        .map_err(|e| format!("invalid LDtk JSON {}: {e}", path.display()))?;
+    let Some(root) = doc.as_object() else {
+        return Err(format!("LDtk root must be a JSON object: {}", path.display()));
+    };
+    if !root.get("defs").is_some_and(Value::is_object) {
+        return Err(format!("LDtk schema missing required 'defs' object: {}", path.display()));
+    }
+    let levels = root
+        .get("levels")
+        .and_then(Value::as_array)
+        .filter(|arr| !arr.is_empty())
+        .ok_or_else(|| format!("LDtk schema missing non-empty 'levels' array: {}", path.display()))?;
+
+    let default_grid = root
+        .get("defaultGridSize")
+        .and_then(Value::as_f64)
+        .unwrap_or(16.0)
+        .max(1.0) as f32;
+
+    let mut images = default_level_images();
+    let mut parts: Vec<ImportedPart> = Vec::new();
+    let mut entity_count = 0usize;
+    let mut tile_blocks = 0usize;
+
+    for (lvl_idx, level) in levels.iter().enumerate() {
+        let lvl_name = level["identifier"]
+            .as_str()
+            .unwrap_or("Level")
+            .to_string();
+        let wx = level["worldX"].as_f64().unwrap_or(0.0) as f32 / default_grid;
+        let wz = level["worldY"].as_f64().unwrap_or(0.0) as f32 / default_grid;
+
+        if let Some(layers) = level.get("layerInstances").and_then(Value::as_array) {
+            for (layer_idx, layer) in layers.iter().enumerate() {
+                let l_id = layer["__identifier"].as_str().unwrap_or("Layer");
+                let l_type = layer["__type"].as_str().unwrap_or("");
+                let c_wid = layer["__cWid"].as_u64().unwrap_or(0) as usize;
+                let grid_size = layer["__gridSize"]
+                    .as_f64()
+                    .unwrap_or(default_grid as f64)
+                    .max(1.0) as f32;
+                let cell_m = grid_size / default_grid;
+
+                let mut positions = Vec::new();
+                let mut normals = Vec::new();
+                let mut uvs = Vec::new();
+                let mut indices = Vec::new();
+
+                if let Some(csv) = layer.get("intGridCsv").and_then(Value::as_array) {
+                    if c_wid > 0 {
+                        for (idx, val) in csv.iter().enumerate() {
+                            if val.as_i64().unwrap_or(0) > 0 {
+                                let gx = (idx % c_wid) as f32 * cell_m + wx;
+                                let gz = (idx / c_wid) as f32 * cell_m + wz;
+                                append_box_mesh(
+                                    &mut positions,
+                                    &mut normals,
+                                    &mut uvs,
+                                    &mut indices,
+                                    Vec3::new(gx, 0.0, gz),
+                                    Vec3::new(gx + cell_m, cell_m, gz + cell_m),
+                                );
+                                tile_blocks += 1;
+                            }
+                        }
+                    }
+                }
+
+                for tiles_key in ["gridTiles", "autoLayerTiles"] {
+                    if let Some(tiles) = layer.get(tiles_key).and_then(Value::as_array) {
+                        for tile in tiles {
+                            if let Some(px) = tile.get("px").and_then(Value::as_array) {
+                                if px.len() >= 2 {
+                                    let tx = (px[0].as_f64().unwrap_or(0.0) as f32 / grid_size) * cell_m + wx;
+                                    let tz = (px[1].as_f64().unwrap_or(0.0) as f32 / grid_size) * cell_m + wz;
+                                    append_box_mesh(
+                                        &mut positions,
+                                        &mut normals,
+                                        &mut uvs,
+                                        &mut indices,
+                                        Vec3::new(tx, -0.1, tz),
+                                        Vec3::new(tx + cell_m, 0.0, tz + cell_m),
+                                    );
+                                    tile_blocks += 1;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if !indices.is_empty() {
+                    let tangents = compute_tangents(&positions, &normals, &uvs, &indices);
+                    let vertices = positions
+                        .into_iter()
+                        .zip(normals)
+                        .map(|(position, normal)| Vertex { position, normal })
+                        .collect();
+                    parts.push(ImportedPart {
+                        name: format!("ldtk_{lvl_name}_{l_id}_{lvl_idx}_{layer_idx}"),
+                        mesh: IndexedMesh {
+                            vertices,
+                            indices,
+                            emission: [0.0; 3],
+                        },
+                        texcoords: uvs,
+                        tangents,
+                        base_color: Some(0),
+                        metallic_roughness: Some(1),
+                        emissive: None,
+                        normal: None,
+                        normal_scale: 1.0,
+                        alpha_cutoff: 0.0,
+                        double_sided: false,
+                        alpha_blend: false,
+                        base_color_factor: [1.0; 3],
+                        metallic_factor: 0.0,
+                        roughness_factor: 0.85,
+                        skin_joints: Vec::new(),
+                        skin_weights: Vec::new(),
+                        bind_vertices: Vec::new(),
+                        node_name: None,
+                        mesh_name: None,
+                    });
+                }
+
+                if l_type == "Entities" || layer.get("entityInstances").is_some() {
+                    if let Some(ents) = layer.get("entityInstances").and_then(Value::as_array) {
+                        for (e_idx, ent) in ents.iter().enumerate() {
+                            let e_id = ent["__identifier"].as_str().unwrap_or("Entity");
+                            let (ex, ez) = match ent.get("px").and_then(Value::as_array) {
+                                Some(px) if px.len() >= 2 => (
+                                    (px[0].as_f64().unwrap_or(0.0) as f32 / grid_size) * cell_m + wx,
+                                    (px[1].as_f64().unwrap_or(0.0) as f32 / grid_size) * cell_m + wz,
+                                ),
+                                _ => (wx, wz),
+                            };
+                            let ew = (ent["width"].as_f64().unwrap_or(grid_size as f64) as f32 / grid_size * 0.5 * cell_m).max(0.2);
+                            let ed = (ent["height"].as_f64().unwrap_or(grid_size as f64) as f32 / grid_size * 0.5 * cell_m).max(0.2);
+                            parts.push(make_box_part(
+                                format!("ldtk_entity_{e_id}_{lvl_idx}_{e_idx}"),
+                                Vec3::new(ex + ew, 0.5, ez + ed),
+                                Vec3::new(ew, 0.5, ed),
+                                2,
+                                1,
+                            ));
+                            entity_count += 1;
+                        }
+                    }
+                }
+            }
+        }
+
+        if parts.is_empty() {
+            let pw = (level["pxWid"].as_f64().unwrap_or(128.0) as f32 / default_grid).max(1.0);
+            let ph = (level["pxHei"].as_f64().unwrap_or(128.0) as f32 / default_grid).max(1.0);
+            parts.push(make_box_part(
+                format!("ldtk_{lvl_name}_floor_{lvl_idx}"),
+                Vec3::new(wx + pw * 0.5, -0.05, wz + ph * 0.5),
+                Vec3::new(pw * 0.5, 0.05, ph * 0.5),
+                0,
+                1,
+            ));
+        }
+    }
+
+    let mut conv_notes = apply_channel_conventions(&mut images, &parts, options);
+    conv_notes.push(format!(
+        "ldtk:levels={}:blocks={tile_blocks}:entities={entity_count}",
+        levels.len()
+    ));
+    let mut part_refs: Vec<&mut ImportedPart> = parts.iter_mut().collect();
+    normalize_or_scale_parts(&mut part_refs, options);
+    let (bounds_min, bounds_max, total_vertices, total_triangles) = compute_scene_stats(&parts);
+
+    Ok(ImportedScene {
+        source_path: path.display().to_string(),
+        format: "ldtk_json".into(),
+        convention: options.convention,
+        images,
+        parts,
+        bounds_min,
+        bounds_max,
+        total_vertices,
+        total_triangles,
+        conversions_applied: conv_notes,
+        skeleton_joints: Vec::new(),
+        animations: Vec::new(),
+        morph_target_count: 0,
+        morph_target_names: Vec::new(),
+    })
+}
+
+fn decode_b64_bytes(input: &str) -> Result<Vec<u8>, String> {
+    let clean: Vec<u8> = input
+        .bytes()
+        .filter(|b| !b.is_ascii_whitespace())
+        .collect();
+    if !clean.len().is_multiple_of(4) {
+        return Err("invalid base64 length in tile data".to_string());
+    }
+    let val = |c: u8| -> Result<u8, String> {
+        match c {
+            b'A'..=b'Z' => Ok(c - b'A'),
+            b'a'..=b'z' => Ok(c - b'a' + 26),
+            b'0'..=b'9' => Ok(c - b'0' + 52),
+            b'+' => Ok(62),
+            b'/' => Ok(63),
+            _ => Err(format!("invalid base64 byte '{}'", c as char)),
+        }
+    };
+    let mut out = Vec::with_capacity((clean.len() / 4) * 3);
+    for chunk in clean.as_chunks::<4>().0 {
+        let pad = usize::from(chunk[2] == b'=') + usize::from(chunk[3] == b'=');
+        let a = val(chunk[0])?;
+        let b = val(chunk[1])?;
+        let c = if chunk[2] == b'=' { 0 } else { val(chunk[2])? };
+        let d = if chunk[3] == b'=' { 0 } else { val(chunk[3])? };
+        out.push((a << 2) | (b >> 4));
+        if pad < 2 {
+            out.push((b << 4) | (c >> 2));
+        }
+        if pad < 1 {
+            out.push((c << 6) | d);
+        }
+    }
+    Ok(out)
+}
+
+fn build_tiled_tilelayer_part(name: String, lw: usize, gids: &[u32], albedo_idx: usize, mr_idx: usize) -> Option<(ImportedPart, usize)> {
+    if lw == 0 {
+        return None;
+    }
+    let mut positions = Vec::new();
+    let mut normals = Vec::new();
+    let mut uvs = Vec::new();
+    let mut indices = Vec::new();
+    let mut count = 0usize;
+    for (idx, &raw_gid) in gids.iter().enumerate() {
+        let gid = raw_gid & 0x1FFF_FFFF;
+        if gid == 0 {
+            continue;
+        }
+        let col = (idx % lw) as f32;
+        let row = (idx / lw) as f32;
+        append_box_mesh(
+            &mut positions,
+            &mut normals,
+            &mut uvs,
+            &mut indices,
+            Vec3::new(col, 0.0, row),
+            Vec3::new(col + 1.0, 1.0, row + 1.0),
+        );
+        count += 1;
+    }
+    if indices.is_empty() {
+        return None;
+    }
+    let tangents = compute_tangents(&positions, &normals, &uvs, &indices);
+    let vertices = positions
+        .into_iter()
+        .zip(normals)
+        .map(|(position, normal)| Vertex { position, normal })
+        .collect();
+    Some((
+        ImportedPart {
+            name,
+            mesh: IndexedMesh {
+                vertices,
+                indices,
+                emission: [0.0; 3],
+            },
+            texcoords: uvs,
+            tangents,
+            base_color: Some(albedo_idx),
+            metallic_roughness: Some(mr_idx),
+            emissive: None,
+            normal: None,
+            normal_scale: 1.0,
+            alpha_cutoff: 0.0,
+            double_sided: false,
+            alpha_blend: false,
+            base_color_factor: [1.0; 3],
+            metallic_factor: 0.0,
+            roughness_factor: 0.85,
+            skin_joints: Vec::new(),
+            skin_weights: Vec::new(),
+            bind_vertices: Vec::new(),
+            node_name: None,
+            mesh_name: None,
+        },
+        count,
+    ))
+}
+
+fn load_tiled_tmj(path: &Path, options: &ImportOptions) -> Result<ImportedScene, String> {
+    let raw = fs::read(path).map_err(|e| format!("read Tiled .tmj {}: {e}", path.display()))?;
+    let doc: Value = serde_json::from_slice(&raw)
+        .map_err(|e| format!("invalid Tiled .tmj JSON {}: {e}", path.display()))?;
+    let Some(root) = doc.as_object() else {
+        return Err(format!("Tiled .tmj root must be a JSON object: {}", path.display()));
+    };
+    let map_w = root.get("width").and_then(Value::as_u64).unwrap_or(0) as usize;
+    let map_h = root.get("height").and_then(Value::as_u64).unwrap_or(0) as usize;
+    let tile_w = root.get("tilewidth").and_then(Value::as_f64).unwrap_or(0.0) as f32;
+    let tile_h = root.get("tileheight").and_then(Value::as_f64).unwrap_or(0.0) as f32;
+    if map_w == 0 || map_h == 0 || !tile_w.is_finite() || tile_w <= 0.0 || !tile_h.is_finite() || tile_h <= 0.0 {
+        return Err(format!(
+            "Tiled .tmj missing valid positive width/height/tilewidth/tileheight: {}",
+            path.display()
+        ));
+    }
+    let layers = root
+        .get("layers")
+        .and_then(Value::as_array)
+        .filter(|a| !a.is_empty())
+        .ok_or_else(|| format!("Tiled .tmj missing non-empty 'layers' array: {}", path.display()))?;
+
+    let mut images = default_level_images();
+    let mut parts: Vec<ImportedPart> = Vec::new();
+    let mut tile_blocks = 0usize;
+    let mut obj_count = 0usize;
+
+    for (l_idx, layer) in layers.iter().enumerate() {
+        let l_type = layer["type"].as_str().unwrap_or("");
+        let l_name = layer["name"].as_str().unwrap_or("Layer");
+        match l_type {
+            "tilelayer" => {
+                let lw = layer["width"].as_u64().unwrap_or(map_w as u64) as usize;
+                let gids: Vec<u32> = if let Some(arr) = layer.get("data").and_then(Value::as_array) {
+                    arr.iter().map(|v| v.as_u64().unwrap_or(0) as u32).collect()
+                } else if let Some(b64) = layer.get("data").and_then(Value::as_str) {
+                    if layer.get("compression").and_then(Value::as_str).is_some_and(|c| !c.is_empty()) {
+                        return Err("compressed Tiled base64 layer data is unsupported; use CSV/JSON array or uncompressed base64".into());
+                    }
+                    let bytes = decode_b64_bytes(b64)?;
+                    bytes
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .map(|c| u32::from_le_bytes(*c))
+                        .collect()
+                } else {
+                    Vec::new()
+                };
+                if let Some((part, cnt)) = build_tiled_tilelayer_part(
+                    format!("tiled_{l_name}_{l_idx}"),
+                    lw,
+                    &gids,
+                    0,
+                    1,
+                ) {
+                    parts.push(part);
+                    tile_blocks += cnt;
+                }
+            }
+            "objectgroup" => {
+                if let Some(objs) = layer.get("objects").and_then(Value::as_array) {
+                    for (o_idx, obj) in objs.iter().enumerate() {
+                        let o_name = obj["name"]
+                            .as_str()
+                            .filter(|s| !s.is_empty())
+                            .or_else(|| obj["type"].as_str().filter(|s| !s.is_empty()))
+                            .unwrap_or("Object");
+                        let ox = obj["x"].as_f64().unwrap_or(0.0) as f32 / tile_w;
+                        let oz = obj["y"].as_f64().unwrap_or(0.0) as f32 / tile_h;
+                        let ow = (obj["width"].as_f64().unwrap_or(tile_w as f64) as f32 / tile_w * 0.5).max(0.2);
+                        let od = (obj["height"].as_f64().unwrap_or(tile_h as f64) as f32 / tile_h * 0.5).max(0.2);
+                        parts.push(make_box_part(
+                            format!("tiled_obj_{o_name}_{l_idx}_{o_idx}"),
+                            Vec3::new(ox + ow, 0.5, oz + od),
+                            Vec3::new(ow, 0.5, od),
+                            2,
+                            1,
+                        ));
+                        obj_count += 1;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    if parts.is_empty() {
+        parts.push(make_box_part(
+            "tiled_bounds_floor".to_string(),
+            Vec3::new(map_w as f32 * 0.5, -0.05, map_h as f32 * 0.5),
+            Vec3::new(map_w as f32 * 0.5, 0.05, map_h as f32 * 0.5),
+            0,
+            1,
+        ));
+    }
+
+    let mut conv_notes = apply_channel_conventions(&mut images, &parts, options);
+    conv_notes.push(format!(
+        "tiled_tmj:{}x{}:blocks={tile_blocks}:objects={obj_count}",
+        map_w, map_h
+    ));
+    let mut part_refs: Vec<&mut ImportedPart> = parts.iter_mut().collect();
+    normalize_or_scale_parts(&mut part_refs, options);
+    let (bounds_min, bounds_max, total_vertices, total_triangles) = compute_scene_stats(&parts);
+
+    Ok(ImportedScene {
+        source_path: path.display().to_string(),
+        format: "tiled_tmj".into(),
+        convention: options.convention,
+        images,
+        parts,
+        bounds_min,
+        bounds_max,
+        total_vertices,
+        total_triangles,
+        conversions_applied: conv_notes,
+        skeleton_joints: Vec::new(),
+        animations: Vec::new(),
+        morph_target_count: 0,
+        morph_target_names: Vec::new(),
+    })
+}
+
+fn load_tiled_tmx(path: &Path, options: &ImportOptions) -> Result<ImportedScene, String> {
+    use xml::reader::{EventReader, XmlEvent};
+
+    let raw = fs::read(path).map_err(|e| format!("read Tiled .tmx {}: {e}", path.display()))?;
+    let parser = EventReader::new(Cursor::new(&raw));
+
+    let mut map_w = 0usize;
+    let mut map_h = 0usize;
+    let mut tile_w = 0.0f32;
+    let mut tile_h = 0.0f32;
+    let mut saw_map = false;
+    let mut layer_count = 0usize;
+
+    let mut cur_layer_name = String::new();
+    let mut cur_layer_w = 0usize;
+    let mut in_data = false;
+    let mut data_encoding = String::new();
+    let mut data_compression = String::new();
+    let mut data_text = String::new();
+    let mut data_gids: Vec<u32> = Vec::new();
+    let mut in_objectgroup = false;
+
+    let mut images = default_level_images();
+    let mut parts: Vec<ImportedPart> = Vec::new();
+    let mut tile_blocks = 0usize;
+    let mut obj_count = 0usize;
+
+    for ev in parser {
+        let event = ev.map_err(|e| format!("invalid Tiled .tmx XML {}: {e}", path.display()))?;
+        match event {
+            XmlEvent::StartElement { name, attributes, .. } => {
+                let attr = |key: &str| -> Option<String> {
+                    attributes
+                        .iter()
+                        .find(|a| a.name.local_name == key)
+                        .map(|a| a.value.clone())
+                };
+                match name.local_name.as_str() {
+                    "map" => {
+                        saw_map = true;
+                        map_w = attr("width").and_then(|v| v.parse().ok()).unwrap_or(0);
+                        map_h = attr("height").and_then(|v| v.parse().ok()).unwrap_or(0);
+                        tile_w = attr("tilewidth").and_then(|v| v.parse().ok()).unwrap_or(0.0);
+                        tile_h = attr("tileheight").and_then(|v| v.parse().ok()).unwrap_or(0.0);
+                        if map_w == 0
+                            || map_h == 0
+                            || !tile_w.is_finite()
+                            || tile_w <= 0.0
+                            || !tile_h.is_finite()
+                            || tile_h <= 0.0
+                        {
+                            return Err(format!(
+                                "Tiled .tmx <map> missing valid positive width/height/tilewidth/tileheight: {}",
+                                path.display()
+                            ));
+                        }
+                    }
+                    "layer" => {
+                        layer_count += 1;
+                        cur_layer_name = attr("name").unwrap_or_else(|| format!("Layer_{layer_count}"));
+                        cur_layer_w = attr("width").and_then(|v| v.parse().ok()).unwrap_or(map_w);
+                    }
+                    "data" => {
+                        in_data = true;
+                        data_encoding = attr("encoding").unwrap_or_default().to_ascii_lowercase();
+                        data_compression = attr("compression").unwrap_or_default().to_ascii_lowercase();
+                        data_text.clear();
+                        data_gids.clear();
+                    }
+                    "tile" if in_data => {
+                        let gid = attr("gid").and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
+                        data_gids.push(gid);
+                    }
+                    "objectgroup" => {
+                        layer_count += 1;
+                        in_objectgroup = true;
+                    }
+                    "object" if in_objectgroup => {
+                        let tw = if tile_w > 0.0 { tile_w } else { 16.0 };
+                        let th = if tile_h > 0.0 { tile_h } else { 16.0 };
+                        let o_name = attr("name")
+                            .filter(|s| !s.is_empty())
+                            .or_else(|| attr("type").filter(|s| !s.is_empty()))
+                            .unwrap_or_else(|| "Object".to_string());
+                        let ox = attr("x").and_then(|v| v.parse::<f32>().ok()).unwrap_or(0.0) / tw;
+                        let oz = attr("y").and_then(|v| v.parse::<f32>().ok()).unwrap_or(0.0) / th;
+                        let ow = (attr("width").and_then(|v| v.parse::<f32>().ok()).unwrap_or(tw) / tw * 0.5).max(0.2);
+                        let od = (attr("height").and_then(|v| v.parse::<f32>().ok()).unwrap_or(th) / th * 0.5).max(0.2);
+                        parts.push(make_box_part(
+                            format!("tmx_obj_{o_name}_{obj_count}"),
+                            Vec3::new(ox + ow, 0.5, oz + od),
+                            Vec3::new(ow, 0.5, od),
+                            2,
+                            1,
+                        ));
+                        obj_count += 1;
+                    }
+                    _ => {}
+                }
+            }
+            XmlEvent::Characters(chars) | XmlEvent::CData(chars) if in_data => {
+                data_text.push_str(&chars);
+            }
+            XmlEvent::EndElement { name } => match name.local_name.as_str() {
+                "data" if in_data => {
+                    in_data = false;
+                    if data_encoding == "csv" {
+                        data_gids.clear();
+                        for raw_tok in data_text.split(',') {
+                            let tok = raw_tok.trim();
+                            if tok.is_empty() {
+                                continue;
+                            }
+                            let gid = tok.parse::<u32>().map_err(|e| {
+                                format!(
+                                    "Tiled .tmx '{}' has invalid non-integer CSV tile gid '{tok}': {e}",
+                                    path.display()
+                                )
+                            })?;
+                            data_gids.push(gid);
+                        }
+                    } else if data_encoding == "base64" {
+                        if !data_compression.is_empty() {
+                            return Err("compressed Tiled .tmx base64 data is unsupported; use CSV or uncompressed base64".into());
+                        }
+                        let bytes = decode_b64_bytes(&data_text)?;
+                        data_gids = bytes
+                            .as_chunks::<4>()
+                            .0
+                            .iter()
+                            .map(|c| u32::from_le_bytes(*c))
+                            .collect();
+                    }
+                    if let Some((part, cnt)) = build_tiled_tilelayer_part(
+                        format!("tmx_{cur_layer_name}_{layer_count}"),
+                        cur_layer_w,
+                        &data_gids,
+                        0,
+                        1,
+                    ) {
+                        parts.push(part);
+                        tile_blocks += cnt;
+                    }
+                }
+                "objectgroup" => {
+                    in_objectgroup = false;
+                }
+                _ => {}
+            },
+            _ => {}
+        }
+    }
+
+    if !saw_map || layer_count == 0 {
+        return Err(format!(
+            "Tiled .tmx '{}' missing <map> or layers",
+            path.display()
+        ));
+    }
+    if parts.is_empty() {
+        parts.push(make_box_part(
+            "tmx_bounds_floor".to_string(),
+            Vec3::new(map_w as f32 * 0.5, -0.05, map_h as f32 * 0.5),
+            Vec3::new(map_w as f32 * 0.5, 0.05, map_h as f32 * 0.5),
+            0,
+            1,
+        ));
+    }
+
+    let mut conv_notes = apply_channel_conventions(&mut images, &parts, options);
+    conv_notes.push(format!(
+        "tiled_tmx:{}x{}:blocks={tile_blocks}:objects={obj_count}",
+        map_w, map_h
+    ));
+    let mut part_refs: Vec<&mut ImportedPart> = parts.iter_mut().collect();
+    normalize_or_scale_parts(&mut part_refs, options);
+    let (bounds_min, bounds_max, total_vertices, total_triangles) = compute_scene_stats(&parts);
+
+    Ok(ImportedScene {
+        source_path: path.display().to_string(),
+        format: "tiled_tmx".into(),
+        convention: options.convention,
+        images,
+        parts,
+        bounds_min,
+        bounds_max,
+        total_vertices,
+        total_triangles,
+        conversions_applied: conv_notes,
+        skeleton_joints: Vec::new(),
+        animations: Vec::new(),
+        morph_target_count: 0,
+        morph_target_names: Vec::new(),
+    })
 }
 
 #[cfg(test)]
@@ -4259,6 +5609,283 @@ Objects: {
             let bytes = serde_json::to_vec(&bad_case).unwrap();
             let err = validate_gltf_asset(Path::new("oob_case.gltf"), &bytes).unwrap_err();
             assert!(err.contains("out of bounds"), "{err}");
+        }
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn imports_trenchbroom_map_ldtk_tmj_tmx_and_rejects_malformed() {
+        let dir = std::env::temp_dir().join(format!("aether_level_import_test_{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+
+        // 1. Valid TrenchBroom Valve 220 .map
+        let map_path = dir.join("arena.map");
+        fs::write(
+            &map_path,
+            r#"// Game: Quake
+// Format: Valve
+{
+"classname" "worldspawn"
+"mapversion" "220"
+{
+( -128 -128 0 ) ( -128 128 0 ) ( 128 -128 0 ) __TB_empty [ 1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+( -128 -128 -16 ) ( 128 -128 -16 ) ( -128 128 -16 ) __TB_empty [ 1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+( -128 -128 -16 ) ( -128 128 -16 ) ( -128 -128 0 ) __TB_empty [ 0 1 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 128 128 -16 ) ( 128 -128 -16 ) ( 128 128 0 ) __TB_empty [ 0 1 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( -128 128 -16 ) ( 128 128 -16 ) ( -128 128 0 ) __TB_empty [ 1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 128 -128 -16 ) ( -128 -128 -16 ) ( 128 -128 0 ) __TB_empty [ 1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+}
+}
+{
+"classname" "info_player_start"
+"origin" "0 0 32"
+}
+"#,
+        )
+        .unwrap();
+        let map_scene = import_asset(&map_path, &ImportOptions::default()).expect("import valid .map");
+        assert_eq!(map_scene.format, "trenchbroom_map");
+        assert_eq!(map_scene.parts.len(), 2);
+        assert!(map_scene.total_triangles >= 24);
+        assert!((map_scene.bounds_min[0] - (-4.0)).abs() < 1e-3);
+        assert!((map_scene.bounds_max[0] - 4.0).abs() < 1e-3);
+
+        // Malformed .map rejected cleanly
+        let bad_map = dir.join("bad.map");
+        fs::write(&bad_map, "{\n\"classname\" \"worldspawn\"\n{\n( 0 0 0 ) ( 1 0 0 ) BROKEN_PLANE_SYNTAX\n").unwrap();
+        assert!(import_asset(&bad_map, &ImportOptions::default()).is_err());
+
+        // 2. Valid LDtk + invalid LDtk
+        let ldtk_path = dir.join("world.ldtk");
+        fs::write(
+            &ldtk_path,
+            serde_json::to_string(&json!({
+                "jsonVersion": "1.5.3",
+                "defaultGridSize": 16,
+                "defs": { "layers": [], "entities": [] },
+                "levels": [{
+                    "identifier": "Level_0",
+                    "worldX": 0,
+                    "worldY": 0,
+                    "pxWid": 64,
+                    "pxHei": 64,
+                    "layerInstances": [
+                        {
+                            "__identifier": "Walls",
+                            "__type": "IntGrid",
+                            "__cWid": 2,
+                            "__cHei": 2,
+                            "__gridSize": 16,
+                            "intGridCsv": [1, 0, 1, 1]
+                        },
+                        {
+                            "__identifier": "Entities",
+                            "__type": "Entities",
+                            "__gridSize": 16,
+                            "entityInstances": [{ "__identifier": "PlayerSpawn", "px": [16, 16], "width": 16, "height": 16 }]
+                        }
+                    ]
+                }]
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let ldtk_scene = import_asset(&ldtk_path, &ImportOptions::default()).expect("import valid .ldtk");
+        assert_eq!(ldtk_scene.format, "ldtk_json");
+        assert_eq!(ldtk_scene.parts.len(), 2);
+        assert!(ldtk_scene.total_triangles >= 48);
+
+        let bad_ldtk = dir.join("bad.ldtk");
+        fs::write(&bad_ldtk, r#"{"jsonVersion":"1.5.3"}"#).unwrap();
+        assert!(import_asset(&bad_ldtk, &ImportOptions::default()).is_err());
+
+        // 3. Valid Tiled .tmj + corrupt .tmj
+        let tmj_path = dir.join("map.tmj");
+        fs::write(
+            &tmj_path,
+            serde_json::to_string(&json!({
+                "width": 2,
+                "height": 2,
+                "tilewidth": 16,
+                "tileheight": 16,
+                "layers": [
+                    { "type": "tilelayer", "name": "Ground", "width": 2, "height": 2, "data": [1, 0, 0, 2] },
+                    { "type": "objectgroup", "name": "Spawns", "objects": [{ "name": "Start", "x": 16, "y": 16, "width": 16, "height": 16 }] }
+                ]
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let tmj_scene = import_asset(&tmj_path, &ImportOptions::default()).expect("import valid .tmj");
+        assert_eq!(tmj_scene.format, "tiled_tmj");
+        assert_eq!(tmj_scene.parts.len(), 2);
+
+        let bad_tmj = dir.join("bad.tmj");
+        fs::write(&bad_tmj, "{corrupt tiled json").unwrap();
+        assert!(import_asset(&bad_tmj, &ImportOptions::default()).is_err());
+
+        // 4. Valid Tiled .tmx + malformed .tmx
+        let tmx_path = dir.join("map.tmx");
+        fs::write(
+            &tmx_path,
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<map version="1.10" orientation="orthogonal" width="2" height="2" tilewidth="16" tileheight="16">
+  <layer id="1" name="Ground" width="2" height="2">
+    <data encoding="csv">1,0,2,1</data>
+  </layer>
+  <objectgroup id="2" name="Spawns">
+    <object id="1" name="Hero" x="16" y="16" width="16" height="16"/>
+  </objectgroup>
+</map>"#,
+        )
+        .unwrap();
+        let tmx_scene = import_asset(&tmx_path, &ImportOptions::default()).expect("import valid .tmx");
+        assert_eq!(tmx_scene.format, "tiled_tmx");
+        assert_eq!(tmx_scene.parts.len(), 2);
+
+        let bad_tmx = dir.join("bad.tmx");
+        fs::write(&bad_tmx, "<map width=\"0\" height=\"0\"></map>").unwrap();
+        assert!(import_asset(&bad_tmx, &ImportOptions::default()).is_err());
+
+        // Non-integer CSV token in .tmx must return Err (while whitespace/newlines are tolerated)
+        let bad_csv_tmx = dir.join("bad_csv.tmx");
+        fs::write(
+            &bad_csv_tmx,
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<map version="1.10" orientation="orthogonal" width="2" height="2" tilewidth="16" tileheight="16">
+  <layer id="1" name="Ground" width="2" height="2">
+    <data encoding="csv">1,not_an_int,2,1</data>
+  </layer>
+</map>"#,
+        )
+        .unwrap();
+        assert!(import_asset(&bad_csv_tmx, &ImportOptions::default()).is_err());
+
+        let trailing_nl_tmx = dir.join("trailing_nl.tmx");
+        fs::write(
+            &trailing_nl_tmx,
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<map version="1.10" orientation="orthogonal" width="2" height="2" tilewidth="16" tileheight="16">
+  <layer id="1" name="Ground" width="2" height="2">
+    <data encoding="csv">
+1,0,
+2,1,
+    </data>
+  </layer>
+</map>"#,
+        )
+        .unwrap();
+        assert!(import_asset(&trailing_nl_tmx, &ImportOptions::default()).is_ok());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn imports_gltf_preserving_node_and_mesh_names_across_9_challenger_cases() {
+        let mut bin = Vec::<u8>::new();
+        for f in [0.0f32, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0] {
+            bin.extend_from_slice(&f.to_le_bytes());
+        }
+        // Pad BIN chunk to 4 bytes (36 is already a multiple of 4).
+        let cases: Vec<(Option<&str>, Option<&str>, Option<&str>)> = vec![
+            (Some("Brick-Column"), Some("Brick-Column"), None),
+            (Some("Base-Color"), Some("Base-Color"), Some("Base-Color")),
+            (Some("Pipe-Collar"), Some("Pipe-Collar"), None),
+            (Some("Wall-col"), Some("Wall-col"), None),
+            (Some("Hull-convcolonly"), Some("Hull-convcolonly"), None),
+            (Some("Column-col"), Some("Column-col"), Some("StoneMat")),
+            (Some("MyMesh-col_Extra"), Some("MyMesh-col_Extra"), None),
+            (Some("VisualBox_MatCol"), Some("VisualBox_MatCol"), Some("Metal-col")),
+            (Some("NodeOnly-col"), None, None),
+            (None, None, Some("Metal-col")),
+        ];
+
+        // Node 0 is a non-mesh parent pivot so gltf node index != mesh instance index.
+        let mut nodes = vec![json!({
+            "name": "RootPivot",
+            "children": (1..=cases.len()).collect::<Vec<_>>()
+        })];
+        let mut meshes = Vec::new();
+        let mut materials = Vec::new();
+
+        for (i, (node_n, mesh_n, mat_n)) in cases.iter().enumerate() {
+            let mut node_obj = serde_json::Map::new();
+            if let Some(n) = node_n {
+                node_obj.insert("name".into(), json!(n));
+            }
+            node_obj.insert("mesh".into(), json!(i));
+            nodes.push(Value::Object(node_obj));
+
+            let mut prim = serde_json::Map::new();
+            prim.insert("attributes".into(), json!({ "POSITION": 0 }));
+            if let Some(mat) = mat_n {
+                let mat_idx = materials.len();
+                materials.push(json!({ "name": mat }));
+                prim.insert("material".into(), json!(mat_idx));
+            }
+            let mut mesh_obj = serde_json::Map::new();
+            if let Some(m) = mesh_n {
+                mesh_obj.insert("name".into(), json!(m));
+            }
+            mesh_obj.insert("primitives".into(), json!([Value::Object(prim)]));
+            meshes.push(Value::Object(mesh_obj));
+        }
+
+        let doc = json!({
+            "asset": { "version": "2.0" },
+            "scene": 0,
+            "scenes": [{ "nodes": [0] }],
+            "nodes": nodes,
+            "meshes": meshes,
+            "materials": materials,
+            "buffers": [{ "byteLength": bin.len() }],
+            "bufferViews": [{ "buffer": 0, "byteOffset": 0, "byteLength": bin.len() }],
+            "accessors": [{
+                "bufferView": 0,
+                "componentType": 5126,
+                "count": 3,
+                "type": "VEC3",
+                "min": [0, 0, 0],
+                "max": [1, 1, 0]
+            }]
+        });
+        let mut json_chunk = serde_json::to_vec(&doc).unwrap();
+        while !json_chunk.len().is_multiple_of(4) {
+            json_chunk.push(b' ');
+        }
+        let total_len = 12 + 8 + json_chunk.len() + 8 + bin.len();
+        let mut glb = Vec::with_capacity(total_len);
+        glb.extend_from_slice(b"glTF");
+        glb.extend_from_slice(&2u32.to_le_bytes());
+        glb.extend_from_slice(&(total_len as u32).to_le_bytes());
+        glb.extend_from_slice(&(json_chunk.len() as u32).to_le_bytes());
+        glb.extend_from_slice(b"JSON");
+        glb.extend_from_slice(&json_chunk);
+        glb.extend_from_slice(&(bin.len() as u32).to_le_bytes());
+        glb.extend_from_slice(b"BIN\0");
+        glb.extend_from_slice(&bin);
+
+        let dir = std::env::temp_dir().join(format!("aether_glb_names_test_{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let glb_path = dir.join("challenger_9_cases.glb");
+        fs::write(&glb_path, &glb).unwrap();
+
+        let scene = import_asset(&glb_path, &ImportOptions::default()).expect("import glb");
+        assert_eq!(scene.parts.len(), cases.len());
+        for (i, (exp_node, exp_mesh, _)) in cases.iter().enumerate() {
+            assert_eq!(
+                scene.parts[i].node_name.as_deref(),
+                *exp_node,
+                "part {i} ({}) node_name mismatch",
+                scene.parts[i].name
+            );
+            assert_eq!(
+                scene.parts[i].mesh_name.as_deref(),
+                *exp_mesh,
+                "part {i} ({}) mesh_name mismatch",
+                scene.parts[i].name
+            );
         }
 
         let _ = fs::remove_dir_all(&dir);
