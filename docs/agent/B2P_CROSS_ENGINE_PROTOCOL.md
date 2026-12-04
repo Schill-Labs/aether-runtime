@@ -13,7 +13,7 @@ This note defines how the five Brief-to-Playable (B2P) briefs under `bench/b2p/b
   4. Negative-guard playtest (cannot win before completing prerequisites).
   5. Scripted win playtest (and lose playtest for Brief 02) via simulated player input.
   6. Zero engine/script/compile errors in the checker log.
-  7. Frame-time budget (`<= 16.67 ms` mean at matched resolution `1280x720`, 3 warmup + 10 measured frames, same GPU timer scope on `MIKETEST`).
+  7. Frame-time budget (`<= 16.67 ms` mean at matched resolution `1280x720`, 3 warmup + 10 measured frames, same GPU timer scope on `MIKETEST`; note that Aether's fast local smoke runs in `bench/b2p/runner.py` default to `640x360`, so cross-engine runs must pass matched `--width 1280 --height 720`).
 - **Unified evidence schema:** Every engine writes the same `evidence/agent/b2p/<date>-<brief>-<engine>-<driver>/result.json` format (pass/fail per check, wall-clock time, cold-start/compile overhead, tool calls, failed calls, tokens/cost, human interventions, saved scene/project hash, frame-time stats, and captured PNG for later visual scoring).
 
 ## 2. Unreal Engine 5.8 Harness

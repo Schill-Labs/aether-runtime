@@ -102,10 +102,14 @@ def run_benchmark(
     resolved_bin = resolve_host_binary(host_bin)
     trace_path = evidence_dir / "tool_trace.jsonl"
     authoritative_scene = evidence_dir / "scene.aether"
+    pre_existing_result = evidence_dir / "result.json"
     if authoritative_scene.exists():
         authoritative_scene.unlink()
+    if pre_existing_result.exists():
+        pre_existing_result.unlink()
 
     disk_tamper_reason: str | None = None
+    proxy_banned_calls: list[dict[str, Any]] = []
     driver_stdout = ""
     driver_stderr = ""
     tokens: dict[str, Any] | None = None
@@ -171,7 +175,6 @@ def run_benchmark(
                         "AETHER_B2P_SCENE_OUT": str(driver_scene_out),
                         "AETHER_B2P_BUDGET_PATH": str(budget_path),
                         "AETHER_B2P_RUN_DIR": str(run_dir),
-                        "AETHER_B2P_EVIDENCE_DIR": str(evidence_dir),
                         "PYTHONPATH": str(root) + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else ""),
                     }
                 )
@@ -203,10 +206,21 @@ def run_benchmark(
                 wall_clock_s = time.monotonic() - t0
                 tokens = _parse_driver_tokens(run_dir, driver_stdout)
 
-                # Detect if driver wrote directly to evidence_dir/scene.aether bypassing the host
+                # Detect if driver wrote directly to evidence_dir/scene.aether or result.json bypassing the host
+                tamper_notes: list[str] = []
                 if authoritative_scene.is_file():
-                    disk_tamper_reason = "driver wrote directly to evidence_dir/scene.aether before runner snapshot"
+                    tamper_notes.append("driver wrote directly to evidence_dir/scene.aether before runner snapshot")
                     authoritative_scene.unlink()
+                pre_result = evidence_dir / "result.json"
+                if pre_result.is_file():
+                    tamper_notes.append("driver wrote directly to evidence_dir/result.json before checker ran")
+                    pre_result.unlink()
+                if tamper_notes:
+                    disk_tamper_reason = "; ".join(tamper_notes)
+
+                # Flush authoritative in-memory proxy trace only after driver has exited
+                proxy.flush_trace()
+                proxy_banned_calls = list(proxy.banned_calls)
 
                 # Snapshot authoritative live engine state directly from aether-host
                 live_sg = host.call_tool("native_scene_graph", {"action": "inspect"})
@@ -249,6 +263,7 @@ def run_benchmark(
         expected_spec_sha256=pre_spec_sha,
         human_interventions=human_interventions,
         disk_tamper_reason=disk_tamper_reason,
+        extra_banned_calls=proxy_banned_calls,
         driver_name=driver_name,
         transport=transport,
         wall_clock_s=wall_clock_s,

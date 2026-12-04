@@ -37,10 +37,24 @@ def _http_json(method: str, url: str, body: dict[str, Any] | None = None) -> tup
         return 0, {"ok": False, "error": str(exc)}
 
 
-def handle_message(host_url: str, msg: dict[str, Any]) -> dict[str, Any] | None:
+def handle_message(host_url: str, msg: Any) -> dict[str, Any] | None:
+    if not isinstance(msg, dict):
+        return {
+            "jsonrpc": "2.0",
+            "id": None,
+            "error": {"code": -32600, "message": "Invalid Request: expected JSON object"},
+        }
     msg_id = msg.get("id")
     method = str(msg.get("method", ""))
-    params = msg.get("params") or {}
+    params = msg.get("params")
+    if params is None:
+        params = {}
+    if not isinstance(params, dict):
+        return {
+            "jsonrpc": "2.0",
+            "id": msg_id,
+            "error": {"code": -32602, "message": "Invalid params: expected JSON object"},
+        }
 
     if method.startswith("notifications/") or msg_id is None:
         return None

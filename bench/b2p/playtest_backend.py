@@ -423,7 +423,23 @@ class CurrentHostBackend(PlaytestBackend):
                     p95_frame_ms=0.0,
                 )
             last_res = r["result"]
-            samples.append(float(last_res.get("wall_ms", 0.0)))
+            if "wall_ms" not in last_res or not isinstance(last_res["wall_ms"], (int, float)):
+                return FrameTimeResult(
+                    ok=False,
+                    error="native_render_frame response missing numeric 'wall_ms'",
+                    gpu=bool(st.get("gpu", False)),
+                    adapter=str(st.get("adapter", "unknown")),
+                    backend=str(st.get("backend", "unknown")),
+                    width=int(st.get("width", 0)),
+                    height=int(st.get("height", 0)),
+                    instances=0,
+                    triangles=0,
+                    warmup_frames=warmup,
+                    measured_frames=len(samples),
+                    mean_frame_ms=0.0,
+                    p95_frame_ms=0.0,
+                )
+            samples.append(float(last_res["wall_ms"]))
 
         ordered = sorted(samples)
         mean_ms = sum(ordered) / len(ordered)
@@ -467,4 +483,5 @@ class CurrentHostBackend(PlaytestBackend):
         )
 
     def host_stderr_lines(self) -> list[str]:
-        return list(self.host.stderr_lines)
+        with self.host._lock:
+            return list(self.host.stderr_lines)

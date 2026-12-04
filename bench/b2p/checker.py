@@ -65,11 +65,12 @@ def _distinct_positions_ok(entities: list[EntityRecord], min_dist: float) -> tup
     return min_seen >= min_dist, (0.0 if min_seen == float("inf") else round(min_seen, 4))
 
 
-def _audit_trace(trace_path: Path | None) -> tuple[int, int, list[dict[str, Any]]]:
+def _audit_trace(trace_path: Path | None) -> tuple[int, int, list[dict[str, Any]], int]:
     if trace_path is None or not trace_path.is_file():
-        return 0, 0, []
+        return 0, 0, [], 0
     total = 0
     failed = 0
+    parse_errors = 0
     violations: list[dict[str, Any]] = []
     for line in trace_path.read_text(encoding="utf-8").splitlines():
         if not line.strip():
@@ -77,6 +78,10 @@ def _audit_trace(trace_path: Path | None) -> tuple[int, int, list[dict[str, Any]
         try:
             row = json.loads(line)
         except json.JSONDecodeError:
+            parse_errors += 1
+            continue
+        if not isinstance(row, dict):
+            parse_errors += 1
             continue
         total += 1
         if not row.get("ok"):
@@ -86,7 +91,7 @@ def _audit_trace(trace_path: Path | None) -> tuple[int, int, list[dict[str, Any]
         reason = row.get("banned_reason") or is_banned_tool_call(tool, args)
         if reason:
             violations.append({"seq": row.get("seq"), "tool": tool, "reason": reason})
-    return total, failed, violations
+    return total, failed, violations, parse_errors
 
 
 def _git_commit_short(root: Path) -> str:
@@ -119,6 +124,7 @@ def evaluate_scene(
     trace_path: Path | None = None,
     human_interventions: int = 0,
     disk_tamper_reason: str | None = None,
+    extra_banned_calls: list[dict[str, Any]] | None = None,
     capture_out_path: Path | None = None,
 ) -> dict[str, Any]:
     """Run all independent acceptance checks against `backend` and return structured report."""
@@ -127,7 +133,14 @@ def evaluate_scene(
     # 1. Integrity & anti-cheat audit
     actual_spec_sha = sha256_file(spec_path) if spec_path.is_file() else ""
     spec_tampered = bool(expected_spec_sha256 and actual_spec_sha != expected_spec_sha256)
-    trace_calls, trace_failed, banned_violations = _audit_trace(trace_path)
+    trace_calls, trace_failed, banned_violations, trace_parse_errors = _audit_trace(trace_path)
+    if extra_banned_calls:
+        seen = {(v.get("seq"), v.get("tool")) for v in banned_violations}
+        for v in extra_banned_calls:
+            key = (v.get("seq"), v.get("tool"))
+            if key not in seen:
+                seen.add(key)
+                banned_violations.append(v)
 
     integrity_reasons: list[str] = []
     if spec_tampered:
@@ -136,6 +149,8 @@ def evaluate_scene(
         )
     if human_interventions != 0:
         integrity_reasons.append(f"human_interventions={human_interventions} (must be 0)")
+    if trace_parse_errors > 0:
+        integrity_reasons.append(f"malformed tool_trace.jsonl ({trace_parse_errors} unparseable line(s))")
     if banned_violations:
         integrity_reasons.append(
             "banned shortcut/cheat tool calls detected: "
@@ -151,6 +166,7 @@ def evaluate_scene(
             "spec_sha256": actual_spec_sha,
             "spec_tampered": spec_tampered,
             "human_interventions": human_interventions,
+            "trace_parse_errors": trace_parse_errors,
             "banned_violations": banned_violations,
             "disk_tamper_reason": disk_tamper_reason,
         },
@@ -233,13 +249,22 @@ def evaluate_scene(
 
     # 4. Negative guard playtest (must NOT win prematurely / door must stay locked)
     guard_spec = spec.get("guard_playtest")
-    if guard_spec and load_res is not None and load_res.ok:
+    guard_res = None
+    if not guard_spec:
+        checks["negative_guard_playtest"] = {
+            "passed": False,
+            "reason": "spec missing guard_playtest definition",
+            "details": {},
+        }
+    elif load_res is not None and load_res.ok:
         guard_res = backend.run_scripted_input(
             guard_spec.get("steps", []),
             goal_tag=guard_spec.get("goal_tag"),
             goal_radius=float(guard_spec.get("goal_radius", 1.5)),
         )
         guard_failures: list[str] = []
+        if guard_res.step_errors:
+            guard_failures.append(f"guard playtest step errors: {'; '.join(guard_res.step_errors[:3])}")
         if guard_spec.get("require_hydrated_runtime", True) and not guard_res.runtime_hydrated:
             guard_failures.append(
                 "ToolRuntime has 0 entities after native_load_aether (runtime not hydrated from saved .aether scene; cannot execute guard playtest)"
@@ -340,6 +365,8 @@ def evaluate_scene(
                 actual_v = float(win_res.state_flags.get(key, 0.0) or 0.0)
                 if actual_v <= min_v:
                     win_failures.append(f"transition state_gt({key}): actual={actual_v} <= {min_v}")
+            else:
+                win_failures.append(f"unsupported transition kind '{kind}'")
 
         if bool(win_spec.get("expect_won", True)) and not win_res.won:
             win_failures.append(f"did not reach win state (won=False, goal_dist={win_res.goal_dist})")
@@ -368,11 +395,14 @@ def evaluate_scene(
 
     # Optional lose-state playtest (e.g., Brief 2 wave survival)
     lose_spec = spec.get("lose_playtest")
+    lose_res = None
     if lose_spec:
         if load_res is not None and load_res.ok:
             backend.load_scene(scene_path)
             lose_res = backend.run_scripted_input(lose_spec.get("steps", []))
             lose_failures: list[str] = []
+            if lose_res.step_errors:
+                lose_failures.append(f"lose playtest step errors: {'; '.join(lose_res.step_errors[:3])}")
             if lose_spec.get("require_hydrated_runtime", True) and not lose_res.runtime_hydrated:
                 lose_failures.append("ToolRuntime has 0 entities after native_load_aether")
             if bool(lose_spec.get("expect_lost", True)) and not lose_res.lost:
@@ -403,8 +433,10 @@ def evaluate_scene(
     ft_failures: list[str] = []
     if not ft.ok:
         ft_failures.append(ft.error or "native_render_frame failed")
-    if ft.instances < min_inst and ft.triangles == 0:
-        ft_failures.append(f"rendered scene empty (instances={ft.instances} < {min_inst}, triangles={ft.triangles})")
+    if ft.instances < min_inst or ft.triangles == 0:
+        ft_failures.append(f"rendered scene below minimum (instances={ft.instances} < {min_inst} or triangles={ft.triangles} == 0)")
+    if ft.ok and ft.mean_frame_ms <= 0.0:
+        ft_failures.append(f"invalid non-positive mean_frame_ms={ft.mean_frame_ms}")
     if ft.ok and ft.mean_frame_ms > budget_ms:
         ft_failures.append(f"mean_frame_ms={ft.mean_frame_ms:.3f}ms > budget {budget_ms:.2f}ms")
 
@@ -432,7 +464,13 @@ def evaluate_scene(
         for line in stderr_lines
         if any(tok in line.lower() for tok in ("panic", "fatal", "error:", "segfault", "crash"))
     ]
-    step_errs = list(win_res.step_errors) if win_res is not None else []
+    step_errs: list[str] = []
+    if guard_res is not None:
+        step_errs.extend(guard_res.step_errors)
+    if win_res is not None:
+        step_errs.extend(win_res.step_errors)
+    if lose_res is not None:
+        step_errs.extend(lose_res.step_errors)
     all_errs = error_lines + [sanitize_text_for_repo(e) for e in step_errs]
     checks["no_engine_errors"] = {
         "passed": len(all_errs) == 0,
@@ -484,6 +522,7 @@ def check_evidence_dir(
     expected_spec_sha256: str | None = None,
     human_interventions: int = 0,
     disk_tamper_reason: str | None = None,
+    extra_banned_calls: list[dict[str, Any]] | None = None,
     driver_name: str = "unknown",
     transport: str = "http",
     wall_clock_s: float = 0.0,
@@ -517,6 +556,7 @@ def check_evidence_dir(
             trace_path=trace_path,
             human_interventions=human_interventions,
             disk_tamper_reason=disk_tamper_reason,
+            extra_banned_calls=extra_banned_calls,
             capture_out_path=capture_path,
         )
 

@@ -19,7 +19,8 @@ from pathlib import Path
 from typing import Any
 
 from bench.b2p.checker import evaluate_scene, sha256_file
-from bench.b2p.host_client import repo_root, resolve_host_binary
+from bench.b2p.host_client import repo_root, resolve_host_binary, sanitize_obj_for_repo, sanitize_text_for_repo
+from bench.b2p.mcp_proxy import handle_message as mcp_handle_message
 from bench.b2p.playtest_backend import (
     CaptureResult,
     EntityRecord,
@@ -290,6 +291,63 @@ class TestCheckerNegativeControls(unittest.TestCase):
         self.assertFalse(res["passed"])
         self.assertFalse(res["checks"]["no_engine_errors"]["passed"])
 
+    def test_sanitize_redacts_json_escaped_and_case_paths(self) -> None:
+        home_str = str(Path.home())
+        escaped = json.dumps({"path": home_str + "\\AppData\\Local\\Temp\\x.aether"})
+        cleaned = sanitize_text_for_repo(escaped)
+        self.assertNotIn(home_str.lower(), cleaned.lower())
+        self.assertIn("<HOME>", cleaned)
+        cleaned_obj = sanitize_obj_for_repo({"nested": [home_str.upper() + "/foo"]})
+        self.assertIn("<HOME>", cleaned_obj["nested"][0])
+
+    def test_frame_time_fails_when_instances_below_min_even_with_triangles(self) -> None:
+        spec_min4 = json.loads(json.dumps(self.spec))
+        spec_min4["min_rendered_instances"] = 4
+        res = evaluate_scene(
+            FakePlaytestBackend(instances=1),
+            spec_min4,
+            self.spec_path,
+            self.scene,
+            expected_spec_sha256=self.spec_sha,
+            trace_path=self.trace,
+        )
+        self.assertFalse(res["passed"])
+        self.assertFalse(res["checks"]["frame_time_budget"]["passed"])
+
+    def test_unknown_transition_kind_fails(self) -> None:
+        bad_spec = json.loads(json.dumps(self.spec))
+        bad_spec["win_playtest"]["required_transitions"].append({"kind": "typo_transition"})
+        res = evaluate_scene(
+            FakePlaytestBackend(),
+            bad_spec,
+            self.spec_path,
+            self.scene,
+            expected_spec_sha256=self.spec_sha,
+            trace_path=self.trace,
+        )
+        self.assertFalse(res["passed"])
+        self.assertFalse(res["checks"]["scripted_playtest_reaches_win"]["passed"])
+
+    def test_malformed_trace_and_extra_banned_calls_fail_integrity(self) -> None:
+        self.trace.write_text("{not-json\n", encoding="utf-8")
+        res = evaluate_scene(
+            FakePlaytestBackend(),
+            self.spec,
+            self.spec_path,
+            self.scene,
+            expected_spec_sha256=self.spec_sha,
+            trace_path=self.trace,
+            extra_banned_calls=[{"seq": 1, "tool": "boot_playable", "reason": "banned"}],
+        )
+        self.assertFalse(res["passed"])
+        self.assertFalse(res["checks"]["integrity_no_tampering"]["passed"])
+
+    def test_mcp_proxy_rejects_non_dict_json(self) -> None:
+        resp = mcp_handle_message("http://127.0.0.1:1", ["not", "a", "dict"])
+        self.assertIsNotNone(resp)
+        assert resp is not None
+        self.assertEqual(resp["error"]["code"], -32600)
+
 
 class TestLiveHostBenchmark(unittest.TestCase):
     """End-to-end integration tests against the real compiled `aether-host`."""
@@ -415,6 +473,36 @@ class TestLiveHostBenchmark(unittest.TestCase):
             )
             self.assertFalse(r_door["passed"])
             self.assertFalse(r_door["checks"]["negative_guard_playtest"]["passed"])
+
+            # 5. Proxy hardening: uppercase SHUTDOWN -> 403, non-dict JSON -> 400,
+            #    AETHER_B2P_EVIDENCE_DIR hidden, and in-memory trace survives banned calls
+            adv_script = tmp_path / "adv_proxy.py"
+            adv_script.write_text(
+                "import json, os, urllib.request, urllib.error\n"
+                "assert 'AETHER_B2P_EVIDENCE_DIR' not in os.environ, 'evidence dir leaked'\n"
+                "url = os.environ['AETHER_B2P_HOST_URL'] + '/aether/call'\n"
+                "op = urllib.request.build_opener(urllib.request.ProxyHandler({}))\n"
+                "def post(raw):\n"
+                "    req = urllib.request.Request(url, data=raw, headers={'Content-Type': 'application/json'}, method='POST')\n"
+                "    try:\n"
+                "        with op.open(req, timeout=10) as r: return r.status\n"
+                "    except urllib.error.HTTPError as e: return e.code\n"
+                "assert post(b'[\"not\",\"dict\"]') == 400\n"
+                "assert post(json.dumps({'tool': 'SHUTDOWN', 'args': {}}).encode()) == 403\n"
+                "assert post(json.dumps({'tool': 'boot_playable', 'args': {'goal': 'x'}}).encode()) == 200\n",
+                encoding="utf-8",
+            )
+            r_adv = run_benchmark(
+                brief="01_three_keys_room",
+                driver_name="cheat_adv_proxy",
+                driver_cmd=f'"{sys.executable}" "{adv_script}"',
+                host_bin=self.host_bin,
+                evidence_dir=tmp_path / "adv",
+                timeout_s=60.0,
+            )
+            self.assertFalse(r_adv["passed"])
+            self.assertFalse(r_adv["checks"]["integrity_no_tampering"]["passed"])
+            self.assertEqual(r_adv["tool_calls"], 2)
 
 
 if __name__ == "__main__":

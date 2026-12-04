@@ -267,10 +267,34 @@ class AetherHostProcess:
 
 
 def sanitize_text_for_repo(text: str, root: Path | None = None) -> str:
-    """Replace absolute repo/home paths so no user paths leak into evidence files."""
+    """Replace absolute repo/home paths (including JSON-escaped and case variants) so no user paths leak."""
+    import re
+
     r = root or repo_root()
     out = text
-    for variant in (str(r), str(r).replace("\\", "/"), str(Path.home()), str(Path.home()).replace("\\", "/")):
-        if variant:
-            out = out.replace(variant, "<REPO>" if variant.lower().startswith(str(r).lower().replace("\\", "/")) or variant == str(r) else "<HOME>")
+    pairs = [
+        (str(r), "<REPO>"),
+        (str(Path.home()), "<HOME>"),
+    ]
+    for base, token in pairs:
+        if not base:
+            continue
+        variants = {
+            base,
+            base.replace("\\", "/"),
+            base.replace("\\", "\\\\"),
+        }
+        for v in sorted(variants, key=len, reverse=True):
+            out = re.sub(re.escape(v), lambda _m, tok=token: tok, out, flags=re.IGNORECASE)
     return out
+
+
+def sanitize_obj_for_repo(obj: Any, root: Path | None = None) -> Any:
+    """Recursively sanitize string values inside JSON-like structures."""
+    if isinstance(obj, str):
+        return sanitize_text_for_repo(obj, root)
+    if isinstance(obj, list):
+        return [sanitize_obj_for_repo(x, root) for x in obj]
+    if isinstance(obj, dict):
+        return {str(k): sanitize_obj_for_repo(v, root) for k, v in obj.items()}
+    return obj

@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from . import BANNED_SHORTCUT_TOOLS, BANNED_TOOL_SUFFIXES, WIN_FLAG_BB_KEYS
-from .host_client import sanitize_text_for_repo
+from .host_client import sanitize_obj_for_repo, sanitize_text_for_repo
 
 _NO_PROXY = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
@@ -55,15 +55,21 @@ class RecordingHttpProxy:
         self.tool_calls = 0
         self.failed_calls = 0
         self.banned_calls: list[dict[str, Any]] = []
+        self.records: list[dict[str, Any]] = []
         self.budget_exceeded = False
         self._server: ThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
         self.proxy_url: str = ""
 
     def _record(self, entry: dict[str, Any]) -> None:
+        self.records.append(entry)
+
+    def flush_trace(self) -> None:
+        """Write authoritative in-memory trace to disk after the driver exits."""
         self.trace_path.parent.mkdir(parents=True, exist_ok=True)
-        with self.trace_path.open("a", encoding="utf-8") as fh:
-            fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
+        with self._lock:
+            lines = [json.dumps(e, ensure_ascii=False) for e in self.records]
+        self.trace_path.write_text(("\n".join(lines) + "\n") if lines else "", encoding="utf-8")
 
     def _forward_raw(
         self, method: str, path: str, body: bytes | None = None, content_type: str | None = None
@@ -88,8 +94,8 @@ class RecordingHttpProxy:
     def start(self) -> str:
         proxy = self
         self._start_mono = time.monotonic()
-        self.trace_path.parent.mkdir(parents=True, exist_ok=True)
-        self.trace_path.write_text("", encoding="utf-8")
+        with self._lock:
+            self.records.clear()
 
         class Handler(BaseHTTPRequestHandler):
             protocol_version = "HTTP/1.1"
@@ -113,7 +119,15 @@ class RecordingHttpProxy:
                 self._send(404, "application/json", b'{"ok":false,"error":"not found"}')
 
             def do_POST(self) -> None:  # noqa: N802
-                length = int(self.headers.get("Content-Length", "0"))
+                try:
+                    length = int(self.headers.get("Content-Length", "0"))
+                    if length < 0:
+                        raise ValueError("negative Content-Length")
+                except ValueError as exc:
+                    payload = json.dumps({"ok": False, "error": f"invalid Content-Length: {exc}"}).encode("utf-8")
+                    self._send(400, "application/json", payload)
+                    return
+
                 raw_body = self.rfile.read(length) if length > 0 else b"{}"
                 if self.path != "/aether/call":
                     self._send(404, "application/json", b'{"ok":false,"error":"not found"}')
@@ -128,14 +142,21 @@ class RecordingHttpProxy:
                     self._send(400, "application/json", payload)
                     return
 
+                if not isinstance(req_obj, dict):
+                    payload = json.dumps({"ok": False, "error": "invalid request: expected JSON object"}).encode("utf-8")
+                    self._send(400, "application/json", payload)
+                    return
+
                 tool = str(req_obj.get("tool", ""))
+                tool_norm = tool.strip().lower()
                 args = req_obj.get("args", {})
                 if not isinstance(args, dict):
                     args = {}
+                sanitized_args = sanitize_obj_for_repo(args)
 
                 with proxy._lock:
                     seq = proxy.tool_calls + 1
-                    if tool in ("shutdown", "quit"):
+                    if tool_norm in ("shutdown", "quit"):
                         proxy.tool_calls += 1
                         proxy.failed_calls += 1
                         err = "driver is not permitted to shut down aether-host"
@@ -144,7 +165,7 @@ class RecordingHttpProxy:
                                 "seq": seq,
                                 "ts_s": round(elapsed, 4),
                                 "tool": tool,
-                                "args": args,
+                                "args": sanitized_args,
                                 "ok": False,
                                 "error": err,
                                 "duration_ms": 0.0,
@@ -165,7 +186,7 @@ class RecordingHttpProxy:
                                 "seq": seq,
                                 "ts_s": round(elapsed, 4),
                                 "tool": tool,
-                                "args": args,
+                                "args": sanitized_args,
                                 "ok": False,
                                 "error": err,
                                 "duration_ms": 0.0,
@@ -193,7 +214,8 @@ class RecordingHttpProxy:
                     if not ok:
                         err_msg = sanitize_text_for_repo(str(parsed.get("error", "tool error")))
                     else:
-                        res_str = sanitize_text_for_repo(json.dumps(parsed.get("result"), ensure_ascii=False))
+                        sanitized_res = sanitize_obj_for_repo(parsed.get("result"))
+                        res_str = sanitize_text_for_repo(json.dumps(sanitized_res, ensure_ascii=False))
                         preview = res_str[:500]
                 except Exception:
                     err_msg = f"non-JSON upstream response (HTTP {code})"
@@ -201,7 +223,6 @@ class RecordingHttpProxy:
                 with proxy._lock:
                     if not ok:
                         proxy.failed_calls += 1
-                    sanitized_args = json.loads(sanitize_text_for_repo(json.dumps(args, ensure_ascii=False)))
                     proxy._record(
                         {
                             "seq": seq,
