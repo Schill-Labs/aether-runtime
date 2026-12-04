@@ -218,7 +218,7 @@ fn cook_and_package_validate_orm_rejects_srgb_and_accepts_linear() {
 }
 
 #[test]
-fn aether_cook_cli_rejects_provenance_and_file_output_and_cooks_apak() {
+fn aether_cook_cli_accepts_provenance_rejects_file_output_and_cooks_apak() {
     let dir = TestDir::new("aether_cook_cli");
     let in_dir = dir.path.join("in");
     fs::create_dir_all(&in_dir).unwrap();
@@ -226,14 +226,15 @@ fn aether_cook_cli_rejects_provenance_and_file_output_and_cooks_apak() {
 
     let cook_bin = Path::new(env!("CARGO_BIN_EXE_aether-cook"));
 
-    // 1. --provenance MUST NOT be accepted in M2 (env.py:917 M5 gate)
+    // 1. --provenance IS accepted in M5 (env.py:917 M5 gate), while unknown probe flag fails
     let probe = Command::new(cook_bin)
         .args(["--provenance", "--__e2e_probe_invalid__"])
         .output()
         .expect("run aether-cook probe");
     assert!(!probe.status.success());
     let probe_err = String::from_utf8_lossy(&probe.stderr).to_ascii_lowercase();
-    assert!(probe_err.contains("unknown flag '--provenance'"), "{probe_err}");
+    assert!(!probe_err.contains("unknown flag '--provenance'"), "{probe_err}");
+    assert!(probe_err.contains("unknown flag '--__e2e_probe_invalid__'"), "{probe_err}");
 
     // 2. Output pointing to existing regular file must fail
     let blocking = dir.path.join("blocking_file");

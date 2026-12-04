@@ -4774,8 +4774,21 @@ impl ToolRuntime {
                     .get("mode")
                     .and_then(|v| v.as_str())
                     == Some("unified");
-                let req: PlaytestCriticRequest = serde_json::from_value(normalized_args.clone())
+                let mut req: PlaytestCriticRequest = serde_json::from_value(normalized_args.clone())
                     .map_err(|e| format!("playtest_critic args: {e}"))?;
+                if req.goal_points.is_empty() {
+                    if let Some(arr) = normalized_args.get("goal").and_then(|v| v.as_array()) {
+                        if arr.len() == 3 {
+                            if let (Some(x), Some(y), Some(z)) = (
+                                arr[0].as_f64().map(|v| v as f32),
+                                arr[1].as_f64().map(|v| v as f32),
+                                arr[2].as_f64().map(|v| v as f32),
+                            ) {
+                                req.goal_points.push([x, y, z]);
+                            }
+                        }
+                    }
+                }
                 let opts = PlaytestCriticOptions {
                     crouch_height: normalized_args
                         .get("crouch_height")
@@ -4823,8 +4836,12 @@ impl ToolRuntime {
                     let report = run_unified_playtest_critic_with_options(&scene, req, opts);
                     let mut val = serde_json::to_value(&report)
                         .map_err(|e| format!("playtest_critic serialize: {e}"))?;
+                    let reachable = report.navmesh_polys > 0
+                        && (report.paths_checked == 0
+                            || report.paths_reachable == report.paths_checked);
                     if let Some(obj) = val.as_object_mut() {
                         obj.insert("ok".into(), json!(report.passed));
+                        obj.insert("reachable".into(), json!(reachable));
                         obj.insert("invention".into(), json!("playtest_critic"));
                         obj.insert("outer_steps".into(), json!(1.0));
                         obj.insert("lit_steps".into(), json!(PLAYTEST_LIT_STEPS));

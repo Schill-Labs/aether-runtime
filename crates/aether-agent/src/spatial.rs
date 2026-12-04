@@ -513,7 +513,19 @@ pub(crate) fn extract_local_bounds(ent: &UnifiedEntity) -> Option<(Vec3, Vec3)> 
                 m.bounds_min == [-0.5, -0.5, -0.5] && m.bounds_max == [0.5, 0.5, 0.5];
             let default_phys =
                 p.collider_shape.eq_ignore_ascii_case("Box") && p.half_extents == [0.5, 0.5, 0.5];
-            if default_mesh && !default_phys {
+            let scale = Vec3::from_array(ent.transform.scale).abs();
+            let non_unit_scale = (scale - Vec3::ONE).abs().max_element() > 1e-3;
+            let phys_matches_half_scale = p.collider_shape.eq_ignore_ascii_case("Box")
+                && (Vec3::from_array(p.half_extents).abs() - (scale * 0.5).max(Vec3::splat(0.005)))
+                    .abs()
+                    .max_element()
+                    <= 1e-3;
+            if default_mesh
+                && !default_phys
+                && !(non_unit_scale
+                    && m.asset_path.starts_with("primitive:")
+                    && phys_matches_half_scale)
+            {
                 Some(pb)
             } else {
                 Some(mb)
@@ -2188,5 +2200,58 @@ mod tests {
         .expect("place on mirrored floor");
         assert_eq!(rep.support_entity_id, Some(floor_id.0));
         assert!((rep.new_translation[1] - 0.5).abs() < 0.02);
+    }
+
+    #[test]
+    fn non_unit_scale_primitive_does_not_double_scale_bounds() {
+        let mut scene = UnifiedScene::new("non_unit_scale");
+        let floor_id = scene.spawn("Floor");
+        if let Some(f) = scene.get_mut(floor_id) {
+            f.transform = Transform::from_trs(
+                Vec3::new(0.0, -0.5, 0.0),
+                Quat::IDENTITY,
+                Vec3::new(10.0, 1.0, 10.0),
+            );
+            f.mesh = Some(MeshRef {
+                asset_path: "primitive:cube".to_string(),
+                bounds_min: [-0.5, -0.5, -0.5],
+                bounds_max: [0.5, 0.5, 0.5],
+                ..Default::default()
+            });
+            f.physics = Some(PhysicsComponentRef {
+                body_type: "Static".to_string(),
+                half_extents: [5.0, 0.5, 5.0],
+                ..Default::default()
+            });
+        }
+        let ceil_id = scene.spawn("LowCeiling");
+        if let Some(c) = scene.get_mut(ceil_id) {
+            c.transform = Transform::from_trs(
+                Vec3::new(0.0, 0.65, -2.0),
+                Quat::IDENTITY,
+                Vec3::new(6.0, 0.5, 2.0),
+            );
+            c.mesh = Some(MeshRef {
+                asset_path: "primitive:cube".to_string(),
+                bounds_min: [-0.5, -0.5, -0.5],
+                bounds_max: [0.5, 0.5, 0.5],
+                ..Default::default()
+            });
+            c.physics = Some(PhysicsComponentRef {
+                body_type: "Static".to_string(),
+                half_extents: [3.0, 0.25, 1.0],
+                ..Default::default()
+            });
+        }
+        scene.propagate_transforms();
+
+        let idx = SceneSpatialIndex::build(&scene, 0.0);
+        let floor_geom = idx.entities.get(&floor_id.0).unwrap();
+        assert!((floor_geom.world_min - Vec3::new(-5.0, -1.0, -5.0)).length() < 1e-4);
+        assert!((floor_geom.world_max - Vec3::new(5.0, 0.0, 5.0)).length() < 1e-4);
+
+        let ceil_geom = idx.entities.get(&ceil_id.0).unwrap();
+        assert!((ceil_geom.world_min - Vec3::new(-3.0, 0.40, -3.0)).length() < 1e-4);
+        assert!((ceil_geom.world_max - Vec3::new(3.0, 0.90, -1.0)).length() < 1e-4);
     }
 }

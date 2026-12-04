@@ -6,6 +6,7 @@ mod follower;
 mod grid;
 mod mesh;
 pub mod recast3d;
+pub mod rerecast_polyanya;
 
 pub use bake::{
     lane_bake, path_stretch, simulate_follow, BakeObstacle, DirtyAabb, LaneBakeOpts,
@@ -20,3 +21,4 @@ pub use recast3d::{
     NavMesh3D, NavPath3D, NavPoly3D, NavTile3D, ObstacleShape3D, OffMeshLink, PathFollower3D,
     RecastConfig, SolidSpan,
 };
+pub use rerecast_polyanya::{RerecastNavConfig, RerecastNavMesh};

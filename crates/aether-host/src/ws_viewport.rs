@@ -181,13 +181,13 @@ pub fn write_ws_frame(stream: &mut impl Write, opcode: u8, payload: &[u8]) -> io
 }
 
 pub fn encode_close_payload(code: u16, reason: &str) -> Vec<u8> {
-    let mut out = Vec::with_capacity(2 + reason.len().min(123));
-    out.extend_from_slice(&code.to_be_bytes());
-    let mut truncated = reason.as_bytes();
-    if truncated.len() > 123 {
-        truncated = &truncated[..123];
+    let mut end = reason.len().min(123);
+    while end > 0 && !reason.is_char_boundary(end) {
+        end -= 1;
     }
-    out.extend_from_slice(truncated);
+    let mut out = Vec::with_capacity(2 + end);
+    out.extend_from_slice(&code.to_be_bytes());
+    out.extend_from_slice(&reason.as_bytes()[..end]);
     out
 }
 
@@ -390,5 +390,21 @@ mod tests {
         assert!(read_ws_frame(&mut Cursor::new(Vec::<u8>::new()), MAX_CLIENT_WS_PAYLOAD)
             .unwrap()
             .is_none());
+    }
+
+    #[test]
+    fn close_payload_clamps_multibyte_utf8_on_char_boundary() {
+        // 4-byte emoji repeated 40 times = 160 bytes; byte 123 falls inside codepoint 31.
+        let emojis = "🚀".repeat(40);
+        let payload = encode_close_payload(1000, &emojis);
+        assert!(payload.len() <= 125);
+        assert_eq!(payload.len(), 2 + 120);
+        assert_eq!(std::str::from_utf8(&payload[2..]).unwrap(), &"🚀".repeat(30));
+
+        // Prefix of 121 ASCII 'a' + 3-byte '中' (124 bytes total): must clamp to 121 bytes.
+        let mixed = format!("{}中tail", "a".repeat(121));
+        let payload2 = encode_close_payload(1001, &mixed);
+        assert_eq!(payload2.len(), 2 + 121);
+        assert_eq!(std::str::from_utf8(&payload2[2..]).unwrap(), &"a".repeat(121));
     }
 }

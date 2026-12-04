@@ -96,7 +96,7 @@ pub enum PlaytestSeverity {
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct PlaytestCriticRequest {
-    #[serde(default)]
+    #[serde(default, alias = "spawn")]
     pub spawn_point: Option<[f32; 3]>,
     #[serde(default)]
     pub goal_points: Vec<[f32; 3]>,
@@ -106,7 +106,7 @@ pub struct PlaytestCriticRequest {
     pub agent_height: f32,
     #[serde(default = "default_step_height")]
     pub step_height: f32,
-    #[serde(default = "default_max_slope")]
+    #[serde(default = "default_max_slope", alias = "slope_deg")]
     pub max_slope_deg: f32,
     #[serde(default = "default_true")]
     pub check_crouch_clearance: bool,
@@ -507,12 +507,79 @@ fn validate_playtest_request(req: &PlaytestCriticRequest) -> Result<(), String> 
             return Err(format!("{name} must be finite (got {val})"));
         }
     }
+    if req.agent_radius <= 0.0 || req.agent_height <= 0.0 || req.step_height < 0.0 {
+        return Err("agent_radius/agent_height must be > 0 and step_height >= 0".to_string());
+    }
+    if !(0.0..=89.9).contains(&req.max_slope_deg) {
+        return Err(format!(
+            "max_slope_deg must be in [0.0, 89.9] (got {})",
+            req.max_slope_deg
+        ));
+    }
     if let Some(fky) = req.fall_kill_y {
         if !fky.is_finite() {
             return Err(format!("fall_kill_y must be finite (got {fky})"));
         }
     }
     Ok(())
+}
+
+/// Checks whether a floating overhead obstacle (e.g., low ceiling or lintel) restricts vertical
+/// clearance below `required_height` along the direct horizontal corridor `[spawn, goal]`.
+fn check_corridor_overhead_clearance(
+    spawn: Vec3,
+    goal: Vec3,
+    req: &PlaytestCriticRequest,
+    required_height: f32,
+    physics: &aether_core::PhysicsWorld,
+) -> Option<(f32, f32, Vec3)> {
+    let horiz = Vec3::new(goal.x - spawn.x, 0.0, goal.z - spawn.z).length();
+    if horiz < 0.1 || (spawn.y - goal.y).abs() > req.step_height.max(0.5) + 0.5 {
+        return None;
+    }
+    let samples = ((horiz / 0.25).ceil() as usize).clamp(4, 64);
+    let ref_y = spawn.y.max(goal.y) + 0.35;
+    let min_floor_y = spawn.y.min(goal.y) - 1.5;
+
+    for i in 0..=samples {
+        let t = i as f32 / samples as f32;
+        let x = spawn.x + (goal.x - spawn.x) * t;
+        let z = spawn.z + (goal.z - spawn.z) * t;
+
+        let mut floor_y: Option<f32> = None;
+        let mut ceilings: Vec<f32> = Vec::new();
+
+        for entry in physics.trimeshes() {
+            let (bmin, bmax) = entry.bounds;
+            if x < bmin.x - 0.01 || x > bmax.x + 0.01 || z < bmin.z - 0.01 || z > bmax.z + 0.01 {
+                continue;
+            }
+            let top_hit = entry
+                .collider
+                .raycast(Vec3::new(x, bmax.y + 0.1, z), Vec3::NEG_Y, (bmax.y - bmin.y) + 0.25);
+            let bot_hit = entry
+                .collider
+                .raycast(Vec3::new(x, bmin.y - 0.1, z), Vec3::Y, (bmax.y - bmin.y) + 0.25);
+            if let Some(th) = top_hit {
+                let top_y = th.point.y;
+                if top_y <= ref_y && top_y >= min_floor_y {
+                    floor_y = Some(floor_y.map_or(top_y, |prev| prev.max(top_y)));
+                } else if let Some(bh) = bot_hit {
+                    ceilings.push(bh.point.y);
+                }
+            }
+        }
+
+        if let Some(fy) = floor_y {
+            for ceil_bot_y in ceilings {
+                let clearance = ceil_bot_y - fy;
+                if clearance > 0.02 && clearance < required_height - 1e-3 {
+                    return Some((clearance, required_height, Vec3::new(x, fy, z)));
+                }
+            }
+        }
+    }
+    None
 }
 
 pub fn run_unified_playtest_critic(
@@ -711,6 +778,50 @@ pub fn run_unified_playtest_critic_with_options(
 
         for &goal in &resolved_goals {
             paths_checked += 1;
+            let required_clear_h = if req.check_crouch_clearance {
+                resolved_crouch_height
+            } else {
+                req.agent_height
+            };
+            if let Some((clearance, req_h, issue_pos)) = check_corridor_overhead_clearance(
+                spawn,
+                goal,
+                &req,
+                required_clear_h,
+                &physics,
+            ) {
+                issues.push(PlaytestIssue {
+                    code: "LOW_CEILING_BLOCKED".to_string(),
+                    severity: PlaytestSeverity::Critical,
+                    message: format!(
+                        "Overhead ceiling blocks corridor with {:.2}m clearance (< required {:.2}m)",
+                        clearance, req_h
+                    ),
+                    affected_entities: spawn_entity_id.into_iter().collect(),
+                    position: Some(issue_pos.to_array()),
+                });
+                issues.push(PlaytestIssue {
+                    code: "UNREACHABLE_GOAL".to_string(),
+                    severity: PlaytestSeverity::Critical,
+                    message: format!(
+                        "Goal ({:.2},{:.2},{:.2}) unreachable from ({:.2},{:.2},{:.2}) due to low ceiling clearance ({:.2}m < {:.2}m)",
+                        goal.x, goal.y, goal.z, spawn.x, spawn.y, spawn.z, clearance, req_h
+                    ),
+                    affected_entities: spawn_entity_id.into_iter().collect(),
+                    position: Some(goal.to_array()),
+                });
+                repair_plan_steps.push(PlaytestRepairStep {
+                    tool: "keep_walkable_clearance".to_string(),
+                    args: json!({
+                        "start": spawn.to_array(),
+                        "goal": goal.to_array(),
+                        "min_clearance_radius": req.agent_radius,
+                    }),
+                    rationale: "Raise or relocate low ceiling blocking corridor clearance"
+                        .to_string(),
+                });
+                continue;
+            }
             let found_path = nav.find_path(spawn, goal, search_extents);
 
             if let Some(path) = found_path {
@@ -1153,5 +1264,84 @@ mod tests {
         assert!(rep.score < 1.0);
         assert!(rep.issues.iter().any(|i| i.code == "VLM_HUD_OVERLAP"));
         assert!(rep.summary.contains("qwen2.5vl:7b"));
+    }
+
+    #[test]
+    fn narrow_low_ceiling_overhang_blocks_direct_corridor_t2_p15_05() {
+        use aether_core::world_doc::{MeshRef, PhysicsComponentRef, Transform};
+        use glam::Quat;
+
+        let mut scene = UnifiedScene::new("t2_p15_05");
+        let floor = scene.spawn("Floor");
+        if let Some(e) = scene.get_mut(floor) {
+            e.transform = Transform::from_trs(
+                Vec3::new(0.0, -0.5, 0.0),
+                Quat::IDENTITY,
+                Vec3::new(10.0, 1.0, 10.0),
+            );
+            e.mesh = Some(MeshRef {
+                asset_path: "primitive:cube".to_string(),
+                bounds_min: [-0.5, -0.5, -0.5],
+                bounds_max: [0.5, 0.5, 0.5],
+                ..Default::default()
+            });
+            e.physics = Some(PhysicsComponentRef {
+                body_type: "Static".to_string(),
+                half_extents: [5.0, 0.5, 5.0],
+                ..Default::default()
+            });
+        }
+        // Exact T2_P15_05 LowCeiling: pos=[0, 0.65, -2], scale=[6, 0.5, 2]
+        let ceil = scene.spawn("LowCeiling");
+        if let Some(e) = scene.get_mut(ceil) {
+            e.transform = Transform::from_trs(
+                Vec3::new(0.0, 0.65, -2.0),
+                Quat::IDENTITY,
+                Vec3::new(6.0, 0.5, 2.0),
+            );
+            e.mesh = Some(MeshRef {
+                asset_path: "primitive:cube".to_string(),
+                bounds_min: [-0.5, -0.5, -0.5],
+                bounds_max: [0.5, 0.5, 0.5],
+                ..Default::default()
+            });
+            e.physics = Some(PhysicsComponentRef {
+                body_type: "Static".to_string(),
+                half_extents: [3.0, 0.25, 1.0],
+                ..Default::default()
+            });
+        }
+        scene.propagate_transforms();
+
+        let rep = run_unified_playtest_critic_with_options(
+            &scene,
+            PlaytestCriticRequest {
+                spawn_point: Some([0.0, 0.5, 0.0]),
+                goal_points: vec![[0.0, 0.5, -4.0]],
+                ..Default::default()
+            },
+            PlaytestCriticOptions {
+                crouch_height: Some(1.1),
+                check_navmesh: true,
+                check_physics: true,
+                ..Default::default()
+            },
+        );
+        assert!(!rep.passed, "LowCeiling 0.40m clearance must fail crouch_height=1.1");
+        assert_eq!(rep.paths_reachable, 0);
+        assert!(rep.issues.iter().any(|i| i.code == "LOW_CEILING_BLOCKED"));
+    }
+
+    #[test]
+    fn slope_deg_alias_deserializes_and_validates() {
+        let req: PlaytestCriticRequest = serde_json::from_value(json!({
+            "slope_deg": 35.0,
+            "step_height": 0.35,
+            "spawn": [0.0, 0.5, 0.0]
+        }))
+        .unwrap();
+        assert_eq!(req.max_slope_deg, 35.0);
+        assert_eq!(req.step_height, 0.35);
+        assert_eq!(req.spawn_point, Some([0.0, 0.5, 0.0]));
     }
 }

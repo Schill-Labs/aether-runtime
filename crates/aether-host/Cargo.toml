@@ -43,6 +43,8 @@ cpal.workspace = true
 kira.workspace = true
 symphonia.workspace = true
 symphonia-opus.workspace = true
+sentry.workspace = true
+sentry-minidump.workspace = true
 tracy-client = { version = "0.19.1", optional = true }
 puffin = { version = "0.19.1", optional = true }
 
@@ -65,3 +67,15 @@ windows-sys = { version = "0.61.2", features = [
 
 [target.'cfg(windows)'.dev-dependencies]
 windows = { version = "0.62.2", features = ["Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
+
+[[bench]]
+name = "asset_cook"
+harness = false
+
+[[bench]]
+name = "audio_hot_reload"
+harness = false
+
+[[bench]]
+name = "ws_viewport"
+harness = false

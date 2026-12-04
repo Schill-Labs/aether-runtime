@@ -51,6 +51,10 @@
     "bench:volume-intent": "cargo bench -p aether-agent --bench volume_intent",
     "bench:ik-intent": "cargo bench -p aether-agent --bench ik_intent",
     "bench:soft-intent": "cargo bench -p aether-agent --bench soft_intent",
+    "bench:asset-cook": "cargo bench -p aether-host --bench asset_cook",
+    "bench:audio-hot-reload": "cargo bench -p aether-host --bench audio_hot_reload",
+    "bench:ws-viewport": "cargo bench -p aether-host --bench ws_viewport",
+    "bench:rerecast-parry3d": "cargo bench -p aether-core --bench rerecast_parry3d",
     "eval:aaa-slice": "node scripts/eval-aaa-slice.mjs"
   },
   "dependencies": {

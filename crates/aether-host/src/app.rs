@@ -481,8 +481,8 @@ impl Drop for LiveAudioController {
 
 /// Live native engine session combining `aether-agent::ToolRuntime` and hardware `wgpu` rendering.
 pub struct NativeAgentSession {
-    runtime: ToolRuntime,
-    renderer: Renderer,
+    runtime: Box<ToolRuntime>,
+    renderer: Box<Renderer>,
     adapter_info: Option<wgpu::AdapterInfo>,
     studio: Option<StudioScene>,
     studio_mode: bool,
@@ -493,22 +493,22 @@ pub struct NativeAgentSession {
     point_lights: Vec<PointLight>,
     dynamic_lights: Vec<DynamicLightGpu>,
     last_gpu_ms: Option<(f64, f64)>,
-    physics: aether_core::PhysicsWorld,
-    audio: aether_core::AudioEngine,
+    physics: Box<aether_core::PhysicsWorld>,
+    audio: Box<aether_core::AudioEngine>,
     live_audio: LiveAudioController,
     imported_audio: HashMap<String, ImportedAudioRecord>,
-    particles: aether_render::ParticleSystem,
-    world_partition: aether_core::WorldPartition,
+    particles: Box<aether_render::ParticleSystem>,
+    world_partition: Box<aether_core::WorldPartition>,
     weather: aether_core::WeatherSystem,
     platform_target: aether_render::PlatformTarget,
-    editor: crate::editor::EditorState,
-    unified: UnifiedBridge,
-    shooter: aether_core::TacticalSandbox,
-    survival: aether_core::SurvivalWorld,
-    human_ai: aether_core::HumanAutonomySystem,
+    editor: Box<crate::editor::EditorState>,
+    unified: Box<UnifiedBridge>,
+    shooter: Box<aether_core::TacticalSandbox>,
+    survival: Box<aether_core::SurvivalWorld>,
+    human_ai: Box<aether_core::HumanAutonomySystem>,
     vr: aether_core::VrSession,
     license: crate::license::LicenseManager,
-    ai_hub: crate::ai_hub::AiHub,
+    ai_hub: Box<crate::ai_hub::AiHub>,
     chat_manager: crate::ai_hub::AgentChatManager,
     asset_manager: crate::ai_hub::AssetGenManager,
     custom_hdr_env: Option<HdrPanoramaData>,
@@ -519,10 +519,19 @@ pub struct NativeAgentSession {
     rtao_cfg: aether_render::RtaoConfig,
     cinema_post_cfg: aether_render::CinemaPostConfig,
     hot_reload: HotReloadManager,
+    rerecast_nav: Option<Box<aether_core::RerecastNavMesh>>,
+    parry_world: Box<aether_core::ParryPhysicsWorld>,
+    imported_mesh_tris: Vec<[Vec3; 3]>,
+    parry_trimesh_dirty: bool,
+    session_seed: u64,
 }
 
 impl NativeAgentSession {
     pub fn open(config: AppConfig) -> Result<Self, String> {
+        Self::open_boxed(config).map(|boxed| *boxed)
+    }
+
+    pub fn open_boxed(config: AppConfig) -> Result<Box<Self>, String> {
         crate::profiler::init();
         let materials = load_materials()?;
         let instance = wgpu::Instance::new(aether_render::preferred_instance_descriptor(
@@ -562,12 +571,12 @@ impl NativeAgentSession {
                 }
                 renderer.set_visbuffer_enabled(true);
                 let _ = renderer.configure_virtual_texturing(VTexBudgetConfig::default());
-                (renderer, Some(info))
+                (Box::new(renderer), Some(info))
             }
-            None => (Renderer::stub(config.width, config.height), None),
+            None => (Box::new(Renderer::stub(config.width, config.height)), None),
         };
 
-        let mut physics = aether_core::PhysicsWorld::default();
+        let mut physics = Box::new(aether_core::PhysicsWorld::default());
         physics.add_body(aether_core::RigidBody::static_body(
             0,
             [0.0, 0.0, 0.0],
@@ -589,14 +598,14 @@ impl NativeAgentSession {
                 )
             })
             .collect();
-        let unified = UnifiedBridge::new(preset_map);
+        let unified = Box::new(UnifiedBridge::new(preset_map));
         let initial_ibl = if renderer.backend() == RenderBackend::Wgpu {
             1.15
         } else {
             1.0
         };
-        let mut session = Self {
-            runtime: ToolRuntime::new(),
+        let mut session = Box::new(Self {
+            runtime: Box::new(ToolRuntime::new()),
             renderer,
             adapter_info,
             studio: None,
@@ -609,21 +618,21 @@ impl NativeAgentSession {
             dynamic_lights: Vec::new(),
             last_gpu_ms: None,
             physics,
-            audio: aether_core::AudioEngine::new(48_000),
+            audio: Box::new(aether_core::AudioEngine::new(48_000)),
             live_audio: LiveAudioController::new(false),
             imported_audio: HashMap::new(),
-            particles: aether_render::ParticleSystem::new(),
-            world_partition: aether_core::WorldPartition::new(16.0, 32.0, 48.0),
+            particles: Box::new(aether_render::ParticleSystem::new()),
+            world_partition: Box::new(aether_core::WorldPartition::new(16.0, 32.0, 48.0)),
             weather: aether_core::WeatherSystem::default(),
             platform_target: aether_render::PlatformTarget::PcDx12Ultra,
-            editor: crate::editor::EditorState::new(),
+            editor: Box::new(crate::editor::EditorState::new()),
             unified,
-            shooter: aether_core::TacticalSandbox::default(),
-            survival: aether_core::SurvivalWorld::default(),
-            human_ai: default_human_camp(),
+            shooter: Box::new(aether_core::TacticalSandbox::default()),
+            survival: Box::new(aether_core::SurvivalWorld::default()),
+            human_ai: Box::new(default_human_camp()),
             vr: aether_core::VrSession::default(),
             license: crate::license::LicenseManager::new(),
-            ai_hub: crate::ai_hub::AiHub::new(),
+            ai_hub: Box::new(crate::ai_hub::AiHub::new()),
             chat_manager: crate::ai_hub::AgentChatManager::new(),
             asset_manager: crate::ai_hub::AssetGenManager::new(),
             custom_hdr_env: None,
@@ -634,8 +643,14 @@ impl NativeAgentSession {
             rtao_cfg: aether_render::RtaoConfig::default(),
             cinema_post_cfg: aether_render::CinemaPostConfig::default(),
             hot_reload: HotReloadManager::new(),
-        };
+            rerecast_nav: None,
+            parry_world: Box::new(aether_core::ParryPhysicsWorld::default()),
+            imported_mesh_tris: Vec::new(),
+            parry_trimesh_dirty: false,
+            session_seed: crate::crash_capture::DEFAULT_SEED,
+        });
         let _ = session.sync_scene();
+        session.sync_crash_context();
         Ok(session)
     }
 
@@ -699,7 +714,7 @@ impl NativeAgentSession {
     }
 
     pub fn set_ai_hub_paths(&mut self, vault_path: std::path::PathBuf, cache_dir: std::path::PathBuf, allow_network: bool) {
-        self.ai_hub = if allow_network {
+        *self.ai_hub = if allow_network {
             crate::ai_hub::AiHub::new_with_paths(vault_path, cache_dir)
         } else {
             crate::ai_hub::AiHub::new_offline_with_paths(vault_path, cache_dir)
@@ -809,6 +824,8 @@ impl NativeAgentSession {
 
             self.unified
                 .ingest_imported_with_mode(&scene, true, true, &mut self.renderer);
+            self.imported_mesh_tris = Self::extract_imported_scene_tris(&scene);
+            self.parry_trimesh_dirty = true;
             self.imported_scene = Some(Arc::new((scene, Vec::new())));
 
             let new_ids: Vec<EntityId> = self
@@ -1218,7 +1235,8 @@ impl NativeAgentSession {
                     "native_narrative",
                     "native_quest",
                     "native_locale",
-                    "native_vo_generate"
+                    "native_vo_generate",
+                    "native_crash_test"
                 ],
                 "m3_tools": [
                     "begin_tx",
@@ -1376,6 +1394,19 @@ impl NativeAgentSession {
             "native_quest" => self.quest_cmd(&args),
             "native_locale" => self.locale_cmd(&args),
             "native_vo_generate" => self.vo_generate_cmd(&args),
+            "native_crash_test" => {
+                let dir = args["dump_dir"]
+                    .as_str()
+                    .or_else(|| args["dir"].as_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(Path::new);
+                let dry_run = args["dry_run"].as_bool().unwrap_or(false);
+                self.sync_crash_context();
+                crate::crash_capture::trigger_crash_test(dir, dry_run)
+            }
+            "rebuild_nav" => self.rebuild_nav_cmd(&args),
+            "navmesh_path" => self.navmesh_path_cmd(&args),
             "boot_playable" => {
                 let implicit_tx = if self.unified.scene.active_tx_depth() == 0 {
                     let aux = self.capture_aux_snapshot();
@@ -1392,6 +1423,10 @@ impl NativeAgentSession {
                     self.unified.clear_imported(&mut self.renderer);
                     let _ = self.renderer.set_hdr_environment(None);
                 }
+                self.rerecast_nav = None;
+                self.parry_world.clear();
+                self.imported_mesh_tris.clear();
+                self.parry_trimesh_dirty = false;
                 let res = match self.runtime.call(tool, args) {
                     Ok(v) => v,
                     Err(e) => {
@@ -1410,6 +1445,15 @@ impl NativeAgentSession {
                     let aux_after = self.capture_aux_snapshot();
                     let _ = self.unified.commit_with_aux(tx, aux_after);
                 }
+                self.sync_crash_context();
+                let cam = self.effective_camera();
+                crate::crash_capture::record_telemetry_event(
+                    "boot_playable",
+                    cam.eye[0],
+                    cam.eye[1],
+                    cam.eye[2],
+                    None,
+                );
                 Ok(res)
             }
             "world_hash" => {
@@ -1468,6 +1512,10 @@ impl NativeAgentSession {
                         self.unified.scene.narrative =
                             aether_core::narrative::NarrativeState::default();
                         self.editor.ui_hud.locale = aether_core::LocaleTable::default();
+                        self.rerecast_nav = None;
+                        self.parry_world.clear();
+                        self.imported_mesh_tris.clear();
+                        self.parry_trimesh_dirty = false;
                     }
                     self.unified.reconcile_runtime(&self.runtime, &mut self.renderer);
                     self.unified.sync_editor_from_unified(&mut self.editor);
@@ -1475,6 +1523,17 @@ impl NativeAgentSession {
                     if let Some(tx) = implicit_tx {
                         let aux_after = self.capture_aux_snapshot();
                         let _ = self.unified.commit_with_aux(tx, aux_after);
+                    }
+                    self.sync_crash_context();
+                    if tool == "sim_step" {
+                        let cam = self.runtime.world.camera;
+                        crate::crash_capture::record_telemetry_event(
+                            "sim_step",
+                            cam.x,
+                            cam.y,
+                            cam.z,
+                            None,
+                        );
                     }
                 }
                 Ok(res)
@@ -1688,6 +1747,10 @@ impl NativeAgentSession {
             self.camera_override = None;
             self.renderer.reset_temporal_history();
             self.imported_scene = None;
+            self.rerecast_nav = None;
+            self.parry_world.clear();
+            self.imported_mesh_tris.clear();
+            self.parry_trimesh_dirty = false;
             self.studio_mode = true;
             let studio_ref = self.studio.as_ref().unwrap();
             self.unified.ingest_studio(studio_ref, &mut self.renderer);
@@ -1758,6 +1821,7 @@ impl NativeAgentSession {
             )
             .map_err(|e| e.to_string())?;
         self.legacy_indexed_meshes_active = false;
+        self.sync_crash_context();
         Ok(())
     }
 
@@ -2158,6 +2222,8 @@ impl NativeAgentSession {
         }
         self.unified.ingest_imported(&scene, keep_camera, &mut self.renderer);
         self.unified.sync_editor_from_unified(&mut self.editor);
+        self.imported_mesh_tris = Self::extract_imported_scene_tris(&scene);
+        self.parry_trimesh_dirty = true;
         self.imported_scene = Some(Arc::new((scene, instances)));
         self.sync_scene()?;
         if let Some(tx) = implicit_tx {
@@ -2183,6 +2249,55 @@ impl NativeAgentSession {
             .unwrap_or_default();
         if is_audio_extension(&ext) {
             return self.audio_import_cmd(args);
+        }
+        if matches!(
+            ext.as_str(),
+            "png" | "jpg" | "jpeg" | "webp" | "exr" | "tga" | "bmp" | "ktx2" | "basis"
+        ) {
+            let decoded = crate::asset_import::decode_image_file(p)?;
+            let mut meta_asset_id: Option<String> = None;
+            let mut meta_warning: Option<String> = None;
+            if p.is_file() {
+                match AssetRegistry::load_or_create_meta(p, "texture", None) {
+                    Ok(meta) => {
+                        meta_asset_id = Some(meta.asset_id.to_string());
+                        self.unified.register_asset_meta(p, meta);
+                    }
+                    Err(err) => {
+                        meta_warning = Some(err);
+                    }
+                }
+                if let Some(parent) = p.parent().filter(|d| !d.as_os_str().is_empty()) {
+                    self.hot_reload.watch_best_effort(parent);
+                }
+            }
+            let tex_key = format!("imported:tex:{path}");
+            self.unified.upsert_texture_asset(
+                tex_key.clone(),
+                decoded.width,
+                decoded.height,
+                decoded.rgba,
+                true,
+            );
+            let mut out = json!({
+                "ok": true,
+                "imported": true,
+                "asset_kind": "texture",
+                "texture_key": tex_key,
+                "width": decoded.width,
+                "height": decoded.height,
+                "path": path,
+                "world_hash": self.unified.deterministic_scene_hash(),
+            });
+            if let Some(obj) = out.as_object_mut() {
+                if let Some(aid) = meta_asset_id {
+                    obj.insert("asset_id".into(), json!(aid));
+                }
+                if let Some(warn) = meta_warning {
+                    obj.insert("meta_warning".into(), json!(warn));
+                }
+            }
+            return Ok(out);
         }
         let options = Self::parse_import_options(args);
         let keep_camera = args["keep_camera"].as_bool().unwrap_or(false);
@@ -2257,6 +2372,10 @@ impl NativeAgentSession {
         };
         self.studio_mode = false;
         self.imported_scene = None;
+        self.rerecast_nav = None;
+        self.parry_world.clear();
+        self.imported_mesh_tris.clear();
+        self.parry_trimesh_dirty = false;
         self.custom_hdr_env = None;
         self.legacy_indexed_meshes_active = false;
         let _ = self.renderer.set_indexed_meshes(&[]);
@@ -2490,6 +2609,13 @@ impl NativeAgentSession {
         cam.target = target.to_array();
         self.camera_override = Some(cam);
         self.sync_scene()?;
+        crate::crash_capture::record_telemetry_event(
+            "native_fly_camera",
+            cam.eye[0],
+            cam.eye[1],
+            cam.eye[2],
+            None,
+        );
         Ok(json!({
             "ok": true,
             "camera": { "eye": cam.eye, "target": cam.target, "fovy_deg": cam.fovy_deg },
@@ -2684,7 +2810,7 @@ impl NativeAgentSession {
             || text.trim_start().starts_with("aether_scene ")
         {
             let res = self.unified.load_aether_file(p, &mut self.renderer)?;
-            self.runtime = ToolRuntime::new();
+            *self.runtime = ToolRuntime::new();
             self.studio_mode = false;
             self.imported_scene = None;
             self.point_lights.clear();
@@ -2721,9 +2847,13 @@ impl NativeAgentSession {
             return Err("unsupported project version (expected 'aether.project.v1')".into());
         }
 
-        self.runtime = ToolRuntime::new();
+        *self.runtime = ToolRuntime::new();
         self.studio_mode = false;
         self.imported_scene = None;
+        self.rerecast_nav = None;
+        self.parry_world.clear();
+        self.imported_mesh_tris.clear();
+        self.parry_trimesh_dirty = false;
         self.point_lights.clear();
         self.dynamic_lights.clear();
         self.camera_override = None;
@@ -2868,9 +2998,352 @@ impl NativeAgentSession {
         Ok(json!({ "spot_light_count": self.point_lights.len() }))
     }
 
+    fn sync_crash_context(&self) {
+        let world_hash = self.unified.deterministic_scene_hash();
+        let tx_id = self.unified.scene.current_tx_id().0;
+        crate::crash_capture::update_crash_context(world_hash, tx_id, self.session_seed);
+    }
+
+    fn extract_imported_scene_tris(scene: &ImportedScene) -> Vec<[Vec3; 3]> {
+        let mut tris = Vec::new();
+        for part in &scene.parts {
+            for tri in part.mesh.indices.as_chunks::<3>().0 {
+                let (Some(v0), Some(v1), Some(v2)) = (
+                    part.mesh.vertices.get(tri[0] as usize),
+                    part.mesh.vertices.get(tri[1] as usize),
+                    part.mesh.vertices.get(tri[2] as usize),
+                ) else {
+                    continue;
+                };
+                let p0 = Vec3::from_array(v0.position);
+                let p1 = Vec3::from_array(v1.position);
+                let p2 = Vec3::from_array(v2.position);
+                if p0.is_finite() && p1.is_finite() && p2.is_finite() {
+                    tris.push([p0, p1, p2]);
+                }
+            }
+        }
+        tris
+    }
+
+    fn extract_unified_world_aabbs(&mut self) -> Vec<(Vec3, Vec3)> {
+        self.unified.scene.propagate_transforms();
+        let root_id = self.unified.root_entity_id;
+        let mut boxes = Vec::new();
+        for (&eid, ent) in &self.unified.scene.entities {
+            if !ent.visible || eid == root_id {
+                continue;
+            }
+            if ent.physics.as_ref().is_some_and(|p| p.is_trigger) {
+                continue;
+            }
+            let mesh_box = ent.mesh.as_ref().map(|m| {
+                let bmin = Vec3::from_array(m.bounds_min);
+                let bmax = Vec3::from_array(m.bounds_max);
+                (bmin.min(bmax), bmin.max(bmax))
+            });
+            let phys_box = ent.physics.as_ref().map(|p| {
+                if p.collider_shape.eq_ignore_ascii_case("Sphere") {
+                    let r = p.radius.abs().max(0.01);
+                    (-Vec3::splat(r), Vec3::splat(r))
+                } else if p.collider_shape.eq_ignore_ascii_case("Capsule") {
+                    let r = p.radius.abs().max(0.01);
+                    let hh = p.half_extents[1].abs().max(r);
+                    (-Vec3::new(r, hh, r), Vec3::new(r, hh, r))
+                } else {
+                    let he = Vec3::from_array(p.half_extents).abs().max(Vec3::splat(0.005));
+                    (-he, he)
+                }
+            });
+            let local_opt = match (&ent.mesh, &ent.physics) {
+                (Some(m), Some(p)) => {
+                    let mb = mesh_box.expect("mesh present");
+                    let pb = phys_box.expect("physics present");
+                    let default_mesh =
+                        m.bounds_min == [-0.5, -0.5, -0.5] && m.bounds_max == [0.5, 0.5, 0.5];
+                    let default_phys = p.collider_shape.eq_ignore_ascii_case("Box")
+                        && p.half_extents == [0.5, 0.5, 0.5];
+                    let scale = Vec3::from_array(ent.transform.scale).abs();
+                    let non_unit_scale = (scale - Vec3::ONE).abs().max_element() > 1e-3;
+                    let phys_matches_half_scale = p.collider_shape.eq_ignore_ascii_case("Box")
+                        && (Vec3::from_array(p.half_extents).abs()
+                            - (scale * 0.5).max(Vec3::splat(0.005)))
+                        .abs()
+                        .max_element()
+                            <= 1e-3;
+                    if default_mesh
+                        && !default_phys
+                        && !(non_unit_scale
+                            && m.asset_path.starts_with("primitive:")
+                            && phys_matches_half_scale)
+                    {
+                        Some(pb)
+                    } else {
+                        Some(mb)
+                    }
+                }
+                (Some(_), None) => mesh_box,
+                (None, Some(_)) => phys_box,
+                (None, None) => None,
+            };
+            let Some((lmin, lmax)) = local_opt else {
+                continue;
+            };
+            if !lmin.is_finite() || !lmax.is_finite() {
+                continue;
+            }
+            let mat = glam::Mat4::from_cols_array_2d(&ent.world_matrix);
+            let mut wmin = Vec3::splat(f32::INFINITY);
+            let mut wmax = Vec3::splat(f32::NEG_INFINITY);
+            for ix in [lmin.x, lmax.x] {
+                for iy in [lmin.y, lmax.y] {
+                    for iz in [lmin.z, lmax.z] {
+                        let p = mat.transform_point3(Vec3::new(ix, iy, iz));
+                        wmin = wmin.min(p);
+                        wmax = wmax.max(p);
+                    }
+                }
+            }
+            if wmin.is_finite() && wmax.is_finite() {
+                boxes.push((wmin, wmax));
+            }
+        }
+        boxes
+    }
+
+    fn ensure_parry_world_initialized(&mut self, force_reset: bool) -> Result<(), String> {
+        if force_reset || self.parry_world.body_count() == 0 {
+            self.parry_world.clear();
+            self.parry_world.add_ground_plane([0.0, 1.0, 0.0], 0.0)?;
+            if !self.imported_mesh_tris.is_empty() {
+                let _ = self.parry_world.add_trimesh(&self.imported_mesh_tris)?;
+            }
+            self.parry_trimesh_dirty = false;
+        } else if self.parry_trimesh_dirty {
+            if !self.imported_mesh_tris.is_empty() {
+                let _ = self.parry_world.add_trimesh(&self.imported_mesh_tris)?;
+            }
+            self.parry_trimesh_dirty = false;
+        }
+        Ok(())
+    }
+
+    fn rebuild_nav_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let backend = args["backend"]
+            .as_str()
+            .map(|s| s.trim().to_ascii_lowercase());
+        let mut cfg = aether_core::RerecastNavConfig::default();
+        if let Some(v) = args["agent_radius"].as_f64() {
+            cfg.agent_radius = v as f32;
+        }
+        if let Some(v) = args["agent_height"].as_f64() {
+            cfg.agent_height = v as f32;
+        }
+        if let Some(v) = args["agent_climb"]
+            .as_f64()
+            .or_else(|| args["step_height"].as_f64())
+        {
+            cfg.agent_climb = v as f32;
+        }
+        if let Some(v) = args["max_slope_deg"]
+            .as_f64()
+            .or_else(|| args["slope_deg"].as_f64())
+        {
+            cfg.max_slope_deg = v as f32;
+        }
+        if let Some(v) = args["cell_size"].as_f64() {
+            cfg.cell_size = Some(v as f32);
+        }
+        if let Some(v) = args["cell_height"].as_f64() {
+            cfg.cell_height = Some(v as f32);
+        }
+
+        let wants_rerecast = matches!(backend.as_deref(), Some("rerecast" | "polyanya"));
+        if wants_rerecast {
+            cfg.validate()?;
+            let aabbs = self.extract_unified_world_aabbs();
+            let nav = if !self.imported_mesh_tris.is_empty()
+                && self.unified.source_mode == SceneSourceMode::Imported
+            {
+                let built = aether_core::RerecastNavMesh::build(cfg.clone(), &self.imported_mesh_tris)?;
+                if built.poly_count() == 0 && !aabbs.is_empty() {
+                    let fallback = aether_core::RerecastNavMesh::build_from_aabbs(cfg.clone(), &aabbs)?;
+                    if fallback.poly_count() == 0 {
+                        let mut with_floor = aabbs;
+                        with_floor.push((Vec3::new(-12.0, -0.5, -12.0), Vec3::new(12.0, 0.0, 12.0)));
+                        aether_core::RerecastNavMesh::build_from_aabbs(cfg, &with_floor)?
+                    } else {
+                        fallback
+                    }
+                } else {
+                    built
+                }
+            } else if !aabbs.is_empty() {
+                let built = aether_core::RerecastNavMesh::build_from_aabbs(cfg.clone(), &aabbs)?;
+                if built.poly_count() == 0 {
+                    let mut with_floor = aabbs;
+                    with_floor.push((Vec3::new(-12.0, -0.5, -12.0), Vec3::new(12.0, 0.0, 12.0)));
+                    aether_core::RerecastNavMesh::build_from_aabbs(cfg, &with_floor)?
+                } else {
+                    built
+                }
+            } else {
+                let default_floor = [(Vec3::new(-12.0, -0.5, -12.0), Vec3::new(12.0, 0.0, 12.0))];
+                aether_core::RerecastNavMesh::build_from_aabbs(cfg, &default_floor)?
+            };
+            let polys = nav.poly_count();
+            let recast_polys = nav.recast_poly_count();
+            let islands = nav.island_count();
+            let links = nav.off_mesh_link_count();
+            self.rerecast_nav = Some(Box::new(nav));
+            return Ok(json!({
+                "ok": true,
+                "blocked": false,
+                "navmesh_polys": polys,
+                "recast_polys": recast_polys,
+                "islands": islands,
+                "links": links,
+                "backend": "rerecast",
+            }));
+        }
+
+        if args.get("agent_radius").is_some()
+            || args.get("max_slope_deg").is_some()
+            || args.get("slope_deg").is_some()
+            || args.get("agent_height").is_some()
+            || args.get("agent_climb").is_some()
+        {
+            cfg.validate()?;
+        }
+        self.rerecast_nav = None;
+        self.runtime.call("rebuild_nav", args.clone())
+    }
+
+    fn navmesh_path_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let fx = args["fx"].as_f64().unwrap_or(0.0) as f32;
+        let fy = args["fy"].as_f64().unwrap_or(0.0) as f32;
+        let fz = args["fz"].as_f64().unwrap_or(0.0) as f32;
+        let tx = args["tx"].as_f64().unwrap_or(0.0) as f32;
+        let ty = args["ty"].as_f64().unwrap_or(0.0) as f32;
+        let tz = args["tz"].as_f64().unwrap_or(0.0) as f32;
+        for v in [fx, fy, fz, tx, ty, tz] {
+            if !v.is_finite() || v.abs() > 1.0e12 {
+                return Err(
+                    "navmesh_path coordinates must be finite and within simulation bounds".into(),
+                );
+            }
+        }
+        let backend = args["backend"]
+            .as_str()
+            .map(|s| s.trim().to_ascii_lowercase());
+        let use_rerecast = matches!(backend.as_deref(), Some("rerecast" | "polyanya"))
+            || (backend.is_none() && self.rerecast_nav.is_some());
+
+        if use_rerecast {
+            let nav = self.rerecast_nav.as_ref().ok_or(
+                "rerecast navmesh not built yet; call rebuild_nav with backend='rerecast' first",
+            )?;
+            let extents = parse_vec3_opt(&args["extents"])
+                .map(Vec3::from_array)
+                .unwrap_or_else(|| Vec3::new(2.5, 2.5, 2.5));
+            if !extents.is_finite() || extents.min_element() <= 0.0 || extents.max_element() > 1.0e6
+            {
+                return Err("navmesh_path extents must be finite and positive".into());
+            }
+            if let Some(p) =
+                nav.find_path(Vec3::new(fx, fy, fz), Vec3::new(tx, ty, tz), extents)
+            {
+                let waypoints: Vec<[f32; 3]> =
+                    p.waypoints.iter().map(|v| v.to_array()).collect();
+                return Ok(json!({
+                    "ok": true,
+                    "reachable": true,
+                    "path": waypoints,
+                    "length": p.waypoints.len(),
+                    "total_length": p.total_length,
+                    "polys": nav.poly_count(),
+                    "backend": "rerecast",
+                }));
+            } else {
+                return Ok(json!({
+                    "ok": false,
+                    "reachable": false,
+                    "path": [],
+                    "length": 0,
+                    "polys": nav.poly_count(),
+                    "backend": "rerecast",
+                }));
+            }
+        }
+
+        self.runtime.call("navmesh_path", args.clone())
+    }
+
     fn physics_step_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let backend = args["backend"]
+            .as_str()
+            .map(|s| s.trim().to_ascii_lowercase());
+        let dt = args["dt"].as_f64().unwrap_or(1.0 / 60.0) as f32;
+        let steps_u64 = args["steps"].as_u64().unwrap_or(1).clamp(1, 240);
+
+        if backend.as_deref() == Some("parry3d") {
+            let reset = args["reset"].as_bool().unwrap_or(false);
+            self.ensure_parry_world_initialized(reset)?;
+            if let Some(spawn) = args["spawn_bodies"].as_array() {
+                for b in spawn {
+                    let pos = parse_vec3_opt(&b["position"]).unwrap_or([0.0, 3.0, 0.0]);
+                    let mass = b["mass"].as_f64().unwrap_or(1.0) as f32;
+                    let radius = b["radius"].as_f64().unwrap_or(0.5) as f32;
+                    let id = self.parry_world.spawn_sphere(pos, mass, radius)?;
+                    if let Some(vel) = parse_vec3_opt(&b["velocity"]) {
+                        let _ = self.parry_world.set_velocity(id, vel);
+                    }
+                    self.world_partition.register_entity(id, pos);
+                }
+            }
+            let stats = self.parry_world.step_n(dt, steps_u64 as u32)?;
+            let bodies_state = self.parry_world.bodies_state();
+            let telem_pos = bodies_state
+                .iter()
+                .find(|b| b.mass > 0.0)
+                .map(|b| b.position)
+                .unwrap_or([0.0, 0.0, 0.0]);
+            let bodies: Vec<Value> = bodies_state
+                .into_iter()
+                .take(64)
+                .map(|b| {
+                    json!({
+                        "id": b.id,
+                        "position": b.position,
+                        "velocity": b.velocity
+                    })
+                })
+                .collect();
+            let cam_pos = self.camera_override.map_or([0.0; 3], |c| c.eye);
+            let wp = self.world_partition.update(cam_pos);
+            self.sync_crash_context();
+            crate::crash_capture::record_telemetry_event(
+                "native_physics_step",
+                telem_pos[0],
+                telem_pos[1],
+                telem_pos[2],
+                Some(json!({ "backend": "parry3d", "contacts": stats.contacts })),
+            );
+            return Ok(json!({
+                "steps": stats.steps,
+                "body_count": stats.body_count,
+                "contacts": stats.contacts,
+                "trigger_events": 0,
+                "world_partition_loaded_cells": self.world_partition.loaded_cell_count(),
+                "world_partition_newly_loaded": wp.loaded_cells.len(),
+                "bodies": bodies,
+                "backend": "parry3d"
+            }));
+        }
+
         if args["reset"].as_bool().unwrap_or(false) {
             self.physics.clear();
+            self.parry_world.clear();
             self.physics.add_body(aether_core::RigidBody::static_body(
                 0,
                 [0.0, 0.0, 0.0],
@@ -2900,9 +3373,7 @@ impl NativeAgentSession {
                 self.physics.add_body(rb);
             }
         }
-        let dt = args["dt"].as_f64().unwrap_or(1.0 / 60.0) as f32;
-        let steps = args["steps"].as_u64().unwrap_or(1).clamp(1, 240);
-        for _ in 0..steps {
+        for _ in 0..steps_u64 {
             self.physics.step(dt);
         }
         let bodies: Vec<Value> = self
@@ -2918,10 +3389,25 @@ impl NativeAgentSession {
                 })
             })
             .collect();
+        let telem_pos = self
+            .physics
+            .bodies()
+            .iter()
+            .find(|b| b.id > 0)
+            .map(|b| b.position)
+            .unwrap_or([0.0, 0.0, 0.0]);
         let cam_pos = self.camera_override.map_or([0.0; 3], |c| c.eye);
         let wp = self.world_partition.update(cam_pos);
+        self.sync_crash_context();
+        crate::crash_capture::record_telemetry_event(
+            "native_physics_step",
+            telem_pos[0],
+            telem_pos[1],
+            telem_pos[2],
+            Some(json!({ "backend": "aether", "contacts": self.physics.last_contacts() })),
+        );
         Ok(json!({
-            "steps": steps,
+            "steps": steps_u64,
             "body_count": self.physics.bodies().len(),
             "contacts": self.physics.last_contacts(),
             "trigger_events": self.physics.trigger_events().len(),
@@ -2935,6 +3421,48 @@ impl NativeAgentSession {
         let origin = parse_vec3_opt(&args["origin"]).unwrap_or([0.0, 5.0, 0.0]);
         let direction = parse_vec3_opt(&args["direction"]).unwrap_or([0.0, -1.0, 0.0]);
         let max_dist = args["max_dist"].as_f64().unwrap_or(100.0) as f32;
+        let o = Vec3::from_array(origin);
+        let d = Vec3::from_array(direction);
+        if !o.is_finite()
+            || !d.is_finite()
+            || !max_dist.is_finite()
+            || max_dist < 0.0
+            || o.abs().max_element() > 1.0e12
+            || max_dist > 1.0e12
+        {
+            return Err(
+                "raycast origin, direction, or max_dist is invalid or exceeds safe simulation bounds"
+                    .into(),
+            );
+        }
+        let backend = args["backend"]
+            .as_str()
+            .map(|s| s.trim().to_ascii_lowercase());
+        let use_parry = matches!(backend.as_deref(), Some("parry3d"))
+            || (backend.is_none() && self.parry_world.body_count() > 0);
+        if use_parry {
+            let hit_opt = if self.parry_world.body_count() > 0 {
+                self.parry_world.raycast(origin, direction, max_dist)?
+            } else {
+                let mut tmp = aether_core::ParryPhysicsWorld::default();
+                tmp.add_ground_plane([0.0, 1.0, 0.0], 0.0)?;
+                if !self.imported_mesh_tris.is_empty() {
+                    let _ = tmp.add_trimesh(&self.imported_mesh_tris)?;
+                }
+                tmp.raycast(origin, direction, max_dist)?
+            };
+            return match hit_opt {
+                Some(hit) => Ok(json!({
+                    "hit": true,
+                    "body_id": hit.body_id,
+                    "distance": hit.distance,
+                    "point": hit.point,
+                    "normal": hit.normal,
+                    "backend": "parry3d",
+                })),
+                None => Ok(json!({ "hit": false, "backend": "parry3d" })),
+            };
+        }
         match self.physics.raycast(origin, direction, max_dist) {
             Some(hit) => Ok(json!({
                 "hit": true,
@@ -3940,6 +4468,10 @@ impl NativeAgentSession {
         };
         self.studio_mode = false;
         self.imported_scene = None;
+        self.rerecast_nav = None;
+        self.parry_world.clear();
+        self.imported_mesh_tris.clear();
+        self.parry_trimesh_dirty = false;
         self.custom_hdr_env = None;
         self.legacy_indexed_meshes_active = false;
         let _ = self.renderer.set_indexed_meshes(&[]);
@@ -4983,6 +5515,22 @@ impl NativeAgentSession {
                 "registered_assets": self.unified.asset_registry.len(),
             },
             "hot_reload": self.hot_reload.status_json(),
+            "navmesh": {
+                "backends": ["lanebake", "recast3d", "rerecast", "polyanya"],
+                "rerecast": true,
+                "polyanya": true,
+                "active_backend": if self.rerecast_nav.is_some() { "rerecast" } else { "lanebake" },
+                "rerecast_polys": self.rerecast_nav.as_ref().map_or(0, |n| n.poly_count()),
+            },
+            "physics": {
+                "backends": ["aether", "parry3d"],
+                "parry3d": true,
+                "vhacd": true,
+                "aether_bodies": self.physics.bodies().len(),
+                "parry3d_bodies": self.parry_world.body_count(),
+            },
+            "crash_capture": crate::crash_capture::introspect_json(),
+            "provenance_manifest": true,
             "narrative": self.narrative_get_state_cmd(),
             "quest_graph": {
                 "quests": &self.unified.scene.narrative.quests.quests,
@@ -7048,9 +7596,13 @@ impl NativeAgentSession {
         let res = self
             .unified
             .load_aether_file(Path::new(path), &mut self.renderer)?;
-        self.runtime = ToolRuntime::new();
+        *self.runtime = ToolRuntime::new();
         self.studio_mode = false;
         self.imported_scene = None;
+        self.rerecast_nav = None;
+        self.parry_world.clear();
+        self.imported_mesh_tris.clear();
+        self.parry_trimesh_dirty = false;
         self.point_lights.clear();
         self.dynamic_lights.clear();
         self.renderer.set_point_lights(&[]);
@@ -7209,6 +7761,7 @@ impl NativeAgentSession {
         let label = args["label"].as_str().unwrap_or("ai_transaction");
         let aux = self.capture_aux_snapshot();
         let tx_id = self.unified.begin_tx(label, aux);
+        self.sync_crash_context();
         Ok(json!({
             "ok": true,
             "tx_id": tx_id,
@@ -7223,6 +7776,7 @@ impl NativeAgentSession {
             .ok_or("commit requires integer 'tx_id'")?;
         let aux_after = self.capture_aux_snapshot();
         let (depth, undo_len) = self.unified.commit_with_aux(tx_id, aux_after)?;
+        self.sync_crash_context();
         Ok(json!({
             "ok": true,
             "tx_id": tx_id,
@@ -7246,6 +7800,7 @@ impl NativeAgentSession {
         self.unified.sync_runtime_from_unified(&mut self.runtime);
         self.renderer.reset_temporal_history();
         self.sync_scene()?;
+        self.sync_crash_context();
         Ok(json!({
             "ok": true,
             "tx_id": tx_id,
@@ -7744,11 +8299,14 @@ impl NativeAgentSession {
             || args.get("check_physics").is_some()
             || args.get("spawn").is_some()
             || args.get("spawn_point").is_some()
-            || args.get("goal").is_some()
+            || args["goal"].is_array()
             || args.get("goal_points").is_some()
             || args.get("audit_scene").is_some()
             || args.get("check_nav_carving").is_some()
             || args.get("crouch_height").is_some()
+            || args.get("slope_deg").is_some()
+            || args.get("max_slope_deg").is_some()
+            || args.get("step_height").is_some()
             || matches!(
                 args["mode"]
                     .as_str()
@@ -7762,6 +8320,25 @@ impl NativeAgentSession {
                 if !arr.is_empty() {
                     return Ok(aether_agent::playtest_critic(arr));
                 }
+            }
+            if self.unified.non_root_entity_count() == 0 {
+                let mut out = aether_agent::playtest_critic(
+                    args["failures"].as_array().map(Vec::as_slice).unwrap_or(&[]),
+                );
+                if let Some(lbl) = args["goal"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                    if let Some(obj) = out.as_object_mut() {
+                        obj.insert("goal_label".into(), json!(lbl));
+                    }
+                }
+                let cam_pos = self.effective_camera().eye;
+                crate::crash_capture::record_telemetry_event(
+                    "playtest_critic",
+                    cam_pos[0],
+                    cam_pos[1],
+                    cam_pos[2],
+                    Some(json!({ "ok": true, "mode": "baseline_audit" })),
+                );
+                return Ok(out);
             }
         }
 
@@ -7804,7 +8381,10 @@ impl NativeAgentSession {
                 agent_radius: args["agent_radius"].as_f64().unwrap_or(0.35) as f32,
                 agent_height: args["agent_height"].as_f64().unwrap_or(1.8) as f32,
                 step_height: args["step_height"].as_f64().unwrap_or(0.45) as f32,
-                max_slope_deg: args["max_slope_deg"].as_f64().unwrap_or(46.0) as f32,
+                max_slope_deg: args["max_slope_deg"]
+                    .as_f64()
+                    .or_else(|| args["slope_deg"].as_f64())
+                    .unwrap_or(46.0) as f32,
                 check_crouch_clearance: args["check_crouch_clearance"].as_bool().unwrap_or(true),
                 check_overlaps: args["check_overlaps"].as_bool().unwrap_or(true),
                 fall_kill_y: args["fall_kill_y"].as_f64().map(|v| v as f32),
@@ -8023,6 +8603,14 @@ impl NativeAgentSession {
                 obj.insert("vlm_passed".into(), json!(vlm_res.passed));
             }
         }
+        let cam_pos = self.effective_camera().eye;
+        crate::crash_capture::record_telemetry_event(
+            "playtest_critic",
+            cam_pos[0],
+            cam_pos[1],
+            cam_pos[2],
+            Some(json!({ "ok": report.passed, "reachable": reachable })),
+        );
         Ok(out)
     }
 
@@ -8290,7 +8878,12 @@ pub fn handle_mcp_message(session: &mut NativeAgentSession, msg: &Value) -> Opti
 }
 
 /// Serve Model Context Protocol (MCP) JSON-RPC 2.0 over newline-delimited stdio.
-pub fn serve_mcp(mut session: NativeAgentSession) -> Result<(), String> {
+pub fn serve_mcp(session: NativeAgentSession) -> Result<(), String> {
+    serve_mcp_boxed(Box::new(session))
+}
+
+/// Heap-boxed variant of [`serve_mcp`] that avoids moving `NativeAgentSession` on the stack.
+pub fn serve_mcp_boxed(mut session: Box<NativeAgentSession>) -> Result<(), String> {
     let stdin = std::io::stdin();
     let stdout = std::io::stdout();
     let mut out = stdout.lock();
@@ -8325,7 +8918,12 @@ pub fn serve_mcp(mut session: NativeAgentSession) -> Result<(), String> {
 }
 
 /// Run newline-delimited JSON-RPC (`{"id": ..., "tool": "...", "args": {...}}`) on stdin/stdout.
-pub fn serve_stdio(mut session: NativeAgentSession) -> Result<(), String> {
+pub fn serve_stdio(session: NativeAgentSession) -> Result<(), String> {
+    serve_stdio_boxed(Box::new(session))
+}
+
+/// Heap-boxed variant of [`serve_stdio`] that avoids moving `NativeAgentSession` on the stack.
+pub fn serve_stdio_boxed(mut session: Box<NativeAgentSession>) -> Result<(), String> {
     let stdin = std::io::stdin();
     let stdout = std::io::stdout();
     let mut out = stdout.lock();
@@ -8886,24 +9484,35 @@ fn run_ws_viewport_client(
     broadcaster: &Arc<ViewportBroadcaster>,
     shutdown: &Arc<AtomicBool>,
 ) {
-    struct WsClientGuard<'a>(&'a ViewportBroadcaster);
+    struct WsClientGuard<'a> {
+        broadcaster: &'a ViewportBroadcaster,
+        shutdown_stream: Option<std::net::TcpStream>,
+    }
     impl Drop for WsClientGuard<'_> {
         fn drop(&mut self) {
-            self.0.ws_clients.fetch_sub(1, Ordering::AcqRel);
+            self.broadcaster.ws_clients.fetch_sub(1, Ordering::AcqRel);
+            if let Some(ref s) = self.shutdown_stream {
+                let _ = s.shutdown(std::net::Shutdown::Write);
+            }
         }
     }
 
     let handshake = crate::ws_viewport::build_handshake_response(ws_key);
     if stream.write_all(handshake.as_bytes()).is_err() || stream.flush().is_err() {
+        let _ = stream.shutdown(std::net::Shutdown::Write);
         return;
     }
 
     broadcaster.ws_clients.fetch_add(1, Ordering::AcqRel);
-    let _guard = WsClientGuard(broadcaster);
+    let _guard = WsClientGuard {
+        broadcaster,
+        shutdown_stream: stream.try_clone().ok(),
+    };
 
     let _ = reader
         .get_ref()
-        .set_read_timeout(Some(Duration::from_millis(12)));
+        .set_read_timeout(Some(Duration::from_millis(2)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
 
     // Ensure at least one initial live frame is available immediately upon connect.
     let mut last_sent_seq = 0u64;
@@ -9036,6 +9645,8 @@ fn handle_http_connection(
     shutdown: Arc<AtomicBool>,
 ) {
     let _ = stream.set_nonblocking(false);
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
     let _ = stream.set_nodelay(true);
     let Ok(cloned) = stream.try_clone() else {
         return;
@@ -9404,7 +10015,12 @@ fn handle_http_connection(
 }
 
 /// Minimal zero-dependency localhost HTTP/1.1 + RFC 6455 WebSocket control plane.
-pub fn serve_http(mut session: NativeAgentSession, bind_addr: &str) -> Result<(), String> {
+pub fn serve_http(session: NativeAgentSession, bind_addr: &str) -> Result<(), String> {
+    serve_http_boxed(Box::new(session), bind_addr)
+}
+
+/// Heap-boxed variant of [`serve_http`] that avoids moving `NativeAgentSession` on the stack.
+pub fn serve_http_boxed(mut session: Box<NativeAgentSession>, bind_addr: &str) -> Result<(), String> {
     let listener = TcpListener::bind(bind_addr).map_err(|e| format!("bind {bind_addr}: {e}"))?;
     let actual = listener.local_addr().map_err(|e| e.to_string())?;
     listener
@@ -11193,5 +11809,261 @@ End Actor"#,
             .and_then(|x| x["weight"].as_f64())
             .expect("jawOpen active at t=0.5");
         assert!((jaw_w - 0.4).abs() < 1e-3);
+    }
+
+    #[test]
+    fn m5_p15_rerecast_multilevel_nav_and_disconnected_islands() {
+        let mut session = NativeAgentSession::open(AppConfig {
+            width: 160,
+            height: 90,
+            backend: wgpu::Backends::empty(),
+            ray_traced_shadows: false,
+            taa: false,
+        })
+        .expect("open stub session");
+
+        session.call("clear", json!({})).unwrap();
+        session
+            .call(
+                "native_scene_graph",
+                json!({ "action": "spawn", "name": "LowerDeck", "pos": [-4.0, 0.0, 0.0], "scale": [4.0, 0.5, 4.0] }),
+            )
+            .unwrap();
+        session
+            .call(
+                "native_scene_graph",
+                json!({ "action": "spawn", "name": "BridgeRamp", "pos": [0.0, 1.0, 0.0], "scale": [4.0, 0.5, 2.0] }),
+            )
+            .unwrap();
+        session
+            .call(
+                "native_scene_graph",
+                json!({ "action": "spawn", "name": "UpperBalcony", "pos": [4.0, 2.0, 0.0], "scale": [4.0, 0.5, 4.0] }),
+            )
+            .unwrap();
+
+        let nav = session
+            .call("rebuild_nav", json!({ "backend": "rerecast" }))
+            .unwrap();
+        assert!(nav["navmesh_polys"].as_u64().unwrap_or(0) >= 1, "{nav}");
+        assert_eq!(nav["backend"], "rerecast");
+
+        let path_res = session
+            .call(
+                "navmesh_path",
+                json!({ "fx": -4.0, "fy": 0.5, "fz": 0.0, "tx": 4.0, "ty": 2.5, "tz": 0.0 }),
+            )
+            .unwrap();
+        assert_eq!(path_res["reachable"], true, "{path_res}");
+        assert!(path_res["length"].as_u64().unwrap_or(0) >= 2, "{path_res}");
+
+        // Disconnected islands must return reachable: false cleanly
+        session.call("clear", json!({})).unwrap();
+        session
+            .call(
+                "native_scene_graph",
+                json!({ "action": "spawn", "name": "Isl1", "pos": [-20.0, 0.0, 0.0], "scale": [4.0, 0.5, 4.0] }),
+            )
+            .unwrap();
+        session
+            .call(
+                "native_scene_graph",
+                json!({ "action": "spawn", "name": "Isl2", "pos": [20.0, 0.0, 0.0], "scale": [4.0, 0.5, 4.0] }),
+            )
+            .unwrap();
+        session
+            .call("rebuild_nav", json!({ "backend": "rerecast" }))
+            .unwrap();
+        let disconn = session
+            .call(
+                "navmesh_path",
+                json!({ "fx": -20.0, "fy": 0.5, "fz": 0.0, "tx": 20.0, "ty": 0.5, "tz": 0.0 }),
+            )
+            .unwrap();
+        assert_eq!(disconn["reachable"], false, "{disconn}");
+        assert_eq!(disconn["length"], 0, "{disconn}");
+
+        // Invalid params rejected cleanly
+        assert!(session
+            .call(
+                "rebuild_nav",
+                json!({ "backend": "rerecast", "agent_radius": -1.0 })
+            )
+            .is_err());
+        assert!(session
+            .call(
+                "rebuild_nav",
+                json!({ "backend": "rerecast", "max_slope_deg": 120.0 })
+            )
+            .is_err());
+    }
+
+    #[test]
+    fn m5_p15_parry3d_physics_raycast_and_playtest_critic_slope() {
+        let mut session = NativeAgentSession::open(AppConfig {
+            width: 160,
+            height: 90,
+            backend: wgpu::Backends::empty(),
+            ray_traced_shadows: false,
+            taa: false,
+        })
+        .expect("open stub session");
+
+        let step = session
+            .call(
+                "native_physics_step",
+                json!({
+                    "reset": true,
+                    "backend": "parry3d",
+                    "spawn_bodies": [{ "position": [0.0, 2.0, 0.0], "mass": 1.0, "radius": 0.5 }],
+                    "dt": 1.0 / 60.0,
+                    "steps": 60
+                }),
+            )
+            .unwrap();
+        assert_eq!(step["backend"], "parry3d");
+        assert!(step["contacts"].as_u64().unwrap_or(0) >= 1, "{step}");
+
+        let hit = session
+            .call(
+                "native_raycast",
+                json!({ "origin": [0.0, 5.0, 0.0], "direction": [0.0, -1.0, 0.0], "max_dist": 20.0 }),
+            )
+            .unwrap();
+        assert_eq!(hit["hit"], true, "{hit}");
+        assert_eq!(hit["backend"], "parry3d");
+
+        assert!(session
+            .call(
+                "native_raycast",
+                json!({ "origin": [1.0e30, 1.0e30, 1.0e30], "direction": [0.0, -1.0, 0.0], "max_dist": 1.0e30 })
+            )
+            .is_err());
+
+        session
+            .call("boot_playable", json!({ "goal": "slope check" }))
+            .unwrap();
+        session.call("rebuild_nav", json!({})).unwrap();
+        let critic = session
+            .call(
+                "playtest_critic",
+                json!({
+                    "check_navmesh": true,
+                    "check_physics": true,
+                    "slope_deg": 35.0,
+                    "step_height": 0.35,
+                    "crouch_height": 1.1
+                }),
+            )
+            .unwrap();
+        assert_eq!(critic["ok"], true, "{critic}");
+        assert_ne!(critic["reachable"], json!(false), "{critic}");
+    }
+
+    #[test]
+    fn m5_p16_crash_test_and_introspect_capabilities() {
+        let mut session = NativeAgentSession::open(AppConfig {
+            width: 160,
+            height: 90,
+            backend: wgpu::Backends::empty(),
+            ray_traced_shadows: false,
+            taa: false,
+        })
+        .expect("open stub session");
+
+        let intro = session.call("native_engine_introspect", json!({})).unwrap();
+        let intro_str = intro.to_string().to_ascii_lowercase();
+        assert!(intro_str.contains("rerecast"), "{intro}");
+        assert!(intro_str.contains("polyanya"), "{intro}");
+        assert!(intro_str.contains("parry3d"), "{intro}");
+        assert!(intro_str.contains("minidump"), "{intro}");
+        assert!(intro_str.contains("provenance_manifest"), "{intro}");
+
+        let dir = std::env::temp_dir().join(format!("aether_m5_crash_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let tx = session
+            .call("begin_tx", json!({ "label": "crash_ctx_tx" }))
+            .unwrap();
+        let tx_id = tx["tx_id"].as_u64().unwrap();
+        let crash_res = session
+            .call(
+                "native_crash_test",
+                json!({ "dump_dir": dir.display().to_string(), "dry_run": false }),
+            )
+            .unwrap();
+        assert_eq!(crash_res["ok"], true, "{crash_res}");
+        assert_eq!(crash_res["tx_id"], tx_id);
+        let json_p = Path::new(crash_res["json_path"].as_str().unwrap());
+        let dmp_p = Path::new(crash_res["dmp_path"].as_str().unwrap());
+        assert!(json_p.is_file());
+        assert!(dmp_p.is_file());
+        let json_txt = fs::read_to_string(json_p).unwrap().to_ascii_lowercase();
+        assert!(json_txt.contains("world_hash"));
+        assert!(json_txt.contains("tx_id"));
+        assert!(json_txt.contains("seed"));
+
+        // Regular file sentinel protection
+        let sentinel = dir.join("blocked_dir_file");
+        fs::write(&sentinel, "sentinel").unwrap();
+        let blocked = session
+            .call(
+                "native_crash_test",
+                json!({ "dump_dir": sentinel.display().to_string(), "dry_run": false }),
+            )
+            .unwrap();
+        assert_eq!(blocked["ok"], false, "{blocked}");
+        assert_eq!(fs::read_to_string(&sentinel).unwrap(), "sentinel");
+
+        let _ = session.call("rollback", json!({ "tx_id": tx_id }));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn default_physics_reset_clears_stale_parry_world_for_raycast() {
+        let mut session = NativeAgentSession::open(AppConfig {
+            width: 160,
+            height: 90,
+            backend: wgpu::Backends::empty(),
+            ray_traced_shadows: false,
+            taa: false,
+        })
+        .expect("open stub session");
+
+        let parry_step = session
+            .call(
+                "native_physics_step",
+                json!({
+                    "backend": "parry3d",
+                    "reset": true,
+                    "spawn_bodies": [{ "position": [0.0, 2.0, 0.0], "mass": 1.0, "radius": 0.5 }],
+                    "steps": 5
+                }),
+            )
+            .unwrap();
+        assert_eq!(parry_step["backend"], "parry3d");
+        assert!(session.parry_world.body_count() > 0);
+
+        let aether_reset = session
+            .call(
+                "native_physics_step",
+                json!({
+                    "reset": true,
+                    "steps": 1
+                }),
+            )
+            .unwrap();
+        assert!(aether_reset.get("backend").is_none());
+        assert_eq!(session.parry_world.body_count(), 0);
+
+        let ray = session
+            .call(
+                "native_raycast",
+                json!({ "origin": [0.0, 5.0, 0.0], "direction": [0.0, -1.0, 0.0], "max_dist": 20.0 }),
+            )
+            .unwrap();
+        assert_eq!(ray["hit"], true);
+        assert!(ray.get("backend").is_none(), "expected default aether backend, got {ray}");
     }
 }

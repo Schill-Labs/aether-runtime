@@ -4686,6 +4686,317 @@ pub fn validate_orm_directory(root: &Path) -> Result<usize, String> {
     Ok(meta_files.len())
 }
 
+// ============================================================================
+// Steam / USCO Build-Time AI Provenance Manifest (`P16`)
+// ============================================================================
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ProvenanceAiDetails {
+    pub origin: String,
+    pub ai_generated: bool,
+    pub human_authored: bool,
+    pub provider: Option<String>,
+    pub model: Option<String>,
+    pub prompt_hash: Option<String>,
+    pub human_authored_ratio: f32,
+    pub human_edits: Vec<String>,
+    pub disclose_steam: bool,
+}
+
+impl ProvenanceAiDetails {
+    pub fn to_json(&self) -> serde_json::Value {
+        let mut map = serde_json::Map::new();
+        map.insert("origin".to_string(), serde_json::json!(self.origin));
+        map.insert("ai_generated".to_string(), serde_json::json!(self.ai_generated));
+        map.insert("human_authored".to_string(), serde_json::json!(self.human_authored));
+        if let Some(p) = &self.provider {
+            map.insert("provider".to_string(), serde_json::json!(p));
+        }
+        if let Some(m) = &self.model {
+            map.insert("model".to_string(), serde_json::json!(m));
+        }
+        if let Some(h) = &self.prompt_hash {
+            map.insert("prompt_hash".to_string(), serde_json::json!(h));
+        }
+        map.insert(
+            "human_authored_ratio".to_string(),
+            serde_json::json!(self.human_authored_ratio),
+        );
+        if !self.human_edits.is_empty() {
+            map.insert("human_edits".to_string(), serde_json::json!(self.human_edits));
+        }
+        map.insert("disclose_steam".to_string(), serde_json::json!(self.disclose_steam));
+        serde_json::Value::Object(map)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ProvenanceAssetRecord {
+    pub asset_id: String,
+    pub path: String,
+    pub kind: String,
+    pub ai_provenance: ProvenanceAiDetails,
+}
+
+impl ProvenanceAssetRecord {
+    /// Construct a validated [`ProvenanceAssetRecord`] from an asset's ID, path, kind, and
+    /// optional `.aether.meta` [`AiProvenance`]. Synthesizes a `human_only` record when `prov`
+    /// is `None`.
+    pub fn from_asset_meta(
+        asset_id: aether_core::asset_meta::AssetId,
+        rel_path: &str,
+        kind: &str,
+        prov: Option<&aether_core::asset_meta::AiProvenance>,
+    ) -> Result<Self, String> {
+        let norm_path = rel_path.trim().replace('\\', "/");
+        if norm_path.is_empty() {
+            return Err("provenance asset record requires a non-empty path".to_string());
+        }
+        let kind_clean = if kind.trim().is_empty() {
+            "asset".to_string()
+        } else {
+            kind.trim().to_string()
+        };
+
+        let details = match prov {
+            Some(p) => {
+                aether_core::asset_meta::validate_provenance_meta(p, &norm_path)?;
+                let origin_norm = p.origin.trim().to_ascii_lowercase();
+                let is_ai_origin = origin_norm != "human_only"
+                    && (origin_norm.contains("ai") || origin_norm == "hybrid");
+                let ai_generated = p.ai_generated.unwrap_or(is_ai_origin);
+                if origin_norm == "human_only" && ai_generated {
+                    return Err(format!(
+                        "contradictory ai_provenance in '{norm_path}': origin 'human_only' cannot have ai_generated=true"
+                    ));
+                }
+                let default_ratio = match origin_norm.as_str() {
+                    "human_only" | "human" | "procedural" => 1.0,
+                    "ai_generated" => 0.0,
+                    _ => 0.5,
+                };
+                let ratio = p.human_authored_ratio.unwrap_or(default_ratio);
+                let human_authored = matches!(
+                    origin_norm.as_str(),
+                    "human_only" | "human" | "procedural"
+                ) || (origin_norm != "ai_generated" && ratio > 0.0);
+                let disclose_steam = p
+                    .disclose_steam
+                    .unwrap_or(ai_generated || is_ai_origin);
+                ProvenanceAiDetails {
+                    origin: origin_norm,
+                    ai_generated,
+                    human_authored,
+                    provider: p.provider.clone().or_else(|| p.generator.clone()),
+                    model: p.model.clone(),
+                    prompt_hash: p.prompt_hash.clone(),
+                    human_authored_ratio: ratio,
+                    human_edits: p.human_edits.clone(),
+                    disclose_steam,
+                }
+            }
+            None => ProvenanceAiDetails {
+                origin: "human_only".to_string(),
+                ai_generated: false,
+                human_authored: true,
+                provider: None,
+                model: None,
+                prompt_hash: None,
+                human_authored_ratio: 1.0,
+                human_edits: Vec::new(),
+                disclose_steam: false,
+            },
+        };
+
+        Ok(Self {
+            asset_id: asset_id.to_string(),
+            path: norm_path,
+            kind: kind_clean,
+            ai_provenance: details,
+        })
+    }
+
+    pub fn to_json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "asset_id": self.asset_id,
+            "path": self.path,
+            "kind": self.kind,
+            "ai_provenance": self.ai_provenance.to_json(),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct SteamDisclosureSummary {
+    pub uses_generative_ai: bool,
+    pub contains_ai_generated: bool,
+    pub disclosure_required: bool,
+    pub ai_asset_count: usize,
+    pub human_only_count: usize,
+    pub summary: String,
+}
+
+impl SteamDisclosureSummary {
+    pub fn to_json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "uses_generative_ai": self.uses_generative_ai,
+            "contains_ai_generated": self.contains_ai_generated,
+            "disclosure_required": self.disclosure_required,
+            "ai_asset_count": self.ai_asset_count,
+            "human_only_count": self.human_only_count,
+            "summary": self.summary,
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct UscoAuthorshipAudit {
+    pub total_assets: usize,
+    pub human_authored_ratio: f32,
+    pub human_only_count: usize,
+    pub ai_assisted_count: usize,
+    pub ai_generated_count: usize,
+    pub requires_copyright_disclaimer: bool,
+}
+
+impl UscoAuthorshipAudit {
+    pub fn to_json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "total_assets": self.total_assets,
+            "human_authored_ratio": self.human_authored_ratio,
+            "human_only_count": self.human_only_count,
+            "ai_assisted_count": self.ai_assisted_count,
+            "ai_generated_count": self.ai_generated_count,
+            "requires_copyright_disclaimer": self.requires_copyright_disclaimer,
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ProvenanceManifest {
+    pub schema_version: u32,
+    pub assets: Vec<ProvenanceAssetRecord>,
+    pub steam_disclosure: SteamDisclosureSummary,
+    pub usco_audit: UscoAuthorshipAudit,
+}
+
+impl ProvenanceManifest {
+    pub fn to_json(&self) -> serde_json::Value {
+        let assets_json: Vec<serde_json::Value> =
+            self.assets.iter().map(ProvenanceAssetRecord::to_json).collect();
+        serde_json::json!({
+            "schema_version": self.schema_version,
+            "assets": assets_json,
+            "steam_disclosure": self.steam_disclosure.to_json(),
+            "usco_audit": self.usco_audit.to_json(),
+        })
+    }
+
+    pub fn to_json_pretty(&self) -> Result<String, String> {
+        serde_json::to_string_pretty(&self.to_json()).map_err(|e| e.to_string())
+    }
+}
+
+/// Build and validate a build-time Steam / USCO [`ProvenanceManifest`] from asset provenance records.
+pub fn build_provenance_manifest(
+    records: &[ProvenanceAssetRecord],
+) -> Result<ProvenanceManifest, String> {
+    if records.is_empty() {
+        return Err("cannot build provenance manifest: asset list is empty".to_string());
+    }
+
+    let mut normalized_records = Vec::with_capacity(records.len());
+    let mut ai_asset_count = 0usize;
+    let mut human_only_count = 0usize;
+    let mut ai_assisted_count = 0usize;
+    let mut ai_generated_count = 0usize;
+    let mut ratio_sum = 0.0f64;
+
+    for rec in records {
+        let parsed_id: aether_core::asset_meta::AssetId = rec.asset_id.parse()?;
+        if rec.path.trim().is_empty() {
+            return Err(format!(
+                "invalid provenance record for asset '{}': path cannot be empty",
+                parsed_id
+            ));
+        }
+        let origin_lower = rec.ai_provenance.origin.trim().to_ascii_lowercase();
+        if !aether_core::asset_meta::is_valid_provenance_origin(&origin_lower) {
+            return Err(format!(
+                "invalid provenance origin '{}' on asset '{}'",
+                rec.ai_provenance.origin, rec.path
+            ));
+        }
+        let ratio = rec.ai_provenance.human_authored_ratio;
+        if !ratio.is_finite() || !(0.0..=1.0).contains(&ratio) {
+            return Err(format!(
+                "invalid human_authored_ratio ({ratio}) on asset '{}'; expected [0.0, 1.0]",
+                rec.path
+            ));
+        }
+
+        let is_ai = rec.ai_provenance.ai_generated
+            || (origin_lower != "human_only"
+                && (origin_lower.contains("ai") || origin_lower == "hybrid"));
+        if origin_lower == "human_only" && rec.ai_provenance.ai_generated {
+            return Err(format!(
+                "contradictory provenance on '{}': origin 'human_only' with ai_generated=true",
+                rec.path
+            ));
+        }
+
+        if is_ai {
+            ai_asset_count += 1;
+            if origin_lower == "ai_generated" {
+                ai_generated_count += 1;
+            } else {
+                ai_assisted_count += 1;
+            }
+        } else {
+            human_only_count += 1;
+        }
+        ratio_sum += f64::from(ratio);
+
+        let mut norm_rec = rec.clone();
+        norm_rec.asset_id = parsed_id.to_string();
+        norm_rec.ai_provenance.origin = origin_lower;
+        normalized_records.push(norm_rec);
+    }
+
+    let any_ai = ai_asset_count > 0;
+    let summary = if any_ai {
+        format!(
+            "Pre-rendered / live-pipeline build contains {ai_asset_count} AI-assisted or AI-generated asset(s) and {human_only_count} human-authored asset(s); Steam AI disclosure required."
+        )
+    } else {
+        format!(
+            "All {human_only_count} asset(s) are strictly human-authored/procedural; no generative AI disclosure required."
+        )
+    };
+    let mean_ratio = (ratio_sum / normalized_records.len() as f64) as f32;
+
+    Ok(ProvenanceManifest {
+        schema_version: 1,
+        assets: normalized_records,
+        steam_disclosure: SteamDisclosureSummary {
+            uses_generative_ai: any_ai,
+            contains_ai_generated: any_ai,
+            disclosure_required: any_ai,
+            ai_asset_count,
+            human_only_count,
+            summary,
+        },
+        usco_audit: UscoAuthorshipAudit {
+            total_assets: records.len(),
+            human_authored_ratio: mean_ratio,
+            human_only_count,
+            ai_assisted_count,
+            ai_generated_count,
+            requires_copyright_disclaimer: any_ai,
+        },
+    })
+}
+
 fn collect_orm_meta_files_recursive(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
     let rd = std::fs::read_dir(dir)
         .map_err(|e| format!("failed to read directory '{}': {e}", dir.display()))?;
@@ -4932,5 +5243,106 @@ mod p07_cook_tests {
         assert_eq!(validate_orm_directory(&dir).unwrap(), 1);
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn provenance_manifest_classifies_human_only_vs_mixed_ai_assets() {
+        use aether_core::asset_meta::AiProvenance;
+
+        let human_id = AssetId::new_v4();
+        let human_rec = ProvenanceAssetRecord::from_asset_meta(
+            human_id,
+            "meshes/hand_crafted.glb",
+            "mesh",
+            Some(&AiProvenance {
+                origin: "human_only".to_string(),
+                ai_generated: Some(false),
+                provider: Some("blender".to_string()),
+                human_authored_ratio: Some(1.0),
+                disclose_steam: Some(false),
+                ..Default::default()
+            }),
+        )
+        .unwrap();
+
+        let human_only_manifest = build_provenance_manifest(std::slice::from_ref(&human_rec)).unwrap();
+        assert!(!human_only_manifest.steam_disclosure.uses_generative_ai);
+        assert!(!human_only_manifest.steam_disclosure.contains_ai_generated);
+        assert!(!human_only_manifest.steam_disclosure.disclosure_required);
+        assert_eq!(human_only_manifest.usco_audit.human_only_count, 1);
+        assert!(!human_only_manifest.usco_audit.requires_copyright_disclaimer);
+
+        let ai_id = AssetId::new_v4();
+        let ai_rec = ProvenanceAssetRecord::from_asset_meta(
+            ai_id,
+            "meshes/ai_scatter.glb",
+            "mesh",
+            Some(&AiProvenance {
+                origin: "ai_assisted".to_string(),
+                ai_generated: Some(true),
+                provider: Some("forge3d_local".to_string()),
+                model: Some("sdxl-pbr-1.0".to_string()),
+                human_authored_ratio: Some(0.6),
+                human_edits: vec!["uv_layout".to_string()],
+                disclose_steam: Some(true),
+                ..Default::default()
+            }),
+        )
+        .unwrap();
+
+        let mixed = build_provenance_manifest(&[human_rec, ai_rec]).unwrap();
+        assert!(mixed.steam_disclosure.uses_generative_ai);
+        assert!(mixed.steam_disclosure.contains_ai_generated);
+        assert!(mixed.steam_disclosure.disclosure_required);
+        assert_eq!(mixed.steam_disclosure.ai_asset_count, 1);
+        assert_eq!(mixed.steam_disclosure.human_only_count, 1);
+        assert_eq!(mixed.usco_audit.total_assets, 2);
+        assert!((mixed.usco_audit.human_authored_ratio - 0.8).abs() < 1e-5);
+        assert!(mixed.usco_audit.requires_copyright_disclaimer);
+    }
+
+    #[test]
+    fn provenance_manifest_rejects_unrecognized_origin_and_bad_ratio() {
+        use aether_core::asset_meta::AiProvenance;
+
+        let err = ProvenanceAssetRecord::from_asset_meta(
+            AssetId::new_v4(),
+            "meshes/mystery.glb",
+            "mesh",
+            Some(&AiProvenance {
+                origin: "alien_unknown_origin_999".to_string(),
+                human_authored_ratio: Some(0.5),
+                ..Default::default()
+            }),
+        )
+        .unwrap_err();
+        assert!(err.contains("alien_unknown_origin_999"), "{err}");
+
+        assert!(build_provenance_manifest(&[]).is_err());
+    }
+
+    #[test]
+    fn build_provenance_manifest_treats_hybrid_origin_as_ai_assisted() {
+        let rec = ProvenanceAssetRecord {
+            asset_id: AssetId::new_v4().to_string(),
+            path: "textures/hybrid_trim.png".to_string(),
+            kind: "texture".to_string(),
+            ai_provenance: ProvenanceAiDetails {
+                origin: "hybrid".to_string(),
+                ai_generated: false,
+                human_authored: true,
+                provider: Some("comfyui_local".to_string()),
+                model: None,
+                prompt_hash: None,
+                human_authored_ratio: 0.5,
+                human_edits: vec!["paintover".to_string()],
+                disclose_steam: true,
+            },
+        };
+        let manifest = build_provenance_manifest(&[rec]).unwrap();
+        assert!(manifest.steam_disclosure.uses_generative_ai);
+        assert_eq!(manifest.steam_disclosure.ai_asset_count, 1);
+        assert_eq!(manifest.usco_audit.ai_assisted_count, 1);
+        assert_eq!(manifest.usco_audit.human_only_count, 0);
     }
 }

@@ -5,17 +5,18 @@
 //! (WAV/FLAC/OGG/OPUS), generates `meshopt` LOD0-LOD3 chains, pre-filters mipmaps,
 //! compresses BC7/BC1 textures, and writes checksum-verified v1 `.apak` bundles.
 
-use aether_core::asset_meta::{AssetRegistry, ASSET_META_EXT};
+use aether_core::asset_meta::{AssetId, AssetRegistry, ASSET_META_EXT};
 use aether_host::asset_import::{
     decode_audio_file, decode_image_file, import_asset, is_audio_extension, ImportOptions,
 };
+use aether_render::asset_cook::{build_provenance_manifest, ProvenanceAssetRecord};
 use aether_render::{
     compress_rgba_to_bc1, compress_rgba_to_bc7_mode6, cook_audio_bytes, cook_mesh_lods,
     generate_mip_chain_rgba8, validate_orm_directory, validate_orm_meta, ApakReader, ApakWriter,
     PlatformTarget,
 };
 use serde_json::{json, Value};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process;
@@ -27,12 +28,13 @@ struct CookCliConfig {
     texture_dim: u32,
     lods: Vec<f32>,
     validate_orm: bool,
+    provenance: bool,
     strict: bool,
 }
 
 fn print_usage() {
     eprintln!(
-        "usage: aether-cook --input <file_or_dir> --output <out_dir> [--target <platform>] [--texture-dim <px>] [--lods <1.0,0.75,0.5,0.25>] [--validate-orm] [--strict]"
+        "usage: aether-cook --input <file_or_dir> --output <out_dir> [--target <platform>] [--texture-dim <px>] [--lods <1.0,0.75,0.5,0.25>] [--validate-orm] [--provenance] [--strict]"
     );
 }
 
@@ -43,6 +45,7 @@ fn parse_args() -> Result<CookCliConfig, i32> {
     let mut texture_dim: u32 = 1024;
     let mut lods: Vec<f32> = vec![1.0, 0.75, 0.50, 0.25];
     let mut validate_orm = false;
+    let mut provenance = false;
     let mut strict = false;
 
     let mut args = std::env::args().skip(1);
@@ -114,6 +117,9 @@ fn parse_args() -> Result<CookCliConfig, i32> {
             "--validate-orm" => {
                 validate_orm = true;
             }
+            "--provenance" => {
+                provenance = true;
+            }
             "--strict" => {
                 strict = true;
             }
@@ -143,6 +149,7 @@ fn parse_args() -> Result<CookCliConfig, i32> {
         texture_dim,
         lods,
         validate_orm,
+        provenance,
         strict,
     })
 }
@@ -161,11 +168,149 @@ fn is_texture_ext(ext: &str) -> bool {
     )
 }
 
+fn is_aux_authoring_file(path: &Path) -> bool {
+    let lower = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
+    lower.ends_with(".ink.json")
+        || matches!(
+            path.extension()
+                .and_then(|e| e.to_str())
+                .map(str::to_ascii_lowercase)
+                .as_deref(),
+            Some("yarn" | "map" | "ldtk" | "tmj" | "tmx" | "aether")
+        )
+}
+
+fn normalize_prov_key(path: &Path) -> String {
+    let abs = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let s = abs.to_string_lossy();
+    #[cfg(windows)]
+    {
+        let stripped = s.strip_prefix(r"\\?\").unwrap_or(&s);
+        stripped.replace('\\', "/").to_ascii_lowercase()
+    }
+    #[cfg(not(windows))]
+    {
+        s.into_owned()
+    }
+}
+
+fn rel_asset_path(input_root: &Path, asset_path: &Path) -> String {
+    if input_root.is_dir() {
+        if let Ok(rel) = asset_path.strip_prefix(input_root) {
+            let s = rel.to_string_lossy().replace('\\', "/");
+            if !s.is_empty() {
+                return s;
+            }
+        }
+    }
+    asset_path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .map(|s| s.replace('\\', "/"))
+        .unwrap_or_else(|| asset_path.display().to_string().replace('\\', "/"))
+}
+
+fn collect_provenance_records(
+    cfg: &CookCliConfig,
+    meshes: &[PathBuf],
+    textures: &[PathBuf],
+    audios: &[PathBuf],
+    aux_files: &[PathBuf],
+) -> Result<Vec<ProvenanceAssetRecord>, String> {
+    let mut meta_files = Vec::new();
+    if cfg.input.is_file() {
+        let sidecar = AssetRegistry::sidecar_path(&cfg.input);
+        if sidecar.is_file() {
+            meta_files.push(sidecar);
+        }
+    } else if cfg.input.is_dir() {
+        let out_norm = normalize_prov_key(&cfg.output);
+        let mut stack = vec![cfg.input.clone()];
+        while let Some(dir) = stack.pop() {
+            let rd = fs::read_dir(&dir)
+                .map_err(|e| format!("failed to read dir '{}': {e}", dir.display()))?;
+            let mut entries: Vec<PathBuf> = rd.filter_map(|r| r.ok().map(|e| e.path())).collect();
+            entries.sort();
+            for p in entries {
+                if p.is_dir() {
+                    if normalize_prov_key(&p) != out_norm {
+                        stack.push(p);
+                    }
+                } else if p
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.to_ascii_lowercase().ends_with(ASSET_META_EXT))
+                {
+                    meta_files.push(p);
+                }
+            }
+        }
+    }
+    meta_files.sort();
+
+    let mut sidecar_records: BTreeMap<String, ProvenanceAssetRecord> = BTreeMap::new();
+    for meta_path in &meta_files {
+        let meta = AssetRegistry::validate_meta_file(meta_path)?;
+        let asset_path = AssetRegistry::asset_path_from_sidecar(meta_path)
+            .unwrap_or_else(|| meta_path.clone());
+        let rel = rel_asset_path(&cfg.input, &asset_path);
+        let rec = ProvenanceAssetRecord::from_asset_meta(
+            meta.asset_id,
+            &rel,
+            &meta.kind,
+            meta.ai_provenance.as_ref(),
+        )?;
+        sidecar_records.insert(normalize_prov_key(&asset_path), rec);
+    }
+
+    let mut records = Vec::new();
+    let mut consumed_keys = HashSet::new();
+    let mut seen_rel = HashSet::new();
+
+    for (kind, group) in [
+        ("mesh", meshes),
+        ("texture", textures),
+        ("audio", audios),
+        ("authoring", aux_files),
+    ] {
+        for asset_path in group {
+            let key = normalize_prov_key(asset_path);
+            let rel = rel_asset_path(&cfg.input, asset_path);
+            if !seen_rel.insert(rel.clone()) {
+                continue;
+            }
+            if let Some(rec) = sidecar_records.get(&key) {
+                consumed_keys.insert(key);
+                records.push(rec.clone());
+            } else {
+                let id = AssetId::deterministic_from_path(&rel);
+                records.push(ProvenanceAssetRecord::from_asset_meta(
+                    id, &rel, kind, None,
+                )?);
+            }
+        }
+    }
+
+    for (key, rec) in sidecar_records {
+        if !consumed_keys.contains(&key) && seen_rel.insert(rec.path.clone()) {
+            records.push(rec);
+        }
+    }
+
+    Ok(records)
+}
+
 fn collect_inputs(
     root: &Path,
+    skip_dir: Option<&Path>,
     meshes: &mut Vec<PathBuf>,
     textures: &mut Vec<PathBuf>,
     audios: &mut Vec<PathBuf>,
+    aux_files: &mut Vec<PathBuf>,
 ) -> Result<(), String> {
     if root.is_file() {
         let ext = root
@@ -187,6 +332,7 @@ fn collect_inputs(
     if !root.is_dir() {
         return Err(format!("input path '{}' does not exist", root.display()));
     }
+    let skip_key = skip_dir.map(normalize_prov_key);
     let mut stack = vec![root.to_path_buf()];
     while let Some(dir) = stack.pop() {
         let rd = fs::read_dir(&dir)
@@ -195,6 +341,9 @@ fn collect_inputs(
         entries.sort();
         for p in entries {
             if p.is_dir() {
+                if skip_key.as_ref().is_some_and(|sk| *sk == normalize_prov_key(&p)) {
+                    continue;
+                }
                 stack.push(p);
             } else {
                 let name = p
@@ -216,6 +365,8 @@ fn collect_inputs(
                     textures.push(p);
                 } else if is_audio_extension(&ext) {
                     audios.push(p);
+                } else if is_aux_authoring_file(&p) {
+                    aux_files.push(p);
                 }
             }
         }
@@ -345,14 +496,34 @@ fn run_cook(cfg: &CookCliConfig) -> Result<Value, String> {
     let mut meshes = Vec::new();
     let mut textures = Vec::new();
     let mut audios = Vec::new();
-    collect_inputs(&cfg.input, &mut meshes, &mut textures, &mut audios)?;
+    let mut aux_files = Vec::new();
+    collect_inputs(
+        &cfg.input,
+        Some(&cfg.output),
+        &mut meshes,
+        &mut textures,
+        &mut audios,
+        &mut aux_files,
+    )?;
 
-    if meshes.is_empty() && textures.is_empty() && audios.is_empty() {
-        return Err(format!(
-            "no supported mesh, texture, or audio assets found in '{}'",
-            cfg.input.display()
-        ));
-    }
+    let provenance_manifest = if cfg.provenance {
+        let records = collect_provenance_records(cfg, &meshes, &textures, &audios, &aux_files)?;
+        if meshes.is_empty() && textures.is_empty() && audios.is_empty() && records.is_empty() {
+            return Err(format!(
+                "no supported mesh, texture, or audio assets found in '{}'",
+                cfg.input.display()
+            ));
+        }
+        Some(build_provenance_manifest(&records)?)
+    } else {
+        if meshes.is_empty() && textures.is_empty() && audios.is_empty() {
+            return Err(format!(
+                "no supported mesh, texture, or audio assets found in '{}'",
+                cfg.input.display()
+            ));
+        }
+        None
+    };
 
     fs::create_dir_all(&cfg.output).map_err(|e| {
         format!(
@@ -555,6 +726,15 @@ fn run_cook(cfg: &CookCliConfig) -> Result<Value, String> {
     let manifest_bytes = serde_json::to_vec_pretty(&manifest).map_err(|e| e.to_string())?;
     writer.add_entry("cook_manifest.json", &manifest_bytes);
 
+    let prov_bytes = if let Some(ref pm) = provenance_manifest {
+        let pretty = pm.to_json_pretty()?;
+        let bytes = format!("{pretty}\n").into_bytes();
+        writer.add_entry("provenance_manifest.json", &bytes);
+        Some(bytes)
+    } else {
+        None
+    };
+
     let apak_bytes = writer.finish();
     let reader = ApakReader::open(&apak_bytes)?;
     reader.verify_all()?;
@@ -567,12 +747,22 @@ fn run_cook(cfg: &CookCliConfig) -> Result<Value, String> {
     fs::write(&manifest_path, &manifest_bytes)
         .map_err(|e| format!("failed to write '{}': {e}", manifest_path.display()))?;
 
+    let prov_path = if let Some(bytes) = prov_bytes {
+        let p = cfg.output.join("provenance_manifest.json");
+        fs::write(&p, &bytes)
+            .map_err(|e| format!("failed to write '{}': {e}", p.display()))?;
+        Some(p)
+    } else {
+        None
+    };
+
     Ok(json!({
         "ok": true,
         "apak_path": apak_path.display().to_string(),
         "apak_bytes": apak_bytes.len(),
         "apak_entries": entry_count,
         "manifest_path": manifest_path.display().to_string(),
+        "provenance_manifest_path": prov_path.map(|p| p.display().to_string()),
         "meshes_cooked": manifest["meshes_cooked"],
         "textures_cooked": manifest["textures_cooked"],
         "audio_cooked": manifest["audio_cooked"],
@@ -593,5 +783,142 @@ fn main() {
             eprintln!("aether-cook error: {err}");
             process::exit(1);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    struct TestDir(PathBuf);
+
+    impl TestDir {
+        fn new(label: &str) -> Self {
+            static SEQ: AtomicU64 = AtomicU64::new(0);
+            let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+            let base = std::env::var_os("CARGO_TARGET_DIR")
+                .map(PathBuf::from)
+                .unwrap_or_else(std::env::temp_dir);
+            let dir = base
+                .join("aether_cook_unit_tests")
+                .join(format!("{label}_{}_{}", std::process::id(), seq));
+            let _ = fs::remove_dir_all(&dir);
+            fs::create_dir_all(&dir).unwrap();
+            Self(dir)
+        }
+    }
+
+    impl Drop for TestDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn write_test_obj(path: &Path) {
+        fs::write(
+            path,
+            "v 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 0 1\nvn 0 0 1\nf 1/1/1 2/2/1 3/3/1\n",
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn provenance_cook_handles_mixed_and_sidecarless_assets_and_rejects_bad_meta() {
+        let td = TestDir::new("prov_cook");
+        let in_dir = td.0.join("in");
+        let out_dir = td.0.join("out");
+        fs::create_dir_all(&in_dir).unwrap();
+
+        let obj_p = in_dir.join("hero.obj");
+        write_test_obj(&obj_p);
+        let id = AssetId::new_v4();
+        fs::write(
+            AssetRegistry::sidecar_path(&obj_p),
+            format!(
+                r#"{{"schema_version":1,"asset_id":"{id}","kind":"mesh","source_hash":"deadbeef1234","ai_provenance":{{"origin":"ai_assisted","ai_generated":true,"provider":"forge3d_local","human_authored_ratio":0.6,"disclose_steam":true}}}}"#
+            ),
+        )
+        .unwrap();
+        // Sidecar-less auxiliary audio & story files
+        let wav = aether_core::encode_wav(&aether_core::synth_sfx(aether_core::SfxPreset::Chime, 48_000), 48_000);
+        fs::write(in_dir.join("sfx.wav"), wav).unwrap();
+        fs::write(in_dir.join("story.ink.json"), r#"{"inkVersion":21,"root":[]}"#).unwrap();
+
+        let cfg = CookCliConfig {
+            input: in_dir.clone(),
+            output: out_dir.clone(),
+            target: "windows".to_string(),
+            texture_dim: 64,
+            lods: vec![1.0, 0.5],
+            validate_orm: false,
+            provenance: true,
+            strict: true,
+        };
+        let summary = run_cook(&cfg).expect("provenance cook succeeds");
+        assert_eq!(summary["ok"], true);
+        let manifest_path = out_dir.join("provenance_manifest.json");
+        assert!(manifest_path.is_file());
+        let doc: Value = serde_json::from_str(&fs::read_to_string(&manifest_path).unwrap()).unwrap();
+        assert_eq!(doc["steam_disclosure"]["uses_generative_ai"], true);
+        assert_eq!(doc["steam_disclosure"]["contains_ai_generated"], true);
+        assert_eq!(doc["steam_disclosure"]["disclosure_required"], true);
+        assert!(doc["assets"].as_array().unwrap().len() >= 3);
+
+        // Corrupt JSON meta must fail
+        fs::write(in_dir.join("bad.obj"), "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n").unwrap();
+        fs::write(in_dir.join("bad.obj.aether.meta"), "{corrupt").unwrap();
+        assert!(run_cook(&cfg).is_err());
+
+        // Unknown origin must fail
+        fs::remove_file(in_dir.join("bad.obj.aether.meta")).unwrap();
+        let bad_id = AssetId::new_v4();
+        fs::write(
+            in_dir.join("bad.obj.aether.meta"),
+            format!(
+                r#"{{"schema_version":1,"asset_id":"{bad_id}","kind":"mesh","source_hash":"deadbeef1234","ai_provenance":{{"origin":"alien_unknown_origin_999"}}}}"#
+            ),
+        )
+        .unwrap();
+        assert!(run_cook(&cfg).is_err());
+    }
+
+    #[test]
+    fn provenance_cook_allows_meta_only_dir_and_rejects_empty_dir() {
+        let td = TestDir::new("prov_meta_only");
+        let empty_dir = td.0.join("empty");
+        let meta_only_dir = td.0.join("meta_only");
+        let out_dir = td.0.join("out");
+        fs::create_dir_all(&empty_dir).unwrap();
+        fs::create_dir_all(&meta_only_dir).unwrap();
+
+        let empty_cfg = CookCliConfig {
+            input: empty_dir,
+            output: out_dir.clone(),
+            target: "windows".to_string(),
+            texture_dim: 64,
+            lods: vec![1.0],
+            validate_orm: false,
+            provenance: true,
+            strict: true,
+        };
+        assert!(run_cook(&empty_cfg).is_err());
+
+        let id = AssetId::new_v4();
+        fs::write(
+            meta_only_dir.join("stone_albedo.png.aether.meta"),
+            format!(
+                r#"{{"schema_version":1,"asset_id":"{id}","kind":"texture","source_hash":"deadbeef1234","ai_provenance":{{"origin":"ai_assisted","ai_generated":true,"provider":"comfyui_local","human_authored_ratio":0.7,"disclose_steam":true}}}}"#
+            ),
+        )
+        .unwrap();
+        let meta_cfg = CookCliConfig {
+            input: meta_only_dir,
+            output: out_dir.clone(),
+            ..empty_cfg
+        };
+        let summary = run_cook(&meta_cfg).expect("meta-only provenance cook succeeds");
+        assert_eq!(summary["ok"], true);
+        assert!(out_dir.join("provenance_manifest.json").is_file());
     }
 }

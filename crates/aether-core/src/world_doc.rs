@@ -1236,6 +1236,13 @@ impl UnifiedScene {
         self.tx_stack.len()
     }
 
+    pub fn current_tx_id(&self) -> TxId {
+        self.tx_stack
+            .last()
+            .map(|t| t.id)
+            .unwrap_or_else(|| TxId(self.next_tx_id.saturating_sub(1)))
+    }
+
     pub fn undo(&mut self) -> bool {
         let Some(entry) = self.undo_stack.undo_buf.pop() else {
             return false;

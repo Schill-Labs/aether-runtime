@@ -1,6 +1,7 @@
 pub mod ai_hub;
 pub mod app;
 pub mod asset_import;
+pub mod crash_capture;
 pub mod editor;
 pub mod game_port;
 pub mod host_core;

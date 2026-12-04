@@ -25,6 +25,22 @@ impl AssetId {
         Self(Uuid::new_v4().as_u128())
     }
 
+    /// Generate a deterministic RFC 4122 v4-formatted 128-bit UUID derived from `path`.
+    pub fn deterministic_from_path(path: &str) -> Self {
+        let mut hasher = Sha256::new();
+        hasher.update(b"aether.asset_id.v1:");
+        hasher.update(path.replace('\\', "/").as_bytes());
+        let digest = hasher.finalize();
+        let mut bytes = [0u8; 16];
+        bytes.copy_from_slice(&digest[..16]);
+        bytes[6] = (bytes[6] & 0x0F) | 0x40;
+        bytes[8] = (bytes[8] & 0x3F) | 0x80;
+        if bytes == [0u8; 16] {
+            bytes[0] = 1;
+        }
+        Self(u128::from_be_bytes(bytes))
+    }
+
     /// Construct from a `uuid::Uuid`, rejecting the nil UUID (`00000000-0000-0000-0000-000000000000`).
     pub fn from_uuid(uuid: Uuid) -> Result<Self, String> {
         if uuid.is_nil() {
@@ -89,10 +105,48 @@ impl<'de> Deserialize<'de> for AssetId {
     }
 }
 
+/// Recognized `ai_provenance.origin` classifications for Steam / USCO provenance validation.
+pub const RECOGNIZED_PROVENANCE_ORIGINS: &[&str] = &[
+    "human_only",
+    "human",
+    "ai_assisted",
+    "ai_generated",
+    "hybrid",
+    "procedural",
+];
+
+/// Returns `true` if `origin` matches a recognized provenance classification (case-insensitive, trimmed).
+pub fn is_valid_provenance_origin(origin: &str) -> bool {
+    let norm = origin.trim().to_ascii_lowercase();
+    RECOGNIZED_PROVENANCE_ORIGINS.contains(&norm.as_str())
+}
+
+/// Validate an [`AiProvenance`] block (`origin` classification and `human_authored_ratio` bounds).
+pub fn validate_provenance_meta(prov: &AiProvenance, path_hint: &str) -> Result<(), String> {
+    if !is_valid_provenance_origin(&prov.origin) {
+        return Err(format!(
+            "invalid meta file '{path_hint}': unrecognized 'ai_provenance.origin' '{}' (expected one of {:?})",
+            prov.origin, RECOGNIZED_PROVENANCE_ORIGINS
+        ));
+    }
+    if let Some(ratio) = prov.human_authored_ratio {
+        if !ratio.is_finite() || !(0.0..=1.0).contains(&ratio) {
+            return Err(format!(
+                "invalid meta file '{path_hint}': 'ai_provenance.human_authored_ratio' ({ratio}) must be in [0.0, 1.0]"
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Optional AI provenance metadata (M5 Steam / USCO compliance ready).
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct AiProvenance {
     pub origin: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ai_generated: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub generator: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -101,8 +155,14 @@ pub struct AiProvenance {
     pub prompt_hash: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub human_authored_ratio: Option<f32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub human_edits: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disclose_steam: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notes: Option<String>,
+    #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extra: BTreeMap<String, Value>,
 }
 
 fn default_schema_version() -> u32 {
@@ -252,6 +312,9 @@ impl AssetRegistry {
                 meta.source_hash
             ));
         }
+        if let Some(prov) = meta.ai_provenance.as_ref() {
+            validate_provenance_meta(prov, &meta_path.display().to_string())?;
+        }
         let json = serde_json::to_string_pretty(meta)
             .map_err(|e| format!("failed to serialize asset meta JSON: {e}"))?;
         fs::write(meta_path, format!("{json}\n")).map_err(|e| {
@@ -373,13 +436,7 @@ impl AssetRegistry {
                 let prov: AiProvenance = serde_json::from_value(v.clone()).map_err(|e| {
                     format!("invalid meta file '{path_hint}': invalid 'ai_provenance': {e}")
                 })?;
-                if let Some(ratio) = prov.human_authored_ratio {
-                    if !ratio.is_finite() || !(0.0..=1.0).contains(&ratio) {
-                        return Err(format!(
-                            "invalid meta file '{path_hint}': 'ai_provenance.human_authored_ratio' ({ratio}) must be in [0.0, 1.0]"
-                        ));
-                    }
-                }
+                validate_provenance_meta(&prov, path_hint)?;
                 Some(prov)
             }
             _ => None,
@@ -720,16 +777,92 @@ mod tests {
         let mut meta = AssetRegistry::load_or_create_meta(&asset, "mesh", None).unwrap();
         meta.ai_provenance = Some(AiProvenance {
             origin: "ai_assisted".to_string(),
+            ai_generated: Some(true),
+            provider: Some("forge3d_local".to_string()),
             generator: Some("forge3d".to_string()),
             model: Some("hunyuan3d-2".to_string()),
             prompt_hash: Some("abcdef0123456789".to_string()),
             human_authored_ratio: Some(0.35),
+            human_edits: vec!["uv_layout".to_string(), "material_tuning".to_string()],
+            disclose_steam: Some(true),
             notes: Some("Retopologized in Blender".to_string()),
+            extra: BTreeMap::new(),
         });
         let sidecar = AssetRegistry::sidecar_path(&asset);
         AssetRegistry::write_meta_file(&sidecar, &meta).unwrap();
 
         let loaded = AssetRegistry::validate_meta_file(&sidecar).unwrap();
         assert_eq!(loaded, meta);
+    }
+
+    #[test]
+    fn load_or_create_preserves_extended_ai_provenance_and_extra_fields_on_rehash() {
+        let td = TestDir::new("ai_prov_rehash");
+        let asset = td.path.join("ai_prop.glb");
+        fs::write(&asset, b"glb-bytes-v1").unwrap();
+        let sidecar = AssetRegistry::sidecar_path(&asset);
+        let original_id = AssetId::new_v4();
+        let initial_json = format!(
+            r#"{{
+  "schema_version": 1,
+  "asset_id": "{original_id}",
+  "kind": "mesh",
+  "source_hash": "deadbeef12345678",
+  "import_settings": {{"scale": 1.0}},
+  "ai_provenance": {{
+    "origin": "ai_assisted",
+    "ai_generated": true,
+    "provider": "forge3d_local",
+    "model": "sdxl-pbr-1.0",
+    "prompt_hash": "0123456789abcdef",
+    "human_authored_ratio": 0.6,
+    "human_edits": ["uv_layout", "material_tuning"],
+    "disclose_steam": true,
+    "custom_audit_tag": "m5_check"
+  }}
+}}"#
+        );
+        fs::write(&sidecar, initial_json).unwrap();
+
+        let reloaded = AssetRegistry::load_or_create_meta(&asset, "mesh", None).unwrap();
+        assert_eq!(reloaded.asset_id, original_id);
+        let prov = reloaded.ai_provenance.expect("ai_provenance preserved");
+        assert_eq!(prov.provider.as_deref(), Some("forge3d_local"));
+        assert_eq!(prov.ai_generated, Some(true));
+        assert_eq!(prov.human_edits, vec!["uv_layout", "material_tuning"]);
+        assert_eq!(prov.disclose_steam, Some(true));
+        assert_eq!(
+            prov.extra.get("custom_audit_tag"),
+            Some(&Value::String("m5_check".to_string()))
+        );
+    }
+
+    #[test]
+    fn provenance_origin_validation_accepts_known_and_rejects_unknown() {
+        for valid in [
+            "human_only",
+            "human",
+            "AI_ASSISTED",
+            "ai_generated",
+            "hybrid",
+            "procedural",
+        ] {
+            assert!(is_valid_provenance_origin(valid), "expected valid: {valid}");
+        }
+        assert!(!is_valid_provenance_origin("alien_unknown_origin_999"));
+        assert!(!is_valid_provenance_origin(""));
+
+        let id = AssetId::new_v4();
+        let bad_origin = format!(
+            r#"{{"schema_version":1,"asset_id":"{id}","kind":"mesh","source_hash":"deadbeef1234","ai_provenance":{{"origin":"alien_unknown_origin_999","human_authored_ratio":0.5}}}}"#
+        );
+        let err = AssetRegistry::validate_meta_str(&bad_origin, "mystery.glb.aether.meta")
+            .unwrap_err();
+        assert!(err.contains("alien_unknown_origin_999"), "err={err}");
+
+        let bad_ratio = format!(
+            r#"{{"schema_version":1,"asset_id":"{id}","kind":"mesh","source_hash":"deadbeef1234","ai_provenance":{{"origin":"ai_assisted","human_authored_ratio":1.5}}}}"#
+        );
+        assert!(AssetRegistry::validate_meta_str(&bad_ratio, "bad_ratio.glb.aether.meta").is_err());
     }
 }

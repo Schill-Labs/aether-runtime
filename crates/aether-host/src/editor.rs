@@ -1651,6 +1651,24 @@ impl EditorState {
         platform_target: PlatformTarget,
         audio_clips: &[CookableAudioClip],
     ) -> Result<Value, String> {
+        let provenance = args["provenance"].as_bool().unwrap_or(false);
+        self.handle_cook_and_package_with_options(
+            args,
+            project_snapshot,
+            platform_target,
+            audio_clips,
+            provenance,
+        )
+    }
+
+    pub fn handle_cook_and_package_with_options(
+        &mut self,
+        args: &Value,
+        project_snapshot: Value,
+        platform_target: PlatformTarget,
+        audio_clips: &[CookableAudioClip],
+        provenance: bool,
+    ) -> Result<Value, String> {
         let t0 = Instant::now();
         let validate_orm = args["validate_orm"].as_bool().unwrap_or(false);
         let out_dir = resolve_package_dir(args);
@@ -1772,6 +1790,63 @@ impl EditorState {
             }));
         }
 
+        let provenance_manifest = if provenance {
+            let mut prov_records: Vec<aether_render::asset_cook::ProvenanceAssetRecord> = Vec::new();
+            let mut seen_paths = std::collections::HashSet::new();
+            if let Some(in_dir_str) = args["input_dir"].as_str() {
+                let in_dir = PathBuf::from(in_dir_str);
+                if in_dir.is_dir() {
+                    let mut reg = aether_core::asset_meta::AssetRegistry::new();
+                    let _ = reg.scan_root(&in_dir)?;
+                    for (id, p, meta_opt) in reg.list_entries() {
+                        let rel = p
+                            .strip_prefix(&in_dir)
+                            .unwrap_or(&p)
+                            .to_string_lossy()
+                            .replace('\\', "/");
+                        if seen_paths.insert(rel.clone()) {
+                            let kind = meta_opt.as_ref().map_or("asset", |m| m.kind.as_str());
+                            let prov = meta_opt.as_ref().and_then(|m| m.ai_provenance.as_ref());
+                            prov_records.push(
+                                aether_render::asset_cook::ProvenanceAssetRecord::from_asset_meta(
+                                    id, &rel, kind, prov,
+                                )?,
+                            );
+                        }
+                    }
+                }
+            }
+            for clip in audio_clips {
+                let rel = format!("audio/{}", clip.name);
+                if seen_paths.insert(rel.clone()) {
+                    let id = aether_core::asset_meta::AssetId::deterministic_from_path(&rel);
+                    prov_records.push(
+                        aether_render::asset_cook::ProvenanceAssetRecord::from_asset_meta(
+                            id, &rel, "audio", None,
+                        )?,
+                    );
+                }
+            }
+            if prov_records.is_empty() {
+                let id = aether_core::asset_meta::AssetId::deterministic_from_path("scene_graph.json");
+                prov_records.push(
+                    aether_render::asset_cook::ProvenanceAssetRecord::from_asset_meta(
+                        id,
+                        "scene_graph.json",
+                        "scene",
+                        None,
+                    )?,
+                );
+            }
+            let manifest = aether_render::asset_cook::build_provenance_manifest(&prov_records)?;
+            let pretty = manifest.to_json_pretty()?;
+            let bytes = format!("{pretty}\n").into_bytes();
+            writer.add_entry("provenance_manifest.json", &bytes);
+            Some(bytes)
+        } else {
+            None
+        };
+
         let apak_bytes = writer.finish();
 
         // Round-trip verify with ApakReader
@@ -1842,12 +1917,30 @@ impl EditorState {
         )
         .map_err(|e| format!("write {}: {e}", sh_path.display()))?;
 
+        let mut files_written = vec![
+            "game.apak",
+            "aether_manifest.json",
+            "platform_config.json",
+            "run_game.bat",
+            "run_game.sh",
+        ];
+        let provenance_manifest_path = if let Some(bytes) = provenance_manifest {
+            let p = out_dir.join("provenance_manifest.json");
+            fs::write(&p, &bytes).map_err(|e| format!("write {}: {e}", p.display()))?;
+            files_written.push("provenance_manifest.json");
+            Some(p.display().to_string())
+        } else {
+            None
+        };
+
         self.last_cpu_tick_ms = t0.elapsed().as_secs_f64() * 1000.0;
 
         Ok(json!({
             "ok": true,
             "verified": true,
             "validate_orm": validate_orm,
+            "provenance": provenance,
+            "provenance_manifest_path": provenance_manifest_path,
             "orm_checked_files": orm_checked_files,
             "output_dir": out_dir.display().to_string(),
             "apak_path": apak_path.display().to_string(),
@@ -1858,13 +1951,7 @@ impl EditorState {
             "vram_bc7_bytes": bc7_total,
             "vram_savings_ratio": savings_ratio,
             "platform_target": profile.display_name,
-            "files_written": [
-                "game.apak",
-                "aether_manifest.json",
-                "platform_config.json",
-                "run_game.bat",
-                "run_game.sh"
-            ]
+            "files_written": files_written,
         }))
     }
 

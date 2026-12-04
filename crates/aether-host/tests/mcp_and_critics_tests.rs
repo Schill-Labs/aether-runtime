@@ -10,10 +10,34 @@ use serde_json::{json, Value};
 use std::collections::BTreeSet;
 use std::fs;
 use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+fn wait_for_http_ready(addr: SocketAddr) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < deadline {
+        if let Ok(mut sock) = TcpStream::connect_timeout(&addr, Duration::from_millis(100)) {
+            let _ = sock.set_read_timeout(Some(Duration::from_millis(250)));
+            let req = format!("GET /health HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n");
+            if sock.write_all(req.as_bytes()).is_ok() {
+                let mut raw = Vec::new();
+                let res = sock.read_to_end(&mut raw);
+                let ok_or_reset_with_data = res.is_ok()
+                    || (res
+                        .as_ref()
+                        .is_err_and(|e| e.kind() == std::io::ErrorKind::ConnectionReset)
+                        && !raw.is_empty());
+                if ok_or_reset_with_data && String::from_utf8_lossy(&raw).contains("200 OK") {
+                    return;
+                }
+            }
+        }
+        thread::sleep(Duration::from_millis(5));
+    }
+    panic!("HTTP server on {addr} did not become ready within 5s");
+}
 
 struct TempDirGuard(PathBuf);
 
@@ -413,7 +437,7 @@ fn diagnostic_capture_all_5_modes_multi_view_preserves_camera_and_http_ephemeral
     let addr_str = addr.to_string();
 
     let server_handle = thread::spawn(move || serve_http(session, &addr_str));
-    thread::sleep(Duration::from_millis(80));
+    wait_for_http_ready(addr);
 
     let http_req = |method: &str, path: &str, body_bytes: &[u8]| -> (String, String) {
         let mut sock = TcpStream::connect(addr).expect("connect ephemeral http");
@@ -422,9 +446,17 @@ fn diagnostic_capture_all_5_modes_multi_view_preserves_camera_and_http_ephemeral
             body_bytes.len()
         );
         sock.write_all(req.as_bytes()).unwrap();
-        sock.write_all(body_bytes).unwrap();
-        let mut resp = String::new();
-        sock.read_to_string(&mut resp).unwrap();
+        if !body_bytes.is_empty() {
+            sock.write_all(body_bytes).unwrap();
+        }
+        let _ = sock.flush();
+        let mut raw = Vec::new();
+        if let Err(e) = sock.read_to_end(&mut raw) {
+            if e.kind() != std::io::ErrorKind::ConnectionReset || raw.is_empty() {
+                panic!("read HTTP response ({method} {path}): {e}");
+            }
+        }
+        let resp = String::from_utf8_lossy(&raw).into_owned();
         let (head, body) = resp.split_once("\r\n\r\n").unwrap_or((&resp, ""));
         (head.to_string(), body.to_string())
     };
@@ -653,7 +685,7 @@ fn m4_http_profiler_and_nonblocking_ws_viewport_streaming() {
     drop(probe);
     let addr_str = addr.to_string();
     let server_handle = thread::spawn(move || serve_http(session, &addr_str));
-    thread::sleep(Duration::from_millis(80));
+    wait_for_http_ready(addr);
 
     let http_req = |method: &str, path: &str, body_bytes: &[u8]| -> (String, String) {
         let mut sock = TcpStream::connect(addr).expect("connect ephemeral http");
@@ -662,9 +694,17 @@ fn m4_http_profiler_and_nonblocking_ws_viewport_streaming() {
             body_bytes.len()
         );
         sock.write_all(req.as_bytes()).unwrap();
-        sock.write_all(body_bytes).unwrap();
-        let mut resp = String::new();
-        sock.read_to_string(&mut resp).unwrap();
+        if !body_bytes.is_empty() {
+            sock.write_all(body_bytes).unwrap();
+        }
+        let _ = sock.flush();
+        let mut raw = Vec::new();
+        if let Err(e) = sock.read_to_end(&mut raw) {
+            if e.kind() != std::io::ErrorKind::ConnectionReset || raw.is_empty() {
+                panic!("read HTTP response ({method} {path}): {e}");
+            }
+        }
+        let resp = String::from_utf8_lossy(&raw).into_owned();
         let (head, body) = resp.split_once("\r\n\r\n").unwrap_or((&resp, ""));
         (head.to_string(), body.to_string())
     };

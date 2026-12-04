@@ -21,6 +21,9 @@ sha2.workspace = true
 cpal.workspace = true
 symphonia.workspace = true
 symphonia-opus.workspace = true
+rerecast.workspace = true
+polyanya.workspace = true
+parry3d.workspace = true
 tracy-client = { version = "0.19.1", optional = true }
 puffin = { version = "0.19.1", optional = true }
 
@@ -46,4 +49,8 @@ harness = false
 
 [[bench]]
 name = "lane_bake"
+harness = false
+
+[[bench]]
+name = "rerecast_parry3d"
 harness = false

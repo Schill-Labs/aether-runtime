@@ -24,6 +24,7 @@ pub mod net_transport;
 pub mod netcode;
 pub mod physics;
 pub mod physics_ext;
+pub mod physics_parry;
 pub mod profiler;
 pub mod scene;
 pub mod scripting;
@@ -84,7 +85,8 @@ pub use nav::{
     lane_bake, path_stretch, simulate_follow, BakeObstacle, CompactCell, CompactHeightfield,
     CompactSpan, DirtyAabb, DynamicObstacle3D, FlowField, GridNav, Heightfield, LaneBakeOpts,
     LaneBakeResult, NavLink3D, NavMesh, NavMesh3D, NavPath3D, NavPoint, NavPoly3D, NavTile3D,
-    ObstacleShape3D, OffMeshLink, PathFollower, PathFollower3D, RecastConfig, SolidSpan,
+    ObstacleShape3D, OffMeshLink, PathFollower, PathFollower3D, RecastConfig, RerecastNavConfig,
+    RerecastNavMesh, SolidSpan,
 };
 pub use net_transport::{
     crc32_ieee, Channel, NetTransportConfig, PeerStats, ReceivedPacket, TransportError,
@@ -105,6 +107,10 @@ pub use physics_ext::{
     FractureShard, JointBody, JointConstraint, JointKind, JointSolver, ObstacleAabb,
     ParkourAction, RagdollBoneBinding, RagdollMode, RagdollRig, TriMeshCollider, TriRayHit,
     VehicleRig, WheelState,
+};
+pub use physics_parry::{
+    decompose_convex_hulls_vhacd, filter_valid_triangles, ParryBodyState, ParryConvexHull,
+    ParryPhysicsWorld, ParryRayHit, ParryStepStats, ParryVhacdParams,
 };
 pub use scene::{
     apply_colorblind_filter, Anchor, ColorblindMode, CompareOp, DialogueChoiceSpec,

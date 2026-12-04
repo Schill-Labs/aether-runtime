@@ -2,7 +2,9 @@
 
 use aether_agent::{observe_schema_json, ToolRuntime, PROTOCOL};
 use aether_core::SoaStore;
-use aether_host::app::{serve_http, serve_mcp, serve_stdio, AppConfig, NativeAgentSession};
+use aether_host::app::{
+    serve_http_boxed, serve_mcp_boxed, serve_stdio_boxed, AppConfig, NativeAgentSession,
+};
 use aether_render::{
     demo_intent_grid, ClearColor, IntentWeaver, Renderer, WeaveConfig,
 };
@@ -14,12 +16,14 @@ fn maybe_run_agent_mode() -> Option<Result<(), String>> {
     args.peek()?;
     let mut stdio = false;
     let mut mcp = false;
+    let mut trigger_crash_test = false;
     let mut http_addr: Option<String> = None;
     let mut config = AppConfig::default();
     while let Some(flag) = args.next() {
         match flag.as_str() {
             "--agent-stdio" => stdio = true,
             "--mcp" => mcp = true,
+            "--trigger-crash-test" => trigger_crash_test = true,
             "--agent-http" => {
                 let Some(addr) = args.next() else {
                     return Some(Err("--agent-http requires a host:port address".into()));
@@ -46,32 +50,50 @@ fn maybe_run_agent_mode() -> Option<Result<(), String>> {
             }
             other => {
                 return Some(Err(format!(
-                    "unknown flag '{other}'; usage: aether-host [--mcp | --agent-stdio | --agent-http HOST:PORT] [--vulkan | --dx12 | --metal] [--taa | --no-taa] [--ray-shadows] [--width W] [--height H]"
+                    "unknown flag '{other}'; usage: aether-host [--mcp | --agent-stdio | --agent-http HOST:PORT | --trigger-crash-test] [--vulkan | --dx12 | --metal] [--taa | --no-taa] [--ray-shadows] [--width W] [--height H]"
                 )));
             }
         }
     }
     let modes = u8::from(stdio) + u8::from(mcp) + u8::from(http_addr.is_some());
+    if trigger_crash_test {
+        if modes > 0 {
+            return Some(Err(
+                "cannot combine --trigger-crash-test with --mcp, --agent-stdio, or --agent-http"
+                    .into(),
+            ));
+        }
+        return Some(
+            aether_host::crash_capture::trigger_crash_test(None, false).map(|val| {
+                println!("{val}");
+            }),
+        );
+    }
     if modes > 1 {
         return Some(Err("choose one of --mcp, --agent-stdio, or --agent-http".into()));
     }
     if modes == 0 {
         return Some(Err("specify --mcp, --agent-stdio, or --agent-http HOST:PORT".into()));
     }
-    let session = match NativeAgentSession::open(config) {
+    let session = match NativeAgentSession::open_boxed(config) {
         Ok(s) => s,
         Err(e) => return Some(Err(e)),
     };
     if mcp {
-        Some(serve_mcp(session))
+        Some(serve_mcp_boxed(session))
     } else if stdio {
-        Some(serve_stdio(session))
+        Some(serve_stdio_boxed(session))
     } else {
-        Some(serve_http(session, &http_addr.unwrap()))
+        Some(serve_http_boxed(session, &http_addr.unwrap()))
     }
 }
 
 fn main() {
+    if aether_host::crash_capture::init()
+        == aether_host::crash_capture::InitOutcome::CrashReporterChildExit
+    {
+        return;
+    }
     if let Some(result) = maybe_run_agent_mode() {
         if let Err(err) = result {
             eprintln!("aether-host error: {err}");

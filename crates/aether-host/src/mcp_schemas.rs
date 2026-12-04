@@ -270,6 +270,8 @@ struct NativePhysicsStepArgs {
     steps: Option<u32>,
     reset: Option<bool>,
     spawn_bodies: Option<Vec<Value>>,
+    #[serde(default)]
+    backend: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -277,6 +279,8 @@ struct NativeRaycastArgs {
     origin: Option<[f32; 3]>,
     direction: Option<[f32; 3]>,
     max_dist: Option<f32>,
+    #[serde(default)]
+    backend: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -620,6 +624,8 @@ struct NativeCookPackageArgs {
     target: Option<String>,
     texture_dim: Option<u32>,
     validate_orm: Option<bool>,
+    #[serde(default)]
+    provenance: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -1261,6 +1267,8 @@ struct PlaytestCriticArgs {
     crouch_height: Option<f32>,
     step_height: Option<f32>,
     max_slope_deg: Option<f32>,
+    #[serde(default)]
+    slope_deg: Option<f32>,
     check_crouch_clearance: Option<bool>,
     check_overlaps: Option<bool>,
     fall_kill_y: Option<f32>,
@@ -1324,6 +1332,58 @@ struct SetQualityArgs {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 struct LoadSceneArgs {
     name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct RebuildNavArgs {
+    #[serde(default)]
+    backend: Option<String>,
+    #[serde(default)]
+    agent_radius: Option<f32>,
+    #[serde(default)]
+    agent_height: Option<f32>,
+    #[serde(default)]
+    agent_climb: Option<f32>,
+    #[serde(default)]
+    step_height: Option<f32>,
+    #[serde(default)]
+    max_slope_deg: Option<f32>,
+    #[serde(default)]
+    slope_deg: Option<f32>,
+    #[serde(default)]
+    cell_size: Option<f32>,
+    #[serde(default)]
+    cell_height: Option<f32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NavmeshPathArgs {
+    #[serde(default)]
+    fx: Option<f32>,
+    #[serde(default)]
+    fy: Option<f32>,
+    #[serde(default)]
+    fz: Option<f32>,
+    #[serde(default)]
+    tx: Option<f32>,
+    #[serde(default)]
+    ty: Option<f32>,
+    #[serde(default)]
+    tz: Option<f32>,
+    #[serde(default)]
+    backend: Option<String>,
+    #[serde(default)]
+    extents: Option<[f32; 3]>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativeCrashTestArgs {
+    #[serde(default)]
+    dump_dir: Option<String>,
+    #[serde(default)]
+    dir: Option<String>,
+    #[serde(default)]
+    dry_run: Option<bool>,
 }
 
 // ============================================================================
@@ -1830,6 +1890,21 @@ impl McpDispatcher {
             "native_vo_generate",
             "Generate -20 LUFS local Kokoro-82M + faster-whisper VO WAV and 52-FACS lip-sync JSON via scripts/vo_facs_worker.py.",
             strict_schema_for::<NativeVoGenerateArgs>(false),
+        );
+        push(
+            "native_crash_test",
+            "Write deterministic sentry-minidump crash artifacts (.json with WorldHash/TxId/seed + .dmp) for crash-capture verification.",
+            strict_schema_for::<NativeCrashTestArgs>(false),
+        );
+        push(
+            "rebuild_nav",
+            "Rebuild the navigation mesh using LaneBake or rerecast + polyanya.",
+            strict_schema_for::<RebuildNavArgs>(false),
+        );
+        push(
+            "navmesh_path",
+            "Find a navigation mesh path from (fx, fy, fz) to (tx, ty, tz).",
+            strict_schema_for::<NavmeshPathArgs>(false),
         );
 
         // 2. M3.2 Transactional, `.aether`, Undo/Redo, & Multi-Mode Diagnostic Capture Tools
