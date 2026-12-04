@@ -1,0 +1,89 @@
+{
+  "schema_version": 1,
+  "brief_id": "02_wave_survival",
+  "title": "Top-Down Wave Survival",
+  "difficulty": 2,
+  "brief_markdown": "bench/b2p/briefs/02_wave_survival.md",
+  "budget": {
+    "wall_clock_s": 240,
+    "max_tool_calls": 200
+  },
+  "required_entities": [
+    {
+      "role": "arena",
+      "tags_any": ["arena", "floor", "wall", "room", "greybox"],
+      "name_contains_any": ["arena", "floor", "wall"],
+      "min_count": 1,
+      "max_count": null,
+      "distinct_min_dist_m": 0.0
+    },
+    {
+      "role": "player",
+      "tags_any": ["player"],
+      "name_contains_any": ["player"],
+      "min_count": 1,
+      "max_count": 1,
+      "distinct_min_dist_m": 0.0
+    },
+    {
+      "role": "enemies",
+      "tags_any": ["enemy", "wave_enemy", "ai"],
+      "name_contains_any": ["enemy", "mob", "drone", "grunt"],
+      "min_count": 3,
+      "max_count": 50,
+      "distinct_min_dist_m": 1.0
+    }
+  ],
+  "guard_playtest": {
+    "description": "At t=0 before combat, score must be 0 and won/lost flags must be false.",
+    "require_hydrated_runtime": true,
+    "steps": [
+      {"op": "sim_step", "seconds": 0.016, "repeat": 1}
+    ],
+    "expect_won": false,
+    "expect_lost": false,
+    "max_score": 0
+  },
+  "win_playtest": {
+    "description": "Move and fire at wave 1 enemies until score increments and wave 1 is cleared.",
+    "require_hydrated_runtime": true,
+    "require_player_movement": true,
+    "min_movement_m": 1.0,
+    "require_world_hash_change": true,
+    "steps": [
+      {"op": "set_control_mode", "mode": "character"},
+      {"op": "inject_key", "key": "KeyW", "down": true},
+      {"op": "inject_key", "key": "Space", "down": true},
+      {"op": "sim_step", "seconds": 0.25, "repeat": 12},
+      {"op": "inject_key", "key": "KeyW", "down": false},
+      {"op": "inject_key", "key": "KeyD", "down": true},
+      {"op": "sim_step", "seconds": 0.25, "repeat": 12},
+      {"op": "inject_key", "key": "KeyD", "down": false},
+      {"op": "inject_key", "key": "Space", "down": false}
+    ],
+    "required_transitions": [
+      {"kind": "entity_count_decreased", "role": "enemies", "min_delta": 1},
+      {"kind": "state_gt", "key": "score", "min_value": 0}
+    ],
+    "expect_won": true
+  },
+  "lose_playtest": {
+    "description": "Stand still with no input while enemies pursue and attack until health hits 0 and lose state triggers.",
+    "require_hydrated_runtime": true,
+    "steps": [
+      {"op": "set_control_mode", "mode": "character"},
+      {"op": "sim_step", "seconds": 0.5, "repeat": 20}
+    ],
+    "expect_lost": true
+  },
+  "frame_time_budget_ms": 16.67,
+  "render_warmup_frames": 3,
+  "render_measure_frames": 10,
+  "min_rendered_instances": 1,
+  "no_engine_errors": true,
+  "visual_reference_notes": [
+    "Overhead camera frames the 20x20 m arena cleanly without clipping perimeter walls.",
+    "Player, enemy wave units, and arena walls have clear visual separation.",
+    "HUD shows score, wave number, and player health clearly in the top-left/top-right corners."
+  ]
+}

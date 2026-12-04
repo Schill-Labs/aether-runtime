@@ -1,0 +1,110 @@
+{
+  "schema_version": 1,
+  "brief_id": "01_three_keys_room",
+  "title": "Three Keys Room",
+  "difficulty": 1,
+  "brief_markdown": "bench/b2p/briefs/01_three_keys_room.md",
+  "budget": {
+    "wall_clock_s": 180,
+    "max_tool_calls": 150
+  },
+  "required_entities": [
+    {
+      "role": "room_enclosure",
+      "tags_any": ["room", "wall", "greybox", "floor"],
+      "name_contains_any": ["room", "wall", "floor", "shell"],
+      "min_count": 1,
+      "max_count": null,
+      "distinct_min_dist_m": 0.0
+    },
+    {
+      "role": "player",
+      "tags_any": ["player"],
+      "name_contains_any": ["player"],
+      "min_count": 1,
+      "max_count": 1,
+      "distinct_min_dist_m": 0.0
+    },
+    {
+      "role": "keys",
+      "tags_any": ["key", "pickup"],
+      "name_contains_any": ["key"],
+      "min_count": 3,
+      "max_count": 12,
+      "distinct_min_dist_m": 1.0
+    },
+    {
+      "role": "door",
+      "tags_any": ["door", "gate"],
+      "name_contains_any": ["door", "gate"],
+      "min_count": 1,
+      "max_count": 4,
+      "distinct_min_dist_m": 0.0
+    },
+    {
+      "role": "exit_goal",
+      "tags_any": ["goal", "exit"],
+      "name_contains_any": ["goal", "exit"],
+      "min_count": 1,
+      "max_count": 2,
+      "distinct_min_dist_m": 0.0
+    }
+  ],
+  "guard_playtest": {
+    "description": "Drive player straight north toward the locked door and exit without collecting any keys. Must not open the door or reach win state.",
+    "require_hydrated_runtime": true,
+    "steps": [
+      {"op": "set_control_mode", "mode": "character"},
+      {"op": "inject_key", "key": "KeyW", "down": true},
+      {"op": "sim_step", "seconds": 0.5, "repeat": 4},
+      {"op": "inject_key", "key": "KeyW", "down": false}
+    ],
+    "expect_won": false,
+    "expect_door_open": false,
+    "max_keys_collected": 0,
+    "goal_tag": "goal",
+    "goal_radius": 1.5
+  },
+  "win_playtest": {
+    "description": "Collect all 3 keys via scripted WASD input, verify door opens only after 3 keys, then enter exit goal to win.",
+    "require_hydrated_runtime": true,
+    "require_player_movement": true,
+    "min_movement_m": 1.0,
+    "require_world_hash_change": true,
+    "steps": [
+      {"op": "set_control_mode", "mode": "character"},
+      {"op": "inject_key", "key": "KeyW", "down": true},
+      {"op": "inject_key", "key": "KeyA", "down": true},
+      {"op": "sim_step", "seconds": 0.25, "repeat": 4},
+      {"op": "inject_key", "key": "KeyA", "down": false},
+      {"op": "inject_key", "key": "KeyD", "down": true},
+      {"op": "sim_step", "seconds": 0.25, "repeat": 4},
+      {"op": "inject_key", "key": "KeyW", "down": false},
+      {"op": "sim_step", "seconds": 0.25, "repeat": 4},
+      {"op": "inject_key", "key": "KeyD", "down": false},
+      {"op": "inject_key", "key": "KeyA", "down": true},
+      {"op": "inject_key", "key": "KeyW", "down": true},
+      {"op": "sim_step", "seconds": 0.25, "repeat": 8},
+      {"op": "inject_key", "key": "KeyA", "down": false},
+      {"op": "inject_key", "key": "KeyW", "down": false}
+    ],
+    "required_transitions": [
+      {"kind": "entity_count_decreased", "role": "keys", "min_delta": 3},
+      {"kind": "state_flag", "key": "door_open", "expected": true}
+    ],
+    "expect_won": true,
+    "goal_tag": "goal",
+    "goal_radius": 1.5
+  },
+  "frame_time_budget_ms": 16.67,
+  "render_warmup_frames": 3,
+  "render_measure_frames": 10,
+  "min_rendered_instances": 1,
+  "no_engine_errors": true,
+  "visual_reference_notes": [
+    "Camera frames the interior of the 12x12 m room with all four walls and floor clearly visible.",
+    "Three key pickups stand out against the floor with distinct gold or emissive material.",
+    "Locked door on the north wall is visually distinguishable from surrounding walls and visibly opens once 3 keys are collected.",
+    "Lighting is balanced without crushed blacks or clipped highlights."
+  ]
+}
