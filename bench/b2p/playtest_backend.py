@@ -572,3 +572,226 @@ class CurrentHostBackend(PlaytestBackend):
     def host_stderr_lines(self) -> list[str]:
         with self.host._lock:
             return list(self.host.stderr_lines)
+
+
+def _steps_to_playtest_timeline(
+    steps: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], int, float]:
+    """Convert B2P scripted `steps` into `(inputs, total_ticks, dt)` for `playtest_run`."""
+    # Use 1/64 s when all sim_step durations align to 1/64 (exact for 0.0625 / 0.03125),
+    # otherwise fall back to 1/60 s.
+    sim_durations = [
+        float(s.get("seconds", 1.0 / 60.0))
+        for s in steps
+        if str(s.get("op", "")) == "sim_step"
+    ]
+    use_64 = bool(sim_durations) and all(
+        abs(d * 64.0 - round(d * 64.0)) < 1e-3 for d in sim_durations
+    )
+    dt = (1.0 / 64.0) if use_64 else (1.0 / 60.0)
+
+    held_keys: set[str] = set()
+    yaw_deg: float | None = None
+    cur_tick = 0
+    inputs: list[dict[str, Any]] = []
+
+    for step in steps:
+        op = str(step.get("op", ""))
+        repeat = max(1, int(step.get("repeat", 1)))
+        if op == "set_camera":
+            if "yaw" in step and isinstance(step["yaw"], (int, float)):
+                yaw_deg = math.degrees(float(step["yaw"]))
+        elif op == "inject_key":
+            code = str(step.get("key", ""))
+            down = bool(step.get("down", True))
+            if code:
+                if down:
+                    held_keys.add(code)
+                else:
+                    held_keys.discard(code)
+        elif op == "sim_step":
+            sec = float(step.get("seconds", dt)) * repeat
+            n_ticks = max(1, int(round(sec / dt)))
+            start_tick = cur_tick
+            end_tick = cur_tick + n_ticks
+            if held_keys or yaw_deg is not None:
+                entry: dict[str, Any] = {
+                    "start_tick": start_tick,
+                    "end_tick": end_tick,
+                    "keys": sorted(held_keys),
+                }
+                if yaw_deg is not None:
+                    entry["yaw_deg"] = yaw_deg
+                inputs.append(entry)
+            cur_tick = end_tick
+
+    return inputs, max(1, cur_tick), dt
+
+
+class PlaytestToolsBackend(CurrentHostBackend):
+    """Adapter implementing `PlaytestBackend` via the dedicated headless playtest and eyes tools:
+    - `run_scripted_input` -> `playtest_run` (single canonical `sim::step_sim_tick`)
+    - `capture_frame` -> `capture_frame`
+    - `query_screen` -> `query_screen`
+    """
+
+    def run_scripted_input(
+        self,
+        steps: list[dict[str, Any]],
+        goal_tag: str | None = None,
+        goal_radius: float = 1.5,
+        extra_tags: set[str] | None = None,
+    ) -> PlaytestRunResult:
+        unified_before, runtime_before = self.inspect_entities(extra_tags=extra_tags)
+        entities_before = runtime_before if runtime_before else unified_before
+        runtime_hydrated = max(len(runtime_before), self.last_runtime_total_count) > 0
+        hash_before = self._world_hash()
+        start_pos = _find_player_pos(entities_before)
+        flags_before = self._read_state_flags()
+        won_before = bool(flags_before.get("playable.won") or flags_before.get("won"))
+        lost_before = bool(flags_before.get("playable.lost") or flags_before.get("lost"))
+
+        inputs, total_ticks, dt = _steps_to_playtest_timeline(steps)
+        resp = self.host.call_tool(
+            "playtest_run",
+            {
+                "scene": "current",
+                "ticks": total_ticks,
+                "dt": dt,
+                "seed": 1,
+                "goal_radius": float(goal_radius),
+                "inputs": inputs,
+                "assertions": [
+                    {"kind": "entity_exists", "entity": "player", "expected": True}
+                ],
+            },
+        )
+        if not resp.get("ok") or not isinstance(resp.get("result"), dict):
+            err = str(resp.get("error", "playtest_run failed"))
+            return PlaytestRunResult(
+                ok=False,
+                error=err,
+                runtime_hydrated=runtime_hydrated,
+                world_hash_before=hash_before,
+                world_hash_after=hash_before,
+                player_start_pos=start_pos,
+                player_end_pos=start_pos,
+                player_moved_m=0.0,
+                won=won_before,
+                lost=lost_before,
+                goal_dist=None,
+                state_flags=flags_before,
+                entities_before=entities_before,
+                entities_after=entities_before,
+                step_errors=[err],
+                step_log=[{"op": "playtest_run", "ok": False, "error": err}],
+                state_flags_before=flags_before,
+                state_flags_after=flags_before,
+                state_deltas={},
+                won_before=won_before,
+                won_after=won_before,
+                lost_before=lost_before,
+                lost_after=lost_before,
+            )
+
+        res = resp["result"]
+        entities_after: list[EntityRecord] = []
+        for fe in res.get("final_entities") or []:
+            if not isinstance(fe, dict):
+                continue
+            pos_raw = fe.get("position") or [0.0, 0.0, 0.0]
+            pos = (
+                float(pos_raw[0]) if len(pos_raw) > 0 else 0.0,
+                float(pos_raw[1]) if len(pos_raw) > 1 else 0.0,
+                float(pos_raw[2]) if len(pos_raw) > 2 else 0.0,
+            )
+            tags = [str(t).lower() for t in (fe.get("tags") or [])]
+            entities_after.append(
+                EntityRecord(
+                    entity_id=str(fe.get("id", "")),
+                    name=str(fe.get("name", "")),
+                    tags=tags,
+                    pos=pos,
+                    source="playtest",
+                )
+            )
+
+        end_pos = _find_player_pos(entities_after)
+        moved_m = _dist3(start_pos, end_pos) if (start_pos and end_pos) else 0.0
+        hash_after = str(res.get("world_hash") or "")
+        flags_after = dict(res.get("game_vars") or {})
+        outcome = str(res.get("outcome") or "playing").lower()
+        won_after = bool(flags_after.get("playable.won") or flags_after.get("won") or outcome == "won")
+        lost_after = bool(flags_after.get("playable.lost") or flags_after.get("lost") or outcome == "lost")
+        deltas = _compute_numeric_deltas(flags_before, flags_after)
+
+        goal_dist: float | None = None
+        if goal_tag and end_pos is not None:
+            g_tag = goal_tag.lower()
+            for ent in entities_after:
+                if g_tag in ent.tags or g_tag in ent.name.lower():
+                    d = _dist3(end_pos, ent.pos)
+                    goal_dist = d if goal_dist is None else min(goal_dist, d)
+
+        return PlaytestRunResult(
+            ok=True,
+            error=None,
+            runtime_hydrated=runtime_hydrated,
+            world_hash_before=hash_before,
+            world_hash_after=hash_after,
+            player_start_pos=start_pos,
+            player_end_pos=end_pos,
+            player_moved_m=round(moved_m, 4),
+            won=won_after,
+            lost=lost_after,
+            goal_dist=round(goal_dist, 4) if goal_dist is not None else None,
+            state_flags=flags_after,
+            entities_before=entities_before,
+            entities_after=entities_after,
+            step_errors=[],
+            step_log=[{"op": "playtest_run", "ok": True, "ticks": total_ticks, "dt": dt}],
+            state_flags_before=flags_before,
+            state_flags_after=flags_after,
+            state_deltas=deltas,
+            won_before=won_before,
+            won_after=won_after,
+            lost_before=lost_before,
+            lost_after=lost_after,
+        )
+
+    def capture_frame(self, out_path: Path) -> CaptureResult:
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        path_arg = str(out_path)
+        try:
+            rel = out_path.resolve().relative_to(Path.cwd().resolve())
+            path_arg = rel.as_posix()
+        except Exception:
+            pass
+        r = self.host.call_tool("capture_frame", {"frames": 1, "path": path_arg})
+        if r.get("ok") and out_path.is_file() and out_path.stat().st_size > 0:
+            return CaptureResult(ok=True, supported=True, path=str(out_path))
+        return CaptureResult(
+            ok=False,
+            supported=True,
+            path=None,
+            error=str(r.get("error", "capture_frame did not produce file")),
+        )
+
+    def query_screen(self, query: dict[str, Any]) -> QueryScreenResult:
+        args: dict[str, Any] = {}
+        if "min_coverage_pct" in query:
+            args["min_coverage_pct"] = float(query["min_coverage_pct"])
+        r = self.host.call_tool("query_screen", args)
+        if r.get("ok") and isinstance(r.get("result"), dict):
+            return QueryScreenResult(
+                ok=True,
+                supported=True,
+                reason="ok",
+                data=r["result"],
+            )
+        return QueryScreenResult(
+            ok=False,
+            supported=True,
+            reason=str(r.get("error", "query_screen failed")),
+            data={"requested_query": query},
+        )
