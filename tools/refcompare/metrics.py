@@ -56,7 +56,7 @@ def compute_flip(ref_srgb: np.ndarray, cand_srgb: np.ndarray, ppd: float = 67.0)
     flat = scalar.ravel()
     summary = {
         "mean": float(mean_err),
-        "weighted_median": float(np.median(flat)),
+        "median": float(np.median(flat)),
         "q1": float(np.quantile(flat, 0.25)),
         "q3": float(np.quantile(flat, 0.75)),
         "p95": float(np.quantile(flat, 0.95)),
@@ -135,7 +135,7 @@ def save_heatmap_and_strip(
 
 
 def _pair_delta_metrics(a: np.ndarray, b: np.ndarray) -> dict[str, float]:
-    diff = np.abs(a.astype(np.float64) - b.astype(np.float64)) * 255.0
+    diff = np.round(np.abs(a.astype(np.float64) - b.astype(np.float64)) * 255.0)
     max_ch = np.max(diff, axis=2)
     mse_norm = float(np.mean((diff / 255.0) ** 2))
     psnr = float(-10.0 * np.log10(mse_norm)) if mse_norm > 0.0 else 99.0

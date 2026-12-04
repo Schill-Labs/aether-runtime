@@ -1409,9 +1409,15 @@ fn eval_direct_lights(hit: HitInfo, v: vec3<f32>, rng: ptr<function, u32>) -> ve
         let r2 = ratio * ratio;
         let win = max(1.0 - r2 * r2, 0.0);
         let atten = (win * win) / max(dist_sq, 0.001) * cone;
-        if !trace_occluded(origin, l_dir, 1.0e-4, max(dist - 2.0e-4, 1.0e-4)) {
-            let bsdf = eval_bsdf_and_pdf(hit.shade_n, v, l_dir, hit.albedo, hit.metallic, hit.roughness, hit.ior);
-            rad += bsdf.f * nol * (pl.color_intensity.rgb * pl.color_intensity.w * atten);
+        let to_shadow = pl.position_radius.xyz - origin;
+        let shadow_dist = length(to_shadow);
+        if shadow_dist > 1.0e-5 {
+            let shadow_dir = to_shadow / shadow_dist;
+            let max_t = max(shadow_dist - max(2.0e-4, shadow_dist * 1.0e-4), 1.0e-4);
+            if !trace_occluded(origin, shadow_dir, 1.0e-4, max_t) {
+                let bsdf = eval_bsdf_and_pdf(hit.shade_n, v, l_dir, hit.albedo, hit.metallic, hit.roughness, hit.ior);
+                rad += bsdf.f * nol * (pl.color_intensity.rgb * pl.color_intensity.w * atten);
+            }
         }
     }
 
@@ -1468,8 +1474,11 @@ fn eval_direct_lights(hit: HitInfo, v: vec3<f32>, rng: ptr<function, u32>) -> ve
             let ds = emat.ior_cutoff_nscale_flags.w > 0.5;
             let cos_l = select(dot(light_n, -l_dir), abs(dot(light_n, -l_dir)), ds);
             if nol > 1.0e-5 && dot(hit.geo_n, l_dir) > 0.0 && cos_l > 1.0e-5 {
-                let max_t = max(dist - max(2.0e-4, dist * 1.0e-4), 1.0e-4);
-                if !trace_occluded(origin, l_dir, 1.0e-4, max_t) {
+                let to_shadow = l_pos - origin;
+                let shadow_dist = length(to_shadow);
+                let shadow_dir = to_shadow / max(shadow_dist, 1.0e-6);
+                let max_t = max(shadow_dist - max(2.0e-4, shadow_dist * 1.0e-4), 1.0e-4);
+                if shadow_dist > 1.0e-5 && !trace_occluded(origin, shadow_dir, 1.0e-4, max_t) {
                     var em_rad = emat.emissive_roughness.rgb;
                     if emat.emissive_rect.z > 0.0 {
                         let euv = fract(b0 * vec2<f32>(ev0.pos_u.w, ev0.norm_v.w)

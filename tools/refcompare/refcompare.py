@@ -273,6 +273,8 @@ def cmd_run(args: argparse.Namespace) -> int:
         rel_argv += ["--target", args.target]
     if args.fov is not None:
         rel_argv += ["--fov", str(args.fov)]
+    if args.camera_path:
+        rel_argv += ["--camera-path", rel_posix(Path(args.camera_path))]
     rel_argv += [
         "--width", str(args.width),
         "--height", str(args.height),
@@ -281,8 +283,18 @@ def cmd_run(args: argparse.Namespace) -> int:
         "--seed", str(args.seed),
         "--out-dir", rel_posix(out_dir),
     ]
+    if args.backend != "vulkan":
+        rel_argv += ["--backend", args.backend]
+    if args.warmup != 24:
+        rel_argv += ["--warmup", str(args.warmup)]
+    if args.measure_frames != 16:
+        rel_argv += ["--measure-frames", str(args.measure_frames)]
     if args.second_ref_seed is not None:
         rel_argv += ["--second-ref-seed", str(args.second_ref_seed)]
+    if args.disable_rt_shadows:
+        rel_argv += ["--disable-rt-shadows"]
+    if args.rt_exposure_override is not None:
+        rel_argv += ["--rt-exposure-override", str(args.rt_exposure_override)]
     cmd_str = " ".join(shlex.quote(x) for x in rel_argv)
 
     run2_path = out_dir / "reference_run2.png" if args.second_ref_seed is not None else None
@@ -304,10 +316,11 @@ def cmd_run(args: argparse.Namespace) -> int:
             meta_path.unlink()
     m = result["metrics"]
     rt_ms = result.get("realtime", {}).get("frame_time_p50_ms", 0.0)
+    psnr_str = f"{m['psnr_srgb_db']:.2f}dB" if m["psnr_srgb_db"] is not None else "inf"
     print(
         f"refcompare done -> {rel_posix(out_dir)} | "
         f"FLIP={m['flip']['mean']:.4f} (p95={m['flip']['p95']:.4f}) "
-        f"SSIM={m['ssim_luma']:.4f} PSNR={m['psnr_srgb_db']:.2f}dB "
+        f"SSIM={m['ssim_luma']:.4f} PSNR={psnr_str} "
         f"RT_p50={rt_ms:.2f}ms"
     )
     return 0

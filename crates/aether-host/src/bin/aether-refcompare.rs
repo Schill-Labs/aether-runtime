@@ -819,8 +819,8 @@ fn run() -> Result<(), String> {
             let shift_mag = (dist * 0.08).clamp(0.15, 0.9);
 
             for m in 0..args.move_frames {
-                let t = (m as f32 + 1.0) / args.move_frames as f32;
-                let s = (t * PI).sin(); // 0 -> 1 -> 0 smooth return to exact pose
+                let t = (m as f32 + 1.0) / (args.move_frames as f32 + 1.0);
+                let s = (t * PI).sin(); // 0 -> 1 -> >0 so every move frame is displaced before settle_00
                 let mut moved = ctx.camera;
                 moved.eye = (base_eye + right * (shift_mag * s)).to_array();
                 renderer.set_camera(moved);
