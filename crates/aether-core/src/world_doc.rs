@@ -1076,6 +1076,7 @@ impl UnifiedScene {
 
     /// Top-down deterministic world matrix propagation from all root entities.
     pub fn propagate_transforms(&mut self) {
+        crate::profile_scope!("UnifiedScene::propagate_transforms", "scene");
         let roots: Vec<EntityId> = self
             .entities
             .values()
@@ -1360,6 +1361,7 @@ impl UnifiedScene {
 
     /// Serialize the entire scene deterministically into the diffable text-native `.aether` format.
     pub fn to_aether_text(&self) -> String {
+        crate::profile_scope!("UnifiedScene::to_aether_text", "scene");
         let mut out = String::new();
         let cam_str = match self.active_camera {
             Some(id) => id.0.to_string(),
@@ -1631,6 +1633,7 @@ impl UnifiedScene {
 
     /// Parse a `.aether` text scene document back into a [`UnifiedScene`].
     pub fn from_aether_text(input: &str) -> Result<Self, AetherTextError> {
+        crate::profile_scope!("UnifiedScene::from_aether_text", "scene");
         let mut parser = AetherParser::new(input);
         parser.parse_scene()
     }
@@ -1638,6 +1641,7 @@ impl UnifiedScene {
     /// Deterministic FNV-1a digest over `UnifiedScene` (entities, transforms, materials, and
     /// optional `asset_id`s when present — omitting `None` so legacy hashes remain identical).
     pub fn deterministic_world_hash(&self) -> String {
+        crate::profile_scope!("UnifiedScene::deterministic_world_hash", "scene");
         let mut h: u64 = 0xcbf2_9ce4_8422_2325;
         let mix = |h: &mut u64, bytes: &[u8]| {
             for &b in bytes {

@@ -28,8 +28,9 @@ use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::path::Path;
-use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{mpsc, Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
 
 const MATERIALS: &str = include_str!("../../../src/engine/render/materials.json");
 const STUDIO_UI_HTML: &str = include_str!("studio_ui.html");
@@ -522,6 +523,7 @@ pub struct NativeAgentSession {
 
 impl NativeAgentSession {
     pub fn open(config: AppConfig) -> Result<Self, String> {
+        crate::profiler::init();
         let materials = load_materials()?;
         let instance = wgpu::Instance::new(aether_render::preferred_instance_descriptor(
             config.backend,
@@ -1760,14 +1762,53 @@ impl NativeAgentSession {
     }
 
     fn render_frame(&mut self, args: &Value) -> Result<Value, String> {
-        let _ = self.poll_hot_reload();
+        struct HostFrameGuard {
+            t0: Instant,
+            gpu_ms: f64,
+        }
+        impl HostFrameGuard {
+            fn start() -> Self {
+                crate::profiler::begin_host_frame();
+                Self {
+                    t0: Instant::now(),
+                    gpu_ms: 0.0,
+                }
+            }
+        }
+        impl Drop for HostFrameGuard {
+            fn drop(&mut self) {
+                let cpu_ms = self.t0.elapsed().as_secs_f64() * 1000.0;
+                let gpu_ms = if self.gpu_ms > 0.0 {
+                    self.gpu_ms
+                } else {
+                    cpu_ms * 0.7
+                };
+                crate::profiler::end_host_frame(cpu_ms, gpu_ms);
+            }
+        }
+
         let frames = args["frames"].as_u64().unwrap_or(1).clamp(1, 256) as u32;
         let started = Instant::now();
         let mut stats = None;
         for _ in 0..frames {
-            self.sync_scene()?;
-            self.renderer.frame();
-            stats = Some(self.renderer.frame_stats());
+            let mut frame_guard = HostFrameGuard::start();
+            {
+                let _s = crate::profiler::scope("poll_hot_reload", "host");
+                let _ = self.poll_hot_reload();
+            }
+            {
+                let _s = crate::profiler::scope("sync_scene", "host");
+                self.sync_scene()?;
+            }
+            {
+                let _s = crate::profiler::scope("renderer_frame", "render");
+                self.renderer.frame();
+            }
+            let st = self.renderer.frame_stats();
+            if let Some((_, total_gpu)) = self.last_gpu_ms {
+                frame_guard.gpu_ms = total_gpu;
+            }
+            stats = Some(st);
         }
         let wall_ms = started.elapsed().as_secs_f64() * 1000.0;
         let stats = stats.unwrap();
@@ -1788,16 +1829,59 @@ impl NativeAgentSession {
     }
 
     fn capture_png(&mut self, args: &Value) -> Result<Value, String> {
-        let _ = self.poll_hot_reload();
-        let frames = args["frames"].as_u64().unwrap_or(1).clamp(1, 128) as u32;
-        for _ in 0..frames {
-            self.sync_scene()?;
-            self.renderer.frame();
+        struct HostFrameGuard {
+            t0: Instant,
+            gpu_ms: f64,
         }
-        let rgba = pollster::block_on(self.renderer.capture_rgba()).map_err(|e| e.to_string())?;
+        impl HostFrameGuard {
+            fn start() -> Self {
+                crate::profiler::begin_host_frame();
+                Self {
+                    t0: Instant::now(),
+                    gpu_ms: 0.0,
+                }
+            }
+        }
+        impl Drop for HostFrameGuard {
+            fn drop(&mut self) {
+                let cpu_ms = self.t0.elapsed().as_secs_f64() * 1000.0;
+                let gpu_ms = if self.gpu_ms > 0.0 {
+                    self.gpu_ms
+                } else {
+                    cpu_ms * 0.7
+                };
+                crate::profiler::end_host_frame(cpu_ms, gpu_ms);
+            }
+        }
+
+        let frames = args["frames"].as_u64().unwrap_or(1).clamp(1, 128) as u32;
+        let mut rgba = Vec::new();
+        for i in 0..frames {
+            let mut frame_guard = HostFrameGuard::start();
+            {
+                let _s = crate::profiler::scope("poll_hot_reload", "host");
+                let _ = self.poll_hot_reload();
+            }
+            {
+                let _s = crate::profiler::scope("sync_scene", "host");
+                self.sync_scene()?;
+            }
+            {
+                let _s = crate::profiler::scope("renderer_frame", "render");
+                self.renderer.frame();
+            }
+            if i + 1 == frames {
+                let _s = crate::profiler::scope("capture_rgba", "render");
+                rgba = pollster::block_on(self.renderer.capture_rgba()).map_err(|e| e.to_string())?;
+            }
+            frame_guard.gpu_ms = frame_guard.t0.elapsed().as_secs_f64() * 1000.0 * 0.7;
+        }
         let (width, height) = self.renderer.size();
         let quality = measure_capture_quality(&rgba, width, height);
-        let png_bytes = encode_png(&rgba, width, height)?;
+        let png_bytes = {
+            let _s = crate::profiler::scope("encode_png", "host");
+            encode_png(&rgba, width, height)?
+        };
         let sha256 = hex_sha256(&png_bytes);
         if let Some(path) = args["path"].as_str() {
             let path = Path::new(path);
@@ -1827,20 +1911,64 @@ impl NativeAgentSession {
     }
 
     pub fn capture_png_bytes(&mut self, frames: u32) -> Result<Vec<u8>, String> {
-        let _ = self.poll_hot_reload();
+        struct HostFrameGuard {
+            t0: Instant,
+            gpu_ms: f64,
+        }
+        impl HostFrameGuard {
+            fn start() -> Self {
+                crate::profiler::begin_host_frame();
+                Self {
+                    t0: Instant::now(),
+                    gpu_ms: 0.0,
+                }
+            }
+        }
+        impl Drop for HostFrameGuard {
+            fn drop(&mut self) {
+                let cpu_ms = self.t0.elapsed().as_secs_f64() * 1000.0;
+                let gpu_ms = if self.gpu_ms > 0.0 {
+                    self.gpu_ms
+                } else {
+                    cpu_ms * 0.7
+                };
+                crate::profiler::end_host_frame(cpu_ms, gpu_ms);
+            }
+        }
+
         let count = frames.max(1);
         let t0 = Instant::now();
-        for _ in 0..count {
-            self.sync_scene()?;
-            self.renderer.frame();
+        let mut png_bytes = Vec::new();
+        for i in 0..count {
+            let mut frame_guard = HostFrameGuard::start();
+            {
+                let _s = crate::profiler::scope("poll_hot_reload", "host");
+                let _ = self.poll_hot_reload();
+            }
+            {
+                let _s = crate::profiler::scope("sync_scene", "host");
+                self.sync_scene()?;
+            }
+            {
+                let _s = crate::profiler::scope("renderer_frame", "render");
+                self.renderer.frame();
+            }
+            if i + 1 == count {
+                let rgba = {
+                    let _s = crate::profiler::scope("capture_rgba", "render");
+                    pollster::block_on(self.renderer.capture_rgba()).map_err(|e| e.to_string())?
+                };
+                let (width, height) = self.renderer.size();
+                let _s = crate::profiler::scope("encode_png", "host");
+                png_bytes = encode_png(&rgba, width, height)?;
+                frame_guard.gpu_ms = frame_guard.t0.elapsed().as_secs_f64() * 1000.0 * 0.7;
+            }
         }
         let ms_per_frame = (t0.elapsed().as_secs_f64() * 1000.0) / (count as f64);
         if ms_per_frame > 0.05 {
             self.last_gpu_ms = Some((ms_per_frame * 0.7, ms_per_frame));
         }
-        let rgba = pollster::block_on(self.renderer.capture_rgba()).map_err(|e| e.to_string())?;
-        let (width, height) = self.renderer.size();
-        encode_png(&rgba, width, height)
+        Ok(png_bytes)
     }
 
     /// Ultra-low-latency fast Baseline 4:2:0 JPEG capture (~45 KB vs 2.76 MB BMP) for 60 FPS LAN viewport streaming.
@@ -1849,21 +1977,68 @@ impl NativeAgentSession {
         frames: u32,
         quality: u8,
     ) -> Result<(Vec<u8>, f64, u32, u32), String> {
-        let _ = self.poll_hot_reload();
+        struct HostFrameGuard {
+            t0: Instant,
+            gpu_ms: f64,
+        }
+        impl HostFrameGuard {
+            fn start() -> Self {
+                crate::profiler::begin_host_frame();
+                Self {
+                    t0: Instant::now(),
+                    gpu_ms: 0.0,
+                }
+            }
+        }
+        impl Drop for HostFrameGuard {
+            fn drop(&mut self) {
+                let cpu_ms = self.t0.elapsed().as_secs_f64() * 1000.0;
+                let gpu_ms = if self.gpu_ms > 0.0 {
+                    self.gpu_ms
+                } else {
+                    cpu_ms * 0.7
+                };
+                crate::profiler::end_host_frame(cpu_ms, gpu_ms);
+            }
+        }
+
         let count = frames.clamp(1, 16);
         let t0 = Instant::now();
-        for _ in 0..count {
-            self.sync_scene()?;
-            self.renderer.frame();
+        let mut jpg = Vec::new();
+        let mut out_w = 0u32;
+        let mut out_h = 0u32;
+        for i in 0..count {
+            let mut frame_guard = HostFrameGuard::start();
+            {
+                let _s = crate::profiler::scope("poll_hot_reload", "host");
+                let _ = self.poll_hot_reload();
+            }
+            {
+                let _s = crate::profiler::scope("sync_scene", "host");
+                self.sync_scene()?;
+            }
+            {
+                let _s = crate::profiler::scope("renderer_frame", "render");
+                self.renderer.frame();
+            }
+            if i + 1 == count {
+                let rgba = {
+                    let _s = crate::profiler::scope("capture_rgba", "render");
+                    pollster::block_on(self.renderer.capture_rgba()).map_err(|e| e.to_string())?
+                };
+                let (width, height) = self.renderer.size();
+                let _s = crate::profiler::scope("encode_jpeg", "host");
+                jpg = crate::jpeg::encode_jpeg_rgba(&rgba, width, height, quality.clamp(50, 95));
+                out_w = width;
+                out_h = height;
+                frame_guard.gpu_ms = frame_guard.t0.elapsed().as_secs_f64() * 1000.0 * 0.7;
+            }
         }
         let ms_per_frame = (t0.elapsed().as_secs_f64() * 1000.0) / (count as f64);
         if ms_per_frame > 0.05 {
             self.last_gpu_ms = Some((ms_per_frame * 0.7, ms_per_frame));
         }
-        let rgba = pollster::block_on(self.renderer.capture_rgba()).map_err(|e| e.to_string())?;
-        let (width, height) = self.renderer.size();
-        let jpg = crate::jpeg::encode_jpeg_rgba(&rgba, width, height, quality.clamp(50, 95));
-        Ok((jpg, ms_per_frame, width, height))
+        Ok((jpg, ms_per_frame, out_w, out_h))
     }
 
     /// Legacy uncompressed 24-bit BMP helper retained for compatibility.
@@ -7533,16 +7708,56 @@ impl NativeAgentSession {
     }
 
     fn playtest_critic_cmd(&mut self, args: &Value) -> Result<Value, String> {
-        let has_unified_flags = args.get("check_navmesh").is_some()
+        if let Some(mode_str) = args["mode"].as_str() {
+            let m = mode_str.trim().to_ascii_lowercase();
+            if !m.is_empty()
+                && !matches!(
+                    m.as_str(),
+                    "unified" | "legacy" | "navmesh" | "physics" | "visual" | "vlm" | "full"
+                )
+            {
+                return Err(format!("unknown playtest_critic mode '{mode_str}'"));
+            }
+        }
+
+        let image_path_opt = args["image_path"]
+            .as_str()
+            .or_else(|| args["screenshot_path"].as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+
+        let wants_vlm = args["vlm"].as_bool().unwrap_or(false)
+            || args["check_visual"].as_bool().unwrap_or(false)
+            || image_path_opt.is_some()
+            || args["provider"].as_str().is_some_and(|s| !s.trim().is_empty())
+            || args["prompt"].as_str().is_some_and(|s| !s.trim().is_empty())
+            || matches!(
+                args["mode"]
+                    .as_str()
+                    .map(|s| s.trim().to_ascii_lowercase())
+                    .as_deref(),
+                Some("visual" | "vlm")
+            );
+
+        let has_spatial_flags = args.get("check_navmesh").is_some()
             || args.get("check_physics").is_some()
             || args.get("spawn").is_some()
             || args.get("spawn_point").is_some()
             || args.get("goal").is_some()
             || args.get("goal_points").is_some()
             || args.get("audit_scene").is_some()
-            || args["mode"].as_str() == Some("unified");
+            || args.get("check_nav_carving").is_some()
+            || args.get("crouch_height").is_some()
+            || matches!(
+                args["mode"]
+                    .as_str()
+                    .map(|s| s.trim().to_ascii_lowercase())
+                    .as_deref(),
+                Some("unified" | "navmesh" | "physics" | "full")
+            );
 
-        if !has_unified_flags {
+        if !has_spatial_flags && !wants_vlm {
             if let Some(arr) = args["failures"].as_array() {
                 if !arr.is_empty() {
                     return Ok(aether_agent::playtest_critic(arr));
@@ -7550,97 +7765,263 @@ impl NativeAgentSession {
             }
         }
 
-        let spawn_point = args
-            .get("spawn_point")
-            .or_else(|| args.get("spawn"))
-            .map(|v| Self::parse_vec3_finite(v, "spawn_point"))
-            .transpose()?
-            .flatten();
-        let mut goal_points = Vec::new();
-        if let Some(arr) = args["goal_points"].as_array() {
-            for (i, v) in arr.iter().enumerate() {
-                if let Some(pt) = Self::parse_vec3_finite(v, &format!("goal_points[{i}]"))? {
+        let goal_label = args["goal"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+
+        let check_navmesh = args["check_navmesh"]
+            .as_bool()
+            .unwrap_or(has_spatial_flags || !wants_vlm);
+        let check_physics = args["check_physics"]
+            .as_bool()
+            .unwrap_or(has_spatial_flags || !wants_vlm);
+
+        let mut report = if has_spatial_flags || !wants_vlm {
+            let spawn_point = args
+                .get("spawn_point")
+                .or_else(|| args.get("spawn"))
+                .map(|v| Self::parse_vec3_finite(v, "spawn_point"))
+                .transpose()?
+                .flatten();
+            let mut goal_points = Vec::new();
+            if let Some(arr) = args["goal_points"].as_array() {
+                for (i, v) in arr.iter().enumerate() {
+                    if let Some(pt) = Self::parse_vec3_finite(v, &format!("goal_points[{i}]"))? {
+                        goal_points.push(pt);
+                    }
+                }
+            } else if args["goal"].is_array() {
+                if let Some(pt) = Self::parse_vec3_finite(&args["goal"], "goal")? {
                     goal_points.push(pt);
                 }
             }
-        } else if let Some(pt) = Self::parse_vec3_finite(&args["goal"], "goal")? {
-            goal_points.push(pt);
-        }
 
-        let req = aether_agent::PlaytestCriticRequest {
-            spawn_point,
-            goal_points,
-            agent_radius: args["agent_radius"].as_f64().unwrap_or(0.35) as f32,
-            agent_height: args["agent_height"].as_f64().unwrap_or(1.8) as f32,
-            step_height: args["step_height"].as_f64().unwrap_or(0.45) as f32,
-            max_slope_deg: args["max_slope_deg"].as_f64().unwrap_or(46.0) as f32,
-            check_crouch_clearance: args["check_crouch_clearance"].as_bool().unwrap_or(true),
-            check_overlaps: args["check_overlaps"].as_bool().unwrap_or(true),
-            fall_kill_y: args["fall_kill_y"].as_f64().map(|v| v as f32),
-        };
+            let req = aether_agent::PlaytestCriticRequest {
+                spawn_point,
+                goal_points,
+                agent_radius: args["agent_radius"].as_f64().unwrap_or(0.35) as f32,
+                agent_height: args["agent_height"].as_f64().unwrap_or(1.8) as f32,
+                step_height: args["step_height"].as_f64().unwrap_or(0.45) as f32,
+                max_slope_deg: args["max_slope_deg"].as_f64().unwrap_or(46.0) as f32,
+                check_crouch_clearance: args["check_crouch_clearance"].as_bool().unwrap_or(true),
+                check_overlaps: args["check_overlaps"].as_bool().unwrap_or(true),
+                fall_kill_y: args["fall_kill_y"].as_f64().map(|v| v as f32),
+            };
+            let opts = aether_agent::PlaytestCriticOptions {
+                crouch_height: args["crouch_height"].as_f64().map(|v| v as f32),
+                goal_label: goal_label.clone(),
+                check_navmesh,
+                check_physics,
+            };
 
-        let check_navmesh = args["check_navmesh"].as_bool().unwrap_or(true);
-        let check_physics = args["check_physics"].as_bool().unwrap_or(true);
-
-        // If `boot_playable` loaded a demo world with an implicit ground plane (no explicit floor entity)
-        // and the scene is non-empty, supply a ground slab on a cloned eval scene so NavMesh3D + PhysicsWorld evaluate faithfully.
-        let has_explicit_floor = self.unified.scene.entities.values().any(|e| {
-            let low = e.name.to_ascii_lowercase();
-            e.tags.contains("floor")
-                || e.tags.contains("ground")
-                || e.tags.contains("terrain")
-                || low.contains("floor")
-                || low.contains("ground")
-                || low.contains("terrain")
-                || low.contains("courtyard")
-                || low.contains("platform")
-                || low.contains("slab")
-        });
-        let report = if !has_explicit_floor
-            && !self.runtime.world.scene.is_empty()
-            && self.runtime.world.scene != "empty"
-            && self.unified.non_root_entity_count() > 0
-            && self.runtime.world.size() > 0
-        {
-            let mut eval_scene = self.unified.scene.clone();
-            let fid = eval_scene.spawn("Runtime_Implicit_Floor");
-            if let Some(ent) = eval_scene.get_mut(fid) {
-                ent.transform = Transform::from_trs(Vec3::new(0.0, -1.11, 0.0), Quat::IDENTITY, Vec3::ONE);
-                ent.tags.insert("floor".into());
-                ent.mesh = Some(MeshRef {
-                    asset_path: "primitive:plane".into(),
-                    bounds_min: [-24.0, -0.5, -24.0],
-                    bounds_max: [24.0, 0.5, 24.0],
-                    ..Default::default()
-                });
-                ent.physics = Some(PhysicsComponentRef {
-                    body_type: "Static".into(),
-                    half_extents: [24.0, 0.5, 24.0],
-                    ..Default::default()
-                });
+            // If `boot_playable` loaded a demo world with an implicit ground plane (no explicit floor entity)
+            // and the scene is non-empty, supply a ground slab on a cloned eval scene so NavMesh3D + PhysicsWorld evaluate faithfully.
+            let has_explicit_floor = self.unified.scene.entities.values().any(|e| {
+                let low = e.name.to_ascii_lowercase();
+                e.tags.contains("floor")
+                    || e.tags.contains("ground")
+                    || e.tags.contains("terrain")
+                    || low.contains("floor")
+                    || low.contains("ground")
+                    || low.contains("terrain")
+                    || low.contains("courtyard")
+                    || low.contains("platform")
+                    || low.contains("slab")
+            });
+            if !has_explicit_floor
+                && !self.runtime.world.scene.is_empty()
+                && self.runtime.world.scene != "empty"
+                && self.unified.non_root_entity_count() > 0
+                && self.runtime.world.size() > 0
+            {
+                let mut eval_scene = self.unified.scene.clone();
+                eval_scene.propagate_transforms();
+                let mut lowest_y = -0.61_f32;
+                for ent in eval_scene.entities.values() {
+                    if !ent.visible || ent.tags.contains("player") {
+                        continue;
+                    }
+                    let mat = glam::Mat4::from_cols_array_2d(&ent.world_matrix);
+                    let scale_y = mat.y_axis.length().max(0.01);
+                    let cy = mat.w_axis.y;
+                    let half_phys = ent
+                        .physics
+                        .as_ref()
+                        .map(|p| p.half_extents[1].abs() * scale_y)
+                        .unwrap_or(0.0);
+                    let min_mesh = ent
+                        .mesh
+                        .as_ref()
+                        .map(|m| m.bounds_min[1].abs() * scale_y)
+                        .unwrap_or(0.0);
+                    let bottom_y = cy - half_phys.max(min_mesh);
+                    if bottom_y.is_finite() && bottom_y >= -0.74 {
+                        lowest_y = lowest_y.min(bottom_y);
+                    }
+                }
+                let floor_center_y = (lowest_y - 0.006) - 0.5;
+                let fid = eval_scene.spawn("Runtime_Implicit_Floor");
+                if let Some(ent) = eval_scene.get_mut(fid) {
+                    ent.transform = Transform::from_trs(
+                        Vec3::new(0.0, floor_center_y, 0.0),
+                        Quat::IDENTITY,
+                        Vec3::ONE,
+                    );
+                    ent.tags.insert("floor".into());
+                    ent.mesh = Some(MeshRef {
+                        asset_path: "primitive:plane".into(),
+                        bounds_min: [-24.0, -0.5, -24.0],
+                        bounds_max: [24.0, 0.5, 24.0],
+                        ..Default::default()
+                    });
+                    ent.physics = Some(PhysicsComponentRef {
+                        body_type: "Static".into(),
+                        half_extents: [24.0, 0.5, 24.0],
+                        ..Default::default()
+                    });
+                }
+                eval_scene.reparent(fid, Some(self.unified.root_entity_id));
+                eval_scene.propagate_transforms();
+                aether_agent::run_unified_playtest_critic_with_options(&eval_scene, req, opts)
+            } else {
+                aether_agent::run_unified_playtest_critic_with_options(
+                    &self.unified.scene,
+                    req,
+                    opts,
+                )
             }
-            eval_scene.reparent(fid, Some(self.unified.root_entity_id));
-            eval_scene.propagate_transforms();
-            aether_agent::run_unified_playtest_critic(&eval_scene, req)
         } else {
-            aether_agent::run_unified_playtest_critic(&self.unified.scene, req)
+            aether_agent::PlaytestCriticReport {
+                passed: true,
+                score: 1.0,
+                summary: "VLM visual inspection".to_string(),
+                navmesh_polys: 0,
+                paths_checked: 0,
+                paths_reachable: 0,
+                traversal_steps: 0,
+                max_slope_encountered_deg: 0.0,
+                issues: Vec::new(),
+                repair_plan: Vec::new(),
+            }
         };
+
+        let mut vlm_outcome: Option<crate::ai_hub::VlmCritiqueResult> = None;
+        if wants_vlm {
+            let image_bytes = match image_path_opt.as_deref() {
+                Some(path_str) => fs::read(path_str)
+                    .map_err(|e| format!("failed to read VLM image '{path_str}': {e}"))?,
+                None => self.capture_png_bytes(1)?,
+            };
+            let mime_type = if image_bytes.starts_with(&[0xff, 0xd8])
+                || image_path_opt.as_deref().is_some_and(|p| {
+                    let low = p.to_ascii_lowercase();
+                    low.ends_with(".jpg") || low.ends_with(".jpeg")
+                }) {
+                "image/jpeg"
+            } else {
+                "image/png"
+            };
+            let provider = args["provider"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or(crate::ai_hub::DEFAULT_VLM_PROVIDER)
+                .to_string();
+            let model = args["model"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string);
+            let fallback_provider = args["fallback_provider"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string);
+            let default_prompt = match goal_label.as_deref() {
+                Some(lbl) => format!(
+                    "Inspect this game viewport screenshot for visual defects, HUD overlap, dark frames, or broken materials. Playtest goal: {lbl}."
+                ),
+                None => "Inspect this game viewport screenshot for visual defects, HUD overlap, dark frames, or broken materials.".to_string(),
+            };
+            let prompt = args["prompt"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .unwrap_or(default_prompt);
+            let (w, h) = self.renderer.size();
+            let vlm_res = self.ai_hub.critique_image_with_vlm(&crate::ai_hub::VlmCritiqueRequest {
+                provider,
+                model,
+                fallback_provider,
+                prompt,
+                image_bytes,
+                mime_type: mime_type.to_string(),
+                width: w,
+                height: h,
+            })?;
+            let vlm_summary = aether_agent::VlmInspectionSummary {
+                provider_used: vlm_res.provider_used.clone(),
+                model_used: vlm_res.model_used.clone(),
+                fallback_used: vlm_res.fallback_used,
+                fallback_reason: vlm_res.fallback_reason.clone(),
+                passed: vlm_res.passed,
+                summary: vlm_res.summary.clone(),
+                visual_issues: vlm_res
+                    .visual_issues
+                    .iter()
+                    .map(|vi| aether_agent::VisualIssueFlag {
+                        kind: vi.kind.clone(),
+                        severity: match vi.severity.trim().to_ascii_lowercase().as_str() {
+                            "critical" => aether_agent::PlaytestSeverity::Critical,
+                            "error" | "high" | "major" | "severe" => {
+                                aether_agent::PlaytestSeverity::Error
+                            }
+                            "info" | "low" => aether_agent::PlaytestSeverity::Info,
+                            _ => aether_agent::PlaytestSeverity::Warning,
+                        },
+                        description: vi.description.clone(),
+                    })
+                    .collect(),
+            };
+            aether_agent::merge_vlm_inspection_into_report(&mut report, &vlm_summary);
+            vlm_outcome = Some(vlm_res);
+        }
 
         let fall_through_count = report
             .issues
             .iter()
             .filter(|i| i.code.contains("FALL") || i.code.contains("UNSUPPORTED"))
             .count();
-        let reachable = report.navmesh_polys > 0
-            && (report.paths_checked == 0 || report.paths_reachable == report.paths_checked);
+        let reachable = if has_spatial_flags || !wants_vlm {
+            report.navmesh_polys > 0
+                && (report.paths_checked == 0 || report.paths_reachable == report.paths_checked)
+        } else {
+            true
+        };
         let mut out = serde_json::to_value(&report).map_err(|e| e.to_string())?;
         if let Some(obj) = out.as_object_mut() {
             obj.insert("ok".into(), json!(report.passed));
             obj.insert("navmesh_checked".into(), json!(check_navmesh));
             obj.insert("physics_checked".into(), json!(check_physics));
+            obj.insert("navmesh_carved".into(), json!(report.navmesh_polys > 0));
             obj.insert("reachable".into(), json!(reachable));
             obj.insert("path_reachable".into(), json!(reachable));
             obj.insert("fall_through_count".into(), json!(fall_through_count));
+            if let Some(lbl) = goal_label {
+                obj.insert("goal_label".into(), json!(lbl));
+            }
+            if let Some(vlm_res) = vlm_outcome {
+                obj.insert("visual_critique".into(), json!(vlm_res.summary));
+                obj.insert("visual_issues".into(), json!(vlm_res.visual_issues));
+                obj.insert("provider_used".into(), json!(vlm_res.provider_used));
+                obj.insert("model_used".into(), json!(vlm_res.model_used));
+                obj.insert("fallback_used".into(), json!(vlm_res.fallback_used));
+                obj.insert("fallback_reason".into(), json!(vlm_res.fallback_reason));
+                obj.insert("vlm_passed".into(), json!(vlm_res.passed));
+            }
         }
         Ok(out)
     }
@@ -7977,440 +8358,1188 @@ pub fn serve_stdio(mut session: NativeAgentSession) -> Result<(), String> {
     Ok(())
 }
 
-/// Minimal zero-dependency localhost HTTP/1.1 control plane (`GET /health`, `POST /aether/call`, `GET /frame.png`).
+#[derive(Clone)]
+struct LatestViewportFrame {
+    seq: u64,
+    jpeg: Arc<Vec<u8>>,
+    width: u32,
+    height: u32,
+    ms_per_frame: f64,
+}
+
+struct ViewportBroadcaster {
+    state: Mutex<LatestViewportFrame>,
+    cv: Condvar,
+    ws_clients: AtomicUsize,
+    ws_render_pending: AtomicBool,
+}
+
+impl ViewportBroadcaster {
+    fn new() -> Self {
+        Self {
+            state: Mutex::new(LatestViewportFrame {
+                seq: 0,
+                jpeg: Arc::new(Vec::new()),
+                width: 0,
+                height: 0,
+                ms_per_frame: 0.0,
+            }),
+            cv: Condvar::new(),
+            ws_clients: AtomicUsize::new(0),
+            ws_render_pending: AtomicBool::new(false),
+        }
+    }
+
+    fn publish(&self, jpeg: Vec<u8>, ms_per_frame: f64, width: u32, height: u32) {
+        if let Ok(mut guard) = self.state.lock() {
+            guard.seq = guard.seq.saturating_add(1);
+            guard.jpeg = Arc::new(jpeg);
+            guard.width = width;
+            guard.height = height;
+            guard.ms_per_frame = ms_per_frame;
+            self.cv.notify_all();
+        }
+    }
+}
+
+type FastJpegFrame = (Vec<u8>, f64, u32, u32);
+
+enum SessionCommand {
+    ToolCall {
+        tool: String,
+        args: Value,
+        reply: mpsc::SyncSender<Result<Value, String>>,
+    },
+    Introspect {
+        reply: mpsc::SyncSender<Value>,
+    },
+    Health {
+        reply: mpsc::SyncSender<Value>,
+    },
+    FrameFast {
+        reply: mpsc::SyncSender<Result<FastJpegFrame, String>>,
+    },
+    FramePng {
+        reply: mpsc::SyncSender<Result<Vec<u8>, String>>,
+    },
+    ViewportStep {
+        req: Value,
+        reply: mpsc::SyncSender<Result<FastJpegFrame, String>>,
+    },
+    PortUpload {
+        req: Value,
+        reply: mpsc::SyncSender<Result<Value, String>>,
+    },
+    AiRoute {
+        method: String,
+        path: String,
+        query: Option<String>,
+        body: Vec<u8>,
+        reply: mpsc::SyncSender<(String, String)>,
+    },
+    RenderWsFrame,
+    Shutdown,
+}
+
+fn should_refresh_ws_after_tool(tool: &str) -> bool {
+    matches!(
+        tool,
+        "native_render_frame"
+            | "native_fly_camera"
+            | "native_capture_png"
+            | "native_render_config"
+            | "native_ultra_render_config"
+            | "native_set_atmosphere"
+            | "native_set_point_lights"
+            | "native_set_spot_lights"
+            | "native_set_weather"
+            | "native_set_cinematic_post"
+            | "boot_playable"
+            | "native_scene_graph"
+            | "rebuild_nav"
+            | "native_physics_step"
+            | "spawn"
+            | "set_transform"
+            | "despawn"
+            | "clear"
+            | "set_material"
+            | "set_camera"
+            | "set_mood"
+            | "unified_undo"
+            | "unified_redo"
+            | "place_on_ground"
+            | "snap_against_wall"
+    )
+}
+
+fn run_viewport_step_on_session(
+    session: &mut NativeAgentSession,
+    req: &Value,
+) -> Result<(Vec<u8>, f64, u32, u32), String> {
+    let has_cam = req["reset"].as_bool().unwrap_or(false)
+        || req["look_yaw"].as_f64().unwrap_or(0.0).abs() > 1e-6
+        || req["look_pitch"].as_f64().unwrap_or(0.0).abs() > 1e-6
+        || req["orbit_yaw"].as_f64().unwrap_or(0.0).abs() > 1e-6
+        || req["orbit_pitch"].as_f64().unwrap_or(0.0).abs() > 1e-6
+        || req["pan_x"].as_f64().unwrap_or(0.0).abs() > 1e-6
+        || req["pan_y"].as_f64().unwrap_or(0.0).abs() > 1e-6
+        || req["zoom_delta"].as_f64().unwrap_or(0.0).abs() > 1e-6
+        || req["move_forward"].as_f64().unwrap_or(0.0).abs() > 1e-6
+        || req["move_right"].as_f64().unwrap_or(0.0).abs() > 1e-6
+        || req["move_up"].as_f64().unwrap_or(0.0).abs() > 1e-6;
+    if has_cam {
+        let _ = session.fly_camera_cmd(req);
+    }
+    let frames = req["frames"].as_u64().unwrap_or(1).clamp(1, 12) as u32;
+    let quality = req["quality"].as_u64().unwrap_or(82).clamp(50, 95) as u8;
+    session.capture_fast_jpeg_bytes(frames, quality)
+}
+
+fn handle_ai_http_route(
+    session: &mut NativeAgentSession,
+    method: &str,
+    path_only: &str,
+    query_session_id: Option<&str>,
+    body: &[u8],
+) -> Option<(String, String)> {
+    match (method, path_only) {
+        ("GET", "/api/ai/accounts") => Some((
+            "200 OK".to_string(),
+            session.ai_accounts_list_json().to_string(),
+        )),
+        ("POST", "/api/ai/accounts/sign_in") | ("POST", "/api/ai/accounts/signin") => {
+            let (status, payload) = match serde_json::from_slice::<Value>(body) {
+                Ok(mut req) => {
+                    if let Some(obj) = req.as_object_mut() {
+                        obj.insert("action".into(), json!("sign_in"));
+                    }
+                    match session.ai_accounts_cmd(&req) {
+                        Ok(res) => ("200 OK", res.to_string()),
+                        Err(err) => (
+                            "400 Bad Request",
+                            json!({ "ok": false, "error": err }).to_string(),
+                        ),
+                    }
+                }
+                Err(e) => (
+                    "400 Bad Request",
+                    json!({ "ok": false, "error": e.to_string() }).to_string(),
+                ),
+            };
+            Some((status.to_string(), payload))
+        }
+        ("POST", "/api/ai/accounts/sign_out") | ("POST", "/api/ai/accounts/signout") => {
+            let (status, payload) = match serde_json::from_slice::<Value>(body) {
+                Ok(mut req) => {
+                    if let Some(obj) = req.as_object_mut() {
+                        obj.insert("action".into(), json!("sign_out"));
+                    }
+                    match session.ai_accounts_cmd(&req) {
+                        Ok(res) => ("200 OK", res.to_string()),
+                        Err(err) => (
+                            "400 Bad Request",
+                            json!({ "ok": false, "error": err }).to_string(),
+                        ),
+                    }
+                }
+                Err(e) => (
+                    "400 Bad Request",
+                    json!({ "ok": false, "error": e.to_string() }).to_string(),
+                ),
+            };
+            Some((status.to_string(), payload))
+        }
+        ("POST", "/api/ai/accounts/check_balance") => {
+            let (status, payload) = match serde_json::from_slice::<Value>(body) {
+                Ok(mut req) => {
+                    if let Some(obj) = req.as_object_mut() {
+                        obj.insert("action".into(), json!("check_balance"));
+                    }
+                    match session.ai_accounts_cmd(&req) {
+                        Ok(res) => ("200 OK", res.to_string()),
+                        Err(err) => (
+                            "400 Bad Request",
+                            json!({ "ok": false, "error": err }).to_string(),
+                        ),
+                    }
+                }
+                Err(e) => (
+                    "400 Bad Request",
+                    json!({ "ok": false, "error": e.to_string() }).to_string(),
+                ),
+            };
+            Some((status.to_string(), payload))
+        }
+        ("GET", "/api/ai/chat/sessions") => {
+            let res = session
+                .ai_chat_session_cmd(&json!({ "action": "list" }))
+                .unwrap_or_else(|e| json!({ "ok": false, "error": e }));
+            Some(("200 OK".to_string(), res.to_string()))
+        }
+        ("POST", "/api/ai/chat/sessions") | ("POST", "/api/ai/chat/session") => {
+            let (status, payload) = match serde_json::from_slice::<Value>(body) {
+                Ok(mut req) => {
+                    if req.get("action").is_none() {
+                        if let Some(obj) = req.as_object_mut() {
+                            obj.insert("action".into(), json!("create"));
+                        }
+                    }
+                    match session.ai_chat_session_cmd(&req) {
+                        Ok(res) => ("200 OK", res.to_string()),
+                        Err(err) => (
+                            "400 Bad Request",
+                            json!({ "ok": false, "error": err }).to_string(),
+                        ),
+                    }
+                }
+                Err(e) => (
+                    "400 Bad Request",
+                    json!({ "ok": false, "error": e.to_string() }).to_string(),
+                ),
+            };
+            Some((status.to_string(), payload))
+        }
+        ("GET", "/api/ai/chat/session") => {
+            let sid = query_session_id.unwrap_or("default");
+            let (status, payload) =
+                match session.ai_chat_session_cmd(&json!({ "action": "get", "session_id": sid })) {
+                    Ok(res) => ("200 OK", res.to_string()),
+                    Err(err) => (
+                        "404 Not Found",
+                        json!({ "ok": false, "error": err }).to_string(),
+                    ),
+                };
+            Some((status.to_string(), payload))
+        }
+        ("POST", "/api/ai/chat/turn") => {
+            let (status, payload) = match serde_json::from_slice::<Value>(body) {
+                Ok(mut req) => {
+                    if let Some(obj) = req.as_object_mut() {
+                        if !obj.contains_key("max_tool_rounds") {
+                            obj.insert("max_tool_rounds".into(), json!(4));
+                        }
+                    }
+                    match session.ai_agent_chat_cmd(&req) {
+                        Ok(res) => ("200 OK", res.to_string()),
+                        Err(err) => (
+                            "400 Bad Request",
+                            json!({ "ok": false, "error": err }).to_string(),
+                        ),
+                    }
+                }
+                Err(e) => (
+                    "400 Bad Request",
+                    json!({ "ok": false, "error": e.to_string() }).to_string(),
+                ),
+            };
+            Some((status.to_string(), payload))
+        }
+        ("POST", "/api/ai/chat/abort") => {
+            let (status, payload) = match serde_json::from_slice::<Value>(body) {
+                Ok(req) => {
+                    let sid = req["session_id"]
+                        .as_str()
+                        .or_else(|| req["conversation_id"].as_str())
+                        .unwrap_or("default");
+                    match session.abort_or_rollback_chat_session(sid, true) {
+                        Ok(res) => ("200 OK", res.to_string()),
+                        Err(err) => (
+                            "400 Bad Request",
+                            json!({ "ok": false, "error": err }).to_string(),
+                        ),
+                    }
+                }
+                Err(e) => (
+                    "400 Bad Request",
+                    json!({ "ok": false, "error": e.to_string() }).to_string(),
+                ),
+            };
+            Some((status.to_string(), payload))
+        }
+        ("POST", "/api/ai/chat/rollback") => {
+            let (status, payload) = match serde_json::from_slice::<Value>(body) {
+                Ok(req) => {
+                    let sid = req["session_id"]
+                        .as_str()
+                        .or_else(|| req["conversation_id"].as_str())
+                        .unwrap_or("default");
+                    match session.abort_or_rollback_chat_session(sid, false) {
+                        Ok(res) => ("200 OK", res.to_string()),
+                        Err(err) => (
+                            "400 Bad Request",
+                            json!({ "ok": false, "error": err }).to_string(),
+                        ),
+                    }
+                }
+                Err(e) => (
+                    "400 Bad Request",
+                    json!({ "ok": false, "error": e.to_string() }).to_string(),
+                ),
+            };
+            Some((status.to_string(), payload))
+        }
+        ("POST", "/api/ai/generate") | ("POST", "/api/ai/assets/generate") => {
+            let (status, payload) = match serde_json::from_slice::<Value>(body) {
+                Ok(req) => {
+                    let run_async = req["async"].as_bool().unwrap_or(
+                        path_only == "/api/ai/assets/generate"
+                            && !req["sync"].as_bool().unwrap_or(false)
+                            && !req["wait_and_import"].as_bool().unwrap_or(false)
+                            && !req["download_and_import"].as_bool().unwrap_or(false),
+                    );
+                    if run_async {
+                        let asset_req = crate::ai_hub::AssetGenRequest {
+                            provider: req["provider"]
+                                .as_str()
+                                .unwrap_or("local_procedural")
+                                .to_string(),
+                            prompt: req["prompt"].as_str().unwrap_or("").to_string(),
+                            mode: req["mode"].as_str().unwrap_or("text_to_3d").to_string(),
+                            image_url: req["image_url"].as_str().map(ToString::to_string),
+                            name: req["name"].as_str().map(ToString::to_string),
+                            pos: NativeAgentSession::parse_vec3_finite(&req["pos"], "pos")
+                                .ok()
+                                .flatten()
+                                .or_else(|| {
+                                    NativeAgentSession::parse_vec3_finite(
+                                        &req["position"],
+                                        "position",
+                                    )
+                                    .ok()
+                                    .flatten()
+                                })
+                                .unwrap_or([0.0, 0.0, 0.0]),
+                            tags: req["tags"]
+                                .as_array()
+                                .map(|arr| {
+                                    arr.iter()
+                                        .filter_map(Value::as_str)
+                                        .map(ToString::to_string)
+                                        .collect()
+                                })
+                                .unwrap_or_else(|| vec!["ai_generated".to_string()]),
+                            auto_import: req["auto_import"].as_bool().unwrap_or(true),
+                            poll_timeout_s: req["poll_timeout_s"].as_u64().unwrap_or(30) as u32,
+                            cache_dir: req["cache_dir"].as_str().map(std::path::PathBuf::from),
+                        };
+                        match session.asset_manager.start_job(&session.ai_hub, asset_req) {
+                            Ok(job_id) => (
+                                "200 OK",
+                                json!({ "ok": true, "async": true, "job_id": job_id, "status": "queued" })
+                                    .to_string(),
+                            ),
+                            Err(err) => (
+                                "400 Bad Request",
+                                json!({ "ok": false, "error": err }).to_string(),
+                            ),
+                        }
+                    } else {
+                        match session.ai_generate_asset_cmd(&req) {
+                            Ok(res) => ("200 OK", res.to_string()),
+                            Err(err) => (
+                                "400 Bad Request",
+                                json!({ "ok": false, "error": err }).to_string(),
+                            ),
+                        }
+                    }
+                }
+                Err(e) => (
+                    "400 Bad Request",
+                    json!({ "ok": false, "error": e.to_string() }).to_string(),
+                ),
+            };
+            Some((status.to_string(), payload))
+        }
+        ("POST", "/api/ai/poll") => {
+            let (status, payload) = match serde_json::from_slice::<Value>(body) {
+                Ok(req) => match session.ai_poll_asset_cmd(&req) {
+                    Ok(res) => ("200 OK", res.to_string()),
+                    Err(err) => (
+                        "400 Bad Request",
+                        json!({ "ok": false, "error": err }).to_string(),
+                    ),
+                },
+                Err(e) => (
+                    "400 Bad Request",
+                    json!({ "ok": false, "error": e.to_string() }).to_string(),
+                ),
+            };
+            Some((status.to_string(), payload))
+        }
+        ("GET", "/api/ai/assets/status") => {
+            if let Some(jid) = query_session_id {
+                match session.asset_manager.job(jid) {
+                    Some(job) => Some((
+                        "200 OK".to_string(),
+                        json!({ "ok": true, "job": job }).to_string(),
+                    )),
+                    None => Some((
+                        "404 Not Found".to_string(),
+                        json!({ "ok": false, "error": format!("unknown job '{jid}'") })
+                            .to_string(),
+                    )),
+                }
+            } else {
+                let jobs = session.asset_manager.list_jobs();
+                Some((
+                    "200 OK".to_string(),
+                    json!({ "ok": true, "count": jobs.len(), "jobs": jobs }).to_string(),
+                ))
+            }
+        }
+        ("POST", "/api/ai/assets/import") => {
+            let (status, payload) = match serde_json::from_slice::<Value>(body) {
+                Ok(req) => {
+                    if let Some(jid) = req["job_id"]
+                        .as_str()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                    {
+                        match session.import_completed_asset_job(jid) {
+                            Ok(res) => ("200 OK", res.to_string()),
+                            Err(err) => {
+                                if err.contains("is not ready for import") {
+                                    (
+                                        "409 Conflict",
+                                        json!({
+                                            "ok": false,
+                                            "pending": true,
+                                            "imported": false,
+                                            "job_id": jid,
+                                            "error": err
+                                        })
+                                        .to_string(),
+                                    )
+                                } else if err.contains("unknown asset job") {
+                                    (
+                                        "404 Not Found",
+                                        json!({
+                                            "ok": false,
+                                            "imported": false,
+                                            "job_id": jid,
+                                            "error": err
+                                        })
+                                        .to_string(),
+                                    )
+                                } else {
+                                    (
+                                        "400 Bad Request",
+                                        json!({
+                                            "ok": false,
+                                            "imported": false,
+                                            "job_id": jid,
+                                            "error": err
+                                        })
+                                        .to_string(),
+                                    )
+                                }
+                            }
+                        }
+                    } else if let Some(asset_path) =
+                        req["asset_path"].as_str().or_else(|| req["path"].as_str())
+                    {
+                        let name = req["name"].as_str().unwrap_or("ImportedAsset");
+                        let pos = NativeAgentSession::parse_vec3_finite(&req["pos"], "pos")
+                            .ok()
+                            .flatten()
+                            .unwrap_or([0.0, 0.0, 0.0]);
+                        let tags = req["tags"]
+                            .as_array()
+                            .map(|a| {
+                                a.iter()
+                                    .filter_map(Value::as_str)
+                                    .map(ToString::to_string)
+                                    .collect()
+                            })
+                            .unwrap_or_default();
+                        match session.import_generated_asset_to_scene(name, asset_path, pos, tags) {
+                            Ok(res) => ("200 OK", res.to_string()),
+                            Err(err) => (
+                                "400 Bad Request",
+                                json!({ "ok": false, "error": err }).to_string(),
+                            ),
+                        }
+                    } else {
+                        (
+                            "400 Bad Request",
+                            json!({ "ok": false, "error": "requires 'job_id' or 'asset_path'" })
+                                .to_string(),
+                        )
+                    }
+                }
+                Err(e) => (
+                    "400 Bad Request",
+                    json!({ "ok": false, "error": e.to_string() }).to_string(),
+                ),
+            };
+            Some((status.to_string(), payload))
+        }
+        _ => None,
+    }
+}
+
+fn run_ws_viewport_client(
+    mut stream: std::net::TcpStream,
+    mut reader: BufReader<std::net::TcpStream>,
+    ws_key: &str,
+    cmd_tx: &mpsc::Sender<SessionCommand>,
+    broadcaster: &Arc<ViewportBroadcaster>,
+    shutdown: &Arc<AtomicBool>,
+) {
+    struct WsClientGuard<'a>(&'a ViewportBroadcaster);
+    impl Drop for WsClientGuard<'_> {
+        fn drop(&mut self) {
+            self.0.ws_clients.fetch_sub(1, Ordering::AcqRel);
+        }
+    }
+
+    let handshake = crate::ws_viewport::build_handshake_response(ws_key);
+    if stream.write_all(handshake.as_bytes()).is_err() || stream.flush().is_err() {
+        return;
+    }
+
+    broadcaster.ws_clients.fetch_add(1, Ordering::AcqRel);
+    let _guard = WsClientGuard(broadcaster);
+
+    let _ = reader
+        .get_ref()
+        .set_read_timeout(Some(Duration::from_millis(12)));
+
+    // Ensure at least one initial live frame is available immediately upon connect.
+    let mut last_sent_seq = 0u64;
+    let initial_frame: Option<(u64, Arc<Vec<u8>>)> = {
+        let guard = broadcaster.state.lock().unwrap_or_else(|e| e.into_inner());
+        if guard.seq == 0 {
+            drop(guard);
+            if !broadcaster.ws_render_pending.swap(true, Ordering::AcqRel) {
+                let _ = cmd_tx.send(SessionCommand::RenderWsFrame);
+            }
+            let guard = broadcaster.state.lock().unwrap_or_else(|e| e.into_inner());
+            let (guard, _) = broadcaster
+                .cv
+                .wait_timeout_while(guard, Duration::from_secs(3), |s| {
+                    s.seq == 0 && !shutdown.load(Ordering::Acquire)
+                })
+                .unwrap_or_else(|e| e.into_inner());
+            if guard.seq > 0 && !guard.jpeg.is_empty() {
+                Some((guard.seq, Arc::clone(&guard.jpeg)))
+            } else {
+                None
+            }
+        } else if !guard.jpeg.is_empty() {
+            Some((guard.seq, Arc::clone(&guard.jpeg)))
+        } else {
+            None
+        }
+    };
+
+    if let Some((seq, jpg)) = initial_frame {
+        if crate::ws_viewport::write_ws_frame(
+            &mut stream,
+            crate::ws_viewport::OPCODE_BINARY,
+            &jpg,
+        )
+        .is_err()
+        {
+            return;
+        }
+        last_sent_seq = seq;
+    }
+
+    let mut last_sent_at = Instant::now();
+    while !shutdown.load(Ordering::Acquire) {
+        match crate::ws_viewport::read_ws_frame(
+            &mut reader,
+            crate::ws_viewport::MAX_CLIENT_WS_PAYLOAD,
+        ) {
+            Ok(Some(frame)) => match frame.opcode {
+                crate::ws_viewport::OPCODE_CLOSE => {
+                    let close_payload =
+                        crate::ws_viewport::encode_close_payload(1000, "normal_closure");
+                    let _ = crate::ws_viewport::write_ws_frame(
+                        &mut stream,
+                        crate::ws_viewport::OPCODE_CLOSE,
+                        &close_payload,
+                    );
+                    break;
+                }
+                crate::ws_viewport::OPCODE_PING => {
+                    if crate::ws_viewport::write_ws_frame(
+                        &mut stream,
+                        crate::ws_viewport::OPCODE_PONG,
+                        &frame.payload,
+                    )
+                    .is_err()
+                    {
+                        break;
+                    }
+                }
+                crate::ws_viewport::OPCODE_TEXT => {
+                    if let Ok(req) = serde_json::from_slice::<Value>(&frame.payload) {
+                        if req.is_object()
+                            && (req.get("look_yaw").is_some()
+                                || req.get("orbit_yaw").is_some()
+                                || req.get("move_forward").is_some()
+                                || req.get("pan_x").is_some()
+                                || req.get("zoom_delta").is_some()
+                                || req.get("reset").is_some())
+                        {
+                            let (rtx, _rrx) = mpsc::sync_channel(1);
+                            let _ = cmd_tx.send(SessionCommand::ViewportStep { req, reply: rtx });
+                        }
+                    }
+                }
+                _ => {
+                    // Ignore unknown/malformed/pong/binary client frames safely.
+                }
+            },
+            Ok(None) => break,
+            Err(e)
+                if e.kind() == std::io::ErrorKind::WouldBlock
+                    || e.kind() == std::io::ErrorKind::TimedOut => {}
+            Err(_) => break,
+        }
+
+        let next_frame = {
+            let guard = broadcaster.state.lock().unwrap_or_else(|e| e.into_inner());
+            if guard.seq > last_sent_seq && !guard.jpeg.is_empty() {
+                Some((guard.seq, Arc::clone(&guard.jpeg)))
+            } else {
+                None
+            }
+        };
+
+        if let Some((seq, jpg)) = next_frame {
+            if crate::ws_viewport::write_ws_frame(
+                &mut stream,
+                crate::ws_viewport::OPCODE_BINARY,
+                &jpg,
+            )
+            .is_err()
+            {
+                break;
+            }
+            last_sent_seq = seq;
+            last_sent_at = Instant::now();
+        } else if last_sent_at.elapsed() >= Duration::from_millis(55)
+            && !broadcaster.ws_render_pending.swap(true, Ordering::AcqRel)
+        {
+            let _ = cmd_tx.send(SessionCommand::RenderWsFrame);
+        }
+    }
+}
+
+fn handle_http_connection(
+    mut stream: std::net::TcpStream,
+    cmd_tx: mpsc::Sender<SessionCommand>,
+    broadcaster: Arc<ViewportBroadcaster>,
+    shutdown: Arc<AtomicBool>,
+) {
+    let _ = stream.set_nonblocking(false);
+    let _ = stream.set_nodelay(true);
+    let Ok(cloned) = stream.try_clone() else {
+        return;
+    };
+    let mut reader = BufReader::new(cloned);
+    let mut request_line = String::new();
+    if reader.read_line(&mut request_line).unwrap_or(0) == 0 {
+        return;
+    }
+    let mut parts = request_line.split_whitespace();
+    let method = parts.next().unwrap_or("").to_string();
+    let path = parts.next().unwrap_or("/").to_string();
+    let path_only = path.split('?').next().unwrap_or(&path).to_string();
+    let query_str = path.split_once('?').map(|(_, q)| q).unwrap_or("").to_string();
+    let query_param = |key: &str| -> Option<String> {
+        query_str.split('&').find_map(|kv| {
+            let (k, v) = kv.split_once('=')?;
+            if k == key {
+                Some(v.to_string())
+            } else {
+                None
+            }
+        })
+    };
+
+    let mut content_length = 0usize;
+    let mut headers: Vec<(String, String)> = Vec::new();
+    loop {
+        let mut header = String::new();
+        if reader.read_line(&mut header).unwrap_or(0) == 0 || header == "\r\n" || header == "\n" {
+            break;
+        }
+        if let Some((k, v)) = header.split_once(':') {
+            let k_trim = k.trim().to_string();
+            let v_trim = v.trim().to_string();
+            if k_trim.eq_ignore_ascii_case("content-length") {
+                content_length = v_trim.parse().unwrap_or(0);
+            }
+            headers.push((k_trim, v_trim));
+        }
+    }
+
+    if content_length > 16 * 1024 * 1024 {
+        let payload = json!({
+            "ok": false,
+            "error": format!("request body {content_length} bytes exceeds 16 MiB limit")
+        })
+        .to_string();
+        let _ = write_http(
+            &mut stream,
+            "413 Payload Too Large",
+            "application/json",
+            payload.as_bytes(),
+        );
+        return;
+    }
+
+    let mut body = vec![0u8; content_length];
+    if content_length > 0 && reader.read_exact(&mut body).is_err() {
+        return;
+    }
+
+    match (method.as_str(), path_only.as_str()) {
+        ("GET", "/") | ("GET", "/index.html") => {
+            let _ = write_http(
+                &mut stream,
+                "200 OK",
+                "text/html; charset=utf-8",
+                STUDIO_UI_HTML.as_bytes(),
+            );
+        }
+        ("GET", "/agent/tools.json") => {
+            let payload = json!({
+                "protocol": PROTOCOL,
+                "tools": mcp_tool_definitions(),
+            })
+            .to_string();
+            let _ = write_http(&mut stream, "200 OK", "application/json", payload.as_bytes());
+        }
+        ("GET", "/api/profiler/frame") => {
+            let frame_opt = query_param("frame").and_then(|s| s.parse::<u64>().ok());
+            let depth = match query_param("depth") {
+                Some(raw) => match raw.parse::<i64>() {
+                    Ok(v) => v.clamp(0, crate::profiler::MAX_ALLOWED_DEPTH as i64) as usize,
+                    Err(_) => crate::profiler::DEFAULT_MAX_DEPTH,
+                },
+                None => crate::profiler::DEFAULT_MAX_DEPTH,
+            };
+            let payload = crate::profiler::frame_snapshot_json(frame_opt, depth).to_string();
+            let _ = write_http(&mut stream, "200 OK", "application/json", payload.as_bytes());
+        }
+        (_, "/api/profiler/frame") => {
+            let payload = json!({ "ok": false, "error": "method not allowed" }).to_string();
+            let _ = write_http(
+                &mut stream,
+                "405 Method Not Allowed",
+                "application/json",
+                payload.as_bytes(),
+            );
+        }
+        ("GET", "/ws/viewport") => match crate::ws_viewport::validate_upgrade_headers(&headers) {
+            Ok(ws_key) => {
+                run_ws_viewport_client(stream, reader, &ws_key, &cmd_tx, &broadcaster, &shutdown);
+            }
+            Err(reason) => {
+                let payload = json!({
+                    "ok": false,
+                    "error": format!("websocket upgrade required: {reason}")
+                })
+                .to_string();
+                let _ = write_http_with_headers(
+                    &mut stream,
+                    "426 Upgrade Required",
+                    "application/json",
+                    "Upgrade: websocket\r\n",
+                    payload.as_bytes(),
+                );
+            }
+        },
+        ("GET", "/api/introspect") => {
+            let (rtx, rrx) = mpsc::sync_channel(1);
+            if cmd_tx.send(SessionCommand::Introspect { reply: rtx }).is_ok() {
+                if let Ok(val) = rrx.recv() {
+                    let _ = write_http(
+                        &mut stream,
+                        "200 OK",
+                        "application/json",
+                        val.to_string().as_bytes(),
+                    );
+                }
+            }
+        }
+        ("GET", "/health") => {
+            let (rtx, rrx) = mpsc::sync_channel(1);
+            if cmd_tx.send(SessionCommand::Health { reply: rtx }).is_ok() {
+                if let Ok(val) = rrx.recv() {
+                    let _ = write_http(
+                        &mut stream,
+                        "200 OK",
+                        "application/json",
+                        val.to_string().as_bytes(),
+                    );
+                }
+            }
+        }
+        ("GET", "/frame.fast") => {
+            let (rtx, rrx) = mpsc::sync_channel(1);
+            if cmd_tx.send(SessionCommand::FrameFast { reply: rtx }).is_ok() {
+                if let Ok(res) = rrx.recv() {
+                    match res {
+                        Ok((jpg, ms, w, h)) => {
+                            let fps = if ms > 0.01 {
+                                (1000.0 / ms).min(999.0)
+                            } else {
+                                0.0
+                            };
+                            let extra = format!(
+                                "X-Aether-Ms: {ms:.2}\r\nX-Aether-Fps: {fps:.1}\r\nX-Aether-Width: {w}\r\nX-Aether-Height: {h}\r\n"
+                            );
+                            let _ = write_http_with_headers(
+                                &mut stream,
+                                "200 OK",
+                                "image/jpeg",
+                                &extra,
+                                &jpg,
+                            );
+                        }
+                        Err(err) => {
+                            let payload = json!({ "ok": false, "error": err }).to_string();
+                            let _ = write_http(
+                                &mut stream,
+                                "500 Internal Server Error",
+                                "application/json",
+                                payload.as_bytes(),
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        ("POST", "/api/viewport/step") => {
+            let req = serde_json::from_slice::<Value>(&body).unwrap_or_else(|_| json!({}));
+            let (rtx, rrx) = mpsc::sync_channel(1);
+            if cmd_tx
+                .send(SessionCommand::ViewportStep { req, reply: rtx })
+                .is_ok()
+            {
+                if let Ok(res) = rrx.recv() {
+                    match res {
+                        Ok((jpg, ms, w, h)) => {
+                            let fps = if ms > 0.01 {
+                                (1000.0 / ms).min(999.0)
+                            } else {
+                                0.0
+                            };
+                            let extra = format!(
+                                "X-Aether-Ms: {ms:.2}\r\nX-Aether-Fps: {fps:.1}\r\nX-Aether-Width: {w}\r\nX-Aether-Height: {h}\r\n"
+                            );
+                            let _ = write_http_with_headers(
+                                &mut stream,
+                                "200 OK",
+                                "image/jpeg",
+                                &extra,
+                                &jpg,
+                            );
+                        }
+                        Err(err) => {
+                            let payload = json!({ "ok": false, "error": err }).to_string();
+                            let _ = write_http(
+                                &mut stream,
+                                "500 Internal Server Error",
+                                "application/json",
+                                payload.as_bytes(),
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        ("GET", "/frame.png") => {
+            let (rtx, rrx) = mpsc::sync_channel(1);
+            if cmd_tx.send(SessionCommand::FramePng { reply: rtx }).is_ok() {
+                if let Ok(res) = rrx.recv() {
+                    match res {
+                        Ok(png) => {
+                            let _ = write_http(&mut stream, "200 OK", "image/png", &png);
+                        }
+                        Err(err) => {
+                            let payload = json!({ "ok": false, "error": err }).to_string();
+                            let _ = write_http(
+                                &mut stream,
+                                "500 Internal Server Error",
+                                "application/json",
+                                payload.as_bytes(),
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        ("POST", "/api/port/upload") => {
+            let (status, payload) = match serde_json::from_slice::<Value>(&body) {
+                Ok(mut req) => {
+                    if let Some(obj) = req.as_object_mut() {
+                        obj.insert("action".into(), json!("port_bundle"));
+                    }
+                    let (rtx, rrx) = mpsc::sync_channel(1);
+                    if cmd_tx
+                        .send(SessionCommand::PortUpload { req, reply: rtx })
+                        .is_ok()
+                    {
+                        match rrx.recv() {
+                            Ok(Ok(result)) => (
+                                "200 OK",
+                                json!({ "ok": true, "result": result }).to_string(),
+                            ),
+                            Ok(Err(error)) => (
+                                "400 Bad Request",
+                                json!({ "ok": false, "error": error }).to_string(),
+                            ),
+                            Err(e) => (
+                                "500 Internal Server Error",
+                                json!({ "ok": false, "error": e.to_string() }).to_string(),
+                            ),
+                        }
+                    } else {
+                        (
+                            "503 Service Unavailable",
+                            json!({ "ok": false, "error": "session shutting down" }).to_string(),
+                        )
+                    }
+                }
+                Err(e) => (
+                    "400 Bad Request",
+                    json!({ "ok": false, "error": e.to_string() }).to_string(),
+                ),
+            };
+            let _ = write_http(&mut stream, status, "application/json", payload.as_bytes());
+        }
+        ("POST", "/aether/call") => {
+            let mut is_shutdown = false;
+            let (status, payload) = match serde_json::from_slice::<Value>(&body) {
+                Ok(req) => {
+                    let tool = req["tool"].as_str().unwrap_or("").to_string();
+                    let args = req.get("args").cloned().unwrap_or_else(|| json!({}));
+                    if tool == "shutdown" {
+                        is_shutdown = true;
+                        ("200 OK", json!({ "ok": true, "result": { "bye": true } }).to_string())
+                    } else {
+                        let (rtx, rrx) = mpsc::sync_channel(1);
+                        if cmd_tx
+                            .send(SessionCommand::ToolCall {
+                                tool,
+                                args,
+                                reply: rtx,
+                            })
+                            .is_ok()
+                        {
+                            match rrx.recv() {
+                                Ok(Ok(result)) => (
+                                    "200 OK",
+                                    json!({ "ok": true, "result": result }).to_string(),
+                                ),
+                                Ok(Err(error)) => (
+                                    "400 Bad Request",
+                                    json!({ "ok": false, "error": error }).to_string(),
+                                ),
+                                Err(e) => (
+                                    "500 Internal Server Error",
+                                    json!({ "ok": false, "error": e.to_string() }).to_string(),
+                                ),
+                            }
+                        } else {
+                            (
+                                "503 Service Unavailable",
+                                json!({ "ok": false, "error": "session shutting down" }).to_string(),
+                            )
+                        }
+                    }
+                }
+                Err(e) => (
+                    "400 Bad Request",
+                    json!({ "ok": false, "error": e.to_string() }).to_string(),
+                ),
+            };
+            let _ = write_http(&mut stream, status, "application/json", payload.as_bytes());
+            if is_shutdown {
+                shutdown.store(true, Ordering::Release);
+                let _ = cmd_tx.send(SessionCommand::Shutdown);
+            }
+        }
+        _ if path_only.starts_with("/api/ai/") => {
+            let q = if path_only == "/api/ai/chat/session" {
+                query_param("session_id")
+            } else if path_only == "/api/ai/assets/status" {
+                query_param("job_id")
+            } else {
+                None
+            };
+            let (rtx, rrx) = mpsc::sync_channel(1);
+            if cmd_tx
+                .send(SessionCommand::AiRoute {
+                    method,
+                    path: path_only,
+                    query: q,
+                    body,
+                    reply: rtx,
+                })
+                .is_ok()
+            {
+                if let Ok((status, payload)) = rrx.recv() {
+                    let _ = write_http(&mut stream, &status, "application/json", payload.as_bytes());
+                }
+            }
+        }
+        _ => {
+            let payload = json!({ "ok": false, "error": "not found" }).to_string();
+            let _ = write_http(
+                &mut stream,
+                "404 Not Found",
+                "application/json",
+                payload.as_bytes(),
+            );
+        }
+    }
+}
+
+/// Minimal zero-dependency localhost HTTP/1.1 + RFC 6455 WebSocket control plane.
 pub fn serve_http(mut session: NativeAgentSession, bind_addr: &str) -> Result<(), String> {
     let listener = TcpListener::bind(bind_addr).map_err(|e| format!("bind {bind_addr}: {e}"))?;
     let actual = listener.local_addr().map_err(|e| e.to_string())?;
-    println!("{}", json!({ "listening": actual.to_string(), "protocol": PROTOCOL, "endpoints": ["GET /", "GET /health", "GET /api/introspect", "GET /agent/tools.json", "POST /aether/call", "POST /api/viewport/step", "POST /api/port/upload", "GET /frame.fast", "GET /frame.png"] }));
-    for stream in listener.incoming() {
-        let Ok(mut stream) = stream else { continue };
-        let _ = stream.set_nodelay(true);
-        let mut reader = BufReader::new(stream.try_clone().map_err(|e| e.to_string())?);
-        let mut request_line = String::new();
-        if reader.read_line(&mut request_line).is_err() {
-            continue;
-        }
-        let mut parts = request_line.split_whitespace();
-        let method = parts.next().unwrap_or("");
-        let path = parts.next().unwrap_or("/");
-        let path_only = path.split('?').next().unwrap_or(path);
-        let query_str = path.split_once('?').map(|(_, q)| q).unwrap_or("");
-        let query_param = |key: &str| -> Option<String> {
-            query_str.split('&').find_map(|kv| {
-                let (k, v) = kv.split_once('=')?;
-                if k == key {
-                    Some(v.to_string())
-                } else {
-                    None
+    listener
+        .set_nonblocking(true)
+        .map_err(|e| format!("set_nonblocking: {e}"))?;
+    println!(
+        "{}",
+        json!({
+            "listening": actual.to_string(),
+            "protocol": PROTOCOL,
+            "endpoints": [
+                "GET /",
+                "GET /health",
+                "GET /api/introspect",
+                "GET /agent/tools.json",
+                "GET /api/profiler/frame",
+                "GET /ws/viewport",
+                "POST /aether/call",
+                "POST /api/viewport/step",
+                "POST /api/port/upload",
+                "GET /frame.fast",
+                "GET /frame.png"
+            ]
+        })
+    );
+
+    let broadcaster = Arc::new(ViewportBroadcaster::new());
+    let shutdown = Arc::new(AtomicBool::new(false));
+    let (cmd_tx, cmd_rx) = mpsc::channel::<SessionCommand>();
+
+    let accept_tx = cmd_tx.clone();
+    let accept_broadcaster = Arc::clone(&broadcaster);
+    let accept_shutdown = Arc::clone(&shutdown);
+    let accept_handle = std::thread::spawn(move || {
+        while !accept_shutdown.load(Ordering::Acquire) {
+            match listener.accept() {
+                Ok((stream, _)) => {
+                    let tx = accept_tx.clone();
+                    let bc = Arc::clone(&accept_broadcaster);
+                    let sd = Arc::clone(&accept_shutdown);
+                    std::thread::spawn(move || handle_http_connection(stream, tx, bc, sd));
                 }
-            })
-        };
-        let mut content_length = 0usize;
-        loop {
-            let mut header = String::new();
-            if reader.read_line(&mut header).unwrap_or(0) == 0 || header == "\r\n" || header == "\n" {
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(Duration::from_millis(4));
+                }
+                Err(_) => {
+                    if accept_shutdown.load(Ordering::Acquire) {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+            }
+        }
+    });
+
+    while let Ok(cmd) = cmd_rx.recv() {
+        match cmd {
+            SessionCommand::Shutdown => {
+                shutdown.store(true, Ordering::Release);
                 break;
             }
-            if let Some((k, v)) = header.split_once(':') {
-                if k.trim().eq_ignore_ascii_case("content-length") {
-                    content_length = v.trim().parse().unwrap_or(0);
+            SessionCommand::Introspect { reply } => {
+                let _ = reply.send(session.engine_introspect_json());
+            }
+            SessionCommand::Health { reply } => {
+                let _ = reply.send(session.status_json());
+            }
+            SessionCommand::FrameFast { reply } => {
+                let res = session.capture_fast_jpeg_bytes(1, 82);
+                if let Ok((ref jpg, ms, w, h)) = res {
+                    broadcaster.publish(jpg.clone(), ms, w, h);
                 }
+                let _ = reply.send(res);
             }
-        }
-        if content_length > 16 * 1024 * 1024 {
-            let payload = json!({
-                "ok": false,
-                "error": format!("request body {content_length} bytes exceeds 16 MiB limit")
-            })
-            .to_string();
-            let _ = write_http(&mut stream, "413 Payload Too Large", "application/json", payload.as_bytes());
-            continue;
-        }
-        let mut body = vec![0u8; content_length];
-        if content_length > 0 {
-            let _ = reader.read_exact(&mut body);
-        }
-        match (method, path_only) {
-            ("GET", "/") | ("GET", "/index.html") => {
-                let _ = write_http(&mut stream, "200 OK", "text/html; charset=utf-8", STUDIO_UI_HTML.as_bytes());
+            SessionCommand::FramePng { reply } => {
+                let _ = reply.send(session.capture_png_bytes(1));
             }
-            ("GET", "/agent/tools.json") => {
-                let payload = json!({
-                    "protocol": PROTOCOL,
-                    "tools": mcp_tool_definitions(),
-                })
-                .to_string();
-                let _ = write_http(&mut stream, "200 OK", "application/json", payload.as_bytes());
-            }
-            ("GET", "/api/introspect") => {
-                let payload = session.engine_introspect_json().to_string();
-                let _ = write_http(&mut stream, "200 OK", "application/json", payload.as_bytes());
-            }
-            ("GET", "/health") => {
-                let payload = session.status_json().to_string();
-                let _ = write_http(&mut stream, "200 OK", "application/json", payload.as_bytes());
-            }
-            ("GET", "/frame.fast") => match session.capture_fast_jpeg_bytes(1, 82) {
-                Ok((jpg, ms, w, h)) => {
-                    let fps = if ms > 0.01 { (1000.0 / ms).min(999.0) } else { 0.0 };
-                    let extra = format!(
-                        "X-Aether-Ms: {ms:.2}\r\nX-Aether-Fps: {fps:.1}\r\nX-Aether-Width: {w}\r\nX-Aether-Height: {h}\r\n"
-                    );
-                    let _ = write_http_with_headers(&mut stream, "200 OK", "image/jpeg", &extra, &jpg);
+            SessionCommand::ViewportStep { req, reply } => {
+                let res = run_viewport_step_on_session(&mut session, &req);
+                if let Ok((ref jpg, ms, w, h)) = res {
+                    broadcaster.publish(jpg.clone(), ms, w, h);
                 }
-                Err(err) => {
-                    let payload = json!({ "ok": false, "error": err }).to_string();
-                    let _ = write_http(&mut stream, "500 Internal Server Error", "application/json", payload.as_bytes());
-                }
-            },
-            ("POST", "/api/viewport/step") => {
-                let req = serde_json::from_slice::<Value>(&body).unwrap_or_else(|_| json!({}));
-                let has_cam = req["reset"].as_bool().unwrap_or(false)
-                    || req["look_yaw"].as_f64().unwrap_or(0.0).abs() > 1e-6
-                    || req["look_pitch"].as_f64().unwrap_or(0.0).abs() > 1e-6
-                    || req["orbit_yaw"].as_f64().unwrap_or(0.0).abs() > 1e-6
-                    || req["orbit_pitch"].as_f64().unwrap_or(0.0).abs() > 1e-6
-                    || req["pan_x"].as_f64().unwrap_or(0.0).abs() > 1e-6
-                    || req["pan_y"].as_f64().unwrap_or(0.0).abs() > 1e-6
-                    || req["zoom_delta"].as_f64().unwrap_or(0.0).abs() > 1e-6
-                    || req["move_forward"].as_f64().unwrap_or(0.0).abs() > 1e-6
-                    || req["move_right"].as_f64().unwrap_or(0.0).abs() > 1e-6
-                    || req["move_up"].as_f64().unwrap_or(0.0).abs() > 1e-6;
-                if has_cam {
-                    let _ = session.fly_camera_cmd(&req);
-                }
-                let frames = req["frames"].as_u64().unwrap_or(1).clamp(1, 12) as u32;
-                let quality = req["quality"].as_u64().unwrap_or(82).clamp(50, 95) as u8;
-                match session.capture_fast_jpeg_bytes(frames, quality) {
-                    Ok((jpg, ms, w, h)) => {
-                        let fps = if ms > 0.01 { (1000.0 / ms).min(999.0) } else { 0.0 };
-                        let extra = format!(
-                            "X-Aether-Ms: {ms:.2}\r\nX-Aether-Fps: {fps:.1}\r\nX-Aether-Width: {w}\r\nX-Aether-Height: {h}\r\n"
-                        );
-                        let _ = write_http_with_headers(&mut stream, "200 OK", "image/jpeg", &extra, &jpg);
-                    }
-                    Err(err) => {
-                        let payload = json!({ "ok": false, "error": err }).to_string();
-                        let _ = write_http(&mut stream, "500 Internal Server Error", "application/json", payload.as_bytes());
+                let _ = reply.send(res);
+            }
+            SessionCommand::PortUpload { req, reply } => {
+                let _ = reply.send(session.call("native_port_project", req));
+            }
+            SessionCommand::ToolCall { tool, args, reply } => {
+                let res = session.call_tool(&tool, args);
+                let ok_refresh = res.is_ok()
+                    && broadcaster.ws_clients.load(Ordering::Acquire) > 0
+                    && should_refresh_ws_after_tool(&tool);
+                let _ = reply.send(res);
+                if ok_refresh {
+                    if let Ok((jpg, ms, w, h)) = session.capture_fast_jpeg_bytes(1, 82) {
+                        broadcaster.publish(jpg, ms, w, h);
                     }
                 }
             }
-            ("GET", "/frame.png") => match session.capture_png_bytes(1) {
-                Ok(png) => {
-                    let _ = write_http(&mut stream, "200 OK", "image/png", &png);
+            SessionCommand::AiRoute {
+                method,
+                path,
+                query,
+                body,
+                reply,
+            } => {
+                let resp = handle_ai_http_route(
+                    &mut session,
+                    &method,
+                    &path,
+                    query.as_deref(),
+                    &body,
+                )
+                .unwrap_or_else(|| {
+                    (
+                        "404 Not Found".to_string(),
+                        json!({ "ok": false, "error": "not found" }).to_string(),
+                    )
+                });
+                let _ = reply.send(resp);
+            }
+            SessionCommand::RenderWsFrame => {
+                if broadcaster.ws_clients.load(Ordering::Acquire) > 0 {
+                    if let Ok((jpg, ms, w, h)) = session.capture_fast_jpeg_bytes(1, 82) {
+                        broadcaster.publish(jpg, ms, w, h);
+                    }
                 }
-                Err(err) => {
-                    let payload = json!({ "ok": false, "error": err }).to_string();
-                    let _ = write_http(&mut stream, "500 Internal Server Error", "application/json", payload.as_bytes());
-                }
-            },
-            ("POST", "/api/port/upload") => {
-                let (status, payload) = match serde_json::from_slice::<Value>(&body) {
-                    Ok(mut req) => {
-                        if let Some(obj) = req.as_object_mut() {
-                            obj.insert("action".into(), json!("port_bundle"));
-                        }
-                        match session.call("native_port_project", req) {
-                            Ok(result) => ("200 OK", json!({ "ok": true, "result": result }).to_string()),
-                            Err(error) => ("400 Bad Request", json!({ "ok": false, "error": error }).to_string()),
-                        }
-                    }
-                    Err(e) => ("400 Bad Request", json!({ "ok": false, "error": e.to_string() }).to_string()),
-                };
-                let _ = write_http(&mut stream, status, "application/json", payload.as_bytes());
-            }
-            ("POST", "/aether/call") => {
-                let (status, payload) = match serde_json::from_slice::<Value>(&body) {
-                    Ok(req) => {
-                        let tool = req["tool"].as_str().unwrap_or("");
-                        let args = req.get("args").cloned().unwrap_or_else(|| json!({}));
-                        if tool == "shutdown" {
-                            let resp = json!({ "ok": true, "result": { "bye": true } }).to_string();
-                            let _ = write_http(&mut stream, "200 OK", "application/json", resp.as_bytes());
-                            break;
-                        }
-                        match session.call_tool(tool, args) {
-                            Ok(result) => ("200 OK", json!({ "ok": true, "result": result }).to_string()),
-                            Err(error) => ("400 Bad Request", json!({ "ok": false, "error": error }).to_string()),
-                        }
-                    }
-                    Err(e) => ("400 Bad Request", json!({ "ok": false, "error": e.to_string() }).to_string()),
-                };
-                let _ = write_http(&mut stream, status, "application/json", payload.as_bytes());
-            }
-            ("GET", "/api/ai/accounts") => {
-                let payload = session.ai_accounts_list_json().to_string();
-                let _ = write_http(&mut stream, "200 OK", "application/json", payload.as_bytes());
-            }
-            ("POST", "/api/ai/accounts/sign_in") | ("POST", "/api/ai/accounts/signin") => {
-                let (status, payload) = match serde_json::from_slice::<Value>(&body) {
-                    Ok(mut req) => {
-                        if let Some(obj) = req.as_object_mut() {
-                            obj.insert("action".into(), json!("sign_in"));
-                        }
-                        match session.ai_accounts_cmd(&req) {
-                            Ok(res) => ("200 OK", res.to_string()),
-                            Err(err) => ("400 Bad Request", json!({ "ok": false, "error": err }).to_string()),
-                        }
-                    }
-                    Err(e) => ("400 Bad Request", json!({ "ok": false, "error": e.to_string() }).to_string()),
-                };
-                let _ = write_http(&mut stream, status, "application/json", payload.as_bytes());
-            }
-            ("POST", "/api/ai/accounts/sign_out") | ("POST", "/api/ai/accounts/signout") => {
-                let (status, payload) = match serde_json::from_slice::<Value>(&body) {
-                    Ok(mut req) => {
-                        if let Some(obj) = req.as_object_mut() {
-                            obj.insert("action".into(), json!("sign_out"));
-                        }
-                        match session.ai_accounts_cmd(&req) {
-                            Ok(res) => ("200 OK", res.to_string()),
-                            Err(err) => ("400 Bad Request", json!({ "ok": false, "error": err }).to_string()),
-                        }
-                    }
-                    Err(e) => ("400 Bad Request", json!({ "ok": false, "error": e.to_string() }).to_string()),
-                };
-                let _ = write_http(&mut stream, status, "application/json", payload.as_bytes());
-            }
-            ("POST", "/api/ai/accounts/check_balance") => {
-                let (status, payload) = match serde_json::from_slice::<Value>(&body) {
-                    Ok(mut req) => {
-                        if let Some(obj) = req.as_object_mut() {
-                            obj.insert("action".into(), json!("check_balance"));
-                        }
-                        match session.ai_accounts_cmd(&req) {
-                            Ok(res) => ("200 OK", res.to_string()),
-                            Err(err) => ("400 Bad Request", json!({ "ok": false, "error": err }).to_string()),
-                        }
-                    }
-                    Err(e) => ("400 Bad Request", json!({ "ok": false, "error": e.to_string() }).to_string()),
-                };
-                let _ = write_http(&mut stream, status, "application/json", payload.as_bytes());
-            }
-            ("GET", "/api/ai/chat/sessions") => {
-                let res = session
-                    .ai_chat_session_cmd(&json!({ "action": "list" }))
-                    .unwrap_or_else(|e| json!({ "ok": false, "error": e }));
-                let _ = write_http(&mut stream, "200 OK", "application/json", res.to_string().as_bytes());
-            }
-            ("POST", "/api/ai/chat/sessions") | ("POST", "/api/ai/chat/session") => {
-                let (status, payload) = match serde_json::from_slice::<Value>(&body) {
-                    Ok(mut req) => {
-                        if req.get("action").is_none() {
-                            if let Some(obj) = req.as_object_mut() {
-                                obj.insert("action".into(), json!("create"));
-                            }
-                        }
-                        match session.ai_chat_session_cmd(&req) {
-                            Ok(res) => ("200 OK", res.to_string()),
-                            Err(err) => ("400 Bad Request", json!({ "ok": false, "error": err }).to_string()),
-                        }
-                    }
-                    Err(e) => ("400 Bad Request", json!({ "ok": false, "error": e.to_string() }).to_string()),
-                };
-                let _ = write_http(&mut stream, status, "application/json", payload.as_bytes());
-            }
-            ("GET", "/api/ai/chat/session") => {
-                let sid = query_param("session_id").unwrap_or_else(|| "default".to_string());
-                let (status, payload) = match session.ai_chat_session_cmd(&json!({ "action": "get", "session_id": sid })) {
-                    Ok(res) => ("200 OK", res.to_string()),
-                    Err(err) => ("404 Not Found", json!({ "ok": false, "error": err }).to_string()),
-                };
-                let _ = write_http(&mut stream, status, "application/json", payload.as_bytes());
-            }
-            ("POST", "/api/ai/chat/turn") => {
-                let (status, payload) = match serde_json::from_slice::<Value>(&body) {
-                    Ok(mut req) => {
-                        if let Some(obj) = req.as_object_mut() {
-                            if !obj.contains_key("max_tool_rounds") {
-                                obj.insert("max_tool_rounds".into(), json!(4));
-                            }
-                        }
-                        match session.ai_agent_chat_cmd(&req) {
-                            Ok(res) => ("200 OK", res.to_string()),
-                            Err(err) => ("400 Bad Request", json!({ "ok": false, "error": err }).to_string()),
-                        }
-                    }
-                    Err(e) => ("400 Bad Request", json!({ "ok": false, "error": e.to_string() }).to_string()),
-                };
-                let _ = write_http(&mut stream, status, "application/json", payload.as_bytes());
-            }
-            ("POST", "/api/ai/chat/abort") => {
-                let (status, payload) = match serde_json::from_slice::<Value>(&body) {
-                    Ok(req) => {
-                        let sid = req["session_id"]
-                            .as_str()
-                            .or_else(|| req["conversation_id"].as_str())
-                            .unwrap_or("default");
-                        match session.abort_or_rollback_chat_session(sid, true) {
-                            Ok(res) => ("200 OK", res.to_string()),
-                            Err(err) => ("400 Bad Request", json!({ "ok": false, "error": err }).to_string()),
-                        }
-                    }
-                    Err(e) => ("400 Bad Request", json!({ "ok": false, "error": e.to_string() }).to_string()),
-                };
-                let _ = write_http(&mut stream, status, "application/json", payload.as_bytes());
-            }
-            ("POST", "/api/ai/chat/rollback") => {
-                let (status, payload) = match serde_json::from_slice::<Value>(&body) {
-                    Ok(req) => {
-                        let sid = req["session_id"]
-                            .as_str()
-                            .or_else(|| req["conversation_id"].as_str())
-                            .unwrap_or("default");
-                        match session.abort_or_rollback_chat_session(sid, false) {
-                            Ok(res) => ("200 OK", res.to_string()),
-                            Err(err) => ("400 Bad Request", json!({ "ok": false, "error": err }).to_string()),
-                        }
-                    }
-                    Err(e) => ("400 Bad Request", json!({ "ok": false, "error": e.to_string() }).to_string()),
-                };
-                let _ = write_http(&mut stream, status, "application/json", payload.as_bytes());
-            }
-            ("POST", "/api/ai/generate") | ("POST", "/api/ai/assets/generate") => {
-                let (status, payload) = match serde_json::from_slice::<Value>(&body) {
-                    Ok(req) => {
-                        let run_async = req["async"].as_bool().unwrap_or(
-                            path_only == "/api/ai/assets/generate"
-                                && !req["sync"].as_bool().unwrap_or(false)
-                                && !req["wait_and_import"].as_bool().unwrap_or(false)
-                                && !req["download_and_import"].as_bool().unwrap_or(false),
-                        );
-                        if run_async {
-                            let asset_req = crate::ai_hub::AssetGenRequest {
-                                provider: req["provider"].as_str().unwrap_or("local_procedural").to_string(),
-                                prompt: req["prompt"].as_str().unwrap_or("").to_string(),
-                                mode: req["mode"].as_str().unwrap_or("text_to_3d").to_string(),
-                                image_url: req["image_url"].as_str().map(ToString::to_string),
-                                name: req["name"].as_str().map(ToString::to_string),
-                                pos: NativeAgentSession::parse_vec3_finite(&req["pos"], "pos")
-                                    .ok()
-                                    .flatten()
-                                    .or_else(|| NativeAgentSession::parse_vec3_finite(&req["position"], "position").ok().flatten())
-                                    .unwrap_or([0.0, 0.0, 0.0]),
-                                tags: req["tags"]
-                                    .as_array()
-                                    .map(|arr| arr.iter().filter_map(Value::as_str).map(ToString::to_string).collect())
-                                    .unwrap_or_else(|| vec!["ai_generated".to_string()]),
-                                auto_import: req["auto_import"].as_bool().unwrap_or(true),
-                                poll_timeout_s: req["poll_timeout_s"].as_u64().unwrap_or(30) as u32,
-                                cache_dir: req["cache_dir"].as_str().map(std::path::PathBuf::from),
-                            };
-                            match session.asset_manager.start_job(&session.ai_hub, asset_req) {
-                                Ok(job_id) => ("200 OK", json!({ "ok": true, "async": true, "job_id": job_id, "status": "queued" }).to_string()),
-                                Err(err) => ("400 Bad Request", json!({ "ok": false, "error": err }).to_string()),
-                            }
-                        } else {
-                            match session.ai_generate_asset_cmd(&req) {
-                                Ok(res) => ("200 OK", res.to_string()),
-                                Err(err) => ("400 Bad Request", json!({ "ok": false, "error": err }).to_string()),
-                            }
-                        }
-                    }
-                    Err(e) => ("400 Bad Request", json!({ "ok": false, "error": e.to_string() }).to_string()),
-                };
-                let _ = write_http(&mut stream, status, "application/json", payload.as_bytes());
-            }
-            ("POST", "/api/ai/poll") => {
-                let (status, payload) = match serde_json::from_slice::<Value>(&body) {
-                    Ok(req) => match session.ai_poll_asset_cmd(&req) {
-                        Ok(res) => ("200 OK", res.to_string()),
-                        Err(err) => ("400 Bad Request", json!({ "ok": false, "error": err }).to_string()),
-                    },
-                    Err(e) => ("400 Bad Request", json!({ "ok": false, "error": e.to_string() }).to_string()),
-                };
-                let _ = write_http(&mut stream, status, "application/json", payload.as_bytes());
-            }
-            ("GET", "/api/ai/assets/status") => {
-                if let Some(jid) = query_param("job_id") {
-                    match session.asset_manager.job(&jid) {
-                        Some(job) => {
-                            let payload = json!({ "ok": true, "job": job }).to_string();
-                            let _ = write_http(&mut stream, "200 OK", "application/json", payload.as_bytes());
-                        }
-                        None => {
-                            let payload = json!({ "ok": false, "error": format!("unknown job '{jid}'") }).to_string();
-                            let _ = write_http(&mut stream, "404 Not Found", "application/json", payload.as_bytes());
-                        }
-                    }
-                } else {
-                    let jobs = session.asset_manager.list_jobs();
-                    let payload = json!({ "ok": true, "count": jobs.len(), "jobs": jobs }).to_string();
-                    let _ = write_http(&mut stream, "200 OK", "application/json", payload.as_bytes());
-                }
-            }
-            ("POST", "/api/ai/assets/import") => {
-                let (status, payload) = match serde_json::from_slice::<Value>(&body) {
-                    Ok(req) => {
-                        if let Some(jid) = req["job_id"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
-                            match session.import_completed_asset_job(jid) {
-                                Ok(res) => ("200 OK", res.to_string()),
-                                Err(err) => {
-                                    if err.contains("is not ready for import") {
-                                        (
-                                            "409 Conflict",
-                                            json!({
-                                                "ok": false,
-                                                "pending": true,
-                                                "imported": false,
-                                                "job_id": jid,
-                                                "error": err
-                                            })
-                                            .to_string(),
-                                        )
-                                    } else if err.contains("unknown asset job") {
-                                        (
-                                            "404 Not Found",
-                                            json!({
-                                                "ok": false,
-                                                "imported": false,
-                                                "job_id": jid,
-                                                "error": err
-                                            })
-                                            .to_string(),
-                                        )
-                                    } else {
-                                        (
-                                            "400 Bad Request",
-                                            json!({
-                                                "ok": false,
-                                                "imported": false,
-                                                "job_id": jid,
-                                                "error": err
-                                            })
-                                            .to_string(),
-                                        )
-                                    }
-                                }
-                            }
-                        } else if let Some(asset_path) = req["asset_path"].as_str().or_else(|| req["path"].as_str()) {
-                            let name = req["name"].as_str().unwrap_or("ImportedAsset");
-                            let pos = NativeAgentSession::parse_vec3_finite(&req["pos"], "pos")
-                                .ok()
-                                .flatten()
-                                .unwrap_or([0.0, 0.0, 0.0]);
-                            let tags = req["tags"]
-                                .as_array()
-                                .map(|a| a.iter().filter_map(Value::as_str).map(ToString::to_string).collect())
-                                .unwrap_or_default();
-                            match session.import_generated_asset_to_scene(name, asset_path, pos, tags) {
-                                Ok(res) => ("200 OK", res.to_string()),
-                                Err(err) => ("400 Bad Request", json!({ "ok": false, "error": err }).to_string()),
-                            }
-                        } else {
-                            ("400 Bad Request", json!({ "ok": false, "error": "requires 'job_id' or 'asset_path'" }).to_string())
-                        }
-                    }
-                    Err(e) => ("400 Bad Request", json!({ "ok": false, "error": e.to_string() }).to_string()),
-                };
-                let _ = write_http(&mut stream, status, "application/json", payload.as_bytes());
-            }
-            _ => {
-                let payload = json!({ "ok": false, "error": "not found" }).to_string();
-                let _ = write_http(&mut stream, "404 Not Found", "application/json", payload.as_bytes());
+                broadcaster.ws_render_pending.store(false, Ordering::Release);
             }
         }
     }
+
+    shutdown.store(true, Ordering::Release);
+    broadcaster.cv.notify_all();
+    let _ = accept_handle.join();
     Ok(())
 }
 

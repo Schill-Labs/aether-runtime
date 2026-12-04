@@ -199,10 +199,22 @@ mod tests {
             "scorecard_schema_beats_all": tokens["beats_all"],
             "note": "Measured ship_playable on tip: boot → scene → play win → publish. Literature steps omit their extra export.",
         });
-        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../evals/recordings/aaa-slice-ship.json");
+        let write_repo_recording = std::env::var_os("AETHER_WRITE_EVAL_RECORDINGS")
+            .is_some_and(|v| !v.is_empty() && v != "0");
+        let path = if write_repo_recording {
+            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../../evals/recordings/aaa-slice-ship.json")
+        } else {
+            std::env::temp_dir().join(format!(
+                "aether_aaa_slice_ship_{}.json",
+                std::process::id()
+            ))
+        };
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(&path, serde_json::to_string_pretty(&recording).unwrap() + "\n").unwrap();
         assert!(path.is_file());
+        if !write_repo_recording {
+            let _ = fs::remove_file(&path);
+        }
     }
 }

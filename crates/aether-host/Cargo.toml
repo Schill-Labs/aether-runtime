@@ -43,14 +43,19 @@ cpal.workspace = true
 kira.workspace = true
 symphonia.workspace = true
 symphonia-opus.workspace = true
+tracy-client = { version = "0.19.1", optional = true }
+puffin = { version = "0.19.1", optional = true }
 
 [features]
+default = []
 amd-fsr = ["aether-render/amd-fsr"]
 amd-fsr-framegen = ["aether-render/amd-fsr-framegen"]
 nvidia-dlss = ["aether-render/nvidia-dlss"]
 nvidia-dlss-framegen = ["aether-render/nvidia-dlss-framegen"]
 intel-xess = ["aether-render/intel-xess"]
 intel-xess-framegen = ["aether-render/intel-xess-framegen"]
+profile-tracy = ["dep:tracy-client", "aether-core/profile-tracy", "aether-render/profile-tracy"]
+profile-puffin = ["dep:puffin", "aether-core/profile-puffin", "aether-render/profile-puffin"]
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61.2", features = [

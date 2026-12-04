@@ -1885,6 +1885,7 @@ impl Renderer {
         &mut self,
         consume: impl FnOnce(TemporalFrame<'_>) -> Result<T, RenderError>,
     ) -> Result<T, RenderError> {
+        aether_core::profile_scope!("Renderer::render_temporal", "render");
         self.temporal_frame()?;
         self.upload_and_draw(None, false);
         let result = consume(self.temporal_frame()?);
@@ -4350,59 +4351,64 @@ impl Renderer {
     }
 
     pub fn frame_stats(&mut self) -> FrameStats {
-        let (mut n, tris) = if self.snapshot_active {
-            if let Some(bindless) = self.gpu.as_ref().and_then(|g| g.bindless.as_ref()) {
-                bindless.visible_counts()
+        let stats = {
+            aether_core::profile_scope!("Renderer::frame", "render");
+            let (mut n, tris) = if self.snapshot_active {
+                if let Some(bindless) = self.gpu.as_ref().and_then(|g| g.bindless.as_ref()) {
+                    bindless.visible_counts()
+                } else {
+                    self.bindless_cpu.visible_counts()
+                }
             } else {
-                self.bindless_cpu.visible_counts()
-            }
-        } else {
-            let mut count = self.instances.len() as u32;
-            let t = if let Some(meshes) = self.gpu.as_ref().and_then(|gpu| gpu.pbr.indexed.as_ref())
-            {
-                count = count.min(meshes.draws.len() as u32);
-                meshes.draws[..count as usize]
-                    .iter()
-                    .map(|draw| draw.indices.len() as u32 / 3)
-                    .sum()
-            } else {
-                count * 12 + 2
+                let mut count = self.instances.len() as u32;
+                let t = if let Some(meshes) = self.gpu.as_ref().and_then(|gpu| gpu.pbr.indexed.as_ref())
+                {
+                    count = count.min(meshes.draws.len() as u32);
+                    meshes.draws[..count as usize]
+                        .iter()
+                        .map(|draw| draw.indices.len() as u32 / 3)
+                        .sum()
+                } else {
+                    count * 12 + 2
+                };
+                (count, t)
             };
-            (count, t)
+            let _ = &mut n;
+            match self.backend {
+                RenderBackend::Stub => {
+                    if let Some(buf) = self.stub_rgba.as_mut() {
+                        fill_rgba(buf, self.clear);
+                    }
+                    FrameStats {
+                        backend: RenderBackend::Stub,
+                        width: self.width,
+                        height: self.height,
+                        gpu: false,
+                        instances: n,
+                        triangles: tris,
+                        ibl: false,
+                        ssr: false,
+                        bounce_field: false,
+                    }
+                }
+                RenderBackend::Wgpu => {
+                    self.upload_and_draw(None, true);
+                    FrameStats {
+                        backend: RenderBackend::Wgpu,
+                        width: self.width,
+                        height: self.height,
+                        gpu: true,
+                        instances: n,
+                        triangles: tris,
+                        ibl: true,
+                        ssr: self.ssr_enabled,
+                        bounce_field: self.bounce_enabled,
+                    }
+                }
+            }
         };
-        let _ = &mut n;
-        match self.backend {
-            RenderBackend::Stub => {
-                if let Some(buf) = self.stub_rgba.as_mut() {
-                    fill_rgba(buf, self.clear);
-                }
-                FrameStats {
-                    backend: RenderBackend::Stub,
-                    width: self.width,
-                    height: self.height,
-                    gpu: false,
-                    instances: n,
-                    triangles: tris,
-                    ibl: false,
-                    ssr: false,
-                    bounce_field: false,
-                }
-            }
-            RenderBackend::Wgpu => {
-                self.upload_and_draw(None, true);
-                FrameStats {
-                    backend: RenderBackend::Wgpu,
-                    width: self.width,
-                    height: self.height,
-                    gpu: true,
-                    instances: n,
-                    triangles: tris,
-                    ibl: true,
-                    ssr: self.ssr_enabled,
-                    bounce_field: self.bounce_enabled,
-                }
-            }
-        }
+        let _ = aether_core::profiler::auto_commit_render_frame(None);
+        stats
     }
 
     fn upload_and_draw(&mut self, output_view: Option<&wgpu::TextureView>, draw_post: bool) {
@@ -4425,6 +4431,7 @@ impl Renderer {
         force_albedo_mrt: bool,
         queries: Option<gpu_timing::FrameQueries<'_>>,
     ) {
+        aether_core::profile_scope!("Renderer::draw_timed_ex", "render");
         self.flush_pending_skinning_and_refits();
 
         let aspect = self.width as f32 / self.height.max(1) as f32;
@@ -4750,20 +4757,24 @@ impl Renderer {
         if let Some(q) = queries {
             encoder.write_timestamp(q.set, q.base);
         }
-        gpu.atmosphere.prepare_and_dispatch(
-            &gpu.queue,
-            &mut encoder,
-            &self.atmosphere_config,
-            &self.clouds,
-            eye.to_array(),
-            dir.to_array(),
-            self.light.color,
-            self.light.intensity,
-            inv_vp,
-            rt_phase as u32,
-        );
+        {
+            aether_core::profile_scope!("render.atmosphere", "render");
+            gpu.atmosphere.prepare_and_dispatch(
+                &gpu.queue,
+                &mut encoder,
+                &self.atmosphere_config,
+                &self.clouds,
+                eye.to_array(),
+                dir.to_array(),
+                self.light.color,
+                self.light.intensity,
+                inv_vp,
+                rt_phase as u32,
+            );
+        }
         if !self.snapshot_active {
             if let Some(shadows) = &mut gpu.pbr.ray_shadows {
+                aether_core::profile_scope!("render.ray_shadows", "render");
                 shadows.prepare(&gpu.device, &gpu.queue, &self.instances);
             }
         }
@@ -4788,6 +4799,7 @@ impl Renderer {
             }
         }
         if use_micromesh {
+            aether_core::profile_scope!("render.micromesh_visbuffer", "render");
             if let Some(mm) = &mut gpu.micromesh {
                 mm.cull_pass1(
                     &gpu.queue,
@@ -4828,6 +4840,7 @@ impl Renderer {
                 count >= 8 || indexed.draws.iter().take(count as usize).any(|d| d.alpha_masked)
             });
         if use_prepass {
+            aether_core::profile_scope!("render.depth_prepass", "render");
             if let Some(indexed) = &gpu.pbr.indexed {
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("aether-depth-prepass"),
@@ -4935,6 +4948,7 @@ impl Renderer {
             }
         }
         {
+            aether_core::profile_scope!("render.pbr_pass", "render");
             let clear = wgpu::Color {
                 r: self.clear.r,
                 g: self.clear.g,
@@ -5961,6 +5975,7 @@ impl Renderer {
 
         // Pass 2A: Progressive Multi-Bounce Hardware Path Tracer OR Half-Res Infinite-Bounce RT-GI
         if use_path_tracer {
+            aether_core::profile_scope!("render.gi_path_tracer", "render");
             if let (Some(pt), Some(shadows), Some(temporal)) = (
                 &mut gpu.path_tracer,
                 &gpu.pbr.ray_shadows,
@@ -5979,6 +5994,7 @@ impl Renderer {
                 );
             }
         } else if use_half_res_gi {
+            aether_core::profile_scope!("render.gi_half_res", "render");
             if let (Some(half_gi), Some(shadows), Some(temporal), Some(taa)) = (
                 &mut gpu.half_res_gi,
                 &gpu.pbr.ray_shadows,
@@ -6830,6 +6846,7 @@ impl Renderer {
         mode: DiagnosticMode,
         camera: RenderCameraDef,
     ) -> CapturedFrame {
+        aether_core::profile_scope!("Renderer::capture_diagnostic", "render");
         match self.try_capture_diagnostic(mode, camera) {
             Ok(frame) => frame,
             Err(_) => CapturedFrame {

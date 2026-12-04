@@ -1179,8 +1179,8 @@ impl EditorState {
             ground_y,
         );
 
-        // 3) CharacterController move_and_slide
-        let desired_move = read_vec3_any(args, &["desired_move", "move"])
+        // 3) CharacterController move_and_slide (accepts [x, z] with ground-snap gravity or [x, y, z])
+        let desired_move = read_vec2_or_vec3_xz(args, &["desired_move", "move_vec", "move"], -0.1)
             .map(Vec3::from_array)
             .unwrap_or(Vec3::new(0.4, -0.1, 0.0));
         let obstacles = vec![ObstacleAabb {
@@ -1949,6 +1949,27 @@ fn read_vec3_any(args: &Value, keys: &[&str]) -> Option<[f32; 3]> {
                     arr[0].as_f64()? as f32,
                     arr[1].as_f64()? as f32,
                     arr[2].as_f64()? as f32,
+                ]);
+            }
+        }
+    }
+    None
+}
+
+fn read_vec2_or_vec3_xz(args: &Value, keys: &[&str], default_y_for_2d: f32) -> Option<[f32; 3]> {
+    for &k in keys {
+        if let Some(arr) = args.get(k).and_then(Value::as_array) {
+            if arr.len() >= 3 {
+                return Some([
+                    arr[0].as_f64()? as f32,
+                    arr[1].as_f64()? as f32,
+                    arr[2].as_f64()? as f32,
+                ]);
+            } else if arr.len() == 2 {
+                return Some([
+                    arr[0].as_f64()? as f32,
+                    default_y_for_2d,
+                    arr[1].as_f64()? as f32,
                 ]);
             }
         }

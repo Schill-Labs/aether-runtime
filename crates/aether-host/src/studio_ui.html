@@ -2278,9 +2278,9 @@
               </div>
             </div>
 
-            <!-- Drawer 3: GPU Profiler -->
+            <!-- Drawer 3: GPU Profiler & Hierarchical Flamegraph -->
             <div class="drawer-pane" id="drawer-profiler">
-              <div class="drawer-grid" style="grid-template-columns: repeat(3, minmax(0, 1fr));">
+              <div class="drawer-grid" style="grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(320px, 1.45fr);">
                 <div class="prof-col">
                   <div class="row" style="justify-content:space-between"><strong>Frame Timing</strong><button class="xs" onclick="refreshProfiler()">Refresh</button></div>
                   <div class="bar-row">
@@ -2313,6 +2313,18 @@
                     <div class="bar-meta"><span>GPU Particles</span><strong id="prof-particles">128</strong></div>
                     <div class="bar-track"><div class="bar-fill warn" id="bar-particles" style="width:12%"></div></div>
                   </div>
+                </div>
+                <div class="prof-col" style="gap:4px">
+                  <div class="row" style="justify-content:space-between;gap:6px">
+                    <strong>Frame Flamegraph</strong>
+                    <span class="mono dim" id="prof-flame-meta" style="font-size:10px">frame #0</span>
+                    <div class="row" style="gap:4px">
+                      <button class="xs" id="btn-prof-autopoll" onclick="toggleProfilerPoll()">Auto-Poll</button>
+                      <button class="xs" onclick="resetFlamegraphZoom()">Reset Zoom</button>
+                    </div>
+                  </div>
+                  <canvas id="profiler-flamegraph" width="480" height="96" style="width:100%;height:96px;background:#101319;border:1px solid #262c38;border-radius:4px;cursor:pointer" title="Click a scope to zoom; double-click to reset"></canvas>
+                  <div class="mono dim" id="prof-flame-tip" style="font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Hover a scope bar for self/total ms; click to zoom.</div>
                 </div>
               </div>
             </div>
@@ -2409,18 +2421,34 @@
 
             <!-- Drawer 6: Output & MCP Console -->
             <div class="drawer-pane" id="drawer-mcp">
-              <div class="drawer-grid" style="grid-template-columns: 296px minmax(0, 1fr);">
-                <div class="prof-col" style="gap:6px">
+              <div class="drawer-grid" style="grid-template-columns: 296px 250px minmax(0, 1fr);">
+                <div class="prof-col" style="gap:5px">
                   <div class="row" style="justify-content:space-between">
                     <strong>MCP Command Runner</strong>
                     <button class="xs primary" onclick="inspectEngineGodView()">Introspect</button>
                   </div>
                   <input id="mcp-tool-name" class="mono-input" type="text" value="native_engine_introspect">
-                  <textarea id="mcp-tool-args" class="mono-input" style="height:46px">{}</textarea>
-                  <div class="row">
+                  <textarea id="mcp-tool-args" class="mono-input" style="height:40px">{}</textarea>
+                  <div class="row" style="gap:4px">
                     <button class="xs primary" style="flex:1" onclick="runCustomMcpTool()">Execute Tool</button>
                     <button class="xs" onclick="callTool('native_render_status', {})">Render Status</button>
                   </div>
+                  <div class="row" style="gap:3px;flex-wrap:wrap">
+                    <button class="xs" onclick="selectMcpCatalogTool('native_asset_registry', {action:'list'})">Registry</button>
+                    <button class="xs" onclick="selectMcpCatalogTool('native_hot_reload', {action:'status'})">HotReload</button>
+                    <button class="xs" onclick="selectMcpCatalogTool('native_capture_png', {frames:1})">PNG</button>
+                    <button class="xs" onclick="selectMcpCatalogTool('native_narrative', {action:'state'})">Narrative</button>
+                    <button class="xs" onclick="selectMcpCatalogTool('playtest_critic', {check_navmesh:true,check_physics:true,check_visual:false})">Critic</button>
+                  </div>
+                </div>
+                <div class="prof-col" style="gap:4px">
+                  <div class="row" style="justify-content:space-between">
+                    <strong>MCP Tool Catalog</strong>
+                    <span class="mono dim" id="mcp-tool-count" style="font-size:10px">0 tools</span>
+                    <button class="xs" onclick="loadMcpToolCatalog(true)">Reload</button>
+                  </div>
+                  <input id="mcp-tool-filter" type="text" placeholder="Filter /agent/tools.json..." style="height:20px" oninput="renderMcpToolCatalog()">
+                  <div id="mcp-tool-catalog" class="log-box" style="height:92px;overflow:auto;padding:3px"></div>
                 </div>
                 <pre class="log-box" id="console-out" style="height:100%">Aether Engine Studio ready. Click "Introspect" to inspect live engine state.</pre>
               </div>
@@ -3332,6 +3360,7 @@
       if (name === 'profiler') refreshProfiler();
       if (name === 'audio') refreshAudioDevice();
       if (name === 'narrative') refreshNarrativePanel();
+      if (name === 'mcp') loadMcpToolCatalog(false);
     }
 
     function toggleBottomDrawer() {
@@ -3615,6 +3644,64 @@
       showToast('Captured lossless PNG frame', 'ok');
     }
 
+    let vpWs = null;
+    let vpWsConnected = false;
+    let vpWsLastFrameAt = 0;
+
+    function disconnectViewportWs() {
+      if (vpWs) {
+        try { vpWs.close(1000, 'client_stop'); } catch (_) {}
+        vpWs = null;
+      }
+      vpWsConnected = false;
+    }
+
+    function connectViewportWs() {
+      if (typeof WebSocket !== 'function') return false;
+      disconnectViewportWs();
+      const proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
+      const url = proto + location.host + '/ws/viewport';
+      try {
+        const ws = new WebSocket(url);
+        ws.binaryType = 'blob';
+        vpWs = ws;
+        ws.onopen = () => {
+          vpWsConnected = true;
+          vpWsLastFrameAt = performance.now();
+        };
+        ws.onmessage = async (evt) => {
+          if (!(evt.data instanceof Blob)) return;
+          const now = performance.now();
+          const dt = Math.max(0.5, now - (vpWsLastFrameAt || now));
+          vpWsLastFrameAt = now;
+          await blitBlobToViewport(evt.data);
+          const hudMs = document.getElementById('hud-ms');
+          const hudFps = document.getElementById('hud-fps');
+          const sbFps = document.getElementById('sb-fps-readout');
+          const fps = Math.min(999, 1000 / dt);
+          if (hudMs) hudMs.textContent = dt.toFixed(2) + ' ms';
+          if (hudFps) hudFps.textContent = fps.toFixed(0);
+          if (sbFps) sbFps.textContent = fps.toFixed(0) + ' FPS (WS)';
+        };
+        ws.onerror = () => {
+          vpWsConnected = false;
+        };
+        ws.onclose = () => {
+          vpWsConnected = false;
+          if (vpWs === ws) vpWs = null;
+          if (liveStreamActive && !vpLiveTimer) {
+            vpLiveTimer = setInterval(() => {
+              if (liveStreamActive && !vpInFlight && activeWorkspace === 'level') requestViewportFrame(true);
+            }, 120);
+          }
+        };
+        return true;
+      } catch (_) {
+        vpWsConnected = false;
+        return false;
+      }
+    }
+
     function toggleLiveStream(forceState) {
       const next = typeof forceState === 'boolean' ? forceState : !liveStreamActive;
       liveStreamActive = next;
@@ -3622,10 +3709,13 @@
       if (btn) btn.classList.toggle('live-on', liveStreamActive);
       if (vpLiveTimer) { clearInterval(vpLiveTimer); vpLiveTimer = null; }
       if (liveStreamActive) {
-        vpLiveTimer = setInterval(() => {
-          if (liveStreamActive && !vpInFlight && activeWorkspace === 'level') requestViewportFrame(true);
-        }, 120);
+        if (!connectViewportWs()) {
+          vpLiveTimer = setInterval(() => {
+            if (liveStreamActive && !vpInFlight && activeWorkspace === 'level') requestViewportFrame(true);
+          }, 120);
+        }
       } else {
+        disconnectViewportWs();
         requestViewportFrame(false);
       }
     }
@@ -4192,11 +4282,188 @@
       }, 160);
     }
 
+    let profilerPollTimer = null;
+    let profilerLastSnapshot = null;
+    let profilerZoomNode = null;
+    let profilerHitRects = [];
+
+    function profilerCategoryColor(cat, depth) {
+      const c = (cat || '').toLowerCase();
+      if (c.includes('render') || c.includes('gpu')) return '#3b82f6';
+      if (c.includes('sim') || c.includes('physics')) return '#10b981';
+      if (c.includes('narrative') || c.includes('quest')) return '#a855f7';
+      if (c.includes('host')) return '#f59e0b';
+      return depth === 0 ? '#334155' : '#6366f1';
+    }
+
+    function drawProfilerFlamegraph(snap) {
+      const canvas = document.getElementById('profiler-flamegraph');
+      if (!canvas || !canvas.getContext) return;
+      const ctx = canvas.getContext('2d');
+      const W = canvas.width;
+      const H = canvas.height;
+      ctx.clearRect(0, 0, W, H);
+      ctx.fillStyle = '#101319';
+      ctx.fillRect(0, 0, W, H);
+      profilerHitRects = [];
+
+      const root = (profilerZoomNode && profilerZoomNode.name) ? profilerZoomNode : (snap && snap.root);
+      if (!root) {
+        ctx.fillStyle = '#7b8499';
+        ctx.font = '11px monospace';
+        ctx.fillText('No profiler frame scopes recorded yet.', 10, 24);
+        return;
+      }
+
+      const baseStart = typeof root.start_ms === 'number' ? root.start_ms : 0;
+      const totalMs = Math.max(0.001, typeof root.total_ms === 'number' ? root.total_ms : (snap.cpu_ms || 1.0));
+      const rowH = 16;
+      const maxRows = Math.floor((H - 6) / (rowH + 2));
+
+      function drawNode(node, row) {
+        if (!node || row >= maxRows) return;
+        const start = (typeof node.start_ms === 'number' ? node.start_ms : baseStart) - baseStart;
+        const dur = Math.max(0.0, typeof node.total_ms === 'number' ? node.total_ms : (node.duration_ms || 0));
+        const x = Math.max(0, Math.min(W, (start / totalMs) * W));
+        const w = Math.max(2, Math.min(W - x, (dur / totalMs) * W));
+        const y = 4 + row * (rowH + 2);
+
+        ctx.fillStyle = profilerCategoryColor(node.category, row);
+        ctx.fillRect(x, y, w, rowH);
+        ctx.strokeStyle = '#0b0d12';
+        ctx.strokeRect(x + 0.5, y + 0.5, Math.max(1, w - 1), rowH - 1);
+
+        if (w > 28) {
+          ctx.fillStyle = '#eef2ff';
+          ctx.font = '10px monospace';
+          const label = `${node.name} (${dur.toFixed(2)}ms)`;
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(x + 2, y, w - 4, rowH);
+          ctx.clip();
+          ctx.fillText(label, x + 4, y + 11.5);
+          ctx.restore();
+        }
+        profilerHitRects.push({ x, y, w, h: rowH, node });
+        const children = Array.isArray(node.children) ? node.children : [];
+        for (const ch of children) drawNode(ch, row + 1);
+      }
+
+      drawNode(root, 0);
+      const meta = document.getElementById('prof-flame-meta');
+      if (meta && snap) {
+        const be = snap.tracy_enabled ? 'tracy' : (snap.puffin_enabled ? 'puffin' : 'host');
+        meta.textContent = `frame #${snap.frame_index ?? 0} (${be})`;
+      }
+    }
+
+    function resetFlamegraphZoom() {
+      profilerZoomNode = null;
+      if (profilerLastSnapshot) drawProfilerFlamegraph(profilerLastSnapshot);
+    }
+
+    function toggleProfilerPoll() {
+      const btn = document.getElementById('btn-prof-autopoll');
+      if (profilerPollTimer) {
+        clearInterval(profilerPollTimer);
+        profilerPollTimer = null;
+        if (btn) btn.classList.remove('active');
+        return;
+      }
+      if (btn) btn.classList.add('active');
+      profilerPollTimer = setInterval(() => { refreshProfiler(); }, 500);
+      refreshProfiler();
+    }
+
+    (function setupFlamegraphCanvasEvents() {
+      const canvas = document.getElementById('profiler-flamegraph');
+      if (!canvas) return;
+      canvas.addEventListener('mousemove', (e) => {
+        const rect = canvas.getBoundingClientRect();
+        const cx = (e.clientX - rect.left) * (canvas.width / Math.max(1, rect.width));
+        const cy = (e.clientY - rect.top) * (canvas.height / Math.max(1, rect.height));
+        const hit = profilerHitRects.find((r) => cx >= r.x && cx <= r.x + r.w && cy >= r.y && cy <= r.y + r.h);
+        const tip = document.getElementById('prof-flame-tip');
+        if (tip && hit && hit.node) {
+          const n = hit.node;
+          tip.textContent = `${n.name} [${n.category}] total=${(n.total_ms || 0).toFixed(3)}ms self=${(n.self_ms || 0).toFixed(3)}ms depth=${n.depth ?? 0}`;
+        }
+      });
+      canvas.addEventListener('click', (e) => {
+        const rect = canvas.getBoundingClientRect();
+        const cx = (e.clientX - rect.left) * (canvas.width / Math.max(1, rect.width));
+        const cy = (e.clientY - rect.top) * (canvas.height / Math.max(1, rect.height));
+        const hit = profilerHitRects.find((r) => cx >= r.x && cx <= r.x + r.w && cy >= r.y && cy <= r.y + r.h);
+        if (hit && hit.node) {
+          profilerZoomNode = hit.node;
+          if (profilerLastSnapshot) drawProfilerFlamegraph(profilerLastSnapshot);
+        }
+      });
+      canvas.addEventListener('dblclick', () => resetFlamegraphZoom());
+    })();
+
+    let mcpToolCatalogCache = null;
+
+    function selectMcpCatalogTool(name, defaultArgs) {
+      const nEl = document.getElementById('mcp-tool-name');
+      const aEl = document.getElementById('mcp-tool-args');
+      if (nEl) nEl.value = name;
+      if (aEl && defaultArgs !== undefined) aEl.value = JSON.stringify(defaultArgs);
+    }
+
+    function renderMcpToolCatalog() {
+      const box = document.getElementById('mcp-tool-catalog');
+      const cnt = document.getElementById('mcp-tool-count');
+      const filter = ((document.getElementById('mcp-tool-filter') || {}).value || '').trim().toLowerCase();
+      if (!box) return;
+      const list = Array.isArray(mcpToolCatalogCache) ? mcpToolCatalogCache : [];
+      const filtered = filter ? list.filter((t) => (t.name || '').toLowerCase().includes(filter)) : list;
+      if (cnt) cnt.textContent = `${filtered.length}/${list.length} tools`;
+      box.innerHTML = '';
+      for (const tool of filtered.slice(0, 120)) {
+        const row = document.createElement('div');
+        row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:4px;padding:2px 4px;border-bottom:1px solid #1d222c;cursor:pointer';
+        const nm = document.createElement('span');
+        nm.className = 'mono';
+        nm.style.fontSize = '10.5px';
+        nm.textContent = tool.name || '';
+        const btn = document.createElement('button');
+        btn.className = 'xs';
+        btn.textContent = 'Select';
+        btn.onclick = (ev) => {
+          ev.stopPropagation();
+          selectMcpCatalogTool(tool.name, {});
+        };
+        row.onclick = () => selectMcpCatalogTool(tool.name, {});
+        row.appendChild(nm);
+        row.appendChild(btn);
+        box.appendChild(row);
+      }
+    }
+
+    async function loadMcpToolCatalog(forceRefresh) {
+      if (mcpToolCatalogCache && !forceRefresh) {
+        renderMcpToolCatalog();
+        return;
+      }
+      try {
+        const res = await fetch('/agent/tools.json');
+        if (res.ok) {
+          const doc = await res.json();
+          mcpToolCatalogCache = Array.isArray(doc.tools) ? doc.tools : [];
+          renderMcpToolCatalog();
+        }
+      } catch (_) {}
+    }
+
     async function refreshProfiler() {
-      const res = await callTool('native_live_profiler', {}, { silent: true });
+      const [res, frameRes] = await Promise.all([
+        callTool('native_live_profiler', {}, { silent: true }),
+        fetch('/api/profiler/frame').then((r) => (r.ok ? r.json() : null)).catch(() => null),
+      ]);
       const r = (res && res.result) || {};
-      const gpuMs = typeof r.gpu_ms === 'number' ? r.gpu_ms : (statusState.last_gpu_ms ? statusState.last_gpu_ms.total_ms : 4.2);
-      const cpuMs = typeof r.cpu_ms === 'number' ? r.cpu_ms : gpuMs * 0.42;
+      const gpuMs = typeof r.gpu_ms === 'number' ? r.gpu_ms : (frameRes && typeof frameRes.gpu_ms === 'number' ? frameRes.gpu_ms : (statusState.last_gpu_ms ? statusState.last_gpu_ms.total_ms : 4.2));
+      const cpuMs = typeof r.cpu_ms === 'number' ? r.cpu_ms : (frameRes && typeof frameRes.cpu_ms === 'number' ? frameRes.cpu_ms : gpuMs * 0.42);
       const vramMb = typeof r.vram_mb === 'number' ? r.vram_mb : 142;
       const bc7 = typeof r.bc7_savings_pct === 'number' ? r.bc7_savings_pct : 75;
       const meshlets = typeof r.meshlet_count === 'number' ? r.meshlet_count : 1280;
@@ -4213,6 +4480,10 @@
       document.getElementById('bar-bc7').style.width = Math.min(100, bc7) + '%';
       document.getElementById('bar-meshlets').style.width = Math.min(100, (meshlets / 8192) * 100) + '%';
       document.getElementById('bar-particles').style.width = Math.min(100, (particles / 2048) * 100) + '%';
+      if (frameRes) {
+        profilerLastSnapshot = frameRes;
+        drawProfilerFlamegraph(frameRes);
+      }
     }
 
     async function refreshAudioDevice() {

@@ -50,6 +50,343 @@ pub fn check_banned_local_model(text: &str) -> Result<(), String> {
 }
 
 /// High-level provider category inside the AI Studio Hub.
+pub const DEFAULT_VLM_PROVIDER: &str = "local_ollama";
+pub const DEFAULT_OLLAMA_VLM_MODEL: &str = "qwen2.5vl:7b";
+pub const MAX_VLM_IMAGE_BYTES: usize = 16 * 1024 * 1024;
+pub const MAX_VLM_IMAGE_WIDTH: u32 = 1920;
+pub const MAX_VLM_IMAGE_HEIGHT: u32 = 1080;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VlmCritiqueRequest {
+    pub provider: String,
+    pub model: Option<String>,
+    pub fallback_provider: Option<String>,
+    pub prompt: String,
+    pub image_bytes: Vec<u8>,
+    pub mime_type: String,
+    pub width: u32,
+    pub height: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VlmVisualIssue {
+    pub kind: String,
+    pub severity: String,
+    pub description: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VlmCritiqueResult {
+    pub ok: bool,
+    pub provider_used: String,
+    pub model_used: String,
+    pub fallback_used: bool,
+    pub fallback_reason: Option<String>,
+    pub passed: bool,
+    pub visual_issues: Vec<VlmVisualIssue>,
+    pub summary: String,
+    pub raw_response: String,
+}
+
+struct VlmProviderOutcome {
+    provider_used: String,
+    model_used: String,
+    passed: bool,
+    visual_issues: Vec<VlmVisualIssue>,
+    summary: String,
+    raw_response: String,
+}
+
+#[derive(Debug)]
+struct PreparedVlmImage {
+    bytes: Vec<u8>,
+    mime_type: String,
+    width: u32,
+    height: u32,
+    mean_luma: f32,
+    near_black_fraction: f32,
+}
+
+fn prepare_vlm_image(req: &VlmCritiqueRequest) -> Result<PreparedVlmImage, String> {
+    if req.image_bytes.is_empty() {
+        return Err("VLM image payload is empty".to_string());
+    }
+    if req.image_bytes.len() > MAX_VLM_IMAGE_BYTES {
+        return Err(format!(
+            "VLM image payload {} bytes exceeds {} byte limit",
+            req.image_bytes.len(),
+            MAX_VLM_IMAGE_BYTES
+        ));
+    }
+    let is_png = req.image_bytes.starts_with(b"\x89PNG\r\n\x1a\n");
+    let is_jpeg = req.image_bytes.starts_with(&[0xFF, 0xD8, 0xFF]);
+    if !is_png && !is_jpeg {
+        return Err("VLM image validation failed: expected PNG or JPEG magic bytes".to_string());
+    }
+
+    let (orig_w, orig_h, orig_rgba) = if is_png {
+        let mut decoder = png::Decoder::new(std::io::Cursor::new(&req.image_bytes));
+        decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+        let mut reader = decoder
+            .read_info()
+            .map_err(|e| format!("corrupt PNG header: {e}"))?;
+        let mut buf = vec![0u8; reader.output_buffer_size()];
+        let info = reader
+            .next_frame(&mut buf)
+            .map_err(|e| format!("corrupt PNG image data: {e}"))?;
+        buf.truncate(info.buffer_size());
+        let rgba = match info.color_type {
+            png::ColorType::Rgba => buf,
+            png::ColorType::Rgb => buf
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .flat_map(|p| [p[0], p[1], p[2], 255])
+                .collect(),
+            png::ColorType::GrayscaleAlpha => buf
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .flat_map(|p| [p[0], p[0], p[0], p[1]])
+                .collect(),
+            png::ColorType::Grayscale => buf.into_iter().flat_map(|g| [g, g, g, 255]).collect(),
+            other => return Err(format!("unsupported PNG color type for VLM: {other:?}")),
+        };
+        (info.width, info.height, rgba)
+    } else {
+        crate::jpeg::decode_jpeg_rgba(&req.image_bytes)
+            .map_err(|e| format!("corrupt JPEG image data: {e}"))?
+    };
+
+    if orig_w == 0 || orig_h == 0 {
+        return Err("VLM image has zero width or height".to_string());
+    }
+    let expected_len = (orig_w as usize)
+        .checked_mul(orig_h as usize)
+        .and_then(|px| px.checked_mul(4))
+        .ok_or_else(|| "VLM image dimensions overflow".to_string())?;
+    if orig_rgba.len() != expected_len {
+        return Err(format!(
+            "VLM decoded RGBA size mismatch: got {}, expected {expected_len}",
+            orig_rgba.len()
+        ));
+    }
+
+    let (final_w, final_h, final_rgba, send_bytes, send_mime) =
+        if orig_w > MAX_VLM_IMAGE_WIDTH || orig_h > MAX_VLM_IMAGE_HEIGHT {
+            let scale = (MAX_VLM_IMAGE_WIDTH as f64 / orig_w as f64)
+                .min(MAX_VLM_IMAGE_HEIGHT as f64 / orig_h as f64);
+            let new_w = ((orig_w as f64 * scale).round() as u32).clamp(1, MAX_VLM_IMAGE_WIDTH);
+            let new_h = ((orig_h as f64 * scale).round() as u32).clamp(1, MAX_VLM_IMAGE_HEIGHT);
+            let img_buf = image::RgbaImage::from_raw(orig_w, orig_h, orig_rgba)
+                .ok_or_else(|| "failed to construct RgbaImage buffer for VLM resize".to_string())?;
+            let resized = image::imageops::resize(
+                &img_buf,
+                new_w,
+                new_h,
+                image::imageops::FilterType::Triangle,
+            );
+            let resized_raw = resized.into_raw();
+            let mut png_out = Vec::new();
+            {
+                let mut encoder = png::Encoder::new(&mut png_out, new_w, new_h);
+                encoder.set_color(png::ColorType::Rgba);
+                encoder.set_depth(png::BitDepth::Eight);
+                let mut writer = encoder
+                    .write_header()
+                    .map_err(|e| format!("PNG re-encode header error: {e}"))?;
+                writer
+                    .write_image_data(&resized_raw)
+                    .map_err(|e| format!("PNG re-encode data error: {e}"))?;
+            }
+            (new_w, new_h, resized_raw, png_out, "image/png".to_string())
+        } else {
+            let mime = if is_png { "image/png" } else { "image/jpeg" }.to_string();
+            (orig_w, orig_h, orig_rgba, req.image_bytes.clone(), mime)
+        };
+
+    let px_count = (final_w as f64 * final_h as f64).max(1.0);
+    let mut luma_sum = 0.0f64;
+    let mut near_black = 0u64;
+    for px in final_rgba.as_chunks::<4>().0 {
+        let luma =
+            (0.2126 * f64::from(px[0]) + 0.7152 * f64::from(px[1]) + 0.0722 * f64::from(px[2]))
+                / 255.0;
+        luma_sum += luma;
+        if luma < 0.04 {
+            near_black += 1;
+        }
+    }
+
+    Ok(PreparedVlmImage {
+        bytes: send_bytes,
+        mime_type: send_mime,
+        width: final_w,
+        height: final_h,
+        mean_luma: (luma_sum / px_count) as f32,
+        near_black_fraction: (near_black as f64 / px_count) as f32,
+    })
+}
+
+fn strip_markdown_json_fence(raw: &str) -> &str {
+    let trimmed = raw.trim();
+    if let Some(rest) = trimmed.strip_prefix("```") {
+        let after_lang = rest
+            .split_once('\n')
+            .map(|(_, b)| b)
+            .unwrap_or(rest);
+        if let Some(end_idx) = after_lang.rfind("```") {
+            return after_lang[..end_idx].trim();
+        }
+        return after_lang.trim();
+    }
+    trimmed
+}
+
+fn parse_vlm_critique_text(raw_text: &str) -> Result<(bool, Vec<VlmVisualIssue>, String), String> {
+    let trimmed = raw_text.trim();
+    if trimmed.is_empty() {
+        return Err("VLM returned empty response text".to_string());
+    }
+    let candidate = strip_markdown_json_fence(trimmed);
+    let json_slice = match (candidate.find('{'), candidate.rfind('}')) {
+        (Some(s), Some(e)) if e > s => Some(&candidate[s..=e]),
+        _ => None,
+    };
+
+    if let Some(slice) = json_slice {
+        if let Ok(v) = serde_json::from_str::<Value>(slice) {
+            if let Some(obj) = v.as_object() {
+                let mut issues = Vec::new();
+                if let Some(arr) = obj
+                    .get("visual_issues")
+                    .or_else(|| obj.get("issues"))
+                    .and_then(Value::as_array)
+                {
+                    for item in arr {
+                        if let Some(m) = item.as_object() {
+                            let kind = m
+                                .get("kind")
+                                .or_else(|| m.get("type"))
+                                .or_else(|| m.get("code"))
+                                .and_then(Value::as_str)
+                                .unwrap_or("visual_defect")
+                                .to_string();
+                            let severity = m
+                                .get("severity")
+                                .and_then(Value::as_str)
+                                .unwrap_or("warning")
+                                .to_ascii_lowercase();
+                            let description = m
+                                .get("description")
+                                .or_else(|| m.get("message"))
+                                .and_then(Value::as_str)
+                                .unwrap_or("Visual anomaly detected")
+                                .to_string();
+                            issues.push(VlmVisualIssue {
+                                kind,
+                                severity,
+                                description,
+                            });
+                        } else if let Some(s) = item.as_str() {
+                            issues.push(VlmVisualIssue {
+                                kind: "visual_defect".to_string(),
+                                severity: "warning".to_string(),
+                                description: s.to_string(),
+                            });
+                        }
+                    }
+                }
+                for (flag_key, kind, desc) in [
+                    (
+                        "hud_overlap",
+                        "hud_overlap",
+                        "HUD elements overlap viewport or each other",
+                    ),
+                    (
+                        "dark_or_black_frame",
+                        "dark_or_black_frame",
+                        "Rendered frame is excessively dark or black",
+                    ),
+                    (
+                        "dark_frame",
+                        "dark_or_black_frame",
+                        "Rendered frame is excessively dark or black",
+                    ),
+                    (
+                        "broken_textures_or_materials",
+                        "broken_textures_or_materials",
+                        "Broken, missing, or magenta placeholder textures/materials detected",
+                    ),
+                    (
+                        "broken_textures",
+                        "broken_textures_or_materials",
+                        "Broken, missing, or magenta placeholder textures/materials detected",
+                    ),
+                ] {
+                    if obj.get(flag_key).and_then(Value::as_bool) == Some(true)
+                        && !issues.iter().any(|i| i.kind == kind)
+                    {
+                        issues.push(VlmVisualIssue {
+                            kind: kind.to_string(),
+                            severity: "error".to_string(),
+                            description: desc.to_string(),
+                        });
+                    }
+                }
+                let has_blocking = issues
+                    .iter()
+                    .any(|i| i.severity == "error" || i.severity == "critical");
+                let passed = obj
+                    .get("passed")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(!has_blocking);
+                let summary = obj
+                    .get("summary")
+                    .or_else(|| obj.get("reply"))
+                    .or_else(|| obj.get("message"))
+                    .or_else(|| obj.get("verdict"))
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("VLM visual inspection completed")
+                    .to_string();
+                return Ok((passed, issues, summary));
+            }
+        }
+    }
+
+    // Plain-text prose fallback when VLM did not emit JSON
+    let lower = trimmed.to_ascii_lowercase();
+    let mut issues = Vec::new();
+    if lower.contains("hud overlap") || lower.contains("hud_overlap") {
+        issues.push(VlmVisualIssue {
+            kind: "hud_overlap".to_string(),
+            severity: "warning".to_string(),
+            description: trimmed.chars().take(240).collect(),
+        });
+    }
+    if lower.contains("black frame") || lower.contains("completely dark") {
+        issues.push(VlmVisualIssue {
+            kind: "dark_or_black_frame".to_string(),
+            severity: "error".to_string(),
+            description: trimmed.chars().take(240).collect(),
+        });
+    }
+    if lower.contains("broken texture") || lower.contains("missing texture") {
+        issues.push(VlmVisualIssue {
+            kind: "broken_textures_or_materials".to_string(),
+            severity: "error".to_string(),
+            description: trimmed.chars().take(240).collect(),
+        });
+    }
+    let passed = !issues
+        .iter()
+        .any(|i| i.severity == "error" || i.severity == "critical");
+    let summary: String = trimmed.chars().take(280).collect();
+    Ok((passed, issues, summary))
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProviderKind {
     CodingAgent,
@@ -1660,6 +1997,245 @@ impl AiHub {
         };
 
         parse_llm_plan_json(&raw_text)
+    }
+
+    /// Multimodal VLM visual playtest inspection (`P13`), supporting `local_ollama` (`qwen2.5vl:7b`),
+    /// `openai_codex`, `anthropic_claude`, and `google_gemini`, with automatic `fallback_provider`
+    /// switching on primary HTTP/transport/JSON errors.
+    pub fn critique_image_with_vlm(
+        &self,
+        req: &VlmCritiqueRequest,
+    ) -> Result<VlmCritiqueResult, String> {
+        check_banned_local_model(&req.prompt)?;
+        if let Some(m) = &req.model {
+            check_banned_local_model(m)?;
+        }
+        let prepared = prepare_vlm_image(req)?;
+
+        let primary_id = {
+            let p = req.provider.trim().to_ascii_lowercase();
+            if p.is_empty() {
+                DEFAULT_VLM_PROVIDER.to_string()
+            } else {
+                p
+            }
+        };
+
+        match self.invoke_vlm_provider(
+            &primary_id,
+            req.model.as_deref(),
+            &req.prompt,
+            &prepared,
+        ) {
+            Ok(out) => Ok(VlmCritiqueResult {
+                ok: true,
+                provider_used: out.provider_used,
+                model_used: out.model_used,
+                fallback_used: false,
+                fallback_reason: None,
+                passed: out.passed,
+                visual_issues: out.visual_issues,
+                summary: out.summary,
+                raw_response: out.raw_response,
+            }),
+            Err(primary_err) => {
+                if let Some(fb_raw) = &req.fallback_provider {
+                    let fb_id = fb_raw.trim().to_ascii_lowercase();
+                    if !fb_id.is_empty() && fb_id != primary_id {
+                        return match self.invoke_vlm_provider(&fb_id, None, &req.prompt, &prepared)
+                        {
+                            Ok(out) => Ok(VlmCritiqueResult {
+                                ok: true,
+                                provider_used: out.provider_used,
+                                model_used: out.model_used,
+                                fallback_used: true,
+                                fallback_reason: Some(primary_err),
+                                passed: out.passed,
+                                visual_issues: out.visual_issues,
+                                summary: out.summary,
+                                raw_response: out.raw_response,
+                            }),
+                            Err(fb_err) => Err(format!(
+                                "primary VLM '{primary_id}' failed ({primary_err}); fallback '{fb_id}' failed ({fb_err})"
+                            )),
+                        };
+                    }
+                }
+                Err(primary_err)
+            }
+        }
+    }
+
+    fn invoke_vlm_provider(
+        &self,
+        provider_id: &str,
+        model_override: Option<&str>,
+        prompt: &str,
+        prepared: &PreparedVlmImage,
+    ) -> Result<VlmProviderOutcome, String> {
+        let spec = find_provider(provider_id)
+            .ok_or_else(|| format!("unknown VLM provider '{provider_id}'"))?;
+        let (api_key, _source) = self.resolve_key(spec);
+        if spec.requires_key && api_key.is_empty() {
+            return Err(format!(
+                "VLM provider '{}' requires sign-in or API key",
+                spec.id
+            ));
+        }
+
+        let acct = self.accounts.get(spec.id);
+        let acct_model = acct
+            .and_then(|a| a.model.as_deref())
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let model = if let Some(m) = model_override.map(str::trim).filter(|s| !s.is_empty()) {
+            m.to_string()
+        } else if spec.id == "local_ollama" {
+            match acct_model {
+                Some(m) if !m.to_ascii_lowercase().contains("coder") => m.to_string(),
+                _ => DEFAULT_OLLAMA_VLM_MODEL.to_string(),
+            }
+        } else {
+            acct_model.unwrap_or(spec.default_model).to_string()
+        };
+        check_banned_local_model(&model)?;
+
+        let base = acct
+            .and_then(|a| a.endpoint.as_deref())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(spec.default_base_url);
+
+        let system_prompt = "You are Aether Engine's multimodal VLM PlaytestCritic. Inspect the rendered game viewport frame for visual defects (hud_overlap, dark_or_black_frame, broken_textures_or_materials, clipping, unreadable UI). Respond ONLY with JSON: {\"passed\": bool, \"summary\": \"...\", \"visual_issues\": [{\"kind\": \"...\", \"severity\": \"info|warning|error|critical\", \"description\": \"...\"}]}.";
+        let user_prompt = format!(
+            "{}\n[Frame telemetry: {}x{}, mean_luma={:.3}, near_black_fraction={:.3}]",
+            if prompt.trim().is_empty() {
+                "Inspect this viewport screenshot for visual defects."
+            } else {
+                prompt.trim()
+            },
+            prepared.width,
+            prepared.height,
+            prepared.mean_luma,
+            prepared.near_black_fraction
+        );
+        let b64 = b64_encode(&prepared.bytes);
+
+        let raw_text = match spec.id {
+            "local_ollama" | "openai_codex" => {
+                let normalized_base = if spec.id == "local_ollama" {
+                    normalize_local_ollama_base(base)
+                } else {
+                    base.trim_end_matches('/').to_string()
+                };
+                let url = format!("{normalized_base}/chat/completions");
+                let mut headers = Vec::new();
+                if !api_key.is_empty() {
+                    headers.push(("Authorization", format!("Bearer {api_key}")));
+                }
+                let data_uri = format!("data:{};base64,{b64}", prepared.mime_type);
+                let body = json!({
+                    "model": model,
+                    "temperature": 0.1,
+                    "messages": [
+                        { "role": "system", "content": system_prompt },
+                        {
+                            "role": "user",
+                            "content": [
+                                { "type": "text", "text": user_prompt },
+                                { "type": "image_url", "image_url": { "url": data_uri } }
+                            ]
+                        }
+                    ]
+                });
+                let resp = curl_json_strict("POST", &url, &headers, Some(&body), 30)?;
+                let content = resp
+                    .pointer("/choices/0/message/content")
+                    .ok_or_else(|| "VLM response missing choices[0].message.content".to_string())?;
+                if let Some(s) = content.as_str() {
+                    s.to_string()
+                } else if let Some(arr) = content.as_array() {
+                    arr.iter()
+                        .filter_map(|p| p.get("text").and_then(Value::as_str))
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                } else {
+                    return Err("VLM choices[0].message.content has unsupported type".to_string());
+                }
+            }
+            "anthropic_claude" => {
+                let url = format!("{}/messages", base.trim_end_matches('/'));
+                let headers = vec![
+                    ("x-api-key", api_key.clone()),
+                    ("anthropic-version", "2023-06-01".to_string()),
+                ];
+                let body = json!({
+                    "model": model,
+                    "max_tokens": 1024,
+                    "system": system_prompt,
+                    "messages": [{
+                        "role": "user",
+                        "content": [
+                            {
+                                "type": "image",
+                                "source": {
+                                    "type": "base64",
+                                    "media_type": prepared.mime_type,
+                                    "data": b64
+                                }
+                            },
+                            { "type": "text", "text": user_prompt }
+                        ]
+                    }]
+                });
+                let resp = curl_json_strict("POST", &url, &headers, Some(&body), 30)?;
+                resp.pointer("/content/0/text")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| "Claude VLM response missing content[0].text".to_string())?
+                    .to_string()
+            }
+            "google_gemini" => {
+                let url = format!(
+                    "{}/models/{model}:generateContent",
+                    base.trim_end_matches('/')
+                );
+                let headers = vec![("x-goog-api-key", api_key.clone())];
+                let body = json!({
+                    "systemInstruction": { "parts": [{ "text": system_prompt }] },
+                    "contents": [{
+                        "role": "user",
+                        "parts": [
+                            { "inline_data": { "mime_type": prepared.mime_type, "data": b64 } },
+                            { "text": user_prompt }
+                        ]
+                    }],
+                    "generationConfig": { "temperature": 0.1 }
+                });
+                let resp = curl_json_strict("POST", &url, &headers, Some(&body), 30)?;
+                resp.pointer("/candidates/0/content/parts/0/text")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| {
+                        "Gemini VLM response missing candidates[0].content.parts[0].text"
+                            .to_string()
+                    })?
+                    .to_string()
+            }
+            other => {
+                return Err(format!(
+                    "provider '{other}' does not support multimodal VLM critique"
+                ));
+            }
+        };
+
+        let (passed, visual_issues, summary) = parse_vlm_critique_text(&raw_text)?;
+        Ok(VlmProviderOutcome {
+            provider_used: spec.id.to_string(),
+            model_used: model,
+            passed,
+            visual_issues,
+            summary,
+            raw_response: raw_text,
+        })
     }
 
     fn probe_provider(
@@ -3445,7 +4021,7 @@ pub fn sanitize_filename(raw: &str) -> String {
 }
 
 /// Pure-Rust RFC 4648 standard Base64 encoder.
-fn b64_encode(input: &[u8]) -> String {
+pub(crate) fn b64_encode(input: &[u8]) -> String {
     const TABLE: &[u8; 64] =
         b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
@@ -4520,5 +5096,397 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("weathered mossy brick wall"));
+    }
+
+    fn encode_test_rgba_png(w: u32, h: u32, r: u8, g: u8, b: u8) -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut encoder = png::Encoder::new(&mut out, w, h);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder.write_header().unwrap();
+        let mut data = Vec::with_capacity((w * h * 4) as usize);
+        for _ in 0..(w * h) {
+            data.extend_from_slice(&[r, g, b, 255]);
+        }
+        writer.write_image_data(&data).unwrap();
+        drop(writer);
+        out
+    }
+
+    fn read_http_request(stream: &mut std::net::TcpStream) -> (String, String) {
+        use std::io::Read;
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+        let mut buf = Vec::new();
+        let mut tmp = [0u8; 4096];
+        let mut header_end = None;
+        let mut content_len = 0usize;
+        loop {
+            match stream.read(&mut tmp) {
+                Ok(0) => break,
+                Ok(n) => {
+                    buf.extend_from_slice(&tmp[..n]);
+                    if header_end.is_none() {
+                        if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                            header_end = Some(pos + 4);
+                            let hdr = String::from_utf8_lossy(&buf[..pos]);
+                            for line in hdr.lines() {
+                                if let Some((k, v)) = line.split_once(':') {
+                                    if k.trim().eq_ignore_ascii_case("content-length") {
+                                        content_len = v.trim().parse().unwrap_or(0);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if let Some(he) = header_end {
+                        if buf.len() >= he + content_len {
+                            break;
+                        }
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+        let he = header_end.unwrap_or(buf.len());
+        let hdr = String::from_utf8_lossy(&buf[..he]).to_string();
+        let body_end = (he + content_len).min(buf.len());
+        let body = String::from_utf8_lossy(&buf[he..body_end]).to_string();
+        (hdr, body)
+    }
+
+    #[test]
+    fn vlm_image_validation_and_4k_downscale_to_1080p() {
+        let empty_req = VlmCritiqueRequest {
+            provider: "local_ollama".into(),
+            model: None,
+            fallback_provider: None,
+            prompt: "check".into(),
+            image_bytes: Vec::new(),
+            mime_type: "image/png".into(),
+            width: 0,
+            height: 0,
+        };
+        assert!(prepare_vlm_image(&empty_req).unwrap_err().contains("empty"));
+
+        let bad_magic = VlmCritiqueRequest {
+            image_bytes: b"NOT_AN_IMAGE_AT_ALL".to_vec(),
+            ..empty_req.clone()
+        };
+        assert!(prepare_vlm_image(&bad_magic)
+            .unwrap_err()
+            .contains("magic bytes"));
+
+        let corrupt_png = VlmCritiqueRequest {
+            image_bytes: b"\x89PNG\r\n\x1a\nCORRUPT".to_vec(),
+            ..empty_req.clone()
+        };
+        assert!(prepare_vlm_image(&corrupt_png).is_err());
+
+        let oversized = VlmCritiqueRequest {
+            image_bytes: vec![0u8; MAX_VLM_IMAGE_BYTES + 1],
+            ..empty_req.clone()
+        };
+        assert!(prepare_vlm_image(&oversized)
+            .unwrap_err()
+            .contains("exceeds"));
+
+        // 2560x1440 image should downscale to <= 1920x1080 and measure dark-frame luma accurately
+        let png_1440p = encode_test_rgba_png(2560, 1440, 2, 2, 2);
+        let prepared = prepare_vlm_image(&VlmCritiqueRequest {
+            image_bytes: png_1440p,
+            width: 2560,
+            height: 1440,
+            ..empty_req
+        })
+        .expect("1440p PNG should decode and downscale");
+        assert_eq!(prepared.mime_type, "image/png");
+        assert!(prepared.width <= 1920 && prepared.height <= 1080);
+        assert_eq!(prepared.width, 1920);
+        assert_eq!(prepared.height, 1080);
+        assert!(prepared.near_black_fraction > 0.99);
+        assert!(prepared.mean_luma < 0.02);
+    }
+
+    #[test]
+    fn vlm_response_parser_handles_fenced_json_flags_and_prose() {
+        let fenced = "```json\n{\"passed\": false, \"summary\": \"HUD overlaps\", \"visual_issues\": [{\"kind\": \"hud_overlap\", \"severity\": \"error\", \"description\": \"Minimap clips score\"}], \"dark_or_black_frame\": false}\n```";
+        let (passed, issues, summary) = parse_vlm_critique_text(fenced).unwrap();
+        assert!(!passed);
+        assert_eq!(issues.len(), 1);
+        assert_eq!(issues[0].kind, "hud_overlap");
+        assert_eq!(summary, "HUD overlaps");
+
+        let flag_only = r#"{"broken_textures_or_materials": true, "summary": "Magenta wall"}"#;
+        let (passed2, issues2, _) = parse_vlm_critique_text(flag_only).unwrap();
+        assert!(!passed2);
+        assert!(issues2
+            .iter()
+            .any(|i| i.kind == "broken_textures_or_materials"));
+
+        let prose = "The scene looks clean with clear lighting and no defects.";
+        let (passed3, issues3, summary3) = parse_vlm_critique_text(prose).unwrap();
+        assert!(passed3);
+        assert!(issues3.is_empty());
+        assert!(summary3.contains("clean"));
+    }
+
+    #[test]
+    fn vlm_mock_http_ollama_default_model_and_503_invalid_json_fallbacks() {
+        use std::io::Write;
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        let captured = Arc::new(Mutex::new(Vec::<(String, String)>::new()));
+        let captured_srv = Arc::clone(&captured);
+
+        let srv = std::thread::spawn(move || {
+            for idx in 0..4 {
+                let (mut stream, _) = listener.accept().unwrap();
+                let (hdr, body) = read_http_request(&mut stream);
+                let first_line = hdr.lines().next().unwrap_or("").to_string();
+                captured_srv.lock().unwrap().push((first_line.clone(), body));
+
+                let (status, resp_body) = match idx {
+                    // 0: local_ollama happy path
+                    0 => (
+                        "200 OK",
+                        json!({
+                            "choices": [{
+                                "message": {
+                                    "role": "assistant",
+                                    "content": "{\"passed\": true, \"summary\": \"Frame looks crisp\", \"visual_issues\": []}"
+                                }
+                            }]
+                        })
+                        .to_string(),
+                    ),
+                    // 1: primary local_ollama HTTP 503
+                    1 => ("503 Service Unavailable", r#"{"error":"vlm_busy"}"#.to_string()),
+                    // 2: fallback openai_codex succeeds
+                    2 => (
+                        "200 OK",
+                        json!({
+                            "choices": [{
+                                "message": {
+                                    "role": "assistant",
+                                    "content": "{\"passed\": false, \"summary\": \"Dark frame\", \"dark_or_black_frame\": true}"
+                                }
+                            }]
+                        })
+                        .to_string(),
+                    ),
+                    // 3: invalid JSON response on primary
+                    _ => ("200 OK", "{not_valid_json!!!".to_string()),
+                };
+                let http = format!(
+                    "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{resp_body}",
+                    resp_body.len()
+                );
+                let _ = stream.write_all(http.as_bytes());
+                let _ = stream.flush();
+            }
+        });
+
+        let vault = temp_vault_path("vlm_mock");
+        let mut hub = AiHub::new_offline(vault.clone());
+        let base = format!("http://{addr}");
+        // Deliberately sign in local_ollama with coder model to confirm VLM defaults to qwen2.5vl:7b
+        hub.sign_in(
+            "local_ollama",
+            "",
+            Some(&format!("{base}/ollama/v1")),
+            Some("qwen2.5-coder:14b-instruct-q4_K_M"),
+        )
+        .unwrap();
+        hub.sign_in(
+            "openai_codex",
+            "sk-test-vlm-fallback",
+            Some(&format!("{base}/openai/v1")),
+            Some("gpt-5.2-codex"),
+        )
+        .unwrap();
+
+        let png = encode_test_rgba_png(64, 64, 140, 160, 180);
+
+        // Call 0: primary local_ollama succeeds with qwen2.5vl:7b + multimodal data URI
+        let r0 = hub
+            .critique_image_with_vlm(&VlmCritiqueRequest {
+                provider: "local_ollama".into(),
+                model: None,
+                fallback_provider: Some("openai_codex".into()),
+                prompt: "Verify lighting and HUD".into(),
+                image_bytes: png.clone(),
+                mime_type: "image/png".into(),
+                width: 64,
+                height: 64,
+            })
+            .expect("call 0 should succeed");
+        assert!(r0.ok && r0.passed);
+        assert!(!r0.fallback_used);
+        assert_eq!(r0.provider_used, "local_ollama");
+        assert_eq!(r0.model_used, "qwen2.5vl:7b");
+
+        // Call 1 -> 2: primary returns 503, automatically falls back to openai_codex
+        let r1 = hub
+            .critique_image_with_vlm(&VlmCritiqueRequest {
+                provider: "local_ollama".into(),
+                model: None,
+                fallback_provider: Some("openai_codex".into()),
+                prompt: "Verify lighting".into(),
+                image_bytes: png.clone(),
+                mime_type: "image/png".into(),
+                width: 64,
+                height: 64,
+            })
+            .expect("fallback to openai_codex should succeed");
+        assert!(r1.ok);
+        assert!(!r1.passed);
+        assert!(r1.fallback_used);
+        assert_eq!(r1.provider_used, "openai_codex");
+        assert!(r1
+            .fallback_reason
+            .as_deref()
+            .unwrap_or("")
+            .contains("503"));
+        assert!(r1
+            .visual_issues
+            .iter()
+            .any(|i| i.kind == "dark_or_black_frame"));
+
+        // Call 3: invalid JSON with no fallback returns Err
+        let r_err = hub
+            .critique_image_with_vlm(&VlmCritiqueRequest {
+                provider: "local_ollama".into(),
+                model: None,
+                fallback_provider: None,
+                prompt: "Verify".into(),
+                image_bytes: png,
+                mime_type: "image/png".into(),
+                width: 64,
+                height: 64,
+            })
+            .unwrap_err();
+        assert!(r_err.contains("invalid JSON"), "{r_err}");
+
+        srv.join().unwrap();
+        let reqs = captured.lock().unwrap();
+        assert_eq!(reqs.len(), 4);
+        assert!(reqs[0].0.contains("/ollama/v1/chat/completions"));
+        assert!(reqs[0].1.contains("\"qwen2.5vl:7b\""));
+        assert!(reqs[0].1.contains("data:image/png;base64,"));
+        assert!(reqs[2].0.contains("/openai/v1/chat/completions"));
+
+        let _ = fs::remove_file(&vault);
+    }
+
+    #[test]
+    fn vlm_mock_http_anthropic_and_gemini_formats() {
+        use std::io::Write;
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        let captured = Arc::new(Mutex::new(Vec::<(String, String, String)>::new()));
+        let captured_srv = Arc::clone(&captured);
+
+        let srv = std::thread::spawn(move || {
+            for idx in 0..2 {
+                let (mut stream, _) = listener.accept().unwrap();
+                let (hdr, body) = read_http_request(&mut stream);
+                let first_line = hdr.lines().next().unwrap_or("").to_string();
+                captured_srv.lock().unwrap().push((first_line, hdr, body));
+
+                let resp_body = match idx {
+                    0 => json!({
+                        "id": "msg_vlm_1",
+                        "content": [{
+                            "type": "text",
+                            "text": "{\"passed\": true, \"summary\": \"Claude VLM clean\", \"visual_issues\": []}"
+                        }]
+                    })
+                    .to_string(),
+                    _ => json!({
+                        "candidates": [{
+                            "content": {
+                                "parts": [{
+                                    "text": "{\"passed\": false, \"summary\": \"Gemini saw HUD overlap\", \"hud_overlap\": true}"
+                                }]
+                            }
+                        }]
+                    })
+                    .to_string(),
+                };
+                let http = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{resp_body}",
+                    resp_body.len()
+                );
+                let _ = stream.write_all(http.as_bytes());
+                let _ = stream.flush();
+            }
+        });
+
+        let vault = temp_vault_path("vlm_claude_gemini");
+        let mut hub = AiHub::new_offline(vault.clone());
+        let base = format!("http://{addr}");
+        hub.sign_in(
+            "anthropic_claude",
+            "sk-ant-test-vlm",
+            Some(&format!("{base}/anthropic/v1")),
+            Some("claude-sonnet-4-5"),
+        )
+        .unwrap();
+        hub.sign_in(
+            "google_gemini",
+            "gm-test-vlm",
+            Some(&format!("{base}/gemini/v1beta")),
+            Some("gemini-2.5-pro"),
+        )
+        .unwrap();
+
+        let png = encode_test_rgba_png(32, 32, 120, 130, 140);
+
+        let rc = hub
+            .critique_image_with_vlm(&VlmCritiqueRequest {
+                provider: "anthropic_claude".into(),
+                model: None,
+                fallback_provider: None,
+                prompt: "Check HUD".into(),
+                image_bytes: png.clone(),
+                mime_type: "image/png".into(),
+                width: 32,
+                height: 32,
+            })
+            .unwrap();
+        assert!(rc.ok && rc.passed);
+        assert_eq!(rc.provider_used, "anthropic_claude");
+
+        let rg = hub
+            .critique_image_with_vlm(&VlmCritiqueRequest {
+                provider: "google_gemini".into(),
+                model: None,
+                fallback_provider: None,
+                prompt: "Check HUD".into(),
+                image_bytes: png,
+                mime_type: "image/png".into(),
+                width: 32,
+                height: 32,
+            })
+            .unwrap();
+        assert!(rg.ok && !rg.passed);
+        assert_eq!(rg.provider_used, "google_gemini");
+        assert!(rg.visual_issues.iter().any(|i| i.kind == "hud_overlap"));
+
+        srv.join().unwrap();
+        let reqs = captured.lock().unwrap();
+        assert!(reqs[0].0.contains("/anthropic/v1/messages"));
+        assert!(reqs[0].2.contains("\"type\":\"base64\""));
+        assert!(reqs[0].2.contains("\"media_type\":\"image/png\""));
+        assert!(reqs[1].0.contains("/gemini/v1beta/models/gemini-2.5-pro:generateContent"));
+        assert!(reqs[1].2.contains("\"inline_data\""));
+
+        let _ = fs::remove_file(&vault);
     }
 }

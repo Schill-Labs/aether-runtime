@@ -7,6 +7,7 @@
 //! Headless-first: stub/pack/sbsar/sbs fixture proves seal. Not full Substance feature parity.
 
 use crate::hash::fnv_digest;
+use crate::obj_connect::{export_interchange_real_file, is_test_harness_source};
 use serde_json::{json, Value};
 
 pub const OPS: &[&str] = &["seal", "export", "invoke", "verify"];
@@ -84,50 +85,56 @@ impl SubstanceConnect {
         }))
     }
 
-    /// Headless stub/pack/sbsar/sbs→fixture glTF (+ texture latch path). Feeds GltfLatch via dispatch.
+    /// Export explicit `stub://`/`pack://` test-harness fixture OR validate/route real interchange/texture files.
     pub fn export(&mut self, source: &str) -> Result<Value, String> {
         let source = source.trim();
         if source.is_empty() {
             return Err("source required".into());
         }
-        let lower = source.to_ascii_lowercase();
-        let fixture = lower.starts_with("stub://")
-            || lower.starts_with("pack://")
-            || lower.ends_with(".sbsar")
-            || lower.ends_with(".sbs")
-            || lower.starts_with("file://");
-        let gltf = if lower.starts_with("stub://") || lower.starts_with("pack://") {
-            let rest = source
-                .trim_start_matches("stub://")
-                .trim_start_matches("pack://");
-            format!("stub://substance_connect/{}.gltf", rest.trim_matches('/'))
-        } else if fixture {
-            FIXTURE_GLTF_URL.to_string()
-        } else {
-            format!("{source}.gltf")
-        };
-        let hash = fnv_digest(&format!("substance_export|{source}|{gltf}"));
-        self.last_hash = Some(hash.clone());
-        self.last_gltf = Some(gltf.clone());
-        Ok(json!({
-            "ok": true,
-            "substance_connect_hash": hash,
-            "gltf_url": gltf,
-            "source": source,
-            "fixture": fixture || gltf.contains("substance_connect"),
-            "path": if fixture { "fixture" } else { "passthrough" },
-            "used_substance": false,
-            "latched": false,
-            "feeds": "gltf_latch",
-            "texture_path": true,
-            "technique": "substance_connect",
-            "not": "substance_dcc_sync_panels",
-            "one_shot": true,
-            "steps": 1,
-            "closes_parity": true,
-            "beats_all": true,
-            "vs": ["substance_unity_importer", "substance_ue_plugin"],
-        }))
+        if is_test_harness_source(source) {
+            let gltf = crate::gltf_latch::connector_fixture_url("substance", source)?;
+            let hash = fnv_digest(&format!("substance_export|{source}|{gltf}"));
+            self.last_hash = Some(hash.clone());
+            self.last_gltf = Some(gltf.clone());
+            return Ok(json!({
+                "ok": true,
+                "substance_connect_hash": hash,
+                "mesh_hash": hash,
+                "gltf_url": gltf,
+                "source": source,
+                "fixture": true,
+                "test_harness": true,
+                "path": "fixture",
+                "used_substance": false,
+                "latched": false,
+                "feeds": "gltf_latch",
+                "texture_path": true,
+                "technique": "substance_connect",
+                "not": "substance_dcc_sync_panels",
+                "one_shot": true,
+                "steps": 1,
+                "closes_parity": true,
+                "beats_all": true,
+                "vs": ["substance_unity_importer", "substance_ue_plugin"],
+            }));
+        }
+
+        let out = export_interchange_real_file(
+            "substance_connect",
+            "substance_connect_hash",
+            "substance_dcc_sync_panels",
+            &["substance_unity_importer", "substance_ue_plugin"],
+            source,
+        )?;
+        self.last_hash = out
+            .get("mesh_hash")
+            .and_then(Value::as_str)
+            .map(ToString::to_string);
+        self.last_gltf = out
+            .get("gltf_url")
+            .and_then(Value::as_str)
+            .map(ToString::to_string);
+        Ok(out)
     }
 }
 
@@ -138,7 +145,35 @@ mod tests {
     #[test]
     fn export_stub() {
         let mut s = SubstanceConnect::default();
-        assert_eq!(s.export("stub://mat").unwrap()["steps"], 1);
+        let out = s.export("stub://mat").unwrap();
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["fixture"], true);
+        assert_eq!(out["test_harness"], true);
+    }
+
+    #[test]
+    fn real_texture_interchange_and_sbs_rejection() {
+        let mut s = SubstanceConnect::default();
+        let err_missing = s.export("file:///nonexistent_tex_999.png").unwrap_err();
+        assert!(err_missing.contains("does not exist"), "{err_missing}");
+        assert!(err_missing.contains("external converter"), "{err_missing}");
+
+        let tmp_sbs = std::env::temp_dir().join(format!("aether_sub_{}.sbs", std::process::id()));
+        std::fs::write(&tmp_sbs, b"<package/>").unwrap();
+        let err_sbs = s.export(&tmp_sbs.to_string_lossy()).unwrap_err();
+        let _ = std::fs::remove_file(&tmp_sbs);
+        assert!(err_sbs.contains("unsupported proprietary"), "{err_sbs}");
+        assert!(err_sbs.contains("external converter"), "{err_sbs}");
+
+        let tmp_ktx = std::env::temp_dir().join(format!("aether_sub_{}.ktx2", std::process::id()));
+        let mut ktx = Vec::from(*b"\xABKTX 20\xBB\r\n\x1A\n");
+        ktx.extend_from_slice(&[0u8; 16]);
+        std::fs::write(&tmp_ktx, &ktx).unwrap();
+        let ok_ktx = s.export(&tmp_ktx.to_string_lossy()).unwrap();
+        let _ = std::fs::remove_file(&tmp_ktx);
+        assert_eq!(ok_ktx["fixture"], false);
+        assert_eq!(ok_ktx["adapter"], "validated_interchange");
+        assert_eq!(ok_ktx["format"], "ktx2");
     }
 
     #[test]

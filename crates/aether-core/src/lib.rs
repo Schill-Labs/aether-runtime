@@ -24,6 +24,7 @@ pub mod net_transport;
 pub mod netcode;
 pub mod physics;
 pub mod physics_ext;
+pub mod profiler;
 pub mod scene;
 pub mod scripting;
 pub mod shooter;
@@ -416,6 +417,7 @@ impl SoaStore {
         damping: f32,
         cell: f32,
     ) -> u32 {
+        crate::profile_scope!("SoaStore::step", "physics");
         let n = self.count;
         if n == 0 {
             return 0;
@@ -441,6 +443,7 @@ impl SoaStore {
         damping: f32,
         inv_cell: f32,
     ) -> u32 {
+        crate::profile_scope!("SoaStore::integrate", "physics");
         let num_chunks = n.div_ceil(SOA_CHUNK_LEN).min(NUM_CHUNKS);
         if self.last_inv_cell != inv_cell {
             for ci in 0..num_chunks {
@@ -527,6 +530,7 @@ impl SoaStore {
     }
 
     fn build_grid(&mut self, n: usize) {
+        crate::profile_scope!("SoaStore::build_grid", "physics");
         self.cell_counts.fill(0);
         let num_chunks = n.div_ceil(SOA_CHUNK_LEN).min(NUM_CHUNKS);
         for ci in 0..num_chunks {
@@ -563,6 +567,7 @@ impl SoaStore {
     }
 
     fn solve_contacts(&mut self, _n: usize) -> u32 {
+        crate::profile_scope!("SoaStore::solve_contacts", "physics");
         let mut checks = 0u32;
         let awake_n = self.awake_list.len();
         for ai in 0..awake_n {

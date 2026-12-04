@@ -9,9 +9,11 @@ pub mod jpeg;
 pub mod license;
 pub mod mcp_schemas;
 pub mod orb_rush;
+pub mod profiler;
 pub mod project_porter;
 pub mod studio;
 pub mod unified_bridge;
+pub mod ws_viewport;
 
 pub use aether_core::world_doc::{
     EntityId, MaterialId, SceneTransaction, Transform, TxId, UnifiedEntity, UnifiedScene,

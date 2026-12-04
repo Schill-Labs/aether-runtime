@@ -1523,6 +1523,7 @@ impl NarrativeState {
     }
 
     pub fn choose(&mut self, index: isize) -> Result<DialogueStepSnapshot, String> {
+        crate::profile_scope!("NarrativeState::choose", "narrative");
         let _ = self.runner.choose(index)?;
         self.flush_runner_quests();
         Ok(self.current_state())
@@ -1534,6 +1535,7 @@ impl NarrativeState {
     }
 
     pub fn advance_quest(&mut self, quest_id: &str, status: QuestStatus) -> Result<(), String> {
+        crate::profile_scope!("NarrativeState::advance_quest", "narrative");
         self.quests.advance(quest_id, status)
     }
 
@@ -1543,6 +1545,7 @@ impl NarrativeState {
 
     /// Deterministic 64-bit FNV-1a digest over all sorted narrative, quest, variable, and locale state.
     pub fn deterministic_hash(&self) -> u64 {
+        crate::profile_scope!("NarrativeState::deterministic_hash", "narrative");
         let mut h: u64 = 0xcbf2_9ce4_8422_2325;
         fnv_mix(&mut h, b"title:");
         fnv_mix(&mut h, self.story_title.as_bytes());

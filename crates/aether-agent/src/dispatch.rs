@@ -295,7 +295,8 @@ use crate::ease::{
     skill_graph_index, STEPS_TO_PLAYABLE_MEASURED,
 };
 use crate::playtest_critic::{
-    playtest_critic, run_unified_playtest_critic, PlaytestCriticRequest, PLAYTEST_LIT_STEPS,
+    playtest_critic, run_unified_playtest_critic_with_options, PlaytestCriticOptions,
+    PlaytestCriticRequest, PLAYTEST_LIT_STEPS,
 };
 use crate::spatial::{
     audit_overlaps, fill_room_layout, frame_camera_on_actor, keep_walkable_clearance,
@@ -4775,6 +4776,24 @@ impl ToolRuntime {
                     == Some("unified");
                 let req: PlaytestCriticRequest = serde_json::from_value(normalized_args.clone())
                     .map_err(|e| format!("playtest_critic args: {e}"))?;
+                let opts = PlaytestCriticOptions {
+                    crouch_height: normalized_args
+                        .get("crouch_height")
+                        .and_then(|v| v.as_f64())
+                        .map(|v| v as f32),
+                    goal_label: normalized_args
+                        .get("goal")
+                        .and_then(|v| v.as_str())
+                        .map(|s| s.to_string()),
+                    check_navmesh: normalized_args
+                        .get("check_navmesh")
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(true),
+                    check_physics: normalized_args
+                        .get("check_physics")
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(true),
+                };
                 if has_failures && !unified_mode {
                     let failures = match normalized_args.get("failures") {
                         Some(Value::Array(arr)) => arr.clone(),
@@ -4789,7 +4808,7 @@ impl ToolRuntime {
                     if self.world.size() > 0 {
                         let (scene, _) = self
                             .to_unified_scene_with_bounds(normalized_args.get("entity_bounds"));
-                        let report = run_unified_playtest_critic(&scene, req);
+                        let report = run_unified_playtest_critic_with_options(&scene, req, opts);
                         if let Some(obj) = out.as_object_mut() {
                             obj.insert(
                                 "unified".into(),
@@ -4801,7 +4820,7 @@ impl ToolRuntime {
                 } else {
                     let (scene, _) =
                         self.to_unified_scene_with_bounds(normalized_args.get("entity_bounds"));
-                    let report = run_unified_playtest_critic(&scene, req);
+                    let report = run_unified_playtest_critic_with_options(&scene, req, opts);
                     let mut val = serde_json::to_value(&report)
                         .map_err(|e| format!("playtest_critic serialize: {e}"))?;
                     if let Some(obj) = val.as_object_mut() {
@@ -7416,7 +7435,7 @@ impl ToolRuntime {
         let (_exp, mut out) = self.blender_connect.export(source, scene, format)?;
         let gltf_url = out["gltf_url"].as_str().unwrap_or("").to_string();
 
-        let mut mesh_hash = Value::Null;
+        let mut mesh_hash = out.get("mesh_hash").cloned().unwrap_or(Value::Null);
         let mut world_hash_v = Value::Null;
         let mut entity_id = Value::Null;
         let mut entity_count = Value::Null;
@@ -7568,7 +7587,7 @@ impl ToolRuntime {
         let mut out = self.maya_connect.export(source)?;
         let gltf_url = out["gltf_url"].as_str().unwrap_or("").to_string();
 
-        let mut mesh_hash = Value::Null;
+        let mut mesh_hash = out.get("mesh_hash").cloned().unwrap_or(Value::Null);
         let mut world_hash_v = Value::Null;
         let mut entity_id = Value::Null;
         let mut entity_count = Value::Null;
@@ -11032,7 +11051,7 @@ impl ToolRuntime {
         let mut out = self.zbrush_connect.export(source)?;
         let gltf_url = out["gltf_url"].as_str().unwrap_or("").to_string();
 
-        let mut mesh_hash = Value::Null;
+        let mut mesh_hash = out.get("mesh_hash").cloned().unwrap_or(Value::Null);
         let mut world_hash_v = Value::Null;
         let mut entity_id = Value::Null;
         let mut entity_count = Value::Null;
@@ -11218,7 +11237,7 @@ impl ToolRuntime {
         let mut out = self.houdini_connect.export(source)?;
         let gltf_url = out["gltf_url"].as_str().unwrap_or("").to_string();
 
-        let mut mesh_hash = Value::Null;
+        let mut mesh_hash = out.get("mesh_hash").cloned().unwrap_or(Value::Null);
         let mut world_hash_v = Value::Null;
         let mut entity_id = Value::Null;
         let mut entity_count = Value::Null;
@@ -11373,7 +11392,7 @@ impl ToolRuntime {
         let mut out = self.substance_connect.export(source)?;
         let gltf_url = out["gltf_url"].as_str().unwrap_or("").to_string();
 
-        let mut mesh_hash = Value::Null;
+        let mut mesh_hash = out.get("mesh_hash").cloned().unwrap_or(Value::Null);
         let mut world_hash_v = Value::Null;
         let mut entity_id = Value::Null;
         let mut entity_count = Value::Null;
@@ -11728,7 +11747,7 @@ impl ToolRuntime {
         let mut out = self.fbx_connect.export(source)?;
         let gltf_url = out["gltf_url"].as_str().unwrap_or("").to_string();
 
-        let mut mesh_hash = Value::Null;
+        let mut mesh_hash = out.get("mesh_hash").cloned().unwrap_or(Value::Null);
         let mut world_hash_v = Value::Null;
         let mut entity_id = Value::Null;
         let mut entity_count = Value::Null;
@@ -12052,7 +12071,7 @@ impl ToolRuntime {
         let mut out = self.usd_connect.export(source)?;
         let gltf_url = out["gltf_url"].as_str().unwrap_or("").to_string();
 
-        let mut mesh_hash = Value::Null;
+        let mut mesh_hash = out.get("mesh_hash").cloned().unwrap_or(Value::Null);
         let mut world_hash_v = Value::Null;
         let mut entity_id = Value::Null;
         let mut entity_count = Value::Null;
@@ -12274,7 +12293,7 @@ impl ToolRuntime {
         let mut out = self.obj_connect.export(source)?;
         let gltf_url = out["gltf_url"].as_str().unwrap_or("").to_string();
 
-        let mut mesh_hash = Value::Null;
+        let mut mesh_hash = out.get("mesh_hash").cloned().unwrap_or(Value::Null);
         let mut world_hash_v = Value::Null;
         let mut entity_id = Value::Null;
         let mut entity_count = Value::Null;

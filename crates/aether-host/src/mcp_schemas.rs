@@ -521,6 +521,13 @@ struct NativeTerrainFoliageArgs {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged)]
+enum Vec2Or3Arg {
+    Vec3([f32; 3]),
+    Vec2([f32; 2]),
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 struct NativeCharacterAiArgs {
     dt: Option<f32>,
     speed: Option<f32>,
@@ -528,10 +535,10 @@ struct NativeCharacterAiArgs {
     lip_sync_time: Option<f32>,
     phonemes: Option<Vec<Value>>,
     ground_y: Option<f32>,
-    desired_move: Option<[f32; 3]>,
-    move_vec: Option<[f32; 3]>,
+    desired_move: Option<Vec2Or3Arg>,
+    move_vec: Option<Vec2Or3Arg>,
     #[serde(rename = "move")]
-    move_alias: Option<[f32; 3]>,
+    move_alias: Option<Vec2Or3Arg>,
     observer_pos: Option<[f32; 3]>,
     observer_fwd: Option<[f32; 3]>,
     target_pos: Option<[f32; 3]>,
@@ -588,15 +595,6 @@ struct NativeNetcodeSimArgs {
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
-enum ColorblindArg {
-    None,
-    Protanopia,
-    Deuteranopia,
-    Tritanopia,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
 enum HudFocusDirArg {
     Up,
     Down,
@@ -607,7 +605,8 @@ enum HudFocusDirArg {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 struct NativeUiHudArgs {
     locale: Option<String>,
-    colorblind_mode: Option<ColorblindArg>,
+    #[schemars(description = "Colorblind mode (none, protanopia, deuteranopia, tritanopia; unknown values fall back to none).")]
+    colorblind_mode: Option<String>,
     font_scale: Option<f32>,
     move_focus: Option<HudFocusDirArg>,
     add_node: Option<Value>,
@@ -965,17 +964,9 @@ struct NativePortProjectArgs {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-enum AiAccountsActionArg {
-    List,
-    SignIn,
-    SignOut,
-    CheckBalance,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 struct NativeAiAccountsArgs {
-    action: Option<AiAccountsActionArg>,
+    #[schemars(description = "Account action (list, sign_in, sign_out, check_balance).")]
+    action: Option<String>,
     #[schemars(description = "Provider id (coding: openai_codex, anthropic_claude, google_gemini, antigravity, local_ollama; asset/local: meshy, tripo, rodin, elevenlabs, skybox, forge3d_local, comfyui_local).")]
     provider: Option<String>,
     api_key: Option<String>,
@@ -1249,6 +1240,13 @@ struct AuditOverlapsArgs {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged)]
+enum GoalArg {
+    Point([f32; 3]),
+    Label(String),
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 struct PlaytestCriticArgs {
     failures: Option<Vec<Value>>,
     check_navmesh: Option<bool>,
@@ -1257,9 +1255,10 @@ struct PlaytestCriticArgs {
     spawn_point: Option<[f32; 3]>,
     spawn: Option<[f32; 3]>,
     goal_points: Option<Vec<[f32; 3]>>,
-    goal: Option<[f32; 3]>,
+    goal: Option<GoalArg>,
     agent_radius: Option<f32>,
     agent_height: Option<f32>,
+    crouch_height: Option<f32>,
     step_height: Option<f32>,
     max_slope_deg: Option<f32>,
     check_crouch_clearance: Option<bool>,
@@ -1268,6 +1267,15 @@ struct PlaytestCriticArgs {
     entity_bounds: Option<Value>,
     scene: Option<String>,
     audit_scene: Option<bool>,
+    check_nav_carving: Option<bool>,
+    image_path: Option<String>,
+    screenshot_path: Option<String>,
+    vlm: Option<bool>,
+    check_visual: Option<bool>,
+    provider: Option<String>,
+    model: Option<String>,
+    fallback_provider: Option<String>,
+    prompt: Option<String>,
 }
 
 // --- Typed Core `ToolRuntime` Tool Schemas ---
