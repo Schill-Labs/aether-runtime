@@ -23,7 +23,7 @@ fn main() {
             println!("{}", usage_text());
             return;
         }
-        CliAction::Run(c) => c,
+        CliAction::Run(c) => *c,
     };
 
     if let Err(err) = run_player(&cfg) {

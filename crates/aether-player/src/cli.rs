@@ -68,7 +68,7 @@ pub fn parse_session_key_hex(hex_str: &str) -> Result<SessionKey, String> {
         ));
     }
     let mut out = [0u8; 32];
-    for (idx, chunk) in trimmed.as_bytes().chunks_exact(2).enumerate() {
+    for (idx, chunk) in trimmed.as_bytes().as_chunks::<2>().0.iter().enumerate() {
         let hi = hex_nibble(chunk[0]).ok_or_else(|| {
             format!("invalid hexadecimal character '{}' in session key", chunk[0] as char)
         })?;
@@ -105,7 +105,7 @@ pub struct CliConfig {
 #[derive(Clone, Debug)]
 pub enum CliAction {
     Help,
-    Run(CliConfig),
+    Run(Box<CliConfig>),
 }
 
 pub fn usage_text() -> &'static str {
@@ -334,7 +334,7 @@ where
         ));
     }
 
-    Ok(CliAction::Run(CliConfig {
+    Ok(CliAction::Run(Box::new(CliConfig {
         pak_path,
         title_key,
         session_key,
@@ -345,5 +345,5 @@ where
         backend,
         width,
         height,
-    }))
+    })))
 }
