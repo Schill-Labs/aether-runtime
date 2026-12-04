@@ -799,8 +799,8 @@ impl ScriptHost for WorldScriptHost<'_> {
             }
 
             // ---- Outcome & events ----
-            "set_win" if args.len() == 1 => {
-                let flag = args[0].as_bool();
+            "set_win" if args.len() <= 1 => {
+                let flag = args.first().map(|v| v.as_bool()).unwrap_or(true);
                 self.scene
                     .game_vars
                     .insert("won".to_string(), GameVarValue::Bool(flag));
@@ -820,8 +820,8 @@ impl ScriptHost for WorldScriptHost<'_> {
                 self.mutated_world = true;
                 Ok(ScriptValue::Bool(true))
             }
-            "set_lose" if args.len() == 1 => {
-                let flag = args[0].as_bool();
+            "set_lose" if args.len() <= 1 => {
+                let flag = args.first().map(|v| v.as_bool()).unwrap_or(true);
                 self.scene
                     .game_vars
                     .insert("lost".to_string(), GameVarValue::Bool(flag));

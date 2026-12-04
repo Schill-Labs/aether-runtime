@@ -702,6 +702,15 @@ fn default_ground_plane_y() -> Option<f32> {
     Some(0.0)
 }
 
+/// Persisted render camera framing override (`native_render_config { camera: ... }`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SceneCameraOverride {
+    pub eye: [f32; 3],
+    pub target: [f32; 3],
+    pub up: [f32; 3],
+    pub fovy_deg: f32,
+}
+
 /// Typed gameplay variable value persisted in [`UnifiedScene::game_vars`].
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
@@ -822,6 +831,8 @@ struct SceneRuntimePayloadV1 {
     player_speed: f32,
     #[serde(default = "default_ground_plane_y")]
     ground_plane_y: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    camera_override: Option<SceneCameraOverride>,
 }
 
 /// Unified entity owning hierarchy, transform, render, audio, physics, nav, and script components.
@@ -912,6 +923,8 @@ pub struct SceneSnapshot {
     pub player_speed: f32,
     #[serde(default = "default_ground_plane_y")]
     pub ground_plane_y: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub camera_override: Option<SceneCameraOverride>,
     pub next_entity_id: u64,
     pub next_material_id: u64,
 }
@@ -1072,6 +1085,8 @@ pub struct UnifiedScene {
     pub player_speed: f32,
     #[serde(default = "default_ground_plane_y")]
     pub ground_plane_y: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub camera_override: Option<SceneCameraOverride>,
     next_entity_id: u64,
     next_material_id: u64,
     next_tx_id: u64,
@@ -1105,6 +1120,7 @@ impl UnifiedScene {
             nav_bake_config: None,
             player_speed: DEFAULT_SCENE_PLAYER_SPEED,
             ground_plane_y: Some(0.0),
+            camera_override: None,
             next_entity_id: 1,
             next_material_id: 1,
             next_tx_id: 1,
@@ -1373,6 +1389,7 @@ impl UnifiedScene {
             nav_bake_config: self.nav_bake_config.clone(),
             player_speed: self.player_speed,
             ground_plane_y: self.ground_plane_y,
+            camera_override: self.camera_override.clone(),
             next_entity_id: self.next_entity_id,
             next_material_id: self.next_material_id,
         }
@@ -1395,6 +1412,7 @@ impl UnifiedScene {
         self.nav_bake_config = snap.nav_bake_config.clone();
         self.player_speed = snap.player_speed;
         self.ground_plane_y = snap.ground_plane_y;
+        self.camera_override = snap.camera_override.clone();
         self.next_entity_id = snap.next_entity_id;
         self.next_material_id = snap.next_material_id;
         self.dirty_entities.extend(self.entities.keys().copied());
@@ -1873,7 +1891,8 @@ impl UnifiedScene {
             || !self.greybox_brushes.is_empty()
             || self.nav_bake_config.is_some()
             || (self.player_speed - DEFAULT_SCENE_PLAYER_SPEED).abs() > 1e-5
-            || self.ground_plane_y != Some(0.0);
+            || self.ground_plane_y != Some(0.0)
+            || self.camera_override.is_some();
         if has_runtime_payload {
             let payload = SceneRuntimePayloadV1 {
                 scripts: self.scripts.clone(),
@@ -1884,6 +1903,7 @@ impl UnifiedScene {
                 nav_bake_config: self.nav_bake_config.clone(),
                 player_speed: self.player_speed,
                 ground_plane_y: self.ground_plane_y,
+                camera_override: self.camera_override.clone(),
             };
             if let Ok(json_str) = serde_json::to_string(&payload) {
                 out.push_str("# aether_runtime_v1 ");
@@ -2057,6 +2077,18 @@ impl UnifiedScene {
                     mix(&mut h, &((y * 1000.0).round() as i32).to_le_bytes());
                 }
                 None => mix(&mut h, &[0]),
+            }
+        }
+        if let Some(cam) = &self.camera_override {
+            mix(&mut h, b"camera_override:");
+            for v in cam
+                .eye
+                .iter()
+                .chain(cam.target.iter())
+                .chain(cam.up.iter())
+                .chain(std::iter::once(&cam.fovy_deg))
+            {
+                mix(&mut h, &((v * 1000.0).round() as i32).to_le_bytes());
             }
         }
         format!("{h:016x}")
@@ -2398,6 +2430,7 @@ impl<'a> AetherParser<'a> {
             scene.nav_bake_config = payload.nav_bake_config;
             scene.player_speed = payload.player_speed;
             scene.ground_plane_y = payload.ground_plane_y;
+            scene.camera_override = payload.camera_override;
         }
 
         // Rebuild consistent parent->children vectors if needed and propagate world matrices.

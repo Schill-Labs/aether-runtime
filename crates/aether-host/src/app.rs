@@ -11402,6 +11402,14 @@ impl NativeAgentSession {
         self.unified.scene.logic_graph = self.editor.blueprint.clone();
         self.sync_blackboard_to_game_vars();
         self.unified.scene.player_speed = self.runtime.player_speed;
+        self.unified.scene.camera_override = self.camera_override.map(|c| {
+            aether_core::world_doc::SceneCameraOverride {
+                eye: c.eye,
+                target: c.target,
+                up: c.up,
+                fovy_deg: c.fovy_deg,
+            }
+        });
         self.unified.scene.weather =
             aether_core::world_doc::WeatherState::from_weather_system(&self.weather);
         self.unified.scene.propagate_transforms();
@@ -11439,6 +11447,14 @@ impl NativeAgentSession {
         self.post_local_fog_volumes.clear();
         self.post_decals.clear();
         self.script_vm = None;
+        self.camera_override = self.unified.scene.camera_override.as_ref().map(|cam| {
+            let mut c = self.world_camera();
+            c.eye = cam.eye;
+            c.target = cam.target;
+            c.up = cam.up;
+            c.fovy_deg = cam.fovy_deg;
+            c
+        });
 
         // 1. Hydrate ToolRuntime::world 1:1 with exact UnifiedScene IDs & player_speed
         self.unified.sync_runtime_from_unified(&mut self.runtime);
