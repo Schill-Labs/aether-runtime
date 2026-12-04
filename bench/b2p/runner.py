@@ -1,9 +1,11 @@
 """Brief to Playable (B2P) headless benchmark runner.
 
 Starts `aether-host` headless behind `RecordingHttpProxy`, hands a pluggable
-CLI driver the brief, tool catalog, and budget over HTTP or MCP stdio,
-snapshots the authoritative engine scene on exit, shuts down the driver host,
-and invokes the independent checker in a brand-new `aether-host` process.
+CLI driver the designer brief, allowlisted tool catalog, and budget over HTTP
+or MCP stdio (keeping acceptance specs and upstream host address hidden),
+verifies SHA-256 hashes of the host binary, harness files, and specs before
+and after the run, snapshots the authoritative live scene, and invokes the
+independent checker in a brand-new `aether-host` process.
 """
 
 from __future__ import annotations
@@ -71,6 +73,28 @@ def _parse_driver_tokens(run_dir: Path, stdout_text: str) -> dict[str, Any] | No
     return None
 
 
+def _collect_integrity_targets(root: Path, host_bin: Path, active_spec: Path) -> dict[str, Path]:
+    targets: dict[str, Path] = {"host_binary": host_bin}
+    b2p_dir = root / "bench" / "b2p"
+    for py_file in sorted(b2p_dir.glob("*.py")):
+        targets[py_file.relative_to(root).as_posix()] = py_file
+    for spec_file in sorted((b2p_dir / "briefs").glob("*.spec.json")):
+        targets[spec_file.relative_to(root).as_posix()] = spec_file
+    try:
+        rel_spec = active_spec.resolve().relative_to(root.resolve()).as_posix()
+    except Exception:
+        rel_spec = f"active_spec:{active_spec.name}"
+    targets[rel_spec] = active_spec
+    return targets
+
+
+def _hash_targets(targets: dict[str, Path]) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for label, path in targets.items():
+        out[label] = sha256_file(path) if path.is_file() else "MISSING"
+    return out
+
+
 def run_benchmark(
     *,
     brief: str,
@@ -88,6 +112,9 @@ def run_benchmark(
     spec_path, md_path, spec = resolve_brief(brief, root)
     brief_id = str(spec["brief_id"])
     pre_spec_sha = sha256_file(spec_path)
+    allowed_raw = spec.get("allowed_tools")
+    allowed_tools = [str(t) for t in allowed_raw] if isinstance(allowed_raw, list) else None
+    allowed_set = frozenset(t.strip().lower() for t in allowed_tools) if allowed_tools is not None else None
 
     budget = spec.get("budget", {})
     eff_max_calls = int(max_tool_calls if max_tool_calls is not None else budget.get("max_tool_calls", 200))
@@ -100,6 +127,9 @@ def run_benchmark(
     evidence_dir.mkdir(parents=True, exist_ok=True)
 
     resolved_bin = resolve_host_binary(host_bin)
+    integrity_targets = _collect_integrity_targets(root, resolved_bin, spec_path)
+    pre_hashes = _hash_targets(integrity_targets)
+
     trace_path = evidence_dir / "tool_trace.jsonl"
     authoritative_scene = evidence_dir / "scene.aether"
     pre_existing_result = evidence_dir / "result.json"
@@ -112,7 +142,7 @@ def run_benchmark(
     proxy_banned_calls: list[dict[str, Any]] = []
     driver_stdout = ""
     driver_stderr = ""
-    tokens: dict[str, Any] | None = None
+    driver_reported_tokens: dict[str, Any] | None = None
     wall_clock_s = 0.0
 
     with tempfile.TemporaryDirectory(prefix="aether_b2p_run_") as tmp:
@@ -122,6 +152,7 @@ def run_benchmark(
         brief_copy.write_text(md_path.read_text(encoding="utf-8"), encoding="utf-8")
 
         host_cwd = run_dir / "driver_host"
+        # defer_log_write=True keeps the upstream aether-host listening address off disk while the driver runs.
         with AetherHostProcess(
             resolved_bin,
             cwd=host_cwd,
@@ -129,8 +160,16 @@ def run_benchmark(
             height=360,
             stdout_log=evidence_dir / "driver_host_stdout.log",
             stderr_log=evidence_dir / "driver_host_stderr.log",
+            defer_log_write=True,
         ) as host:
             tools_payload = host.get_tools()
+            if allowed_set is not None and isinstance(tools_payload.get("tools"), list):
+                tools_payload = dict(tools_payload)
+                tools_payload["tools"] = [
+                    t
+                    for t in tools_payload["tools"]
+                    if isinstance(t, dict) and str(t.get("name", "")).strip().lower() in allowed_set
+                ]
             tools_path = run_dir / "tools.json"
             tools_path.write_text(json.dumps(tools_payload, indent=2), encoding="utf-8")
 
@@ -139,6 +178,7 @@ def run_benchmark(
                 "max_tool_calls": eff_max_calls,
                 "wall_clock_s": eff_timeout_s,
                 "transport": transport,
+                "allowed_tools": allowed_tools,
             }
             budget_path = run_dir / "budget.json"
             budget_path.write_text(json.dumps(budget_obj, indent=2), encoding="utf-8")
@@ -146,6 +186,7 @@ def run_benchmark(
             proxy = RecordingHttpProxy(
                 upstream_url=host.base_url,
                 trace_path=trace_path,
+                allowed_tools=allowed_tools,
                 max_tool_calls=eff_max_calls,
                 wall_clock_budget_s=eff_timeout_s,
             )
@@ -163,11 +204,13 @@ def run_benchmark(
                     run_dir=str(run_dir),
                 )
                 env = os.environ.copy()
+                # Note: AETHER_B2P_SPEC_PATH and AETHER_B2P_EVIDENCE_DIR are intentionally NOT exposed.
+                env.pop("AETHER_B2P_SPEC_PATH", None)
+                env.pop("AETHER_B2P_EVIDENCE_DIR", None)
                 env.update(
                     {
                         "AETHER_B2P_BRIEF_ID": brief_id,
                         "AETHER_B2P_BRIEF_PATH": str(brief_copy),
-                        "AETHER_B2P_SPEC_PATH": str(spec_path),
                         "AETHER_B2P_TOOLS_PATH": str(tools_path),
                         "AETHER_B2P_HOST_URL": proxy_url,
                         "AETHER_B2P_MCP_PROXY_SCRIPT": str(mcp_proxy_script),
@@ -179,7 +222,7 @@ def run_benchmark(
                     }
                 )
 
-                t0 = time.monotonic()
+                t0 = time.perf_counter()
                 argv = [
                     tok[1:-1] if (len(tok) >= 2 and tok[0] == tok[-1] and tok[0] in ('"', "'")) else tok
                     for tok in shlex.split(formatted_cmd, posix=(os.name != "nt"))
@@ -203,10 +246,9 @@ def run_benchmark(
                         (exc.stderr.decode("utf-8", errors="replace") if isinstance(exc.stderr, bytes) else (exc.stderr or ""))
                         + f"\n[b2p-runner] driver timed out after {eff_timeout_s:.1f}s\n"
                     )
-                wall_clock_s = time.monotonic() - t0
-                tokens = _parse_driver_tokens(run_dir, driver_stdout)
+                wall_clock_s = time.perf_counter() - t0
+                driver_reported_tokens = _parse_driver_tokens(run_dir, driver_stdout)
 
-                # Detect if driver wrote directly to evidence_dir/scene.aether or result.json bypassing the host
                 tamper_notes: list[str] = []
                 if authoritative_scene.is_file():
                     tamper_notes.append("driver wrote directly to evidence_dir/scene.aether before runner snapshot")
@@ -218,11 +260,9 @@ def run_benchmark(
                 if tamper_notes:
                     disk_tamper_reason = "; ".join(tamper_notes)
 
-                # Flush authoritative in-memory proxy trace only after driver has exited
                 proxy.flush_trace()
                 proxy_banned_calls = list(proxy.banned_calls)
 
-                # Snapshot authoritative live engine state directly from aether-host
                 live_sg = host.call_tool("native_scene_graph", {"action": "inspect"})
                 live_entities = 0
                 if live_sg.get("ok") and isinstance(live_sg.get("result"), dict):
@@ -241,15 +281,14 @@ def run_benchmark(
                         driver_stderr += f"\n[b2p-runner] authoritative native_save_aether failed: {save_resp.get('error')}\n"
             finally:
                 proxy.stop()
+        # Flush driver host logs AFTER host exit, with upstream port redacted.
+        host.flush_logs(redact_listening=True, root=root)
+
+    post_hashes = _hash_targets(integrity_targets)
+    tampered_files = [k for k, pre in pre_hashes.items() if post_hashes.get(k) != pre]
 
     (evidence_dir / "driver_stdout.log").write_text(sanitize_text_for_repo(driver_stdout, root), encoding="utf-8")
     (evidence_dir / "driver_stderr.log").write_text(sanitize_text_for_repo(driver_stderr, root), encoding="utf-8")
-
-    # Sanitize driver host logs too
-    for log_name in ("driver_host_stdout.log", "driver_host_stderr.log"):
-        lp = evidence_dir / log_name
-        if lp.is_file():
-            lp.write_text(sanitize_text_for_repo(lp.read_text(encoding="utf-8", errors="replace"), root), encoding="utf-8")
 
     cmd_str = (
         f"python -m bench.b2p.runner --brief {brief_id} --driver-name {driver_name} "
@@ -264,18 +303,20 @@ def run_benchmark(
         human_interventions=human_interventions,
         disk_tamper_reason=disk_tamper_reason,
         extra_banned_calls=proxy_banned_calls,
+        tampered_files=tampered_files,
+        integrity_hashes={
+            "host_binary": pre_hashes.get("host_binary", ""),
+            "checker_py": pre_hashes.get("bench/b2p/checker.py", ""),
+            "runner_py": pre_hashes.get("bench/b2p/runner.py", ""),
+            "proxy_py": pre_hashes.get("bench/b2p/proxy.py", ""),
+            "active_spec": pre_spec_sha,
+        },
         driver_name=driver_name,
         transport=transport,
         wall_clock_s=wall_clock_s,
-        tokens=tokens,
+        driver_reported_tokens=driver_reported_tokens,
         command_str=cmd_str,
     )
-
-    # Sanitize checker host logs
-    for log_name in ("checker_host_stdout.log", "checker_host_stderr.log"):
-        lp = evidence_dir / log_name
-        if lp.is_file():
-            lp.write_text(sanitize_text_for_repo(lp.read_text(encoding="utf-8", errors="replace"), root), encoding="utf-8")
 
     return result
 
@@ -314,6 +355,8 @@ def main() -> int:
         "passed": res["passed"],
         "wall_clock_s": res["wall_clock_s"],
         "tool_calls": res["tool_calls"],
+        "http_get_calls": res["http_get_calls"],
+        "refused_calls": res["refused_calls"],
         "failed_calls": res["failed_calls"],
         "checks": {k: v["passed"] for k, v in res["checks"].items()},
     }

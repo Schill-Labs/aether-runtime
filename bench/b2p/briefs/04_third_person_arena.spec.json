@@ -1,13 +1,66 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "brief_id": "04_third_person_arena",
   "title": "Third-Person Arena",
   "difficulty": 4,
   "brief_markdown": "bench/b2p/briefs/04_third_person_arena.md",
+  "player_speed_mps": 8.0,
   "budget": {
     "wall_clock_s": 300,
     "max_tool_calls": 250
   },
+  "allowed_tools": [
+    "ping",
+    "native_list_tools",
+    "native_engine_introspect",
+    "native_render_status",
+    "native_render_config",
+    "native_set_render_scale",
+    "native_set_point_lights",
+    "native_set_spot_lights",
+    "native_set_atmosphere",
+    "native_fly_camera",
+    "native_render_frame",
+    "native_capture_png",
+    "native_greybox",
+    "native_scene_graph",
+    "native_material_graph",
+    "compile_material_graph",
+    "native_substrate_material",
+    "native_script",
+    "native_blueprint_graph",
+    "native_physics_step",
+    "native_raycast",
+    "native_nav_bake",
+    "native_navmesh_carve",
+    "rebuild_nav",
+    "navmesh_path",
+    "native_character_ai",
+    "native_behavior_tree",
+    "native_shooter_step",
+    "native_fire_weapon",
+    "native_ui_hud",
+    "native_save_aether",
+    "begin_tx",
+    "commit",
+    "rollback",
+    "unified_undo",
+    "unified_redo",
+    "place_on_ground",
+    "snap_against_wall",
+    "keep_walkable_clearance",
+    "frame_camera_on_actor",
+    "audit_overlaps",
+    "spawn",
+    "set_transform",
+    "despawn",
+    "set_material",
+    "set_camera",
+    "observe",
+    "world_hash",
+    "undo_checkpoint",
+    "undo"
+  ],
   "required_entities": [
     {
       "role": "arena",
@@ -23,7 +76,14 @@
       "name_contains_any": ["cover", "pillar", "barrier", "block"],
       "min_count": 4,
       "max_count": 64,
-      "distinct_min_dist_m": 1.0
+      "distinct_min_dist_m": 1.5,
+      "expected_positions": [
+        [-5.0, 1.0, 2.0],
+        [5.0, 1.0, 2.0],
+        [-5.0, 1.0, -4.0],
+        [5.0, 1.0, -4.0]
+      ],
+      "position_tolerance_m": 2.5
     },
     {
       "role": "player",
@@ -31,7 +91,9 @@
       "name_contains_any": ["player"],
       "min_count": 1,
       "max_count": 1,
-      "distinct_min_dist_m": 0.0
+      "distinct_min_dist_m": 0.0,
+      "expected_positions": [[0.0, 0.0, 10.0]],
+      "position_tolerance_m": 2.0
     },
     {
       "role": "enemies",
@@ -39,7 +101,12 @@
       "name_contains_any": ["enemy", "opponent", "bot", "ai"],
       "min_count": 2,
       "max_count": 16,
-      "distinct_min_dist_m": 1.5
+      "distinct_min_dist_m": 2.0,
+      "expected_positions": [
+        [-6.0, 0.0, -8.0],
+        [6.0, 0.0, -8.0]
+      ],
+      "position_tolerance_m": 2.5
     },
     {
       "role": "spawn_points",
@@ -47,39 +114,80 @@
       "name_contains_any": ["spawn"],
       "min_count": 2,
       "max_count": 16,
-      "distinct_min_dist_m": 2.0
+      "distinct_min_dist_m": 2.0,
+      "expected_positions": [
+        [0.0, 0.0, 10.0],
+        [0.0, 0.0, -10.0]
+      ],
+      "position_tolerance_m": 2.5
     }
   ],
   "guard_playtest": {
     "description": "Idle without firing weapon: eliminations must remain 0 and won must be false.",
     "require_hydrated_runtime": true,
     "steps": [
+      {"op": "set_camera", "yaw": 0.0},
       {"op": "sim_step", "seconds": 0.1, "repeat": 2}
     ],
     "expect_won": false,
+    "expect_lost": false,
     "max_score": 0
   },
-  "win_playtest": {
-    "description": "Move, fire weapon at AI opponents, verify AI navigation movement, damage, elimination, respawn, and match win.",
+  "ai_attack_playtest": {
+    "description": "Player remains passive without firing for 4.0 s while AI opponents navigate around cover and attack, dealing damage to the player.",
     "require_hydrated_runtime": true,
-    "require_player_movement": true,
-    "min_movement_m": 1.0,
-    "require_world_hash_change": true,
     "steps": [
+      {"op": "set_camera", "yaw": 0.0},
       {"op": "set_control_mode", "mode": "character"},
-      {"op": "inject_key", "key": "KeyW", "down": true},
-      {"op": "sim_step", "seconds": 0.25, "repeat": 6},
-      {"op": "fire_weapon", "rounds": 5},
-      {"op": "sim_step", "seconds": 0.25, "repeat": 12},
-      {"op": "fire_weapon", "rounds": 5},
-      {"op": "sim_step", "seconds": 0.25, "repeat": 12},
-      {"op": "inject_key", "key": "KeyW", "down": false}
+      {"op": "sim_step", "seconds": 0.25, "repeat": 16}
     ],
     "required_transitions": [
       {"kind": "entity_moved", "role": "enemies", "min_delta_m": 0.5},
-      {"kind": "state_gt", "key": "eliminations", "min_value": 0}
+      {"kind": "state_delta_gt", "key": "player_damage_taken", "min_delta": 0}
+    ],
+    "expect_won": false
+  },
+  "win_playtest": {
+    "description": "At 8.0 m/s (yaw=0), advance to center (0,0), flank west (-6,0) and east (6,0) while firing to eliminate opponents, trigger respawn, verify AI attacks, and reach match win.",
+    "require_hydrated_runtime": true,
+    "require_player_movement": true,
+    "min_movement_m": 5.0,
+    "require_world_hash_change": true,
+    "steps": [
+      {"op": "set_camera", "yaw": 0.0},
+      {"op": "set_control_mode", "mode": "character"},
+      {"op": "inject_key", "key": "KeyW", "down": true},
+      {"op": "sim_step", "seconds": 0.0625, "repeat": 20},
+      {"op": "inject_key", "key": "KeyW", "down": false},
+      {"op": "fire_weapon", "rounds": 5},
+      {"op": "inject_key", "key": "KeyA", "down": true},
+      {"op": "sim_step", "seconds": 0.0625, "repeat": 12},
+      {"op": "inject_key", "key": "KeyA", "down": false},
+      {"op": "fire_weapon", "rounds": 5},
+      {"op": "sim_step", "seconds": 0.25, "repeat": 8},
+      {"op": "inject_key", "key": "KeyD", "down": true},
+      {"op": "sim_step", "seconds": 0.0625, "repeat": 24},
+      {"op": "inject_key", "key": "KeyD", "down": false},
+      {"op": "fire_weapon", "rounds": 5},
+      {"op": "sim_step", "seconds": 0.25, "repeat": 10}
+    ],
+    "required_transitions": [
+      {"kind": "entity_moved", "role": "enemies", "min_delta_m": 0.5},
+      {"kind": "state_delta_gt", "key": "eliminations", "min_delta": 0},
+      {"kind": "state_delta_ge", "key": "respawns", "min_delta": 1},
+      {"kind": "state_delta_gt", "key": "player_damage_taken", "min_delta": 0}
     ],
     "expect_won": true
+  },
+  "paper_simulation": {
+    "speed_mps": 8.0,
+    "start_pos": [0.0, 0.0, 10.0],
+    "bounds_xz": [-14.0, 14.0, -14.0, 14.0],
+    "waypoints": [
+      {"name": "center_lane", "pos": [0.0, 0.0, 0.0], "radius": 1.0, "margin_m": 0.5},
+      {"name": "west_flank", "pos": [-6.0, 0.0, 0.0], "radius": 1.0, "margin_m": 0.5}
+    ],
+    "end_target": {"name": "east_flank", "pos": [6.0, 0.0, 0.0], "radius": 1.0, "margin_m": 0.5}
   },
   "frame_time_budget_ms": 16.67,
   "render_warmup_frames": 3,
