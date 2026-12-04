@@ -16,6 +16,46 @@ from typing import Any
 
 from .host_client import AetherHostProcess
 
+_CORE_OBSERVE_TAGS: frozenset[str] = frozenset(
+    {
+        "player",
+        "key",
+        "pickup",
+        "door",
+        "gate",
+        "goal",
+        "exit",
+        "enemy",
+        "opponent",
+        "bot",
+        "crate",
+        "bridge",
+        "pillar",
+        "platform",
+        "ledge",
+        "cover",
+        "spawn_point",
+        "destructible",
+    }
+)
+
+_STATE_FLAG_KEYS: tuple[str, ...] = (
+    "playable.won",
+    "playable.lost",
+    "playable.opened",
+    "won",
+    "lost",
+    "door_open",
+    "keys_collected",
+    "score",
+    "eliminations",
+    "respawns",
+    "player_health",
+    "player_damage_taken",
+    "ai_attacks",
+    "destructible_broken",
+)
+
 
 @dataclass
 class EntityRecord:
@@ -36,6 +76,7 @@ class SceneLoadResult:
     runtime_entity_count: int
     runtime_hydrated: bool
     world_hash: str
+    runtime_truncated: bool = False
     raw: dict[str, Any] = field(default_factory=dict)
 
 
@@ -57,6 +98,13 @@ class PlaytestRunResult:
     entities_after: list[EntityRecord]
     step_errors: list[str]
     step_log: list[dict[str, Any]] = field(default_factory=list)
+    state_flags_before: dict[str, Any] = field(default_factory=dict)
+    state_flags_after: dict[str, Any] = field(default_factory=dict)
+    state_deltas: dict[str, float] = field(default_factory=dict)
+    won_before: bool = False
+    won_after: bool = False
+    lost_before: bool = False
+    lost_after: bool = False
 
 
 @dataclass
@@ -101,7 +149,9 @@ class PlaytestBackend(ABC):
         """Load a saved `.aether` scene into a clean engine state."""
 
     @abstractmethod
-    def inspect_entities(self) -> tuple[list[EntityRecord], list[EntityRecord]]:
+    def inspect_entities(
+        self, extra_tags: set[str] | None = None
+    ) -> tuple[list[EntityRecord], list[EntityRecord]]:
         """Return `(unified_entities, runtime_entities)` from the live engine."""
 
     @abstractmethod
@@ -110,8 +160,9 @@ class PlaytestBackend(ABC):
         steps: list[dict[str, Any]],
         goal_tag: str | None = None,
         goal_radius: float = 1.5,
+        extra_tags: set[str] | None = None,
     ) -> PlaytestRunResult:
-        """Execute a deterministic scripted input sequence and report resulting state."""
+        """Execute a deterministic scripted input sequence and report before/after state."""
 
     @abstractmethod
     def measure_frame_time(self, warmup: int = 3, frames: int = 10) -> FrameTimeResult:
@@ -171,16 +222,17 @@ def _parse_unified_entities(resp: dict[str, Any]) -> list[EntityRecord]:
     return out
 
 
-def _parse_runtime_entities(resp: dict[str, Any]) -> list[EntityRecord]:
+def _parse_runtime_entities(resp: dict[str, Any]) -> tuple[list[EntityRecord], int]:
     out: list[EntityRecord] = []
     if not resp.get("ok"):
-        return out
+        return out, 0
     res = resp.get("result")
     if not isinstance(res, dict):
-        return out
+        return out, 0
     objs = res.get("objects") or []
+    total_reported = int(res.get("entities", len(objs) if isinstance(objs, list) else 0))
     if not isinstance(objs, list):
-        return out
+        return out, total_reported
     for obj in objs:
         if not isinstance(obj, dict):
             continue
@@ -208,7 +260,7 @@ def _parse_runtime_entities(resp: dict[str, Any]) -> list[EntityRecord]:
                 source="runtime",
             )
         )
-    return out
+    return out, total_reported
 
 
 def _find_player_pos(entities: list[EntityRecord]) -> tuple[float, float, float] | None:
@@ -222,17 +274,28 @@ def _dist3(a: tuple[float, float, float], b: tuple[float, float, float]) -> floa
     return math.sqrt((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2)
 
 
-class CurrentHostBackend(PlaytestBackend):
-    """Adapter implementing `PlaytestBackend` using today's `aether-host` tools.
+def _compute_numeric_deltas(before: dict[str, Any], after: dict[str, Any]) -> dict[str, float]:
+    deltas: dict[str, float] = {}
+    keys = set(before.keys()) | set(after.keys())
+    for k in keys:
+        vb = before.get(k)
+        va = after.get(k)
+        if isinstance(vb, bool) or isinstance(va, bool):
+            continue
+        if isinstance(vb, (int, float)) or isinstance(va, (int, float)):
+            b_num = float(vb) if isinstance(vb, (int, float)) else 0.0
+            a_num = float(va) if isinstance(va, (int, float)) else 0.0
+            deltas[k] = round(a_num - b_num, 4)
+    return deltas
 
-    Future swap-in (documented in docs/agent/B2P_GAPS.md):
-    - `run_scripted_input` -> `playtest_run`
-    - `capture_frame` -> `capture_frame`
-    - `query_screen` -> `query_screen`
-    """
+
+class CurrentHostBackend(PlaytestBackend):
+    """Adapter implementing `PlaytestBackend` using today's `aether-host` tools."""
 
     def __init__(self, host: AetherHostProcess) -> None:
         self.host = host
+        self.last_runtime_total_count: int = 0
+        self.last_runtime_truncated: bool = False
 
     def _world_hash(self) -> str:
         r = self.host.call_tool("world_hash", {})
@@ -250,44 +313,56 @@ class CurrentHostBackend(PlaytestBackend):
                 runtime_entity_count=0,
                 runtime_hydrated=False,
                 world_hash="",
+                runtime_truncated=False,
                 raw=resp,
             )
         unified, runtime = self.inspect_entities()
+        rt_total = max(len(runtime), self.last_runtime_total_count)
         return SceneLoadResult(
             ok=True,
             error=None,
             unified_entity_count=len(unified),
-            runtime_entity_count=len(runtime),
-            runtime_hydrated=(len(runtime) > 0) if len(unified) > 0 else False,
+            runtime_entity_count=rt_total,
+            runtime_hydrated=(rt_total > 0) if len(unified) > 0 else False,
             world_hash=self._world_hash(),
+            runtime_truncated=self.last_runtime_truncated,
             raw=resp.get("result", {}) if isinstance(resp.get("result"), dict) else {},
         )
 
-    def inspect_entities(self) -> tuple[list[EntityRecord], list[EntityRecord]]:
+    def inspect_entities(
+        self, extra_tags: set[str] | None = None
+    ) -> tuple[list[EntityRecord], list[EntityRecord]]:
         sg_resp = self.host.call_tool("native_scene_graph", {"action": "inspect"})
+        unified = _parse_unified_entities(sg_resp)
+
         obs_resp = self.host.call_tool("observe", {"limit": 64, "compact": False})
-        return _parse_unified_entities(sg_resp), _parse_runtime_entities(obs_resp)
+        runtime_list, total_reported = _parse_runtime_entities(obs_resp)
+        merged: dict[str, EntityRecord] = {e.entity_id: e for e in runtime_list}
+
+        # `observe` caps `limit` at 64 without an offset cursor (dispatch.rs:1234).
+        # When runtime world has >64 entities, query by each gameplay/spec tag and merge.
+        if total_reported > len(merged):
+            query_tags = set(_CORE_OBSERVE_TAGS)
+            if extra_tags:
+                query_tags.update(t.lower() for t in extra_tags)
+            for tag in sorted(query_tags):
+                tr = self.host.call_tool("observe", {"tag": tag, "limit": 64, "compact": False})
+                t_ents, _ = _parse_runtime_entities(tr)
+                for ent in t_ents:
+                    merged.setdefault(ent.entity_id, ent)
+
+        self.last_runtime_total_count = total_reported
+        self.last_runtime_truncated = total_reported > len(merged)
+        return unified, list(merged.values())
 
     def _read_state_flags(self) -> dict[str, Any]:
         flags: dict[str, Any] = {}
-        for key in (
-            "playable.won",
-            "playable.lost",
-            "playable.opened",
-            "won",
-            "lost",
-            "door_open",
-            "keys_collected",
-            "score",
-            "eliminations",
-            "destructible_broken",
-        ):
+        for key in _STATE_FLAG_KEYS:
             r = self.host.call_tool("bb_get", {"key": key})
             if r.get("ok") and isinstance(r.get("result"), dict):
                 val = r["result"].get("value")
                 if val is not None:
                     flags[key] = val
-        # Also inspect native_script VM vars if active.
         s_resp = self.host.call_tool("native_script", {"action": "inspect"})
         if s_resp.get("ok") and isinstance(s_resp.get("result"), dict):
             s_vars = s_resp["result"].get("vars")
@@ -301,12 +376,16 @@ class CurrentHostBackend(PlaytestBackend):
         steps: list[dict[str, Any]],
         goal_tag: str | None = None,
         goal_radius: float = 1.5,
+        extra_tags: set[str] | None = None,
     ) -> PlaytestRunResult:
-        unified_before, runtime_before = self.inspect_entities()
+        unified_before, runtime_before = self.inspect_entities(extra_tags=extra_tags)
         entities_before = runtime_before if runtime_before else unified_before
-        runtime_hydrated = len(runtime_before) > 0
+        runtime_hydrated = max(len(runtime_before), self.last_runtime_total_count) > 0
         hash_before = self._world_hash()
         start_pos = _find_player_pos(entities_before)
+        flags_before = self._read_state_flags()
+        won_before = bool(flags_before.get("playable.won") or flags_before.get("won"))
+        lost_before = bool(flags_before.get("playable.lost") or flags_before.get("lost"))
 
         step_errors: list[str] = []
         step_log: list[dict[str, Any]] = []
@@ -315,7 +394,10 @@ class CurrentHostBackend(PlaytestBackend):
             op = str(step.get("op", ""))
             repeat = int(step.get("repeat", 1))
             for rep in range(repeat):
-                if op == "set_control_mode":
+                if op == "set_camera":
+                    cam_args = {k: v for k, v in step.items() if k in ("x", "y", "z", "yaw", "pitch")}
+                    r = self.host.call_tool("set_camera", cam_args)
+                elif op == "set_control_mode":
                     r = self.host.call_tool("set_control_mode", {"mode": step.get("mode", "character")})
                 elif op == "inject_key":
                     r = self.host.call_tool(
@@ -338,15 +420,17 @@ class CurrentHostBackend(PlaytestBackend):
                 if rep == 0 or not r.get("ok"):
                     step_log.append({"step": idx, "rep": rep, "op": op, "ok": bool(r.get("ok"))})
 
-        unified_after, runtime_after = self.inspect_entities()
+        unified_after, runtime_after = self.inspect_entities(extra_tags=extra_tags)
         entities_after = runtime_after if runtime_after else unified_after
         hash_after = self._world_hash()
         end_pos = _find_player_pos(entities_after)
         moved_m = _dist3(start_pos, end_pos) if (start_pos and end_pos) else 0.0
 
-        flags = self._read_state_flags()
-        won = bool(flags.get("playable.won") or flags.get("won"))
-        lost = bool(flags.get("playable.lost") or flags.get("lost"))
+        flags_after = self._read_state_flags()
+        # Win and lose come strictly from game state flags, never inferred from goal distance.
+        won_after = bool(flags_after.get("playable.won") or flags_after.get("won"))
+        lost_after = bool(flags_after.get("playable.lost") or flags_after.get("lost"))
+        deltas = _compute_numeric_deltas(flags_before, flags_after)
 
         goal_dist: float | None = None
         if goal_tag:
@@ -356,10 +440,6 @@ class CurrentHostBackend(PlaytestBackend):
             )
             if cg.get("ok") and isinstance(cg.get("result"), dict):
                 goal_dist = float(cg["result"].get("dist", 9999.0))
-                if cg["result"].get("won") is True:
-                    # Only treat proximity as won if no unsatisfied door lock or rule blocks it;
-                    # checker also validates required_transitions independently.
-                    won = True
 
         return PlaytestRunResult(
             ok=len(step_errors) == 0,
@@ -370,14 +450,21 @@ class CurrentHostBackend(PlaytestBackend):
             player_start_pos=start_pos,
             player_end_pos=end_pos,
             player_moved_m=round(moved_m, 4),
-            won=won,
-            lost=lost,
+            won=won_after,
+            lost=lost_after,
             goal_dist=round(goal_dist, 4) if goal_dist is not None else None,
-            state_flags=flags,
+            state_flags=flags_after,
             entities_before=entities_before,
             entities_after=entities_after,
             step_errors=step_errors,
             step_log=step_log,
+            state_flags_before=flags_before,
+            state_flags_after=flags_after,
+            state_deltas=deltas,
+            won_before=won_before,
+            won_after=won_after,
+            lost_before=lost_before,
+            lost_after=lost_after,
         )
 
     def measure_frame_time(self, warmup: int = 3, frames: int = 10) -> FrameTimeResult:
