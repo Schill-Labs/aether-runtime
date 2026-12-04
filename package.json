@@ -25,7 +25,6 @@
     "bench:density": "node scripts/bench-density.mjs",
     "bench:fill": "node scripts/bench-fill.mjs",
     "bench:weave": "node scripts/bench-weave.mjs",
-    "bench:ecs-compose": "node scripts/bench-ecs-compose.mjs",
     "bench:net": "node scripts/bench-net.mjs",
     "bench:scorecard": "node scripts/bench-scorecard.mjs",
     "bench:tool-runtime": "node scripts/bench-tool-runtime.mjs",
@@ -33,7 +32,6 @@
     "bench:dcc": "node scripts/bench-dcc-author.mjs",
     "bench:pack-latch": "node scripts/bench-pack-latch.mjs",
     "bench:game-port": "node scripts/bench-game-port.mjs",
-    "bench:ease": "node scripts/bench-ease.mjs",
     "bench:token-spend": "node --experimental-strip-types scripts/bench-token-spend.mjs",
     "bench:joint-latch": "node scripts/bench-joint-latch.mjs",
     "bench:sound-latch": "cargo bench -p aether-agent --bench sound_latch",
@@ -41,21 +39,16 @@
     "bench:skill-latch": "node scripts/bench-skill-latch.mjs",
     "bench:scripting": "node scripts/bench-scripting.mjs",
     "bench:height-intent": "cargo bench -p aether-agent --bench height_intent",
-    "bench:wire-latch": "cargo bench -p aether-agent --bench wire_latch",
     "bench:native": "cargo bench-agent",
     "bench:agent-loop": "npm run bench:agent && npm run bench:verify && npm run bench:tool-runtime && npm run bench:stability && npm run bench:dcc && npm run bench:pack-latch",
     "eval:game-build": "node scripts/eval-agent-game-build.mjs",
     "ci:eval-game-build": "bash scripts/ci-eval-game-build.sh",
     "saas": "node saas/server.mjs",
     "test:saas": "node saas/self-check.mjs",
-    "bench:volume-intent": "cargo bench -p aether-agent --bench volume_intent",
-    "bench:ik-intent": "cargo bench -p aether-agent --bench ik_intent",
-    "bench:soft-intent": "cargo bench -p aether-agent --bench soft_intent",
     "bench:asset-cook": "cargo bench -p aether-host --bench asset_cook",
     "bench:audio-hot-reload": "cargo bench -p aether-host --bench audio_hot_reload",
     "bench:ws-viewport": "cargo bench -p aether-host --bench ws_viewport",
-    "bench:rerecast-parry3d": "cargo bench -p aether-core --bench rerecast_parry3d",
-    "eval:aaa-slice": "node scripts/eval-aaa-slice.mjs"
+    "bench:rerecast-parry3d": "cargo bench -p aether-core --bench rerecast_parry3d"
   },
   "dependencies": {
     "three": "^0.187.0"

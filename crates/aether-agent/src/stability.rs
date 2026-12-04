@@ -277,7 +277,7 @@ pub fn ci_soak() -> SoakReport {
 }
 
 impl ToolRuntime {
-    /// Agent tool: run lockstep soak and stash index into last_bench.
+    /// Agent tool: run a lockstep soak and return the report.
     pub fn tool_stability_soak(&mut self, args: Value) -> Result<Value, String> {
         let seed = args.get("seed").and_then(|v| v.as_u64()).unwrap_or(0xAE74E4);
         let steps = args
@@ -291,8 +291,6 @@ impl ToolRuntime {
             .unwrap_or(16)
             .clamp(1, 1_000) as usize;
         let report = lockstep_soak(seed, steps, checkpoint_every);
-        self.last_bench.stability_soak = report.stability_index();
-        self.last_bench.deterministic_sim = if report.ok { 1.0 } else { 0.5 };
         Ok(report.to_json())
     }
 }

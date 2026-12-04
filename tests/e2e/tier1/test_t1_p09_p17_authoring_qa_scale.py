@@ -1900,7 +1900,7 @@ def test_t1_p17_04_ci_workflow_and_package_bench_scripts(ctx: E2EContext) -> Non
     scripts = pkg.get("scripts", {})
     bench_keys = [k for k in scripts if k.startswith("bench:")]
     assert len(bench_keys) >= 15, f"Expected >= 15 bench:* scripts, got {len(bench_keys)}"
-    for key in ("bench:agent", "bench:verify", "bench:ecs-compose", "bench:density", "bench:navmesh"):
+    for key in ("bench:agent", "bench:verify", "bench:density", "bench:navmesh"):
         assert key in scripts, f"Missing required package.json script '{key}'"
 
     # Verify every single-file `node [flags] scripts/...` referenced by bench:* scripts exists on disk

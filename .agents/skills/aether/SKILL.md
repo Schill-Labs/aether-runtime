@@ -40,7 +40,7 @@ await aether.call('repair_from_error', { execute: true })
 | `world_memory` | `remember` after seal; `recall({key:"last_seal"})` vs re-observe |
 | `ecs_compose` | One-call skill/pack apply with `$last` — beats Bevy plugin hunt |
 | `ecs_catalog` | SoA schemas + skill recipes |
-| `scorecard` | Live beats_all matrix; pair with `bench:scorecard` / `ease_measure` |
+| `scorecard` | Browser runtime only: the native agent crate no longer has `scorecard` or `ease_measure` |
 | `plan` | Build a tool plan from a goal before `run_plan` |
 | `load_scene` / `list_scenes` | Scene JSON path when not using `boot_playable` |
 | `world_hash` / `undo_checkpoint` | Closed-loop verify |

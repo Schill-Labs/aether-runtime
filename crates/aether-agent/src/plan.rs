@@ -238,8 +238,7 @@ pub fn plan_goal(goal: &str) -> Value {
         steps.push(json!({ "tool": "set_quality", "args": { "tier": "fast" } }));
         steps.push(json!({ "tool": "benchmark", "args": { "instances": 5000 } }));
         steps.push(json!({ "tool": "optimize", "args": {} }));
-        steps.push(json!({ "tool": "scorecard", "args": {} }));
-        rationale.push("Perf path: drop quality, microbench, optimize, scorecard.".into());
+        rationale.push("Perf path: drop quality, microbench, optimize.".into());
     } else if regex_any(&g, &["flow field", "flow_build", "herd", "swarm to", "rally"]) {
         steps.push(json!({ "tool": "rebuild_nav", "args": {} }));
         steps.push(json!({ "tool": "flow_build", "args": { "x": 0, "z": -8 } }));
@@ -331,7 +330,6 @@ pub fn plan_goal(goal: &str) -> Value {
             }));
         }
         steps.push(json!({ "tool": "list_catalog", "args": {} }));
-        steps.push(json!({ "tool": "scorecard", "args": {} }));
         rationale.push(
             "Paid store recipe: legal export (glTF/FBX) → convert_*/import_paid_pack → catalog. Never crack .uasset/.unitypackage."
                 .into(),
@@ -369,7 +367,6 @@ pub fn plan_goal(goal: &str) -> Value {
             "args": { "engine": engine, "apply": true }
         }));
         steps.push(json!({ "tool": "world_hash", "args": {} }));
-        steps.push(json!({ "tool": "scorecard", "args": {} }));
         rationale.push(
             "GamePort: legal structure export → scene_port/blueprint_latch/gdscript_map/bevy_schedule_bridge. Assets via PackLatch. No DRM."
                 .into(),
@@ -379,9 +376,8 @@ pub fn plan_goal(goal: &str) -> Value {
         );
     } else if regex_any(&g, &["scorecard", "compare", "vs unreal", "vs bevy"]) {
         steps.push(json!({ "tool": "benchmark", "args": { "instances": 2000 } }));
-        steps.push(json!({ "tool": "scorecard", "args": {} }));
         steps.push(json!({ "tool": "list_catalog", "args": {} }));
-        rationale.push("Evidence path: measure then scorecard + catalog honesty.".into());
+        rationale.push("Evidence path: measure, then list the catalog.".into());
     } else {
         if regex_any(&g, &["neon", "storm", "ember", "crystal", "dusk"]) {
             let mood = if g.contains("neon") {

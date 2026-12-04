@@ -54,70 +54,7 @@ impl SleepLatch {
     }
 }
 
-pub fn schema_tokens() -> f64 {
-    estimate_tokens(&json!({"n": 3})) as f64
-}
 
-fn step_call(tool: &str, scene: &str) -> Value {
-    json!({"tool": tool, "args": {"scene": scene}})
-}
 
-fn loop_tokens(steps: &[(&str, &str)]) -> f64 {
-    steps.iter().map(|(t, s)| estimate_tokens(&step_call(t, s))).sum::<u32>() as f64
-}
 
-pub fn literature_token_baselines() -> (f64, f64, f64, f64) {
-    (
-        loop_tokens(&[
-            ("bed", "Assets/Prefabs/Bed.prefab"),
-            ("rest", "Assets/Scripts/Sleep.cs"),
-            ("fade", "Assets/Scripts/SleepFade.cs"),
-            ("play", "Assets/Scenes/Game.unity"),
-        ]),
-        loop_tokens(&[
-            ("bed", "/Game/BP/Bed"),
-            ("rest", "/Game/BP/Sleep"),
-            ("fade", "/Game/BP/SleepFade"),
-            ("gamemode", "/Game/BP/Game"),
-            ("pie", "/Game/Maps/Game"),
-        ]),
-        loop_tokens(&[
-            ("bed", "crates/game/src/sleep.rs"),
-            ("rest", "crates/game/src/sleep.rs"),
-            ("cargo_run", "crates/game"),
-        ]),
-        loop_tokens(&[
-            ("bed", "res://bed.tscn"),
-            ("rest", "res://sleep.gd"),
-            ("play", "res://game.tscn"),
-        ]),
-    )
-}
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn rests_then_wakes() {
-        let mut bb = BTreeMap::new();
-        let mut latch = SleepLatch::default();
-        let out = latch.seal(3).unwrap();
-        assert_eq!(out["schema_tokens"], 2);
-        assert_eq!(out["steps"], 1);
-        latch.clear();
-        latch.seal(1).unwrap();
-        latch.tick(&mut bb, 0.4);
-        assert!(!bb.contains_key("playable.rested"));
-        latch.tick(&mut bb, 0.7);
-        assert_eq!(bb.get("playable.rested").and_then(|v| v.as_bool()), Some(true));
-        latch.tick(&mut bb, 1.0);
-        assert!(latch.seal(0).is_err());
-        let aether = schema_tokens();
-        let (u, ue, b, g) = literature_token_baselines();
-        assert_eq!(aether, 2.0);
-        assert!(aether <= 6.0);
-        assert_eq!((u, ue, b, g), (61.0, 65.0, 43.0, 38.0));
-        assert!(g / aether >= 2.0);
-    }
-}

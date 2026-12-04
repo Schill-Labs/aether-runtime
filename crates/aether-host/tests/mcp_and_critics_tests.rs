@@ -81,12 +81,12 @@ fn open_gpu_session(width: u32, height: u32) -> NativeAgentSession {
 fn strict_mcp_schemas_cover_all_tools_and_reject_invalid_args() {
     let tools = mcp_tool_definitions();
     assert!(
-        tools.len() >= 550,
-        "expected >= 550 strict MCP tools (native + M3.2 + spatial + ToolRuntime), got {}",
+        tools.len() >= 390,
+        "expected >= 390 strict MCP tools (native + M3.2 + spatial + ToolRuntime), got {}",
         tools.len()
     );
 
-    // Every tool name must be unique (including smoke_latch deduplication)
+    // Every tool name must be unique (including world_memory deduplication)
     let mut names = BTreeSet::new();
     for t in &tools {
         let name = t["name"].as_str().expect("tool name string");
@@ -130,8 +130,8 @@ fn strict_mcp_schemas_cover_all_tools_and_reject_invalid_args() {
         );
     }
     assert!(
-        names.contains("smoke_latch"),
-        "ToolRuntime smoke_latch tool must be exposed once"
+        names.contains("world_memory"),
+        "ToolRuntime world_memory tool must be exposed once"
     );
 
     // MCP resources/list must include 6 resources including aether://engine/schemas & aether://engine/narrative
@@ -157,7 +157,7 @@ fn strict_mcp_schemas_cover_all_tools_and_reject_invalid_args() {
     .unwrap();
     let schemas_text = schemas_res["result"]["contents"][0]["text"].as_str().unwrap();
     let schemas_json: Value = serde_json::from_str(schemas_text).unwrap();
-    assert!(schemas_json["tool_count"].as_u64().unwrap() >= 550);
+    assert!(schemas_json["tool_count"].as_u64().unwrap() >= 390);
 
     // Schema validator rejects unknown tools, unexpected fields, missing required fields, bad types, out-of-range numbers
     assert!(McpDispatcher::validate_args("no_such_tool_xyz", &json!({})).is_err());

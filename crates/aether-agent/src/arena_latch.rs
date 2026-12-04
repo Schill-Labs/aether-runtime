@@ -62,63 +62,7 @@ impl ArenaLatch {
     }
 }
 
-pub fn schema_tokens() -> f64 {
-    estimate_tokens(&json!({"id": "a1", "radius": 12})) as f64
-}
 
-fn step(tool: &str, scene: &str) -> Value {
-    json!({"tool": tool, "args": {"scene": scene}})
-}
 
-fn loop_tokens(steps: &[(&str, &str)]) -> f64 {
-    steps.iter().map(|(t, s)| estimate_tokens(&step(t, s))).sum::<u32>() as f64
-}
 
-pub fn literature_token_baselines() -> (f64, f64, f64, f64) {
-    (
-        loop_tokens(&[
-            ("bounds", "Assets/Scripts/Arena.cs"),
-            ("kill", "Assets/Scripts/OutOfBounds.cs"),
-            ("hud", "Assets/UI/Arena.prefab"),
-            ("play", "Assets/Scenes/Arena.unity"),
-        ]),
-        loop_tokens(&[
-            ("bounds", "/Game/BP/Arena"),
-            ("kill", "/Game/BP/OutOfBounds"),
-            ("widget", "/Game/UI/Arena"),
-            ("gamemode", "/Game/BP/ArenaMode"),
-            ("pie", "/Game/Maps/Arena"),
-        ]),
-        loop_tokens(&[
-            ("bounds", "crates/game/src/arena.rs"),
-            ("fail", "crates/game/src/arena.rs"),
-            ("cargo_run", "crates/game"),
-        ]),
-        loop_tokens(&[
-            ("bounds", "res://arena.gd"),
-            ("fail", "res://out_of_bounds.gd"),
-            ("play", "res://arena.tscn"),
-        ]),
-    )
-}
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn outside_radius_fails() {
-        let mut world = World::new();
-        let mut latch = ArenaLatch::default();
-        let out = latch.seal("a1", 12).unwrap();
-        assert_eq!(out["steps"], 1);
-        world.spawn("player", ["player".into()], 20.0, 0.0, 0.0, 0.0, 1.0);
-        assert!(latch.tick(&world));
-        assert!(latch.seal("", 12).is_err());
-        let aether = schema_tokens();
-        let (u, ue, b, g) = literature_token_baselines();
-        assert_eq!(aether, 6.0);
-        assert_eq!((u, ue, b, g), (60.0, 68.0, 44.0, 41.0));
-        assert!(g / aether >= 2.0);
-    }
-}

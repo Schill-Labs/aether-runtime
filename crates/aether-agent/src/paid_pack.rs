@@ -386,13 +386,6 @@ pub fn paid_pipeline_index(registered: usize, drm_refused: bool) -> f64 {
     }
 }
 
-pub fn literature_baselines() -> (f64, f64, f64, f64) {
-    // Unity: Package Manager + AssetDatabase / MCP — DRM packages need editor.
-    // Unreal: Marketplace .uasset encrypted — agent cannot ingest without export.
-    // Bevy: gltf load ok; no paid-store recipe tools.
-    // Godot: AssetLib + import dock; not agent-first pack recipes.
-    (0.35, 0.25, 0.45, 0.40)
-}
 
 #[cfg(test)]
 mod tests {
