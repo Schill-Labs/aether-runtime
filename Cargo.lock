@@ -114,6 +114,7 @@ dependencies = [
  "pollster",
  "serde",
  "serde_json",
+ "uuid",
  "wgpu",
  "windows",
 ]

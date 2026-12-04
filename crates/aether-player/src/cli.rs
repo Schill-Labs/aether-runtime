@@ -34,6 +34,52 @@ impl Drop for TitleKey {
     }
 }
 
+/// 256-bit multiplayer session (datagram MAC) key. Not a title decryption key.
+#[derive(Clone, PartialEq, Eq)]
+pub struct SessionKey([u8; 32]);
+
+impl SessionKey {
+    pub fn as_bytes(&self) -> &[u8; 32] {
+        &self.0
+    }
+
+    #[cfg(test)]
+    pub fn to_hex(&self) -> String {
+        self.0.iter().map(|b| format!("{b:02x}")).collect()
+    }
+}
+
+impl fmt::Debug for SessionKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("SessionKey([REDACTED])")
+    }
+}
+
+/// Environment variable consulted when `--session-key-hex` is not given.
+pub const SESSION_KEY_ENV: &str = "AETHER_SESSION_KEY";
+
+/// Strictly parse a 64-character hex string into a multiplayer session key.
+pub fn parse_session_key_hex(hex_str: &str) -> Result<SessionKey, String> {
+    let trimmed = hex_str.trim();
+    if trimmed.len() != 64 {
+        return Err(format!(
+            "invalid session key length: expected 64 hexadecimal characters (32 bytes), got {}",
+            trimmed.len()
+        ));
+    }
+    let mut out = [0u8; 32];
+    for (idx, chunk) in trimmed.as_bytes().chunks_exact(2).enumerate() {
+        let hi = hex_nibble(chunk[0]).ok_or_else(|| {
+            format!("invalid hexadecimal character '{}' in session key", chunk[0] as char)
+        })?;
+        let lo = hex_nibble(chunk[1]).ok_or_else(|| {
+            format!("invalid hexadecimal character '{}' in session key", chunk[1] as char)
+        })?;
+        out[idx] = (hi << 4) | lo;
+    }
+    Ok(SessionKey(out))
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BackendChoice {
     Auto,
@@ -45,6 +91,8 @@ pub enum BackendChoice {
 pub struct CliConfig {
     pub pak_path: Option<PathBuf>,
     pub title_key: Option<TitleKey>,
+    /// Multiplayer datagram MAC key (`--session-key-hex` / `AETHER_SESSION_KEY`).
+    pub session_key: Option<SessionKey>,
     pub dedicated_server: Option<SocketAddr>,
     pub connect_addr: Option<SocketAddr>,
     pub player_name: String,
@@ -61,7 +109,7 @@ pub enum CliAction {
 }
 
 pub fn usage_text() -> &'static str {
-    "Usage: aether-player --pak <path.apak> [--key-hex <64-hex> | --key-env <VAR>] [--dedicated-server <addr> | --connect <addr>] [--player-name <name>] [--smoke-frames <N>] [--dx12 | --vulkan] [--width <W>] [--height <H>] [--help]"
+    "Usage: aether-player --pak <path.apak> [--key-hex <64-hex> | --key-env <VAR>] [--dedicated-server <addr> | --connect <addr>] [--session-key-hex <64-hex>] [--player-name <name>] [--smoke-frames <N>] [--dx12 | --vulkan] [--width <W>] [--height <H>] [--help]"
 }
 
 pub fn parse_key_hex(hex_str: &str) -> Result<TitleKey, String> {
@@ -118,6 +166,7 @@ where
     let mut pak_path: Option<PathBuf> = None;
     let mut key_hex: Option<String> = None;
     let mut key_env: Option<String> = None;
+    let mut session_key_hex: Option<String> = None;
     let mut dedicated_server_raw: Option<String> = None;
     let mut connect_addr_raw: Option<String> = None;
     let mut player_name = "Player".to_string();
@@ -154,6 +203,12 @@ where
                     return Err("--key-env variable name cannot be empty".to_string());
                 }
                 key_env = Some(val);
+            }
+            "--session-key-hex" => {
+                let val = iter
+                    .next()
+                    .ok_or_else(|| "--session-key-hex requires a 64-character hex key".to_string())?;
+                session_key_hex = Some(val);
             }
             "--dedicated-server" => {
                 let val = iter
@@ -244,6 +299,16 @@ where
         None
     };
 
+    let session_key = match session_key_hex {
+        Some(hex_val) => Some(parse_session_key_hex(&hex_val)?),
+        None => match get_env(SESSION_KEY_ENV) {
+            Some(env_val) if !env_val.trim().is_empty() => {
+                Some(parse_session_key_hex(&env_val).map_err(|e| format!("{SESSION_KEY_ENV}: {e}"))?)
+            }
+            _ => None,
+        },
+    };
+
     let dedicated_server = if let Some(addr_raw) = dedicated_server_raw {
         let parsed: SocketAddr = addr_raw
             .parse()
@@ -272,6 +337,7 @@ where
     Ok(CliAction::Run(CliConfig {
         pak_path,
         title_key,
+        session_key,
         dedicated_server,
         connect_addr,
         player_name,

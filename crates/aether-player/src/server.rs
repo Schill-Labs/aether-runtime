@@ -17,7 +17,18 @@ use std::net::{SocketAddr, UdpSocket};
 use std::thread;
 use std::time::{Duration, Instant};
 
-const DEFAULT_SESSION_KEY: [u8; 32] = *b"AetherEngineETASv11SessionKey001";
+/// Generate a fresh random 32-byte session key from the OS RNG (two UUIDv4 values,
+/// which `uuid` fills from the operating system's CSPRNG).
+pub fn generate_session_key() -> [u8; 32] {
+    let mut key = [0u8; 32];
+    key[..16].copy_from_slice(uuid::Uuid::new_v4().as_bytes());
+    key[16..].copy_from_slice(uuid::Uuid::new_v4().as_bytes());
+    key
+}
+
+fn key_to_hex(key: &[u8; 32]) -> String {
+    key.iter().map(|b| format!("{b:02x}")).collect()
+}
 
 /// Compact ETAS v11 JSON-in-sealed-datagram wire payload.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -75,7 +86,7 @@ pub struct EtasUdpServer {
 }
 
 impl EtasUdpServer {
-    pub fn bind(bind_addr: SocketAddr) -> Result<Self, String> {
+    pub fn bind(bind_addr: SocketAddr, session_key: [u8; 32]) -> Result<Self, String> {
         let socket = UdpSocket::bind(bind_addr)
             .map_err(|e| format!("ETAS UDP bind failed on {bind_addr}: {e}"))?;
         socket
@@ -84,7 +95,7 @@ impl EtasUdpServer {
         Ok(Self {
             socket,
             engine: EtasServerEngine::new(EtasTimingConfig::STARTING),
-            session_key: DEFAULT_SESSION_KEY,
+            session_key,
             epoch: Instant::now(),
             nonce_counter: 1,
             next_client_id: 1,
@@ -242,7 +253,11 @@ pub struct EtasUdpClient {
 }
 
 impl EtasUdpClient {
-    pub fn connect(server_addr: SocketAddr, player_name: &str) -> Result<Self, String> {
+    pub fn connect(
+        server_addr: SocketAddr,
+        player_name: &str,
+        session_key: [u8; 32],
+    ) -> Result<Self, String> {
         let local_bind: SocketAddr = "127.0.0.1:0".parse().map_err(|e| format!("{e}"))?;
         let socket = UdpSocket::bind(local_bind)
             .map_err(|e| format!("ETAS client UDP bind failed: {e}"))?;
@@ -252,7 +267,7 @@ impl EtasUdpClient {
         let mut client = Self {
             socket,
             server_addr,
-            session_key: DEFAULT_SESSION_KEY,
+            session_key,
             nonce_counter: 1,
             epoch: Instant::now(),
             server_time_offset_ns: 0,
@@ -359,12 +374,25 @@ impl EtasUdpClient {
     }
 }
 
+/// Run the dedicated server. `session_key` of `None` generates a random key and prints it.
 pub fn run_dedicated_server(
     bind_addr: SocketAddr,
+    session_key: Option<[u8; 32]>,
     pak: Option<&LoadedPak>,
     smoke_frames: Option<u32>,
 ) -> Result<DedicatedServerReport, String> {
-    let mut server = EtasUdpServer::bind(bind_addr)?;
+    let session_key = match session_key {
+        Some(k) => k,
+        None => {
+            let k = generate_session_key();
+            println!(
+                "aether-player: no session key supplied; generated random key. Clients must connect with --session-key-hex {} (or AETHER_SESSION_KEY)",
+                key_to_hex(&k)
+            );
+            k
+        }
+    };
+    let mut server = EtasUdpServer::bind(bind_addr, session_key)?;
     let local_addr = server.local_addr()?;
 
     let mut spawned_entities = 0usize;
@@ -412,8 +440,9 @@ pub fn run_client_connect_session(
     server_addr: SocketAddr,
     player_name: &str,
     inputs: u32,
+    session_key: [u8; 32],
 ) -> Result<ClientSyncReport, String> {
-    let mut client = EtasUdpClient::connect(server_addr, player_name)?;
+    let mut client = EtasUdpClient::connect(server_addr, player_name, session_key)?;
     let mut packets_processed = 0usize;
     let deadline = Instant::now() + Duration::from_millis(1500);
     while !client.connected && Instant::now() < deadline {
@@ -455,23 +484,64 @@ pub fn run_client_connect_smoke(
     server_addr: SocketAddr,
     player_name: &str,
     ticks: u32,
+    session_key: [u8; 32],
 ) -> Result<u32, String> {
-    let report = run_client_connect_session(server_addr, player_name, ticks)?;
+    let report = run_client_connect_session(server_addr, player_name, ticks, session_key)?;
     Ok(report.ticks_sent)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cli::parse_session_key_hex;
     use std::sync::{
         atomic::{AtomicBool, Ordering},
         Arc,
     };
 
+    const TEST_KEY: [u8; 32] = [0x11; 32];
+    const OTHER_KEY: [u8; 32] = [0x22; 32];
+
+    #[test]
+    fn client_with_wrong_session_key_is_rejected() {
+        let bind_addr: SocketAddr = "127.0.0.1:0".parse().unwrap();
+        let mut srv = EtasUdpServer::bind(bind_addr, TEST_KEY).expect("bind");
+        let addr = srv.local_addr().expect("addr");
+        let mut bad = EtasUdpClient::connect(addr, "Mallory", OTHER_KEY).expect("connect");
+        let mut good = EtasUdpClient::connect(addr, "Alice", TEST_KEY).expect("connect");
+        for _ in 0..50 {
+            let _ = srv.poll_and_resolve();
+            bad.poll();
+            good.poll();
+            thread::sleep(Duration::from_millis(4));
+        }
+        assert!(good.connected, "client with the right key must join");
+        assert!(!bad.connected, "client with a different key must not be welcomed");
+        assert!(srv.rejected_datagrams() >= 1, "server must count the forged join");
+    }
+
+    #[test]
+    fn generated_session_keys_are_random() {
+        assert_ne!(generate_session_key(), generate_session_key());
+        assert_ne!(generate_session_key(), [0u8; 32]);
+    }
+
+    #[test]
+    fn session_key_hex_parsing_is_strict() {
+        let good = "ab".repeat(32);
+        assert_eq!(parse_session_key_hex(&good).unwrap().as_bytes(), &[0xab; 32]);
+        assert_eq!(parse_session_key_hex(&good).unwrap().to_hex(), good);
+        assert!(parse_session_key_hex("").unwrap_err().contains("length"));
+        assert!(parse_session_key_hex(&"ab".repeat(31)).unwrap_err().contains("length"));
+        assert!(parse_session_key_hex(&"ab".repeat(33)).unwrap_err().contains("length"));
+        let bad = format!("{}zz", "ab".repeat(31));
+        assert!(parse_session_key_hex(&bad).unwrap_err().contains("hexadecimal"));
+    }
+
     #[test]
     fn dedicated_server_and_client_handshake_roundtrip() {
         let bind_addr: SocketAddr = "127.0.0.1:0".parse().unwrap();
-        let mut srv = EtasUdpServer::bind(bind_addr).expect("bind ETAS server");
+        let mut srv = EtasUdpServer::bind(bind_addr, TEST_KEY).expect("bind ETAS server");
         srv.spawn_entity(500, [2.0, 0.5, -1.0]);
         let addr = srv.local_addr().expect("server addr");
         let stop = Arc::new(AtomicBool::new(false));
@@ -484,7 +554,7 @@ mod tests {
             srv.replay_digest_hex()
         });
 
-        let report = run_client_connect_session(addr, "EtasTester", 6).expect("ETAS client sync");
+        let report = run_client_connect_session(addr, "EtasTester", 6, TEST_KEY).expect("ETAS client sync");
         stop.store(true, Ordering::Relaxed);
         let digest = handle.join().expect("server join");
 
@@ -498,7 +568,7 @@ mod tests {
     #[test]
     fn two_clients_replicate_movement_through_dedicated_server() {
         let bind_addr: SocketAddr = "127.0.0.1:0".parse().unwrap();
-        let mut srv = EtasUdpServer::bind(bind_addr).expect("bind ETAS server");
+        let mut srv = EtasUdpServer::bind(bind_addr, TEST_KEY).expect("bind ETAS server");
         let addr = srv.local_addr().expect("server addr");
         let stop = Arc::new(AtomicBool::new(false));
         let stop_srv = stop.clone();
@@ -509,8 +579,8 @@ mod tests {
             }
         });
 
-        let mut c1 = EtasUdpClient::connect(addr, "Alpha").expect("c1 connect");
-        let mut c2 = EtasUdpClient::connect(addr, "Bravo").expect("c2 connect");
+        let mut c1 = EtasUdpClient::connect(addr, "Alpha", TEST_KEY).expect("c1 connect");
+        let mut c2 = EtasUdpClient::connect(addr, "Bravo", TEST_KEY).expect("c2 connect");
 
         let deadline = Instant::now() + Duration::from_millis(1500);
         while (!c1.connected || !c2.connected) && Instant::now() < deadline {
@@ -551,7 +621,7 @@ mod tests {
     #[test]
     fn etas_udp_rejects_tampered_datagrams() {
         let bind_addr: SocketAddr = "127.0.0.1:0".parse().unwrap();
-        let mut srv = EtasUdpServer::bind(bind_addr).expect("bind ETAS server");
+        let mut srv = EtasUdpServer::bind(bind_addr, TEST_KEY).expect("bind ETAS server");
         let addr = srv.local_addr().expect("server addr");
         let raw_sock = UdpSocket::bind("127.0.0.1:0").expect("raw sock");
         let _ = raw_sock.send_to(b"TAMPERED_GARBAGE_PACKET", addr);

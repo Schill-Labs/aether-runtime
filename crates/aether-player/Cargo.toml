@@ -17,6 +17,7 @@ glam.workspace = true
 pollster.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+uuid.workspace = true
 wgpu.workspace = true
 
 [target.'cfg(windows)'.dependencies]
