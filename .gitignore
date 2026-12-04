@@ -10,8 +10,12 @@ lerna-debug.log*
 node_modules
 dist
 dist-release/
+dist-windows/
 dist-ssr
 *.local
+
+# Generated local Windows pipeline manifest
+pipeline/tool_manifest.json
 
 # SaaS entitlement store (API key hashes)
 saas/.data/

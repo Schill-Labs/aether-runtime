@@ -9,10 +9,14 @@
 ## Quick Start
 
 ### Option 1 — Download Prebuilt Release (Windows x64, Zero Build Required)
-1. Download **`AetherEngine-v1.0.0-windows-x64.zip`** from [Releases](https://github.com/daschill/aether-runtime/releases/latest).
-2. Extract anywhere and double-click:
-   - **`Launch_AetherStudio.bat`** — Native Win32 + DX12 Studio IDE (`--dx12 --ray-shadows --ultra`).
-   - **`Launch_WebStudio.bat`** — Starts `aether-host.exe` on `http://127.0.0.1:8088` and opens Browser Studio + MCP API.
+1. Download from [Releases (`v1.0.1`)](https://github.com/daschill/aether-runtime/releases/latest):
+   - **`AetherEngine-v1.0.1-windows-x64.zip`** — Full Portable Suite (Engine + Native Studio + Host + Player + Pipeline + Harness v1.2).
+   - **`AetherStudio-Setup-1.0.1-x64.exe`** — Windows x64 Inno Setup Installer (Start Menu, Desktop shortcut, `.aether`/`.apak` file associations).
+   - **`AetherStudio-1.0.1-x64.msix`** — Windows 11 MSIX Package.
+2. Unzip the portable suite (or run the installer) and double-click:
+   - **`Launch Aether Studio.cmd`** — Native Win32 + DX12 Studio IDE (`--dx12 --ray-shadows --ultra`).
+   - **`Start Local Agent Host.cmd`** — Starts `aether-host.exe` on `http://127.0.0.1:8088` (Browser Studio + MCP API).
+   - **`Aether Pipeline Doctor.cmd`** / **`New Aether Game Project.cmd`** — Windows Pipeline diagnostics & project scaffolder.
 
 ### Option 2 — Clone & Run From Source
 Prerequisites: [Rust](https://rustup.rs/) (toolchain is automatically pinned by [`rust-toolchain.toml`](./rust-toolchain.toml), MSRV **1.90**) and a DX12 / Vulkan / Metal GPU.
@@ -46,6 +50,26 @@ mkdir plugins -Force | Out-Null
 rustc --crate-type cdylib -O examples/plugins/hello_aether_plugin.rs -o plugins/hello_aether_plugin.dll
 ```
 Click **`Plugins`** in Studio's `Ship` toolbar (or call MCP `native_plugins_reload`). Recompiling over the same `.dll` while Aether is running triggers live shadow-copy hot reload with zero restart.
+
+#### Windows Pipeline, Companion DCCs & Custom Game Harness (`pipeline/`)
+All pipeline & harness tooling is bundled directly in [`pipeline/`](./pipeline/) and wired into native Studio's **`Ship`** panel buttons:
+```powershell
+# Probe GPU VRAM, release EXEs, Blender, ComfyUI, Ollama, Material Maker, Inno Setup, Windows SDK
+.\pipeline\aether-pipeline.cmd doctor --json
+
+# Switch 16 GB VRAM profiles cleanly (studio_rt | comfyui_pbr | forge3d_3d | ollama_llm)
+.\pipeline\aether-pipeline.cmd vram-switch studio_rt
+
+# Scaffold a new project + HARNESS Protocol v1.2 verification suite
+.\pipeline\aether-pipeline.cmd new-project MyGame --dir "$env:USERPROFILE\Documents\AetherProjects" --template fps
+
+# Run HARNESS Protocol v1.2 gate & fast verification
+.\pipeline\aether-harness.cmd gate --project .
+.\pipeline\aether-harness.cmd verify --fast --project .
+
+# Build full Windows Portable Suite + Inno Setup .exe + MSIX package
+powershell -ExecutionPolicy Bypass -File .\pipeline\build_windows_suite.ps1
+```
 
 ---
 

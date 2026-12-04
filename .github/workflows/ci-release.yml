@@ -37,26 +37,32 @@ jobs:
           cargo test --locked -p aether-studio --lib
           cargo test --locked -p aether-host --lib mcp_schemas
 
-      - name: SaaS Self-Check
-        run: node saas/self-check.mjs
+      - name: SaaS & Pipeline Self-Check
+        run: |
+          node saas/self-check.mjs
+          python pipeline/aether_pipeline.py doctor --json
 
       - name: Build Portable Windows x64 Release Binaries
         env:
           RUSTFLAGS: "-C target-cpu=x86-64-v2"
-        run: cargo build --release --locked --bin aether-studio --bin aether-host --bin aether-player --bin aether-cook
+        run: cargo build --release --locked --bin aether-studio --bin aether-host --bin aether-player --bin aether-cook --bin aether-bench
 
-      - name: Package Portable Windows x64 Zip
+      - name: Package Portable Windows x64 Suite Zip
         shell: pwsh
         run: |
           $stage = "dist-release/AetherEngine-windows-x64"
           New-Item -ItemType Directory -Force -Path "$stage/examples/plugins" | Out-Null
-          foreach ($exe in @("aether-studio.exe", "aether-host.exe", "aether-player.exe", "aether-cook.exe")) {
+          foreach ($exe in @("aether-studio.exe", "aether-host.exe", "aether-player.exe", "aether-cook.exe", "aether-bench.exe")) {
             Copy-Item "target/release/$exe" "$stage/$exe"
           }
+          Copy-Item "pipeline" "$stage/pipeline" -Recurse -Force
+          Remove-Item "$stage/pipeline/tool_manifest.json" -Force -ErrorAction SilentlyContinue
           Copy-Item "README.md", "LICENSE-MIT", "LICENSE-APACHE" $stage
           Copy-Item "examples/plugins/hello_aether_plugin.rs" "$stage/examples/plugins/"
-          Set-Content -Path "$stage/Launch_AetherStudio.bat" -Value "@echo off`r`nstart `"`" `"%~dp0aether-studio.exe`" --dx12 --ray-shadows --ultra`r`n"
-          Set-Content -Path "$stage/Launch_WebStudio.bat" -Value "@echo off`r`nstart `"Aether Host`" /MIN `"%~dp0aether-host.exe`" --http 127.0.0.1:8088 --dx12 --ray-shadows --taa`r`ntimeout /t 2 /nobreak >nul`r`nstart `"`" `"http://127.0.0.1:8088`"`r`n"
+          Set-Content -Path "$stage/Launch Aether Studio.cmd" -Value "@echo off`r`ncd /d `"%~dp0`"`r`nstart `"`" `"%~dp0aether-studio.exe`" --dx12 --ray-shadows --ultra %*`r`n"
+          Set-Content -Path "$stage/Start Local Agent Host.cmd" -Value "@echo off`r`ncd /d `"%~dp0`"`r`n`"%~dp0aether-host.exe`" --http 127.0.0.1:8088 --dx12 --ray-shadows --taa %*`r`n"
+          Set-Content -Path "$stage/Aether Pipeline Doctor.cmd" -Value "@echo off`r`ncd /d `"%~dp0`"`r`ncall `"%~dp0pipeline\aether-pipeline.cmd`" doctor`r`npause`r`n"
+          Set-Content -Path "$stage/New Aether Game Project.cmd" -Value "@echo off`r`nset /p PNAME=New Aether game project name: `r`nif `"%PNAME%`"=="" exit /b 0`r`ncall `"%~dp0pipeline\aether-pipeline.cmd`" new-project `"%PNAME%`" --dir `"%USERPROFILE%\Documents\AetherProjects`"`r`npause`r`n"
           Compress-Archive -Path "$stage/*" -DestinationPath "dist-release/AetherEngine-windows-x64.zip" -Force
           $hash = (Get-FileHash "dist-release/AetherEngine-windows-x64.zip" -Algorithm SHA256).Hash
           Set-Content -Path "dist-release/SHA256SUMS.txt" -Value "$hash  AetherEngine-windows-x64.zip"
