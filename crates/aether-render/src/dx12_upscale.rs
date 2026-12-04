@@ -116,3 +116,19 @@ pub(crate) fn prepare_dispatch(
     );
     queue.submit([encoder.finish()]);
 }
+
+/// Returns the native `ID3D12Resource` pointer behind a wgpu texture, or `None` when the
+/// texture is not a DX12 texture.
+///
+/// wgpu-core's `as_hal` guard holds the device's snatch lock for reading. Holding two guards at
+/// once on one thread is a recursive read lock: debug builds panic on it and release builds can
+/// deadlock behind a waiting writer. This helper drops the guard before returning, so callers can
+/// fetch several textures in a row.
+///
+/// # Safety
+/// The pointer is valid only while `texture` is alive and has not been destroyed.
+pub(crate) unsafe fn raw_dx12_texture(texture: &Texture) -> Option<*mut std::ffi::c_void> {
+    use windows_core::Interface;
+    let guard = unsafe { texture.as_hal::<wgpu::hal::api::Dx12>() }?;
+    Some(unsafe { guard.raw_resource().as_raw() })
+}
