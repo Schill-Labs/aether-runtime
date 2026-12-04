@@ -32,15 +32,52 @@ pub const DEFAULT_DEV_PUBLIC_KEY_HEX: &str =
 
 const SECONDS_PER_DAY: u64 = 86_400;
 
-/// Decode the compiled-in 32-byte Ed25519 verifying key (`option_env!("AETHER_LICENSE_PUBLIC_KEY_HEX")`
-/// with fallback to `DEFAULT_DEV_PUBLIC_KEY_HEX`).
+/// Runtime opt-in (`"1"`/`"true"`) that lets a build WITHOUT a production verifying key trust the
+/// public dev key. Never set this on a machine that should only accept production licences.
+pub const LICENSE_ALLOW_DEV_KEY_ENV: &str = "AETHER_LICENSE_ALLOW_DEV_KEY";
+
+/// Error text used when no production key is compiled in and the dev key is not permitted.
+pub const NO_PRODUCTION_KEY_ERROR: &str = "no production licence key compiled in: set AETHER_LICENSE_PUBLIC_KEY_HEX at build time (or AETHER_LICENSE_ALLOW_DEV_KEY=1 for development only)";
+
+/// Pure key-selection policy (testable without a release build).
+///
+/// * a non-empty production key (compile-time `AETHER_LICENSE_PUBLIC_KEY_HEX`) always wins;
+/// * otherwise the public dev key is trusted only in debug builds or with an explicit opt-in;
+/// * otherwise verification fails closed.
+pub fn resolve_verifying_key(
+    production_key_hex: Option<&str>,
+    debug_build: bool,
+    allow_dev_key: bool,
+) -> Result<[u8; 32], String> {
+    let prod = production_key_hex.map(str::trim).filter(|s| !s.is_empty());
+    if let Some(hex_str) = prod {
+        return parse_verifying_key_hex(hex_str);
+    }
+    if debug_build || allow_dev_key {
+        return parse_verifying_key_hex(DEFAULT_DEV_PUBLIC_KEY_HEX);
+    }
+    Err(NO_PRODUCTION_KEY_ERROR.to_string())
+}
+
+fn env_flag_enabled(name: &str) -> bool {
+    std::env::var(name)
+        .map(|v| v.trim() == "1" || v.trim().eq_ignore_ascii_case("true"))
+        .unwrap_or(false)
+}
+
+/// Resolve the compiled-in verifying key using the real build profile and environment.
+pub fn try_embedded_verifying_key() -> Result<[u8; 32], String> {
+    resolve_verifying_key(
+        option_env!("AETHER_LICENSE_PUBLIC_KEY_HEX"),
+        cfg!(debug_assertions),
+        env_flag_enabled(LICENSE_ALLOW_DEV_KEY_ENV),
+    )
+}
+
+/// Like [`try_embedded_verifying_key`] but panics on failure. Prefer the `Result` form;
+/// `LicenseManager::new` handles failure by failing closed instead of panicking.
 pub fn embedded_verifying_key() -> [u8; 32] {
-    let hex_str = option_env!("AETHER_LICENSE_PUBLIC_KEY_HEX")
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .unwrap_or(DEFAULT_DEV_PUBLIC_KEY_HEX);
-    parse_verifying_key_hex(hex_str)
-        .expect("embedded AETHER_LICENSE_PUBLIC_KEY_HEX must be 64 valid hex characters")
+    try_embedded_verifying_key().unwrap_or_else(|e| panic!("{e}"))
 }
 
 /// Parse a 64-character hex string into a 32-byte Ed25519 verifying key.
@@ -520,6 +557,8 @@ pub struct LicenseManager {
     verifying_key: [u8; 32],
     machine_id: String,
     enforced: bool,
+    /// Set when no trustworthy verifying key is available; every verification then fails closed.
+    key_error: Option<String>,
     revoked_license_ids: BTreeSet<String>,
     active_token: Option<String>,
     active_lease: Option<LicenseLease>,
@@ -537,15 +576,27 @@ impl LicenseManager {
         let enforced = std::env::var(LICENSE_ENFORCE_ENV)
             .map(|v| v.trim() == "1" || v.trim().eq_ignore_ascii_case("true"))
             .unwrap_or(false);
-        let verifying_key = embedded_verifying_key();
         let machine_id = compute_machine_id();
-        Self::new_with_config(path, verifying_key, machine_id, enforced)
+        match try_embedded_verifying_key() {
+            Ok(key) => Self::new_with_config(path, key, machine_id, enforced),
+            Err(e) => Self::build(path, [0u8; 32], Some(e), machine_id, enforced),
+        }
     }
 
     /// Construct a manager with explicit 32-byte Ed25519 verifying key, machine ID, and enforcement flag.
     pub fn new_with_config(
         path: PathBuf,
         verifying_key: [u8; 32],
+        machine_id: String,
+        enforced: bool,
+    ) -> Self {
+        Self::build(path, verifying_key, None, machine_id, enforced)
+    }
+
+    fn build(
+        path: PathBuf,
+        verifying_key: [u8; 32],
+        key_error: Option<String>,
         machine_id: String,
         enforced: bool,
     ) -> Self {
@@ -556,6 +607,7 @@ impl LicenseManager {
             verifying_key,
             machine_id,
             enforced,
+            key_error,
             revoked_license_ids: BTreeSet::new(),
             active_token: None,
             active_lease: None,
@@ -569,6 +621,7 @@ impl LicenseManager {
     /// Override the trusted Ed25519 verifying key (for tests), re-validating any persisted lease.
     pub fn with_verifying_key(mut self, pk: [u8; 32]) -> Self {
         self.verifying_key = pk;
+        self.key_error = None;
         self.active_token = None;
         self.active_lease = None;
         self.load_persisted();
@@ -667,6 +720,9 @@ impl LicenseManager {
 
     /// Verify Ed25519 signature, revocation status, expiry + offline grace, and machine binding.
     pub fn verify_lease_token(&self, token: &str, now_unix: u64) -> Result<LicenseLease, String> {
+        if let Some(e) = &self.key_error {
+            return Err(e.clone());
+        }
         let trimmed = token.trim();
         let mut parts = trimmed.split('.');
         let prefix = parts
@@ -1630,6 +1686,44 @@ fn b64url_val(c: u8) -> Result<u8, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn key_policy_release_without_production_key_rejects_dev_key() {
+        let err = resolve_verifying_key(None, false, false).unwrap_err();
+        assert!(err.contains("no production licence key compiled in"), "{err}");
+        let err = resolve_verifying_key(Some("  "), false, false).unwrap_err();
+        assert!(err.contains("no production licence key compiled in"), "{err}");
+    }
+
+    #[test]
+    fn key_policy_dev_key_allowed_in_debug_or_with_opt_in() {
+        let dev = parse_verifying_key_hex(DEFAULT_DEV_PUBLIC_KEY_HEX).unwrap();
+        assert_eq!(resolve_verifying_key(None, true, false).unwrap(), dev);
+        assert_eq!(resolve_verifying_key(None, false, true).unwrap(), dev);
+    }
+
+    #[test]
+    fn key_policy_production_key_wins_and_is_accepted_in_release() {
+        let prod_hex = "11".repeat(32);
+        let prod = parse_verifying_key_hex(&prod_hex).unwrap();
+        assert_eq!(resolve_verifying_key(Some(&prod_hex), false, false).unwrap(), prod);
+        assert_eq!(resolve_verifying_key(Some(&prod_hex), true, true).unwrap(), prod);
+        assert!(resolve_verifying_key(Some("zz"), false, false).is_err());
+    }
+
+    #[test]
+    fn manager_without_trusted_key_fails_closed() {
+        let path = temp_license_path("failclosed");
+        let m = LicenseManager::build(
+            path,
+            [0u8; 32],
+            Some(NO_PRODUCTION_KEY_ERROR.to_string()),
+            "m".to_string(),
+            true,
+        );
+        let err = m.verify_lease_token("aeth_lic_v2.e30.AAAA", unix_now()).unwrap_err();
+        assert!(err.contains("no production licence key compiled in"), "{err}");
+    }
 
     fn temp_license_path(name: &str) -> PathBuf {
         let mut p = std::env::temp_dir();
