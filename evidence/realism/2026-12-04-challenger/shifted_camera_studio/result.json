@@ -1,0 +1,56 @@
+{
+  "schema": "aether.refcompare/1",
+  "date_utc": "2026-12-04T23:24:34Z",
+  "commit": "87dfca44ac48becf1add9a115df5ba4d205370e5",
+  "git_dirty": true,
+  "git_dirty_files": [
+    "tools/refcompare/refcompare.py"
+  ],
+  "command": "python tools/refcompare/refcompare.py score --reference evidence/realism/2026-12-04-photoreal_studio/realtime.png --candidate evidence/realism/2026-12-04-challenger/shifted_camera_studio/realtime.png --out-dir evidence/realism/2026-12-04-challenger/shifted_camera_studio",
+  "resolution": [
+    1280,
+    720
+  ],
+  "files": {
+    "candidate": {
+      "file": "realtime.png",
+      "sha256": "4580a48104e0768e1ba92e43d7cfed17ee1e814499212178a576a8d95e4e20b4"
+    },
+    "reference": {
+      "file": "realtime.png",
+      "sha256": "df03a2a8fe415d22652273bc7bb02882eac0b6417ec4e5f9c5e59ac802302f65"
+    },
+    "error_heatmap": {
+      "file": "error_heatmap.png",
+      "sha256": "eefbeae2cf3917f2a9d1f98c8e2a022d63b0429228ec51577be66e8e9db469fd"
+    },
+    "comparison_strip": {
+      "file": "comparison_strip.png",
+      "sha256": "59dc568b05071e857c546c8ccda013b8d4189b8a5e950a4a3521b1b72bd9fd0f"
+    }
+  },
+  "metrics": {
+    "flip": {
+      "mean": 0.01942557655274868,
+      "median": 0.0045324035454541445,
+      "q1": 0.0,
+      "q3": 0.014102937187999487,
+      "p95": 0.09350575730204573,
+      "p99": 0.2554603260755539,
+      "min": 0.0,
+      "max": 0.9792734384536743,
+      "ppd": 67.0
+    },
+    "ssim_luma": 0.9489242508035011,
+    "ssim_rgb": 0.947288453578949,
+    "psnr_srgb_db": 31.798438751042838,
+    "psnr_linear_db": 34.01997170830944,
+    "srgb_rmse": 0.02570857841186122,
+    "linear_rmse": 0.019906798230214295,
+    "linear_mae": 0.0015932155392033565,
+    "linear_luma_ratio": 0.9982891322737208,
+    "identical_pixels": false
+  },
+  "temporal_stability": null,
+  "reference_noise_two_runs": null
+}
