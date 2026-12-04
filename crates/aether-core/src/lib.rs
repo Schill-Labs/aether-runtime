@@ -37,6 +37,7 @@ pub mod physics;
 pub mod physics_ext;
 pub mod physics_parry;
 pub mod platform_export;
+pub mod playtest;
 pub mod plugin_abi;
 pub mod profiler;
 pub mod save_game;
