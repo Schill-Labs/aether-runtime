@@ -71,23 +71,31 @@ These apply to every agent, every milestone, every commit.
 7. **Say what is not done.** Every report ends with what is missing, what was not tested, and what would break it. "Done" with an unstated gap is a failure of the report.
 8. **Delete what is fake.** Stubs that exist to score points get removed, not polished.
 
-## 4. The proving ground: one real game
+## 4. The proving ground: real games
 
-Engines get good by shipping games. Aether gets one reference game, built in Aether and kept alongside its Unreal version as the baseline for every comparison.
+Engines get good by shipping games. Aether is proved on real games, built in Aether, each compared with Unreal on the same content.
 
-**Reference game: a Coliseum arena slice.** Coliseum is the owner's own Unreal arena shooter and the origin of the ETAS netcode, so it gives a direct, fair, same-game comparison. The slice is:
+**Owner direction, 2026-12-04:** the engine and editor must do everything Unreal can do and more, and be faster at all of it. Every Unreal capability is a row on the Parity Scoreboard (section 5). A row is won only with two measured proofs on the same content and hardware: Aether does it, and Aether does it faster (frame time, load time, build time, iteration time or task time, whichever the row is about). A row with no measurement is "unknown", never "ahead".
 
-- one arena level with real art (imported, not primitive boxes);
-- one rigged character with Mixamo locomotion, aim and hit reactions;
-- two weapons, hit detection, damage, health, respawn;
-- AI opponents using navmesh and a behaviour tree;
-- destruction on at least one set piece;
-- audio (weapons, footsteps, ambience, spatialised);
-- HUD and menus built with Aether's own game UI;
-- 2 to 8 players on a dedicated server over ETAS, with client prediction and reconciliation;
-- a packaged build made by Studio's Ship button and loaded by `aether-player`.
+**First showcase: an open-world co-op survival and base-building shooter** (the owner's first AAA title; its design is private and stays out of this repository). It sets the first build order because it needs almost every system at once:
 
-Every gap the slice exposes goes on the backlog ahead of anything speculative. The slice is rebuilt and re-measured at the end of every phase. Its numbers are the scoreboard.
+- an 8 by 8 km streamed world in 64 sectors, five biomes, height range 0 to 1,450 m, view distance of 7 km or more;
+- 1 to 4 players, server-authoritative co-op, late join, full world saves;
+- regional weather fronts that set visibility for players and AI and damage what players build;
+- base building on a socketed lattice with four material tiers, stability, power, farming and defences, thousands of pieces per world;
+- first-person gunplay, creatures, human squads, giant bosses, an AI director, vehicles;
+- about 250 items, 270 recipes and several hundred live-tunable balance values, all as data;
+- a 40-hour campaign: quests, scripted sequences, dialogue, persistent world changes.
+
+Its first slice is the opening half hour in one forest sector: crash, salvage, cut trees, build a cabin, survive an acid storm, fight a wolf pack at night, in one and two-player co-op, saved and reloaded, at 60 frames per second, judged against the concept art.
+
+**The engine stays general.** Nothing named after a game goes into engine code; a game is definition files, scripts and assets. The Brief to Playable briefs (room puzzle, wave survival, physics puzzle, arena shooter, arena slice) are the regression gate: a change that helps the showcase and breaks one of them is not merged.
+
+**Second reference: the Coliseum arena slice.** Coliseum is the owner's own Unreal arena shooter, so it gives a same-game comparison for competitive multiplayer: one arena with real art, rigged characters with real motion capture, two weapons, AI opponents, destruction, audio, HUD and menus, 2 to 8 players on a dedicated server with prediction and reconciliation, packaged by Studio's Ship button.
+
+**What the first audit against the showcase found (2026-12-04):** of 279 requirements, 3 run in `aether-player`, 128 exist in part and 148 are missing. The player is a fly camera on a flat plane; scripts, characters, weapons, AI, navigation, weather, UI text, audio playback and shadows exist only as separate core modules or host tools. So the first engine job is one game runtime shared by the player, the host, the dedicated server and the editor's play mode. Then: game content as data, raster shadows and a real sky, skinned characters in the player, one network protocol that replicates game state.
+
+Every gap a real game exposes goes on the backlog ahead of anything speculative. Slices are rebuilt and re-measured at the end of every phase. Their numbers are the scoreboard.
 
 ## 5. Parity Scoreboard (audit of 2026-12-04)
 
