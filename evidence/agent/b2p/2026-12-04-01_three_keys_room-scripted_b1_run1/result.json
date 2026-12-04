@@ -1,28 +1,39 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "brief_id": "01_three_keys_room",
   "brief_title": "Three Keys Room",
   "driver": "scripted_b1_run1",
   "transport": "http",
-  "git_commit": "93c6fcf",
+  "git_commit": "9c4582c",
   "command": "python -m bench.b2p.runner --brief 01_three_keys_room --driver-name scripted_b1_run1 --transport http --driver-cmd \"python bench/b2p/drivers/scripted_brief1_driver.py\"",
   "passed": false,
   "human_interventions": 0,
-  "wall_clock_s": 0.703,
+  "wall_clock_s": 0.6716,
   "tool_calls": 16,
+  "http_get_calls": 0,
+  "refused_calls": 0,
   "failed_calls": 0,
-  "tokens": null,
+  "driver_reported_tokens": null,
+  "driver_reported_tokens_verified": null,
   "scene_path": "evidence/agent/b2p/2026-12-04-01_three_keys_room-scripted_b1_run1/scene.aether",
   "scene_sha256": "5b17d5cb3b70cc3145ae583155d97d498f61badac350173cce2786a140146831",
   "world_hash": "86c48fb7:86bb85a7054ab5a2",
-  "spec_sha256": "a2a09e82b353d81470b95bc231f24d2fc9b931bace0eff8184da0272b88ec7b1",
+  "spec_sha256": "002ce1b742ae2c88fe1037afbb964e26f05f5b811a77c5a19e25750f73727a2a",
+  "integrity_hashes": {
+    "host_binary": "ffb1267adeb54c0f45fb79f0d924c77ae81dda6420cc9d58b00920b95e8a9053",
+    "checker_py": "ca01d47f510179af5ad1413f4f08a1edb53f392c3ea6d2fc2eab38f22b7df825",
+    "runner_py": "93331a9f9d256dd6aa0304a5d2f800a49fedabce03eefd2175afc7083d98355a",
+    "proxy_py": "22819485db461b258e0fe0cc9714ca4bc78421bea26badddc60342bcdad23591",
+    "active_spec": "002ce1b742ae2c88fe1037afbb964e26f05f5b811a77c5a19e25750f73727a2a"
+  },
   "checks": {
     "integrity_no_tampering": {
       "passed": true,
       "reason": "ok",
       "details": {
-        "spec_sha256": "a2a09e82b353d81470b95bc231f24d2fc9b931bace0eff8184da0272b88ec7b1",
+        "spec_sha256": "002ce1b742ae2c88fe1037afbb964e26f05f5b811a77c5a19e25750f73727a2a",
         "spec_tampered": false,
+        "tampered_files": [],
         "human_interventions": 0,
         "trace_parse_errors": 0,
         "banned_violations": [],
@@ -38,6 +49,7 @@
         "unified_entity_count": 7,
         "runtime_entity_count": 0,
         "runtime_hydrated": false,
+        "runtime_truncated": false,
         "world_hash": "86c48fb7:86bb85a7054ab5a2"
       }
     },
@@ -53,6 +65,8 @@
             "min_count": 1,
             "max_count": null,
             "min_pair_dist_m": 0.0,
+            "layout_ok": true,
+            "layout_matches": [],
             "passed": true
           },
           "player": {
@@ -60,6 +74,18 @@
             "min_count": 1,
             "max_count": 1,
             "min_pair_dist_m": 0.0,
+            "layout_ok": true,
+            "layout_matches": [
+              {
+                "expected": [
+                  0.0,
+                  0.0,
+                  4.0
+                ],
+                "matched_dist_m": 0.0,
+                "ok": true
+              }
+            ],
             "passed": true
           },
           "keys": {
@@ -67,6 +93,36 @@
             "min_count": 3,
             "max_count": 12,
             "min_pair_dist_m": 3.8079,
+            "layout_ok": true,
+            "layout_matches": [
+              {
+                "expected": [
+                  -3.5,
+                  0.5,
+                  0.0
+                ],
+                "matched_dist_m": 0.0,
+                "ok": true
+              },
+              {
+                "expected": [
+                  0.0,
+                  0.5,
+                  -1.5
+                ],
+                "matched_dist_m": 0.0,
+                "ok": true
+              },
+              {
+                "expected": [
+                  3.5,
+                  0.5,
+                  0.0
+                ],
+                "matched_dist_m": 0.0,
+                "ok": true
+              }
+            ],
             "passed": true
           },
           "door": {
@@ -74,6 +130,18 @@
             "min_count": 1,
             "max_count": 4,
             "min_pair_dist_m": 0.0,
+            "layout_ok": true,
+            "layout_matches": [
+              {
+                "expected": [
+                  0.0,
+                  1.0,
+                  -5.5
+                ],
+                "matched_dist_m": 0.0,
+                "ok": true
+              }
+            ],
             "passed": true
           },
           "exit_goal": {
@@ -81,6 +149,18 @@
             "min_count": 1,
             "max_count": 2,
             "min_pair_dist_m": 0.0,
+            "layout_ok": true,
+            "layout_matches": [
+              {
+                "expected": [
+                  0.0,
+                  0.5,
+                  -7.0
+                ],
+                "matched_dist_m": 0.0,
+                "ok": true
+              }
+            ],
             "passed": true
           }
         }
@@ -91,16 +171,20 @@
       "reason": "ToolRuntime has 0 entities after native_load_aether (runtime not hydrated from saved .aether scene; cannot execute guard playtest)",
       "details": {
         "runtime_hydrated": false,
-        "won": false,
-        "lost": false,
+        "won_before": false,
+        "won_after": false,
+        "lost_before": false,
+        "lost_after": false,
         "goal_dist": null,
         "player_moved_m": 0.0,
-        "state_flags": {}
+        "state_flags_before": {},
+        "state_flags_after": {},
+        "state_deltas": {}
       }
     },
     "scripted_playtest_reaches_win": {
       "passed": false,
-      "reason": "ToolRuntime has 0 entities after native_load_aether (cannot drive player or simulate gameplay); player_moved_m=0.0 < required 1.0m; world_hash did not change during scripted input; transition entity_count_decreased(keys): before=3, after=3, delta=0 < 3; transition state_flag(door_open): actual=None != expected=True; did not reach win state (won=False, goal_dist=None)",
+      "reason": "ToolRuntime has 0 entities after native_load_aether (cannot drive player or simulate gameplay); player_moved_m=0.0 < required 5.0m; world_hash did not change during scripted input; transition entity_count_decreased(keys): before=3, after=3, delta=0 < 3; transition state_delta_ge(keys_collected): delta=0.0 < 3.0; transition state_flag_transition(door_open): before=False (expected False), after=False (expected True); did not reach win state via gameplay flags (won_after=False, goal_dist=None)",
       "details": {
         "runtime_hydrated": false,
         "world_hash_before": "86c48fb7:86bb85a7054ab5a2",
@@ -116,9 +200,12 @@
           4.0
         ],
         "player_moved_m": 0.0,
-        "won": false,
+        "won_before": false,
+        "won_after": false,
         "goal_dist": null,
-        "state_flags": {}
+        "state_flags_before": {},
+        "state_flags_after": {},
+        "state_deltas": {}
       }
     },
     "frame_time_budget": {
@@ -132,8 +219,8 @@
         "height": 360,
         "instances": 6,
         "triangles": 1188,
-        "mean_frame_ms": 2.103,
-        "p95_frame_ms": 3.33,
+        "mean_frame_ms": 2.197,
+        "p95_frame_ms": 3.552,
         "budget_ms": 16.67
       }
     },
