@@ -1,6 +1,11 @@
 {
   "date": "2026-12-04",
-  "commit": "329ac0254a2cf8109afe26239831c444b7ff9325",
+  "commit": "b2ac276bc5267c8ff5b2b17f7f3c335657549ed1",
+  "git_dirty": false,
+  "git_untracked_files": [
+    "docs/MASTER_PLAN.md",
+    "public/scenes/photoreal-studio/Lantern.glb.aether.meta"
+  ],
   "command": "python tools/agent_eyes/verify_eyes_and_proof.py --date 2026-12-04",
   "gpu": {
     "active": true,
@@ -8,21 +13,21 @@
     "backend": "Vulkan"
   },
   "timings_ms": {
-    "capture_frame_640x360_engine_ms": 43.424,
-    "capture_frame_640x360_http_ms": 129.248,
-    "capture_frame_320x180_custom_engine_ms": 785.392,
-    "capture_frame_320x180_custom_http_ms": 860.342,
-    "capture_buffers_640x360_engine_ms": 23.958,
-    "capture_buffers_640x360_http_ms": 153.581,
-    "query_screen_640x360_http_ms": 73.257,
-    "pick_hit_http_ms": 70.802,
-    "pick_sky_http_ms": 68.416,
-    "compare_image_same_ms": 79.601,
-    "compare_image_diff_ms": 76.651,
-    "playtest_run_180ticks_total_ms": 3.5705,
-    "playtest_run_180ticks_http_ms": 22.072,
-    "playtest_replay_180ticks_total_ms": 4.4285000000000005,
-    "playtest_replay_180ticks_http_ms": 27.329
+    "capture_frame_640x360_engine_ms": 58.715,
+    "capture_frame_640x360_http_ms": 176.774,
+    "capture_frame_320x180_custom_engine_ms": 1045.579,
+    "capture_frame_320x180_custom_http_ms": 1147.713,
+    "capture_buffers_640x360_engine_ms": 29.757,
+    "capture_buffers_640x360_http_ms": 158.401,
+    "query_screen_640x360_http_ms": 94.176,
+    "pick_hit_http_ms": 83.301,
+    "pick_sky_http_ms": 68.398,
+    "compare_image_same_ms": 82.277,
+    "compare_image_diff_ms": 87.572,
+    "playtest_run_180ticks_total_ms": 5.0968,
+    "playtest_run_180ticks_http_ms": 13.403,
+    "playtest_replay_180ticks_total_ms": 4.8482,
+    "playtest_replay_180ticks_http_ms": 23.703
   },
   "capabilities": {
     "capture_frame": {
@@ -48,15 +53,23 @@
           "zfar": 400.0,
           "znear": 0.05000000074505806
         },
-        "frame_ms": 43.424,
+        "frame_ms": 58.715,
         "frames_rendered": 1,
         "gpu": true,
-        "gpu_frame_ms": 0.301,
+        "gpu_frame_ms": 0.283,
         "height": 360,
         "ok": true,
         "path": "evidence/agent/eyes/2026-12-04/lantern_640x360.png",
         "png_bytes": 34785,
         "sha256": "94f5a212e7b11c41523731e4353e20e1592aa578d6dc24e1916dbfdacef4ce15",
+        "thumbnail": {
+          "height": 72,
+          "max_bytes_cap": 131072,
+          "mime_type": "image/png",
+          "png_bytes": 2772,
+          "width": 128,
+          "base64_len": 3696
+        },
         "width": 640
       },
       "lantern_320x180_custom_cam": {
@@ -81,15 +94,15 @@
           "zfar": 400.0,
           "znear": 0.05000000074505806
         },
-        "frame_ms": 785.392,
+        "frame_ms": 1045.579,
         "frames_rendered": 1,
         "gpu": true,
         "gpu_frame_ms": 0.0,
         "height": 180,
         "ok": true,
         "path": "evidence/agent/eyes/2026-12-04/lantern_320x180_custom_cam.png",
-        "png_bytes": 37482,
-        "sha256": "f414e4ca842d493b5b14913a551171e8a1c2e4b9923d4714d66d682dce2fff5b",
+        "png_bytes": 16257,
+        "sha256": "8b7b027c58551657f2afea57329e735c07e166b9f1781db1c21893181aac5bdb",
         "width": 320
       }
     },
@@ -169,33 +182,55 @@
           "zfar": 400.0,
           "znear": 0.05000000074505806
         },
-        "frame_ms": 23.958,
+        "frame_ms": 29.757,
         "gpu": true,
         "height": 360,
         "ok": true,
+        "unrendered_entities": [],
         "visible_entity_count": 3,
         "width": 640
+      },
+      "beauty_vs_id_silhouette_iou": {
+        "native_640x360_iou": 1.0,
+        "custom_secondary_320x180_iou": 1.0,
+        "shifted_camera_negative_control_iou": 0.1227
       }
     },
     "query_screen": {
       "lantern_visible_count": 3,
-      "ground_truth_occlusion_check": {
+      "ground_truth_analytic_projection_and_occlusion": {
         "front_id": 6,
-        "front_pixels_reported": 23716,
-        "front_pixels_raw_id_buffer": 23716,
         "front_bbox_px": [
           243,
           103,
           396,
           256
         ],
+        "front_analytic_bbox_px": [
+          242.8,
+          102.8,
+          397.2,
+          257.2
+        ],
+        "front_max_bbox_err_px": 1.2,
         "front_coverage_pct": 10.2934,
-        "side_id": 7,
-        "side_pixels_reported": 10050,
-        "side_pixels_raw_id_buffer": 10050,
+        "front_analytic_coverage_pct": 10.3475,
+        "front_coverage_err_pct": 0.0541,
+        "side_bbox_px": [
+          472,
+          137,
+          591,
+          222
+        ],
+        "side_analytic_bbox_px": [
+          472.07,
+          137.11,
+          591.64,
+          222.89
+        ],
+        "side_max_bbox_err_px": 0.89,
         "hidden_id": 8,
-        "hidden_in_query_screen": false,
-        "hidden_pixels_raw_id_buffer": 0
+        "hidden_in_query_screen": false
       }
     },
     "pick": {
@@ -224,7 +259,7 @@
         "depth_m": 5.6457,
         "entity_id": 2,
         "entity_name": "node0_LanternPole_Body_LanternPost_Mat_p0",
-        "frame_ms": 23.958,
+        "frame_ms": 29.757,
         "gpu": true,
         "height": 360,
         "hit": true,
@@ -255,6 +290,7 @@
         "tags": [
           "imported"
         ],
+        "unrendered_entities": [],
         "width": 640,
         "world_normal": [
           0.9998,
@@ -294,7 +330,7 @@
         "depth_m": null,
         "entity_id": null,
         "entity_name": null,
-        "frame_ms": 23.958,
+        "frame_ms": 29.757,
         "gpu": true,
         "height": 360,
         "hit": false,
@@ -302,6 +338,7 @@
         "ndc_depth": null,
         "ok": true,
         "runtime_id": null,
+        "unrendered_entities": [],
         "width": 640,
         "world_normal": null,
         "world_position": null,
@@ -333,7 +370,7 @@
         "depth_m": 5.0,
         "entity_id": 6,
         "entity_name": "front_box",
-        "frame_ms": 23.203,
+        "frame_ms": 24.026,
         "gpu": true,
         "height": 360,
         "hit": true,
@@ -362,6 +399,7 @@
         "ok": true,
         "runtime_id": null,
         "tags": [],
+        "unrendered_entities": [],
         "width": 640,
         "world_normal": [
           0.0,
@@ -381,7 +419,7 @@
       "identical": {
         "captured_path": "evidence/agent/eyes/2026-12-04/compare_same.png",
         "changed_pixel_pct": 0.0,
-        "elapsed_ms": 79.601,
+        "elapsed_ms": 82.277,
         "heatmap_path": "evidence/agent/eyes/2026-12-04/compare_heatmap_same.png",
         "heatmap_sha256": "3ba64519f69403056f60f2042cea6438a39c68a1183466f48fea31d360d0fd0a",
         "height": 360,
@@ -514,7 +552,7 @@
       "moved_box": {
         "captured_path": "evidence/agent/eyes/2026-12-04/compare_moved.png",
         "changed_pixel_pct": 9.1662,
-        "elapsed_ms": 76.651,
+        "elapsed_ms": 87.572,
         "heatmap_path": "evidence/agent/eyes/2026-12-04/compare_heatmap_moved.png",
         "heatmap_sha256": "b5172f7c3553cb642d2b920e6465ba07e9a85426d235e3e44aa18e08ddc90c42",
         "height": 360,
@@ -693,18 +731,18 @@
           }
         ],
         "frame_time_stats": {
-          "max_ms": 0.0631,
-          "mean_ms": 0.01966333333333331,
-          "min_ms": 0.017499999999999998,
-          "p50_ms": 0.0188,
-          "p95_ms": 0.0251,
+          "max_ms": 0.0704,
+          "mean_ms": 0.028013888888888908,
+          "min_ms": 0.0245,
+          "p50_ms": 0.027800000000000002,
+          "p95_ms": 0.0322,
           "ticks_measured": 180,
-          "total_ms": 3.5705
+          "total_ms": 5.0968
         },
         "memory_stats": {
           "entity_count": 6,
           "event_count": 2,
-          "process_working_set_bytes": 446980096,
+          "process_working_set_bytes": 453255168,
           "sim_state_bytes": 1062,
           "tick_hash_bytes": 11520
         },
@@ -714,6 +752,36 @@
         "runs": 10,
         "unique_hashes": 1,
         "world_hash": "05b26963ef30e3499880f1b62ce84ff864717c81f07b21eb2d518842ddc294c4"
+      },
+      "unbroken_control_current": {
+        "passed": true,
+        "outcome": "won",
+        "assertions": [
+          {
+            "actual": "exists=true",
+            "detail": "entity 'goal_orb' existence matched (true)",
+            "expected": "exists=true for 'goal_orb'",
+            "index": 0,
+            "kind": "entity_exists",
+            "passed": true
+          },
+          {
+            "actual": "count=1",
+            "detail": "event 'goal_reached' count=1 matched expectation",
+            "expected": "event 'goal_reached' count >= 1",
+            "index": 1,
+            "kind": "event_fired",
+            "passed": true
+          },
+          {
+            "actual": "won",
+            "detail": "outcome matched 'won'",
+            "expected": "won",
+            "index": 2,
+            "kind": "outcome",
+            "passed": true
+          }
+        ]
       },
       "broken_no_goal": {
         "passed": false,
@@ -785,13 +853,13 @@
         "expected_tick_hash": null,
         "expected_world_hash": "05b26963ef30e3499880f1b62ce84ff864717c81f07b21eb2d518842ddc294c4",
         "frame_time_stats": {
-          "max_ms": 0.07440000000000001,
-          "mean_ms": 0.024375555555555536,
-          "min_ms": 0.0174,
-          "p50_ms": 0.0188,
-          "p95_ms": 0.0418,
+          "max_ms": 0.0706,
+          "mean_ms": 0.02665611111111117,
+          "min_ms": 0.018000000000000002,
+          "p50_ms": 0.0262,
+          "p95_ms": 0.0303,
           "ticks_measured": 180,
-          "total_ms": 4.4285000000000005
+          "total_ms": 4.8482
         },
         "matched": true,
         "ok": true,
@@ -799,20 +867,20 @@
         "total_ticks": 180
       },
       "diverging_blocked_scene": {
-        "actual_tick_hash": "04d9a2c301e8403938b3f53185749b18831e18c092a7148cb2bb732d967aac8c",
-        "actual_world_hash": "b13acb24f609d70e47cb16cf86caaca9db1af75521e56ec17940bd36f9ae1e2a",
-        "detail": "replay diverged at tick 0: expected hash 2a44059e125d759685617d8e24a26f0e25b41b7cacd4e39c52e0271cb138c4e2, got 04d9a2c301e8403938b3f53185749b18831e18c092a7148cb2bb732d967aac8c",
+        "actual_tick_hash": "7bcd2f933e13f721c63dbfea545fa48f79b609f52eeaf9b1776a91fa68bd7b4d",
+        "actual_world_hash": "f3ac35d628692d41c42003329ed6d019f056a27590d32f57089059a068d88080",
+        "detail": "replay diverged at tick 0: expected hash 2a44059e125d759685617d8e24a26f0e25b41b7cacd4e39c52e0271cb138c4e2, got 7bcd2f933e13f721c63dbfea545fa48f79b609f52eeaf9b1776a91fa68bd7b4d",
         "diverged_tick": 0,
         "expected_tick_hash": "2a44059e125d759685617d8e24a26f0e25b41b7cacd4e39c52e0271cb138c4e2",
         "expected_world_hash": "05b26963ef30e3499880f1b62ce84ff864717c81f07b21eb2d518842ddc294c4",
         "frame_time_stats": {
-          "max_ms": 0.078,
-          "mean_ms": 0.040256111111111124,
-          "min_ms": 0.0392,
-          "p50_ms": 0.039799999999999995,
-          "p95_ms": 0.043300000000000005,
+          "max_ms": 0.050899999999999994,
+          "mean_ms": 0.026400555555555552,
+          "min_ms": 0.0217,
+          "p50_ms": 0.022799999999999997,
+          "p95_ms": 0.0352,
           "ticks_measured": 180,
-          "total_ms": 7.2906
+          "total_ms": 4.7938
         },
         "matched": false,
         "ok": true,

@@ -46,6 +46,26 @@ def git_commit_hash() -> str:
         return "unknown"
 
 
+def git_dirty_status() -> tuple[bool, list[str]]:
+    try:
+        tracked = subprocess.check_output(
+            ["git", "status", "--porcelain", "-uno"],
+            cwd=str(REPO_ROOT),
+            text=True,
+            stderr=subprocess.DEVNULL,
+        ).strip()
+        untracked_raw = subprocess.check_output(
+            ["git", "ls-files", "--others", "--exclude-standard"],
+            cwd=str(REPO_ROOT),
+            text=True,
+            stderr=subprocess.DEVNULL,
+        ).strip()
+        untracked = [ln.strip() for ln in untracked_raw.splitlines() if ln.strip()]
+        return bool(tracked), untracked
+    except Exception:
+        return True, []
+
+
 def sanitize_no_user_paths(text: str) -> tuple[str, bool]:
     leaked = bool(WIN_USER_PATH_RE.search(text) or POSIX_USER_PATH_RE.search(text))
     cleaned = WIN_USER_PATH_RE.sub("<REDACTED_USER_PATH>", text)
@@ -189,10 +209,13 @@ def build_attack_suite(ev_rel: str) -> list[dict]:
     for tag, w, h in res_bad:
         add_call(f"res_cap_{tag}", "bad_resolution", "capture_frame", {"width": w, "height": h, "path": f"{ev_rel}/chal_res_{tag}.png"})
     add_call("res_buf_w0", "bad_resolution", "capture_buffers", {"width": 0, "height": 180, "out_dir": f"{ev_rel}/chal_buf_w0"})
+    add_call("res_buf_2049", "bad_resolution", "capture_buffers", {"width": 2049, "height": 180, "out_dir": f"{ev_rel}/chal_buf_2049"})
     add_call("res_buf_8192", "bad_resolution", "capture_buffers", {"width": 8192, "height": 8192, "out_dir": f"{ev_rel}/chal_buf_8192"})
     add_call("res_qs_wneg", "bad_resolution", "query_screen", {"width": -10, "height": 180})
+    add_call("res_qs_2049", "bad_resolution", "query_screen", {"width": 180, "height": 2049})
     add_call("res_qs_8192", "bad_resolution", "query_screen", {"width": 8192, "height": 8192})
     add_call("res_pick_w0", "bad_resolution", "pick", {"x": 0, "y": 0, "width": 0, "height": 180})
+    add_call("res_pick_2049", "bad_resolution", "pick", {"x": 0, "y": 0, "width": 2049, "height": 180})
     add_call("res_pick_100k", "bad_resolution", "pick", {"x": 0, "y": 0, "width": 100000, "height": 180})
 
     # ------------------------------------------------------------------
@@ -263,6 +286,35 @@ def build_attack_suite(ev_rel: str) -> list[dict]:
         add_call(f"path_pt_scene_{tag}", "path_escape", "playtest_run", {"scene": p, "ticks": 5})
         add_call(f"path_pt_record_{tag}", "path_escape", "playtest_run", {"scene": valid_scene, "ticks": 5, "record_path": p})
         add_call(f"path_rep_recording_{tag}", "path_escape", "playtest_replay", {"recording_path": p})
+
+    # Write-sandbox attacks inside project root (Cargo.toml, source files, .git, target/) and disallowed extensions
+    for tag, target_p in [
+        ("cargo_toml", "Cargo.toml"),
+        ("source_rs", "crates/aether-host/src/lib.rs"),
+        ("git_head", ".git/HEAD"),
+        ("target_png", "target/escape.png"),
+        ("bad_ext_rs", f"{ev_rel}/chal_bad.rs"),
+        ("bad_ext_txt", f"{ev_rel}/chal_bad.txt"),
+        ("bad_ext_json", f"{ev_rel}/chal_bad.json"),
+    ]:
+        add_call(f"sandbox_cap_{tag}", "write_sandbox", "capture_frame", {"width": 64, "height": 64, "path": target_p})
+        add_call(f"sandbox_cmp_hm_{tag}", "write_sandbox", "compare_image", {"captured_path": ref_640, "reference_path": ref_640, "heatmap_path": target_p})
+
+    for tag, target_d in [
+        ("crates_src", "crates/aether-host/src"),
+        ("target_dir", "target/escape_bufs"),
+        ("git_dir", ".git/refs"),
+    ]:
+        add_call(f"sandbox_buf_{tag}", "write_sandbox", "capture_buffers", {"width": 64, "height": 64, "out_dir": target_d})
+
+    for tag, target_r in [
+        ("cargo_toml", "Cargo.toml"),
+        ("source_rs", "crates/aether-host/src/lib.rs"),
+        ("git_head", ".git/HEAD"),
+        ("bad_ext_png", f"{ev_rel}/chal_bad.png"),
+        ("bad_ext_txt", f"{ev_rel}/chal_bad.txt"),
+    ]:
+        add_call(f"sandbox_pt_{tag}", "write_sandbox", "playtest_run", {"scene": valid_scene, "ticks": 5, "record_path": target_r})
 
     # capture_buffers.prefix attacks
     prefix_attacks = [
@@ -378,6 +430,7 @@ def main():
     ev_rel = f"evidence/agent/eyes/{args.date}"
     ev_dir = REPO_ROOT / ev_rel
     ev_dir.mkdir(parents=True, exist_ok=True)
+    git_dirty, git_untracked = git_dirty_status()
 
     pre_existing_escapes = set(check_escape_targets())
 
@@ -526,6 +579,8 @@ def main():
     report = {
         "date": args.date,
         "commit": git_commit_hash(),
+        "git_dirty": git_dirty,
+        "git_untracked_files": git_untracked,
         "command": f"python tools/agent_eyes/run_challenger.py --date {args.date}",
         "server_args": ["--agent-http", "127.0.0.1:<free_port>", "--vulkan", "--width", "320", "--height", "180"],
         "summary": {
