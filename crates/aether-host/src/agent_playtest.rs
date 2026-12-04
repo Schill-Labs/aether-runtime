@@ -58,8 +58,22 @@ fn load_scene_for_playtest(
     field: &str,
     tool: &str,
 ) -> Result<(UnifiedScene, String), String> {
-    let raw = scene_arg.map(str::trim).unwrap_or("current");
-    if raw.is_empty() || raw.eq_ignore_ascii_case("current") {
+    let raw = match scene_arg {
+        None => "current",
+        Some(s) => {
+            let trimmed = s.trim();
+            if trimmed.is_empty() {
+                return Err(format_eyes_error(
+                    tool,
+                    field,
+                    "'current', a bundled scene name (e.g. 'agent_demo'), or a project-relative .aether / .json scene path",
+                    &format!("field '{field}' cannot be empty"),
+                ));
+            }
+            trimmed
+        }
+    };
+    if raw.eq_ignore_ascii_case("current") {
         let mut s = session.unified_bridge().scene.clone();
         s.propagate_transforms();
         let label = if s.name.is_empty() {

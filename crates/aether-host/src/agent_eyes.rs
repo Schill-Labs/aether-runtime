@@ -560,6 +560,18 @@ pub(crate) fn resolve_project_path(
         return Ok(canon);
     }
 
+    // Reject dangling or existing symlinks at target write path.
+    if let Ok(meta) = fs::symlink_metadata(&normalized) {
+        if meta.file_type().is_symlink() {
+            return Err(format_eyes_error(
+                tool,
+                field,
+                "regular file path inside the project folder (symlinks are forbidden)",
+                &format!("path '{trimmed}' is a symlink"),
+            ));
+        }
+    }
+
     // For output paths that may not exist yet, verify the nearest existing ancestor is inside root.
     let mut anc = normalized.as_path();
     while !anc.exists() {
@@ -1226,6 +1238,7 @@ fn fs_main(in: VsOut, @builtin(front_facing) front_facing: bool) -> FsOut {
 #[derive(Clone)]
 struct CachedEyesBuffers {
     scene_revision: u64,
+    scene_hash: String,
     camera_key: [u32; 12],
     width: u32,
     height: u32,
@@ -1446,17 +1459,43 @@ fn resolve_eyes_camera(
                 cam.znear = f;
             }
             if let Some(v) = obj.get("zfar").filter(|v| !v.is_null()) {
-                let f = v.as_f64().filter(|x| x.is_finite() && *x > f64::from(cam.znear)).ok_or_else(|| {
+                let f = v.as_f64().filter(|x| x.is_finite()).ok_or_else(|| {
                     format_eyes_error(tool, "camera.zfar", "finite float > znear", &format!("got {v}"))
                 })? as f32;
                 cam.zfar = f;
             }
-            if Vec3::from_array(cam.eye).distance_squared(Vec3::from_array(cam.target)) < 1e-8 {
+            if cam.zfar <= cam.znear {
+                return Err(format_eyes_error(
+                    tool,
+                    "camera.znear/camera.zfar",
+                    "zfar > znear > 0",
+                    &format!("znear={} must be strictly less than zfar={}", cam.znear, cam.zfar),
+                ));
+            }
+            let forward = Vec3::from_array(cam.target) - Vec3::from_array(cam.eye);
+            if forward.length_squared() < 1e-8 {
                 return Err(format_eyes_error(
                     tool,
                     "camera",
                     "distinct eye and target positions",
                     "camera.eye and camera.target are identical",
+                ));
+            }
+            let up_v = Vec3::from_array(cam.up);
+            if up_v.length_squared() < 1e-8 {
+                return Err(format_eyes_error(
+                    tool,
+                    "camera.up",
+                    "non-zero up vector not collinear with view direction",
+                    "camera.up has zero length",
+                ));
+            }
+            if forward.normalize().cross(up_v.normalize()).length() < 1e-4 {
+                return Err(format_eyes_error(
+                    tool,
+                    "camera.up",
+                    "up vector not collinear with (target - eye)",
+                    "camera.up is parallel to the camera view direction",
                 ));
             }
             Ok((cam, "custom".to_string()))
@@ -1677,9 +1716,11 @@ fn ensure_eyes_buffers(
     let (cam, cam_label) = resolve_eyes_camera(session, args, tool)?;
     let cam_key = camera_cache_key(cam);
     let rev = session.unified_bridge().scene.revision();
+    let scene_hash = session.unified_bridge().deterministic_scene_hash();
 
     if let Some(cached) = session.eyes_state_mut().cached.as_ref() {
         if cached.scene_revision == rev
+            && cached.scene_hash == scene_hash
             && cached.camera_key == cam_key
             && cached.width == width
             && cached.height == height
@@ -1708,6 +1749,7 @@ fn ensure_eyes_buffers(
 
     let buf = CachedEyesBuffers {
         scene_revision: rev,
+        scene_hash,
         camera_key: cam_key,
         width,
         height,
@@ -1763,11 +1805,16 @@ pub(crate) fn capture_buffers_cmd(
         .as_str()
         .map(str::trim)
         .unwrap_or("");
-    if prefix.contains('/') || prefix.contains('\\') || prefix.contains("..") {
+    if prefix.contains('/')
+        || prefix.contains('\\')
+        || prefix.contains("..")
+        || prefix.contains(':')
+        || prefix.contains('\0')
+    {
         return Err(format_eyes_error(
             TOOL,
             "prefix",
-            "filename prefix without path separators",
+            "filename prefix without path separators, drive letters, or NUL bytes",
             &format!("invalid prefix '{prefix}'"),
         ));
     }
@@ -1796,6 +1843,9 @@ pub(crate) fn capture_buffers_cmd(
         }
     }
 
+    // Validate camera, resolution, and GPU BEFORE creating out_dir so rejected calls leave no stray directories.
+    let (buf, cam, cam_label) = ensure_eyes_buffers(session, args, TOOL)?;
+
     fs::create_dir_all(&out_dir).map_err(|e| {
         format_eyes_error(
             TOOL,
@@ -1804,8 +1854,6 @@ pub(crate) fn capture_buffers_cmd(
             &format!("failed to create directory: {e}"),
         )
     })?;
-
-    let (buf, cam, cam_label) = ensure_eyes_buffers(session, args, TOOL)?;
     let w = buf.width;
     let h = buf.height;
     let px_count = (w as usize) * (h as usize);
@@ -2453,6 +2501,7 @@ pub(crate) fn compare_image_cmd(args: &Value) -> Result<Value, String> {
     let mut luma_a = Vec::with_capacity(px);
     let mut luma_b = Vec::with_capacity(px);
     let mut per_px_diff = Vec::with_capacity(px);
+    let mut per_px_max_diff = Vec::with_capacity(px);
 
     let mut abs_sum = 0.0f64;
     let mut sq_sum = 0.0f64;
@@ -2477,6 +2526,7 @@ pub(crate) fn compare_image_cmd(args: &Value) -> Result<Value, String> {
         let px_mean = (dr + dg + db) / 3.0;
         let px_max = dr.max(dg).max(db) as u8;
         per_px_diff.push(px_mean);
+        per_px_max_diff.push(px_max);
 
         abs_sum += dr + dg + db;
         sq_sum += dr * dr + dg * dg + db * db;
@@ -2549,10 +2599,11 @@ pub(crate) fn compare_image_cmd(args: &Value) -> Result<Value, String> {
             for y in y0..y1 {
                 let row_off = y * w;
                 for x in x0..x1 {
-                    let d = per_px_diff[row_off + x];
+                    let idx = row_off + x;
+                    let d = per_px_diff[idx];
                     sum += d;
                     max_d = max_d.max(d);
-                    if d > 2.0 {
+                    if per_px_max_diff[idx] > 2 {
                         chg += 1;
                     }
                     cnt += 1;

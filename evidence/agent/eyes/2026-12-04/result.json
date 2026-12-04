@@ -1,6 +1,6 @@
 {
   "date": "2026-12-04",
-  "commit": "ec4d952a86a39898a4b0d73868b1a40c8db8c948",
+  "commit": "329ac0254a2cf8109afe26239831c444b7ff9325",
   "command": "python tools/agent_eyes/verify_eyes_and_proof.py --date 2026-12-04",
   "gpu": {
     "active": true,
@@ -8,21 +8,21 @@
     "backend": "Vulkan"
   },
   "timings_ms": {
-    "capture_frame_640x360_engine_ms": 222.252,
-    "capture_frame_640x360_http_ms": 313.9,
-    "capture_frame_320x180_custom_engine_ms": 869.182,
-    "capture_frame_320x180_custom_http_ms": 947.667,
-    "capture_buffers_640x360_engine_ms": 45.696,
-    "capture_buffers_640x360_http_ms": 180.905,
-    "query_screen_640x360_http_ms": 94.757,
-    "pick_hit_http_ms": 73.028,
-    "pick_sky_http_ms": 82.329,
-    "compare_image_same_ms": 90.218,
-    "compare_image_diff_ms": 83.256,
-    "playtest_run_180ticks_total_ms": 5.875,
-    "playtest_run_180ticks_http_ms": 33.836,
-    "playtest_replay_180ticks_total_ms": 4.9198,
-    "playtest_replay_180ticks_http_ms": 25.802
+    "capture_frame_640x360_engine_ms": 43.424,
+    "capture_frame_640x360_http_ms": 129.248,
+    "capture_frame_320x180_custom_engine_ms": 785.392,
+    "capture_frame_320x180_custom_http_ms": 860.342,
+    "capture_buffers_640x360_engine_ms": 23.958,
+    "capture_buffers_640x360_http_ms": 153.581,
+    "query_screen_640x360_http_ms": 73.257,
+    "pick_hit_http_ms": 70.802,
+    "pick_sky_http_ms": 68.416,
+    "compare_image_same_ms": 79.601,
+    "compare_image_diff_ms": 76.651,
+    "playtest_run_180ticks_total_ms": 3.5705,
+    "playtest_run_180ticks_http_ms": 22.072,
+    "playtest_replay_180ticks_total_ms": 4.4285000000000005,
+    "playtest_replay_180ticks_http_ms": 27.329
   },
   "capabilities": {
     "capture_frame": {
@@ -48,10 +48,10 @@
           "zfar": 400.0,
           "znear": 0.05000000074505806
         },
-        "frame_ms": 222.252,
+        "frame_ms": 43.424,
         "frames_rendered": 1,
         "gpu": true,
-        "gpu_frame_ms": 0.296,
+        "gpu_frame_ms": 0.301,
         "height": 360,
         "ok": true,
         "path": "evidence/agent/eyes/2026-12-04/lantern_640x360.png",
@@ -81,7 +81,7 @@
           "zfar": 400.0,
           "znear": 0.05000000074505806
         },
-        "frame_ms": 869.182,
+        "frame_ms": 785.392,
         "frames_rendered": 1,
         "gpu": true,
         "gpu_frame_ms": 0.0,
@@ -169,7 +169,7 @@
           "zfar": 400.0,
           "znear": 0.05000000074505806
         },
-        "frame_ms": 45.696,
+        "frame_ms": 23.958,
         "gpu": true,
         "height": 360,
         "ok": true,
@@ -224,7 +224,7 @@
         "depth_m": 5.6457,
         "entity_id": 2,
         "entity_name": "node0_LanternPole_Body_LanternPost_Mat_p0",
-        "frame_ms": 45.696,
+        "frame_ms": 23.958,
         "gpu": true,
         "height": 360,
         "hit": true,
@@ -294,7 +294,7 @@
         "depth_m": null,
         "entity_id": null,
         "entity_name": null,
-        "frame_ms": 45.696,
+        "frame_ms": 23.958,
         "gpu": true,
         "height": 360,
         "hit": false,
@@ -333,7 +333,7 @@
         "depth_m": 5.0,
         "entity_id": 6,
         "entity_name": "front_box",
-        "frame_ms": 26.458,
+        "frame_ms": 23.203,
         "gpu": true,
         "height": 360,
         "hit": true,
@@ -381,7 +381,7 @@
       "identical": {
         "captured_path": "evidence/agent/eyes/2026-12-04/compare_same.png",
         "changed_pixel_pct": 0.0,
-        "elapsed_ms": 90.218,
+        "elapsed_ms": 79.601,
         "heatmap_path": "evidence/agent/eyes/2026-12-04/compare_heatmap_same.png",
         "heatmap_sha256": "3ba64519f69403056f60f2042cea6438a39c68a1183466f48fea31d360d0fd0a",
         "height": 360,
@@ -514,7 +514,7 @@
       "moved_box": {
         "captured_path": "evidence/agent/eyes/2026-12-04/compare_moved.png",
         "changed_pixel_pct": 9.1662,
-        "elapsed_ms": 83.256,
+        "elapsed_ms": 76.651,
         "heatmap_path": "evidence/agent/eyes/2026-12-04/compare_heatmap_moved.png",
         "heatmap_sha256": "b5172f7c3553cb642d2b920e6465ba07e9a85426d235e3e44aa18e08ddc90c42",
         "height": 360,
@@ -693,18 +693,18 @@
           }
         ],
         "frame_time_stats": {
-          "max_ms": 1.1939,
-          "mean_ms": 0.03234444444444441,
-          "min_ms": 0.0235,
-          "p50_ms": 0.0253,
-          "p95_ms": 0.0293,
+          "max_ms": 0.0631,
+          "mean_ms": 0.01966333333333331,
+          "min_ms": 0.017499999999999998,
+          "p50_ms": 0.0188,
+          "p95_ms": 0.0251,
           "ticks_measured": 180,
-          "total_ms": 5.875
+          "total_ms": 3.5705
         },
         "memory_stats": {
           "entity_count": 6,
           "event_count": 2,
-          "process_working_set_bytes": 485367808,
+          "process_working_set_bytes": 446980096,
           "sim_state_bytes": 1062,
           "tick_hash_bytes": 11520
         },
@@ -750,10 +750,10 @@
         "outcome": "playing",
         "collision_events": [
           {
-            "detail": "player collided with solid 'gate'",
-            "entity": "gate",
+            "detail": "player collided with solid 'blocker_wall'",
+            "entity": "blocker_wall",
             "name": "collision",
-            "tick": 37
+            "tick": 53
           }
         ],
         "assertions": [
@@ -785,13 +785,13 @@
         "expected_tick_hash": null,
         "expected_world_hash": "05b26963ef30e3499880f1b62ce84ff864717c81f07b21eb2d518842ddc294c4",
         "frame_time_stats": {
-          "max_ms": 0.0635,
-          "mean_ms": 0.02706055555555556,
-          "min_ms": 0.0241,
-          "p50_ms": 0.026699999999999998,
-          "p95_ms": 0.028900000000000002,
+          "max_ms": 0.07440000000000001,
+          "mean_ms": 0.024375555555555536,
+          "min_ms": 0.0174,
+          "p50_ms": 0.0188,
+          "p95_ms": 0.0418,
           "ticks_measured": 180,
-          "total_ms": 4.9198
+          "total_ms": 4.4285000000000005
         },
         "matched": true,
         "ok": true,
@@ -799,20 +799,20 @@
         "total_ticks": 180
       },
       "diverging_blocked_scene": {
-        "actual_tick_hash": "77f48270b5d452332f6c993af354c90b4f787e7689d12985894e3ec53cf53dde",
-        "actual_world_hash": "3a3a43d1f55343a8cef1d822868ecc950287ddce64ff376d692c9f18e8050058",
-        "detail": "replay diverged at tick 0: expected hash 2a44059e125d759685617d8e24a26f0e25b41b7cacd4e39c52e0271cb138c4e2, got 77f48270b5d452332f6c993af354c90b4f787e7689d12985894e3ec53cf53dde",
+        "actual_tick_hash": "04d9a2c301e8403938b3f53185749b18831e18c092a7148cb2bb732d967aac8c",
+        "actual_world_hash": "b13acb24f609d70e47cb16cf86caaca9db1af75521e56ec17940bd36f9ae1e2a",
+        "detail": "replay diverged at tick 0: expected hash 2a44059e125d759685617d8e24a26f0e25b41b7cacd4e39c52e0271cb138c4e2, got 04d9a2c301e8403938b3f53185749b18831e18c092a7148cb2bb732d967aac8c",
         "diverged_tick": 0,
         "expected_tick_hash": "2a44059e125d759685617d8e24a26f0e25b41b7cacd4e39c52e0271cb138c4e2",
         "expected_world_hash": "05b26963ef30e3499880f1b62ce84ff864717c81f07b21eb2d518842ddc294c4",
         "frame_time_stats": {
-          "max_ms": 0.068,
-          "mean_ms": 0.040496666666666625,
-          "min_ms": 0.0391,
-          "p50_ms": 0.04,
-          "p95_ms": 0.0429,
+          "max_ms": 0.078,
+          "mean_ms": 0.040256111111111124,
+          "min_ms": 0.0392,
+          "p50_ms": 0.039799999999999995,
+          "p95_ms": 0.043300000000000005,
           "ticks_measured": 180,
-          "total_ms": 7.3464
+          "total_ms": 7.2906
         },
         "matched": false,
         "ok": true,

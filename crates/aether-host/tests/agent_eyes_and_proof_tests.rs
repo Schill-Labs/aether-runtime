@@ -520,7 +520,7 @@ fn playtest_run_passes_real_scene_fails_when_broken_and_is_deterministic_10x() {
         .as_array()
         .unwrap()
         .iter()
-        .any(|e| e["name"] == json!("collision")));
+        .any(|e| e["name"] == json!("collision") && e["entity"] == json!("blocker_wall")));
 }
 
 #[test]

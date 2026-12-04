@@ -364,7 +364,7 @@ def main():
             },
         )
         assert pt_blocked["passed"] is False and pt_blocked["outcome"] == "playing"
-        assert any(e["name"] == "collision" for e in pt_blocked["events"])
+        assert any(e["name"] == "collision" and e.get("entity") == "blocker_wall" for e in pt_blocked["events"])
 
         # playtest_replay: exact match
         rep_ok, rep_ok_http_ms = must_call(

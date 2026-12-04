@@ -318,6 +318,9 @@ pub fn extract_sim_entities(scene: &UnifiedScene, player_override: Option<&str>)
             || low_name.contains("floor")
             || low_name.contains("ground");
 
+        let is_passable_arch = low_tags.contains("arch")
+            || low_tags.contains("doorway")
+            || low_name == "gate";
         let static_physics_solid = ent.physics.as_ref().is_some_and(|p| {
             !p.is_trigger && p.body_type.eq_ignore_ascii_case("static")
         });
@@ -334,7 +337,7 @@ pub fn extract_sim_entities(scene: &UnifiedScene, player_override: Option<&str>)
             && !is_pickup
             && !is_trigger
             && !is_floor
-            && (static_physics_solid || solid_tag);
+            && (solid_tag || (static_physics_solid && !is_passable_arch));
 
         let half_extents = if let Some(phys) = &ent.physics {
             [
