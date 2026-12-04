@@ -25,6 +25,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: '1.99.1'
+      - name: Install Linux ALSA headers for cpal
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y libasound2-dev pkg-config
       - run: cargo bench-agent
       - run: cargo bench-stability
       - run: cargo test -p aether-agent --lib

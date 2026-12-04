@@ -1241,6 +1241,11 @@ impl NativeAgentSession {
                     "native_blueprint_graph",
                     "native_sequencer",
                     "native_terrain_foliage",
+                    "native_water_system",
+                    "native_pcg_graph",
+                    "native_world_partition",
+                    "native_substrate_material",
+                    "native_niagara_vfx",
                     "native_character_ai",
                     "native_physics_advanced",
                     "native_gpu_particles",
@@ -1428,6 +1433,11 @@ impl NativeAgentSession {
             "native_blueprint_graph" => self.editor.handle_blueprint_graph(&args),
             "native_sequencer" => self.sequencer_cmd(&args),
             "native_terrain_foliage" => self.editor.handle_terrain_foliage(&args, &mut self.renderer),
+            "native_water_system" => self.editor.handle_water_system(&args),
+            "native_pcg_graph" => self.editor.handle_pcg_graph(&args, Some(&mut self.unified.scene)),
+            "native_world_partition" => self.editor.handle_world_partition(&args),
+            "native_substrate_material" => self.editor.handle_substrate_material(&args, &mut self.renderer),
+            "native_niagara_vfx" => self.editor.handle_niagara_vfx(&args, &mut self.renderer),
             "native_character_ai" => {
                 let res = self.editor.handle_character_ai(&args)?;
                 self.active_gameplay_ground = true;

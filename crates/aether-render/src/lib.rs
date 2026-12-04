@@ -35,6 +35,7 @@ pub mod meshlet;
 pub mod native_dlss_dx12;
 #[cfg(windows)]
 pub mod native_fsr_dx12;
+pub mod niagara_vfx;
 #[cfg(all(windows, feature = "nvidia-dlss"))]
 pub mod nvidia_dlss;
 #[cfg(all(windows, feature = "nvidia-dlss-framegen"))]
@@ -56,6 +57,7 @@ mod rt_engine;
 pub mod rt_reflections;
 pub mod rtao;
 pub mod skinning_rt;
+pub mod substrate;
 mod surface;
 mod taa;
 mod temporal;
@@ -66,6 +68,7 @@ pub mod visbuffer;
 pub mod volumetric_rt;
 pub mod vr;
 pub mod vtex;
+pub mod water;
 mod weave;
 
 pub use aether_fg::AetherFrameGen;
@@ -101,6 +104,18 @@ pub use density::{
 pub use environment::HdrEnvironment;
 pub use gpu_particles::{
     GpuParticleConfig, GpuParticleEngine, WaterWakeSim, MAX_GPU_PARTICLES,
+};
+pub use niagara_vfx::{
+    fluid_compute_wgsl, FluidGridConfig, FluidGridSolver, FluidSimStats, VfxColorGradient,
+    VfxColorKey, VfxCurve, VfxCurveKey, VfxEmitter, VfxEmitterShape, VfxModule, VfxRendererKind,
+    VfxSystem,
+};
+pub use substrate::{
+    substrate_wgsl_library, DebugViewMode, GpuSubstrateSlab, SubstrateBxdfModel, SubstrateLayerOp,
+    SubstrateMaterial, SubstrateSlab,
+};
+pub use water::{
+    water_shader_wgsl, GpuWaterUniforms, GpuWaterWaveBand, WaterRenderConfig, MAX_GPU_WATER_BANDS,
 };
 pub use gpu_timing::GpuFrameTime;
 pub use knee_frame::KneeFrame;
@@ -490,6 +505,7 @@ pub struct Renderer {
     cinema_post_cfg: CinemaPostConfig,
     upscaler_cfg: UpscalerConfig,
     graphics_preset: GraphicsPreset,
+    debug_view_mode: DebugViewMode,
     tone_map: ToneMap,
     exposure: f32,
     rcas_sharpness: f32,
@@ -616,6 +632,7 @@ impl Renderer {
             cinema_post_cfg: CinemaPostConfig::default(),
             upscaler_cfg: UpscalerConfig::default(),
             graphics_preset: GraphicsPreset::Balanced,
+            debug_view_mode: DebugViewMode::Lit,
             tone_map: ToneMap::Reinhard,
             exposure: 1.0,
             rcas_sharpness: 0.0,
@@ -1674,6 +1691,7 @@ impl Renderer {
             cinema_post_cfg: CinemaPostConfig::default(),
             upscaler_cfg: UpscalerConfig::default(),
             graphics_preset: GraphicsPreset::Balanced,
+            debug_view_mode: DebugViewMode::Lit,
             tone_map: ToneMap::Reinhard,
             exposure: 1.0,
             rcas_sharpness: 0.0,
@@ -3526,6 +3544,16 @@ impl Renderer {
     /// Current virtualized meshlet DAG page streaming telemetry.
     pub fn meshlet_streaming_stats(&self) -> MeshletStreamingStats {
         self.meshlet_streamer.stats()
+    }
+
+    /// Set active diagnostic debug viewmode (`Lit`, `WorldNormals`, `Roughness`, `ShaderComplexity`, `Meshlets`, etc.).
+    pub fn set_debug_view_mode(&mut self, mode: DebugViewMode) {
+        self.debug_view_mode = mode;
+    }
+
+    /// Query active diagnostic debug viewmode.
+    pub fn debug_view_mode(&self) -> DebugViewMode {
+        self.debug_view_mode
     }
 
     /// Apply a cohesive AAA graphics quality preset across RT, GI, Reflections, Sky, CinemaPost & Upscaling.

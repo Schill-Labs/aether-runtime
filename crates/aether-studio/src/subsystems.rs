@@ -15,6 +15,7 @@ pub enum WorkspaceTool {
     AnimSequencer,
     TerrainFoliage,
     ShipAndPorter,
+    WorldVfx,
 }
 
 impl WorkspaceTool {
@@ -25,6 +26,7 @@ impl WorkspaceTool {
             Self::AnimSequencer => "Anim",
             Self::TerrainFoliage => "Terr",
             Self::ShipAndPorter => "Ship",
+            Self::WorldVfx => "World",
         }
     }
 }

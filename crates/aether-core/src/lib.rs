@@ -23,6 +23,7 @@ pub mod narrative;
 pub mod nav;
 pub mod net_transport;
 pub mod netcode;
+pub mod pcg;
 pub mod physics;
 pub mod physics_ext;
 pub mod physics_parry;
@@ -34,6 +35,7 @@ pub mod scripting;
 pub mod shooter;
 pub mod survival;
 pub mod vr;
+pub mod water;
 pub mod weather;
 pub mod world_doc;
 pub mod world_partition;
@@ -160,7 +162,19 @@ pub use weather::{
     kelvin_to_rgb, LightningEvent, SolarState, TimeOfDay, WeatherPreset, WeatherProfile,
     WeatherSystem, WindField3D,
 };
-pub use world_partition::{decimate_mesh_lod, CellCoord, DecimatedMesh, PartitionDelta, WorldPartition};
+pub use pcg::{
+    PcgBiome, PcgContext, PcgEdge, PcgEvalResult, PcgGraph, PcgHeightfield, PcgNode, PcgNodeKind,
+    PcgPoint, PcgSpline,
+};
+pub use water::{
+    BuoyancyBody, BuoyancyPontoon, OceanConfig, OceanWaveBand, RiverControlPoint, RiverSpline,
+    SeaStatePreset, WaterSample, WaterWorld,
+};
+pub use world_partition::{
+    decimate_mesh_lod, CellCoord, CellHlodBundle, CellStreamState, DataLayerDesc, DataLayerState,
+    DecimatedMesh, HlodClusterBaker, HlodInputMesh, HlodTier, OfpaActorRecord, PartitionDelta,
+    StreamingPartitionDelta, StreamingWorldPartition, WorldPartition,
+};
 
 pub const MAX_BODIES: usize = 4096;
 pub const MAX_INSTANCES: usize = 20_000;

@@ -975,6 +975,55 @@ enum AnimInterpArg {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativeWaterSystemArgs {
+    action: Option<String>,
+    preset: Option<String>,
+    x: Option<f32>,
+    z: Option<f32>,
+    time_s: Option<f32>,
+    steps: Option<u32>,
+    dt: Option<f32>,
+    add_default_river: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativePcgGraphArgs {
+    action: Option<String>,
+    preset: Option<String>,
+    seed: Option<u64>,
+    max_spawn: Option<u32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativeWorldPartitionArgs {
+    action: Option<String>,
+    entity_id: Option<u32>,
+    position: Option<[f32; 3]>,
+    velocity: Option<[f32; 3]>,
+    lookahead_s: Option<f32>,
+    data_layer: Option<String>,
+    state: Option<String>,
+    cell_x: Option<i32>,
+    cell_z: Option<i32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativeSubstrateMaterialArgs {
+    action: Option<String>,
+    preset: Option<String>,
+    viewmode: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativeNiagaraVfxArgs {
+    action: Option<String>,
+    preset: Option<String>,
+    steps: Option<u32>,
+    dt: Option<f32>,
+    apply_gpu: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 struct NativeAnimEditorArgs {
     action: Option<AnimEditorActionArg>,
     preset: Option<String>,
@@ -2153,6 +2202,31 @@ impl McpDispatcher {
             strict_schema_for::<NativeTerrainFoliageArgs>(false),
         );
         push(
+            "native_water_system",
+            "Configure Gerstner spectral ocean sea states, Catmull-Rom spline rivers, sample water height/normals/foam, and step Archimedes buoyancy.",
+            strict_schema_for::<NativeWaterSystemArgs>(false),
+        );
+        push(
+            "native_pcg_graph",
+            "Evaluate deterministic Procedural Content Generation (PCG) node graphs (AlpineForest, SplineHighway, CityDistrict) and spawn instances into the scene.",
+            strict_schema_for::<NativePcgGraphArgs>(false),
+        );
+        push(
+            "native_world_partition",
+            "Manage World Partition streaming cells, Data Layers, OFPA actor manifests, velocity-predicted loading, and multi-tier Auto-HLOD baking.",
+            strict_schema_for::<NativeWorldPartitionArgs>(false),
+        );
+        push(
+            "native_substrate_material",
+            "Configure Substrate multi-lobe BSDF materials (Clearcoat, Burley SSS Skin, Marschner Hair, Charlie Cloth, Anisotropic, Iridescent) and viewport DebugViewMode.",
+            strict_schema_for::<NativeSubstrateMaterialArgs>(false),
+        );
+        push(
+            "native_niagara_vfx",
+            "Load Niagara-class multi-emitter VFX presets, bridge to GPU compute particles, and step the 2D/3D Eulerian smoke/fire fluid solver.",
+            strict_schema_for::<NativeNiagaraVfxArgs>(false),
+        );
+        push(
             "native_character_ai",
             "Drive 52-channel FACS morphs, AnimStateMachine, foot IK, CharacterController, AiPerception, and BehaviorTree.",
             strict_schema_for::<NativeCharacterAiArgs>(false),
@@ -3038,5 +3112,10 @@ mod tests {
         assert!(McpDispatcher::validate_args("native_script", &json!({ "action": "eval", "source": "on tick { acc = 1; }" })).is_ok());
         assert!(McpDispatcher::validate_args("native_behavior_tree", &json!({ "action": "tick", "tree": {} })).is_ok());
         assert!(McpDispatcher::validate_args("native_audio_load", &json!({ "path": "test.wav" })).is_ok());
+        assert!(McpDispatcher::validate_args("native_water_system", &json!({ "action": "configure_ocean", "preset": "storm" })).is_ok());
+        assert!(McpDispatcher::validate_args("native_pcg_graph", &json!({ "action": "run_preset", "preset": "city", "seed": 7 })).is_ok());
+        assert!(McpDispatcher::validate_args("native_world_partition", &json!({ "action": "bake_hlod", "cell_x": 0, "cell_z": 0 })).is_ok());
+        assert!(McpDispatcher::validate_args("native_substrate_material", &json!({ "action": "set_viewmode", "viewmode": "world_normals" })).is_ok());
+        assert!(McpDispatcher::validate_args("native_niagara_vfx", &json!({ "action": "step_fluid", "steps": 8 })).is_ok());
     }
 }

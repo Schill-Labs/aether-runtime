@@ -78,6 +78,14 @@ pub struct EditorState {
     pub last_cpu_tick_ms: f64,
     pub anim_editor: aether_core::AnimEditorState,
     pub motion_matcher: Option<aether_core::MotionMatcher>,
+    pub water_world: aether_core::WaterWorld,
+    pub water_render_cfg: aether_render::WaterRenderConfig,
+    pub buoyancy_body: aether_core::BuoyancyBody,
+    pub pcg_graph: aether_core::PcgGraph,
+    pub streaming_partition: aether_core::StreamingWorldPartition,
+    pub substrate_material: aether_render::SubstrateMaterial,
+    pub vfx_system: aether_render::VfxSystem,
+    pub fluid_solver: aether_render::FluidGridSolver,
 
     // Internal bookkeeping for deterministic inspection & animation/netcode stepping
     root_id: u32,
@@ -342,6 +350,14 @@ impl EditorState {
             last_cpu_tick_ms: 0.0,
             anim_editor: aether_core::AnimEditorState::new(),
             motion_matcher: None,
+            water_world: aether_core::WaterWorld::with_ocean(aether_core::SeaStatePreset::CoastalSwell),
+            water_render_cfg: aether_render::WaterRenderConfig::default(),
+            buoyancy_body: aether_core::BuoyancyBody::default(),
+            pcg_graph: aether_core::PcgGraph::preset_alpine_forest(42),
+            streaming_partition: aether_core::StreamingWorldPartition::default(),
+            substrate_material: aether_render::SubstrateMaterial::default(),
+            vfx_system: aether_render::VfxSystem::default(),
+            fluid_solver: aether_render::FluidGridSolver::default(),
             root_id,
             known_ids,
             next_bp_node_id: 4,
@@ -2485,6 +2501,340 @@ impl EditorState {
             "backend": backend,
             "adapter": adapter,
         })
+    }
+
+    /// Wave 1: `native_water_system` — Gerstner ocean, spline rivers, and Archimedes buoyancy.
+    pub fn handle_water_system(&mut self, args: &Value) -> Result<Value, String> {
+        let action = args["action"].as_str().unwrap_or("status");
+        match action {
+            "configure_ocean" => {
+                let preset_str = args["preset"].as_str().unwrap_or("coastal");
+                let preset = aether_core::SeaStatePreset::from_str_lossy(preset_str);
+                self.water_world.ocean = Some(aether_core::OceanConfig::from_preset(preset));
+                if args["add_default_river"].as_bool().unwrap_or(false) && self.water_world.rivers.is_empty() {
+                    self.water_world.rivers.push(aether_core::RiverSpline::default_winding_river());
+                }
+                Ok(json!({
+                    "ok": true,
+                    "preset": preset.label(),
+                    "band_count": self.water_world.ocean.as_ref().map_or(0, |o| o.bands.len()),
+                    "river_count": self.water_world.rivers.len(),
+                    "wgsl_bytes": aether_render::water_shader_wgsl().len(),
+                }))
+            }
+            "add_river" => {
+                self.water_world.rivers.push(aether_core::RiverSpline::default_winding_river());
+                Ok(json!({ "ok": true, "river_count": self.water_world.rivers.len() }))
+            }
+            "sample" => {
+                let x = args["x"].as_f64().unwrap_or(0.0) as f32;
+                let z = args["z"].as_f64().unwrap_or(0.0) as f32;
+                let t = args["time_s"].as_f64().unwrap_or(0.0) as f32;
+                let s = self.water_world.sample(x, z, t);
+                Ok(json!({
+                    "ok": true,
+                    "height": s.height,
+                    "normal": s.normal,
+                    "velocity": s.velocity,
+                    "foam": s.foam,
+                    "depth": s.depth,
+                }))
+            }
+            "step_buoyancy" => {
+                let steps = args["steps"].as_u64().unwrap_or(30).clamp(1, 600) as u32;
+                let dt = args["dt"].as_f64().unwrap_or(1.0 / 60.0) as f32;
+                let mut t = args["time_s"].as_f64().unwrap_or(0.0) as f32;
+                for _ in 0..steps {
+                    t += dt;
+                    self.buoyancy_body.step(&self.water_world, t, dt);
+                }
+                Ok(json!({
+                    "ok": true,
+                    "steps": steps,
+                    "position": self.buoyancy_body.position,
+                    "velocity": self.buoyancy_body.velocity,
+                    "submerged_fraction": self.buoyancy_body.submerged_fraction,
+                }))
+            }
+            "status" => Ok(json!({
+                "ok": true,
+                "has_ocean": self.water_world.ocean.is_some(),
+                "river_count": self.water_world.rivers.len(),
+                "buoyancy_y": self.buoyancy_body.position[1],
+                "submerged_fraction": self.buoyancy_body.submerged_fraction,
+            })),
+            other => Err(format!("unknown native_water_system action '{other}'")),
+        }
+    }
+
+    /// Wave 1: `native_pcg_graph` — non-destructive PCG node graph evaluation and scene spawning.
+    pub fn handle_pcg_graph(
+        &mut self,
+        args: &Value,
+        unified_scene: Option<&mut UnifiedScene>,
+    ) -> Result<Value, String> {
+        let action = args["action"].as_str().unwrap_or("run_preset");
+        if let Some(seed) = args["seed"].as_u64() {
+            self.pcg_graph.seed = seed;
+        }
+        if let Some(preset) = args["preset"].as_str() {
+            let seed = self.pcg_graph.seed;
+            self.pcg_graph = match preset.trim().to_ascii_lowercase().as_str() {
+                "highway" | "road" | "spline_highway" => aether_core::PcgGraph::preset_spline_highway(seed),
+                "city" | "urban" | "city_district" => aether_core::PcgGraph::preset_city_district(seed),
+                _ => aether_core::PcgGraph::preset_alpine_forest(seed),
+            };
+        }
+        match action {
+            "run_preset" | "evaluate_custom" => {
+                let res = self.pcg_graph.evaluate(&aether_core::PcgContext::default())?;
+                Ok(json!({
+                    "ok": true,
+                    "graph": self.pcg_graph.name,
+                    "node_count": self.pcg_graph.nodes.len(),
+                    "spawned_points": res.spawned.len(),
+                    "eval_ms": res.eval_ms,
+                    "deterministic_hash": format!("{:016x}", res.deterministic_hash),
+                }))
+            }
+            "spawn_into_scene" => {
+                let res = self.pcg_graph.evaluate(&aether_core::PcgContext::default())?;
+                let cap = args["max_spawn"].as_u64().unwrap_or(128).min(512) as usize;
+                let mut spawned_entities = 0usize;
+                if let Some(scene) = unified_scene {
+                    for (i, pt) in res.spawned.iter().take(cap).enumerate() {
+                        let name = format!("PCG_{}_{i}", pt.asset_id);
+                        let eid = scene.spawn(name);
+                        if let Some(ent) = scene.get_mut(eid) {
+                            ent.transform.translation = pt.position;
+                            ent.transform.scale = pt.scale;
+                            ent.mesh = Some(MeshRef {
+                                asset_path: "primitive:cube".to_string(),
+                                asset_id: Some(pt.asset_id.clone()),
+                                ..Default::default()
+                            });
+                            spawned_entities += 1;
+                        }
+                    }
+                    scene.propagate_transforms();
+                }
+                Ok(json!({
+                    "ok": true,
+                    "graph": self.pcg_graph.name,
+                    "evaluated_points": res.spawned.len(),
+                    "spawned_entities": spawned_entities,
+                    "eval_ms": res.eval_ms,
+                }))
+            }
+            "status" => Ok(json!({
+                "ok": true,
+                "graph": self.pcg_graph.name,
+                "seed": self.pcg_graph.seed,
+                "nodes": self.pcg_graph.nodes.len(),
+                "edges": self.pcg_graph.edges.len(),
+            })),
+            other => Err(format!("unknown native_pcg_graph action '{other}'")),
+        }
+    }
+
+    /// Wave 1: `native_world_partition` — Data Layers, OFPA actor manifests, velocity streaming, and HLOD bake.
+    pub fn handle_world_partition(&mut self, args: &Value) -> Result<Value, String> {
+        let action = args["action"].as_str().unwrap_or("status");
+        match action {
+            "register_entity" => {
+                let eid = parse_u32_id(args.get("entity_id")).unwrap_or(1);
+                let pos = read_vec3_any(args, &["position"]).unwrap_or([0.0; 3]);
+                let layer = args["data_layer"].as_str().unwrap_or("Base");
+                let rec = self.streaming_partition.register_actor(eid, pos, layer, b"mcp_actor");
+                Ok(json!({
+                    "ok": true,
+                    "entity_id": rec.entity_id,
+                    "cell": [rec.cell.x, rec.cell.z],
+                    "ofpa_path": rec.relative_path,
+                    "content_hash": format!("{:016x}", rec.content_hash),
+                }))
+            }
+            "stream_update" => {
+                let pos = read_vec3_any(args, &["position"]).unwrap_or([0.0; 3]);
+                let vel = read_vec3_any(args, &["velocity"]).unwrap_or([0.0; 3]);
+                let look = args["lookahead_s"].as_f64().unwrap_or(0.5) as f32;
+                let delta = self.streaming_partition.update_with_velocity(pos, vel, look);
+                Ok(json!({
+                    "ok": true,
+                    "loaded_cells": self.streaming_partition.loaded_cell_count(),
+                    "hlod_cells": self.streaming_partition.hlod_cell_count(),
+                    "delta_loaded": delta.loaded_cells.len(),
+                    "delta_hlod": delta.hlod_cells.len(),
+                    "delta_unloaded": delta.unloaded_cells.len(),
+                    "evicted_for_budget": delta.evicted_for_budget.len(),
+                }))
+            }
+            "toggle_data_layer" => {
+                let layer = args["data_layer"].as_str().unwrap_or("NightLighting");
+                let st = match args["state"].as_str().unwrap_or("activated").to_ascii_lowercase().as_str() {
+                    "unloaded" => aether_core::DataLayerState::Unloaded,
+                    "loaded" | "loaded_runtime" => aether_core::DataLayerState::LoadedRuntime,
+                    _ => aether_core::DataLayerState::Activated,
+                };
+                self.streaming_partition.set_data_layer_state(layer, st);
+                Ok(json!({
+                    "ok": true,
+                    "data_layer": layer,
+                    "active": self.streaming_partition.is_layer_active(layer),
+                }))
+            }
+            "bake_hlod" => {
+                let cx = args["cell_x"].as_i64().unwrap_or(0) as i32;
+                let cz = args["cell_z"].as_i64().unwrap_or(0) as i32;
+                let side = 12usize;
+                let mut pos = Vec::new();
+                let mut norm = Vec::new();
+                let mut uv = Vec::new();
+                let mut idx = Vec::new();
+                for z in 0..=side {
+                    for x in 0..=side {
+                        pos.push([x as f32, 0.0, z as f32]);
+                        norm.push([0.0, 1.0, 0.0]);
+                        uv.push([x as f32 / side as f32, z as f32 / side as f32]);
+                    }
+                }
+                let st = (side + 1) as u32;
+                for z in 0..side as u32 {
+                    for x in 0..side as u32 {
+                        let i = z * st + x;
+                        idx.extend_from_slice(&[i, i + st, i + 1, i + 1, i + st, i + st + 1]);
+                    }
+                }
+                let cell = aether_core::CellCoord { x: cx, z: cz };
+                let bundle = aether_core::HlodClusterBaker::bake_cell_hlod(
+                    cell,
+                    &[aether_core::HlodInputMesh { positions: pos, normals: norm, uvs: uv, indices: idx }],
+                );
+                let tiers: Vec<Value> = bundle
+                    .tiers
+                    .iter()
+                    .map(|t| json!({ "level": t.level, "original_triangles": t.original_triangles, "reduced_triangles": t.reduced_triangles }))
+                    .collect();
+                let orig = bundle.total_original_triangles;
+                self.streaming_partition.register_hlod_bundle(bundle);
+                Ok(json!({
+                    "ok": true,
+                    "cell": [cx, cz],
+                    "original_triangles": orig,
+                    "tiers": tiers,
+                }))
+            }
+            "status" => Ok(json!({
+                "ok": true,
+                "actors": self.streaming_partition.actor_count(),
+                "loaded_cells": self.streaming_partition.loaded_cell_count(),
+                "hlod_cells": self.streaming_partition.hlod_cell_count(),
+                "data_layers": self.streaming_partition.data_layers.len(),
+            })),
+            other => Err(format!("unknown native_world_partition action '{other}'")),
+        }
+    }
+
+    /// Wave 1: `native_substrate_material` — Substrate multi-lobe BSDF presets & Debug ViewModes.
+    pub fn handle_substrate_material(
+        &mut self,
+        args: &Value,
+        renderer: &mut Renderer,
+    ) -> Result<Value, String> {
+        let action = args["action"].as_str().unwrap_or("status");
+        match action {
+            "apply_preset" => {
+                let preset = args["preset"].as_str().unwrap_or("clearcoat");
+                self.substrate_material = aether_render::SubstrateMaterial::from_preset_name(preset);
+                let gpu = self.substrate_material.pack_gpu();
+                Ok(json!({
+                    "ok": true,
+                    "material": self.substrate_material.name,
+                    "model": self.substrate_material.base.model.label(),
+                    "gpu_slab_bytes": std::mem::size_of_val(&gpu),
+                }))
+            }
+            "set_viewmode" => {
+                let vm_str = args["viewmode"].as_str().unwrap_or("lit");
+                let vm = aether_render::DebugViewMode::from_str_lossy(vm_str);
+                renderer.set_debug_view_mode(vm);
+                Ok(json!({
+                    "ok": true,
+                    "viewmode": vm.as_str(),
+                    "shader_index": vm.shader_index(),
+                }))
+            }
+            "compile_wgsl" => Ok(json!({
+                "ok": true,
+                "wgsl_bytes": aether_render::substrate_wgsl_library().len(),
+                "material": self.substrate_material.name,
+            })),
+            "status" => Ok(json!({
+                "ok": true,
+                "material": self.substrate_material.name,
+                "model": self.substrate_material.base.model.label(),
+                "viewmode": renderer.debug_view_mode().as_str(),
+            })),
+            other => Err(format!("unknown native_substrate_material action '{other}'")),
+        }
+    }
+
+    /// Wave 1: `native_niagara_vfx` — Niagara multi-emitter VFX presets & 2D/3D Eulerian fluid solver.
+    pub fn handle_niagara_vfx(
+        &mut self,
+        args: &Value,
+        renderer: &mut Renderer,
+    ) -> Result<Value, String> {
+        let action = args["action"].as_str().unwrap_or("status");
+        match action {
+            "load_preset" | "apply_gpu_particles" => {
+                if let Some(preset) = args["preset"].as_str() {
+                    self.vfx_system = aether_render::VfxSystem::from_preset_name(preset);
+                }
+                let cfg = self.vfx_system.to_gpu_particle_config();
+                let apply = action == "apply_gpu_particles" || args["apply_gpu"].as_bool().unwrap_or(true);
+                if apply {
+                    self.gpu_particles_count = cfg.count;
+                    renderer.configure_gpu_particles(Some(cfg));
+                }
+                Ok(json!({
+                    "ok": true,
+                    "system": self.vfx_system.name,
+                    "emitters": self.vfx_system.emitters.len(),
+                    "gpu_particles": cfg.count,
+                    "applied_to_gpu": apply,
+                }))
+            }
+            "step_fluid" => {
+                let steps = args["steps"].as_u64().unwrap_or(10).clamp(1, 120) as u32;
+                let dt = args["dt"].as_f64().unwrap_or(1.0 / 60.0) as f32;
+                self.fluid_solver.inject_source([12.0, 3.0, 0.0], 2.8, 2.2, 2.8, [0.0, 1.4, 0.0]);
+                for _ in 0..steps {
+                    self.fluid_solver.step(dt);
+                }
+                let st = self.fluid_solver.stats();
+                Ok(json!({
+                    "ok": true,
+                    "steps_executed": st.steps_executed,
+                    "total_smoke": st.total_smoke,
+                    "max_temperature": st.max_temperature,
+                    "max_speed": st.max_speed,
+                    "max_divergence": st.max_divergence,
+                    "active_cells": st.active_cells,
+                    "wgsl_bytes": aether_render::fluid_compute_wgsl().len(),
+                }))
+            }
+            "status" => {
+                let st = self.fluid_solver.stats();
+                Ok(json!({
+                    "ok": true,
+                    "system": self.vfx_system.name,
+                    "fluid_steps": st.steps_executed,
+                    "active_fluid_cells": st.active_cells,
+                }))
+            }
+            other => Err(format!("unknown native_niagara_vfx action '{other}'")),
+        }
     }
 }
 

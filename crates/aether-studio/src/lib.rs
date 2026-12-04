@@ -21,6 +21,7 @@ pub mod ui;
 pub mod ui_renderer;
 pub mod viewport;
 pub mod win32_shell;
+pub mod world_vfx_panel;
 
 pub use ai_assistant::{AiAssistantSubsystem, AiFocusField};
 pub use anim_sequencer::AnimSequencerPanel;
@@ -65,3 +66,4 @@ pub use viewport::{
     SwapchainNegotiationReport, TearOffKind, TearOffViewport, ViewportCamera, ViewportManager,
 };
 pub use win32_shell::{enable_per_monitor_dpi_awareness, MouseButton, Win32Window, WindowEvent};
+pub use world_vfx_panel::{WorldVfxPanel, WorldVfxSubTab};

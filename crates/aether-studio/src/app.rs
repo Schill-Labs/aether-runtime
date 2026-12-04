@@ -28,6 +28,7 @@ use crate::viewport::{
     ViewportManager,
 };
 use crate::win32_shell::{MouseButton, Win32Window, WindowEvent};
+use crate::world_vfx_panel::WorldVfxPanel;
 use aether_core::world_doc::EntityId;
 use aether_host::{AppConfig, HostCore};
 use aether_render::{GizmoMode, GraphicsPreset, HdrEnvironment, Renderer, UpscalerCapabilities};
@@ -104,6 +105,7 @@ pub struct StudioApp {
     pub anim_sequencer: AnimSequencerPanel,
     pub terrain_tools: TerrainToolsPanel,
     pub ship_porter: ShipPorterPanel,
+    pub world_vfx: WorldVfxPanel,
     pub show_cine_popover: bool,
     pub subsystems: Vec<Box<dyn EditorSubsystem>>,
     pub pie: PieSessionState,
@@ -264,6 +266,7 @@ impl StudioApp {
             anim_sequencer: AnimSequencerPanel::default(),
             terrain_tools: TerrainToolsPanel::default(),
             ship_porter: ShipPorterPanel::default(),
+            world_vfx: WorldVfxPanel::default(),
             show_cine_popover: false,
             subsystems: Vec::new(),
             pie: PieSessionState::default(),
@@ -983,6 +986,7 @@ impl StudioApp {
             ("tb.tool.anim", "Anim", self.workspace_tool == WorkspaceTool::AnimSequencer),
             ("tb.tool.terr", "Terr", self.workspace_tool == WorkspaceTool::TerrainFoliage),
             ("tb.tool.ship", "Ship", self.workspace_tool == WorkspaceTool::ShipAndPorter),
+            ("tb.tool.world", "World", self.workspace_tool == WorkspaceTool::WorldVfx),
             ("tb.tool.cine", "Cine", self.show_cine_popover),
         ];
         for (id, label, active) in tool_btns {
@@ -1021,6 +1025,13 @@ impl StudioApp {
                             WorkspaceTool::None
                         } else {
                             WorkspaceTool::ShipAndPorter
+                        };
+                    }
+                    "tb.tool.world" => {
+                        self.workspace_tool = if self.workspace_tool == WorkspaceTool::WorldVfx {
+                            WorkspaceTool::None
+                        } else {
+                            WorkspaceTool::WorldVfx
                         };
                     }
                     "tb.tool.cine" => {
@@ -1142,6 +1153,22 @@ impl StudioApp {
                         &self.asset_browser.workspace_dir,
                         tool_bounds,
                     );
+                }
+                WorkspaceTool::WorldVfx => {
+                    let (changed, new_vm, new_vfx) =
+                        self.world_vfx
+                            .render_panel(&mut self.ui, &mut self.host, tool_bounds);
+                    tool_changed = changed;
+                    if let Some(vm) = new_vm {
+                        if let Some(r) = self.viewport.active_renderer_mut() {
+                            r.set_debug_view_mode(vm);
+                        }
+                    }
+                    if let Some(cfg) = new_vfx {
+                        if let Some(r) = self.viewport.active_renderer_mut() {
+                            r.configure_gpu_particles(Some(cfg));
+                        }
+                    }
                 }
             }
             if tool_changed {
