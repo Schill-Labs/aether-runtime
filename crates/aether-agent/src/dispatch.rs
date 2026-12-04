@@ -312,7 +312,7 @@ use crate::ship_playable::{measure_steps_to_playable, phases as ship_phases, sch
 use crate::probe::{budget_observe, ProbeArgs, SealArgs};
 use crate::plan::plan_goal;
 use crate::plan_play::{aim_yaw, plan_play_reply, scene_name};
-use crate::play::{check_goal, drive_pawn};
+use crate::play::check_goal;
 use crate::listener_latch::ListenerLatch;
 use crate::cook_seal::CookSeal;
 use crate::ability_seal::AbilitySeal;
@@ -433,6 +433,8 @@ pub struct ToolRuntime {
     pub elapsed: f32,
     pub paused: bool,
     pub fps: f32,
+    /// Declared horizontal character movement speed (m/s), synchronized with `UnifiedScene::player_speed`.
+    pub player_speed: f32,
     /// In-engine editor selection (TS `Editor.selectedId` parity).
     pub editor_enabled: bool,
     pub selected_id: Option<i32>,
@@ -767,6 +769,7 @@ impl ToolRuntime {
             elapsed: 0.0,
             paused: false,
             fps: 60.0,
+            player_speed: crate::play::DEFAULT_PLAYER_SPEED,
             editor_enabled: false,
             selected_id: None,
             undo: UndoStack::default(),
@@ -1191,6 +1194,34 @@ impl ToolRuntime {
         self.assets.materials.get(&id).map(String::as_str)
     }
 
+    pub fn held_keys(&self) -> &BTreeSet<String> {
+        &self.keys
+    }
+
+    pub fn control_mode(&self) -> &str {
+        &self.control_mode
+    }
+
+    pub fn possess_id(&self) -> Option<i32> {
+        self.possess_id
+    }
+
+    pub fn blackboard(&self) -> &std::collections::BTreeMap<String, Value> {
+        &self.blackboard
+    }
+
+    pub fn blackboard_mut(&mut self) -> &mut std::collections::BTreeMap<String, Value> {
+        &mut self.blackboard
+    }
+
+    pub fn set_entity_material_direct(&mut self, id: i32, material: &str) {
+        self.assets.materials.insert(id, material.to_string());
+    }
+
+    pub fn clear_entity_material_direct(&mut self, id: i32) {
+        self.assets.materials.remove(&id);
+    }
+
     pub fn call(&mut self, tool: &str, args: Value) -> Result<Value, String> {
         self.call_depth += 1;
         let t0 = Instant::now();
@@ -1303,6 +1334,7 @@ impl ToolRuntime {
                         "mood": self.world.mood,
                         "quality": self.world.quality,
                         "accent": self.world.accent,
+                        "player_speed": round3(self.player_speed),
                         "camera": {
                             "x": round3(self.world.camera.x),
                             "y": round3(self.world.camera.y),
@@ -1777,8 +1809,16 @@ impl ToolRuntime {
                     let yaw = self.world.camera.yaw;
                     let keys = self.keys.clone();
                     let possess = self.possess_id;
-                    driven = drive_pawn(&mut self.world, &keys, yaw, secs, possess)
-                        .unwrap_or(Value::Null);
+                    let speed = self.player_speed;
+                    driven = crate::play::drive_pawn_with_speed(
+                        &mut self.world,
+                        &keys,
+                        yaw,
+                        secs,
+                        possess,
+                        speed,
+                    )
+                    .unwrap_or(Value::Null);
                     if let Some(x) = driven.get("x").and_then(|v| v.as_f64()) {
                         let y = driven.get("y").and_then(|v| v.as_f64()).unwrap_or(0.0);
                         let z = driven.get("z").and_then(|v| v.as_f64()).unwrap_or(0.0);
@@ -4431,7 +4471,14 @@ impl ToolRuntime {
                     return Err("mode must be fly|character".into());
                 }
                 self.control_mode = mode.into();
-                Ok(json!({ "mode": mode }))
+                if let Some(speed) = args.get("speed").and_then(|v| v.as_f64()) {
+                    let s = speed as f32;
+                    if !s.is_finite() || !(0.0..=200.0).contains(&s) {
+                        return Err(format!("speed must be finite in [0.0, 200.0], got {s}"));
+                    }
+                    self.player_speed = s;
+                }
+                Ok(json!({ "mode": mode, "player_speed": round3(self.player_speed) }))
             }
             "command_log" => {
                 let limit = args
