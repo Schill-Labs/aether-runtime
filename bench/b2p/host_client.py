@@ -92,6 +92,7 @@ class AetherHostProcess:
         height: int = 360,
         stdout_log: Path | None = None,
         stderr_log: Path | None = None,
+        defer_log_write: bool = False,
         startup_timeout_s: float = 30.0,
     ) -> None:
         self.host_bin = Path(host_bin)
@@ -100,6 +101,7 @@ class AetherHostProcess:
         self.height = int(height)
         self.stdout_log = stdout_log
         self.stderr_log = stderr_log
+        self.defer_log_write = bool(defer_log_write)
         self.startup_timeout_s = startup_timeout_s
 
         self.proc: subprocess.Popen[str] | None = None
@@ -140,7 +142,11 @@ class AetherHostProcess:
 
         def _drain_stdout() -> None:
             assert self.proc is not None and self.proc.stdout is not None
-            fh = self.stdout_log.open("w", encoding="utf-8") if self.stdout_log else None
+            fh = (
+                self.stdout_log.open("w", encoding="utf-8")
+                if (self.stdout_log and not self.defer_log_write)
+                else None
+            )
             announced = False
             try:
                 for line in self.proc.stdout:
@@ -168,7 +174,11 @@ class AetherHostProcess:
 
         def _drain_stderr() -> None:
             assert self.proc is not None and self.proc.stderr is not None
-            fh = self.stderr_log.open("w", encoding="utf-8") if self.stderr_log else None
+            fh = (
+                self.stderr_log.open("w", encoding="utf-8")
+                if (self.stderr_log and not self.defer_log_write)
+                else None
+            )
             try:
                 for line in self.proc.stderr:
                     stripped = line.rstrip("\r\n")
@@ -257,6 +267,26 @@ class AetherHostProcess:
                 except Exception:
                     pass
         self.proc = None
+
+    def flush_logs(self, *, redact_listening: bool = True, root: Path | None = None) -> None:
+        """Write buffered stdout/stderr logs to disk after host exit, redacting host port."""
+        import re
+
+        with self._lock:
+            out_text = "\n".join(self.stdout_lines) + ("\n" if self.stdout_lines else "")
+            err_text = "\n".join(self.stderr_lines) + ("\n" if self.stderr_lines else "")
+        if redact_listening:
+            out_text = re.sub(
+                r'("listening"\s*:\s*")127\.0\.0\.1:\d+(")',
+                r"\g<1>127.0.0.1:<REDACTED>\g<2>",
+                out_text,
+            )
+        if self.stdout_log is not None:
+            self.stdout_log.parent.mkdir(parents=True, exist_ok=True)
+            self.stdout_log.write_text(sanitize_text_for_repo(out_text, root), encoding="utf-8")
+        if self.stderr_log is not None:
+            self.stderr_log.parent.mkdir(parents=True, exist_ok=True)
+            self.stderr_log.write_text(sanitize_text_for_repo(err_text, root), encoding="utf-8")
 
     def __enter__(self) -> "AetherHostProcess":
         self.start()

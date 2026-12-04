@@ -1,29 +1,41 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "brief_id": "04_third_person_arena",
   "brief_title": "Third-Person Arena",
   "driver": "null",
   "transport": "http",
-  "git_commit": "f3aedcc",
+  "git_commit": "9c4582c",
   "command": "python -m bench.b2p.runner --brief 04_third_person_arena --driver-name null --transport http --driver-cmd \"python bench/b2p/drivers/null_driver.py\"",
   "passed": false,
   "human_interventions": 0,
-  "wall_clock_s": 0.031,
+  "wall_clock_s": 0.0265,
   "tool_calls": 0,
+  "http_get_calls": 0,
+  "refused_calls": 0,
   "failed_calls": 0,
-  "tokens": null,
+  "driver_reported_tokens": null,
+  "driver_reported_tokens_verified": null,
   "scene_path": null,
   "scene_sha256": "",
   "world_hash": "",
-  "spec_sha256": "dee9b8ed9d7066c79b7a4d0f5c167a51383368dd0746be8a2442765ec155a916",
+  "spec_sha256": "43e83119414612ba801b8283514dcd90368a0e2bacb2f1274fbc7a0a35c2924a",
+  "integrity_hashes": {
+    "host_binary": "ffb1267adeb54c0f45fb79f0d924c77ae81dda6420cc9d58b00920b95e8a9053",
+    "checker_py": "ca01d47f510179af5ad1413f4f08a1edb53f392c3ea6d2fc2eab38f22b7df825",
+    "runner_py": "93331a9f9d256dd6aa0304a5d2f800a49fedabce03eefd2175afc7083d98355a",
+    "proxy_py": "22819485db461b258e0fe0cc9714ca4bc78421bea26badddc60342bcdad23591",
+    "active_spec": "43e83119414612ba801b8283514dcd90368a0e2bacb2f1274fbc7a0a35c2924a"
+  },
   "checks": {
     "integrity_no_tampering": {
       "passed": true,
       "reason": "ok",
       "details": {
-        "spec_sha256": "dee9b8ed9d7066c79b7a4d0f5c167a51383368dd0746be8a2442765ec155a916",
+        "spec_sha256": "43e83119414612ba801b8283514dcd90368a0e2bacb2f1274fbc7a0a35c2924a",
         "spec_tampered": false,
+        "tampered_files": [],
         "human_interventions": 0,
+        "trace_parse_errors": 0,
         "banned_violations": [],
         "disk_tamper_reason": null
       }
@@ -37,7 +49,7 @@
     },
     "required_entities_and_counts": {
       "passed": false,
-      "reason": "role 'arena' count=0 < min=1; role 'cover' count=0 < min=4; role 'player' count=0 < min=1; role 'enemies' count=0 < min=2; role 'spawn_points' count=0 < min=2",
+      "reason": "role 'arena' count=0 < min=1; role 'cover' count=0 < min=4; role 'cover' layout mismatch (tol=2.5m): {'expected': [-5.0, 1.0, 2.0], 'matched_dist_m': None, 'tolerance_m': 2.5, 'ok': False}; role 'player' count=0 < min=1; role 'player' layout mismatch (tol=2.0m): {'expected': [0.0, 0.0, 10.0], 'matched_dist_m': None, 'tolerance_m': 2.0, 'ok': False}; role 'enemies' count=0 < min=2; role 'enemies' layout mismatch (tol=2.5m): {'expected': [-6.0, 0.0, -8.0], 'matched_dist_m': None, 'tolerance_m': 2.5, 'ok': False}; role 'spawn_points' count=0 < min=2; role 'spawn_points' layout mismatch (tol=2.5m): {'expected': [0.0, 0.0, 10.0], 'matched_dist_m': None, 'tolerance_m': 2.5, 'ok': False}",
       "details": {
         "unified_count": 0,
         "runtime_count": 0,
@@ -47,6 +59,8 @@
             "min_count": 1,
             "max_count": null,
             "min_pair_dist_m": 0.0,
+            "layout_ok": true,
+            "layout_matches": [],
             "passed": false
           },
           "cover": {
@@ -54,6 +68,49 @@
             "min_count": 4,
             "max_count": 64,
             "min_pair_dist_m": 0.0,
+            "layout_ok": false,
+            "layout_matches": [
+              {
+                "expected": [
+                  -5.0,
+                  1.0,
+                  2.0
+                ],
+                "matched_dist_m": null,
+                "tolerance_m": 2.5,
+                "ok": false
+              },
+              {
+                "expected": [
+                  5.0,
+                  1.0,
+                  2.0
+                ],
+                "matched_dist_m": null,
+                "tolerance_m": 2.5,
+                "ok": false
+              },
+              {
+                "expected": [
+                  -5.0,
+                  1.0,
+                  -4.0
+                ],
+                "matched_dist_m": null,
+                "tolerance_m": 2.5,
+                "ok": false
+              },
+              {
+                "expected": [
+                  5.0,
+                  1.0,
+                  -4.0
+                ],
+                "matched_dist_m": null,
+                "tolerance_m": 2.5,
+                "ok": false
+              }
+            ],
             "passed": false
           },
           "player": {
@@ -61,6 +118,19 @@
             "min_count": 1,
             "max_count": 1,
             "min_pair_dist_m": 0.0,
+            "layout_ok": false,
+            "layout_matches": [
+              {
+                "expected": [
+                  0.0,
+                  0.0,
+                  10.0
+                ],
+                "matched_dist_m": null,
+                "tolerance_m": 2.0,
+                "ok": false
+              }
+            ],
             "passed": false
           },
           "enemies": {
@@ -68,6 +138,29 @@
             "min_count": 2,
             "max_count": 16,
             "min_pair_dist_m": 0.0,
+            "layout_ok": false,
+            "layout_matches": [
+              {
+                "expected": [
+                  -6.0,
+                  0.0,
+                  -8.0
+                ],
+                "matched_dist_m": null,
+                "tolerance_m": 2.5,
+                "ok": false
+              },
+              {
+                "expected": [
+                  6.0,
+                  0.0,
+                  -8.0
+                ],
+                "matched_dist_m": null,
+                "tolerance_m": 2.5,
+                "ok": false
+              }
+            ],
             "passed": false
           },
           "spawn_points": {
@@ -75,12 +168,40 @@
             "min_count": 2,
             "max_count": 16,
             "min_pair_dist_m": 0.0,
+            "layout_ok": false,
+            "layout_matches": [
+              {
+                "expected": [
+                  0.0,
+                  0.0,
+                  10.0
+                ],
+                "matched_dist_m": null,
+                "tolerance_m": 2.5,
+                "ok": false
+              },
+              {
+                "expected": [
+                  0.0,
+                  0.0,
+                  -10.0
+                ],
+                "matched_dist_m": null,
+                "tolerance_m": 2.5,
+                "ok": false
+              }
+            ],
             "passed": false
           }
         }
       }
     },
     "negative_guard_playtest": {
+      "passed": false,
+      "reason": "skipped because scene failed to load",
+      "details": {}
+    },
+    "ai_attack_playtest": {
       "passed": false,
       "reason": "skipped because scene failed to load",
       "details": {}
@@ -92,7 +213,7 @@
     },
     "frame_time_budget": {
       "passed": false,
-      "reason": "rendered scene empty (instances=0 < 1, triangles=0)",
+      "reason": "rendered scene below minimum (instances=0 < 1 or triangles=0 == 0)",
       "details": {
         "gpu": true,
         "adapter": "NVIDIA GeForce RTX 5060 Ti",
@@ -101,8 +222,8 @@
         "height": 360,
         "instances": 0,
         "triangles": 0,
-        "mean_frame_ms": 0.897,
-        "p95_frame_ms": 1.54,
+        "mean_frame_ms": 0.698,
+        "p95_frame_ms": 0.838,
         "budget_ms": 16.67
       }
     },
