@@ -2659,7 +2659,24 @@ pub(crate) fn load_heightfield_samples(
             let mut reader = decoder
                 .read_info()
                 .map_err(|e| format!("PNG heightfield header error ({}): {e}", path.display()))?;
-            let mut buf = vec![0u8; reader.output_buffer_size()];
+            let (hf_w, hf_d, hf_bpp) = {
+                let info = reader.info();
+                let bpp = match info.color_type {
+                    png::ColorType::Rgba => 8,
+                    png::ColorType::Rgb => 6,
+                    png::ColorType::GrayscaleAlpha => 4,
+                    png::ColorType::Grayscale | png::ColorType::Indexed => 4,
+                };
+                (info.width, info.height, bpp)
+            };
+            let _ = crate::asset_import::validate_image_dimensions("PNG heightfield", hf_w, hf_d, hf_bpp)?;
+            let out_buf_size = reader.output_buffer_size();
+            if out_buf_size > crate::asset_import::MAX_DECODED_IMAGE_BYTES {
+                return Err(format!(
+                    "PNG heightfield output buffer size {out_buf_size} exceeds cap"
+                ));
+            }
+            let mut buf = vec![0u8; out_buf_size];
             let info = reader
                 .next_frame(&mut buf)
                 .map_err(|e| format!("PNG heightfield decode error ({}): {e}", path.display()))?;
@@ -2765,7 +2782,20 @@ pub(crate) fn load_heightfield_samples(
                 ));
             }
             let ct = decoder.color_type();
-            let mut raw = vec![0u8; decoder.total_bytes() as usize];
+            let bpp = match ct {
+                ColorType::Rgba32F => 16,
+                ColorType::Rgb32F => 12,
+                other => return Err(format!("unsupported EXR heightfield color type: {other:?}")),
+            };
+            let _ = crate::asset_import::validate_image_dimensions("EXR heightfield", w, d, bpp)?;
+            let total_bytes = usize::try_from(decoder.total_bytes())
+                .map_err(|_| "EXR heightfield byte size overflows usize".to_string())?;
+            if total_bytes > crate::asset_import::MAX_DECODED_IMAGE_BYTES {
+                return Err(format!(
+                    "EXR heightfield size {total_bytes} exceeds cap"
+                ));
+            }
+            let mut raw = vec![0u8; total_bytes];
             decoder
                 .read_image(&mut raw)
                 .map_err(|e| format!("EXR heightfield read error ({}): {e}", path.display()))?;

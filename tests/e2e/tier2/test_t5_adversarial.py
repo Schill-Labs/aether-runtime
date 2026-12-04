@@ -420,3 +420,101 @@ def test_t2_t5_07_vo_colliding_knots_and_tiled_b64_remainder(ctx: E2EContext) ->
                 raise AssertionError(f"Expected error for AAA= base64 .tmx, got {res}")
             except HostRpcError:
                 pass
+
+
+def _build_bmp_54(width: int, height: int, bpp: int = 32) -> bytes:
+    buf = bytearray(54)
+    buf[0:2] = b"BM"
+    struct.pack_into("<I", buf, 10, 54)
+    struct.pack_into("<I", buf, 14, 40)
+    struct.pack_into("<ii", buf, 18, width, height)
+    struct.pack_into("<HH", buf, 26, 1, bpp)
+    return bytes(buf)
+
+
+@e2e_test(
+    id="T2_T5_08",
+    tier=2,
+    features=("P07",),
+    title="NEW-GAP-01 & NEW-GAP-02: Crafted 54B BMP (0x7FFFFFFF x i32::MIN, 100000x100000) & 45B HDR (-Y 100000 +X 100000) rejected promptly",
+    requires=("has_host", "has_aether_cook"),
+    milestone="M6",
+)
+def test_t2_t5_08_bmp_and_hdr_bounds_rejected_promptly(ctx: E2EContext) -> None:
+    with ctx.new_isolated_env("aether_t5_08_") as iso:
+        bmp_overflow = iso.path("evil_overflow.bmp")
+        bmp_overflow.write_bytes(_build_bmp_54(0x7FFF_FFFF, -0x8000_0000, 32))
+
+        bmp_huge = iso.path("evil_huge.bmp")
+        bmp_huge.write_bytes(_build_bmp_54(100_000, 100_000, 32))
+
+        hdr_huge = iso.path("evil_huge.hdr")
+        hdr_huge.write_bytes(b"#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 100000 +X 100000\n")
+
+        with HostProcess(ctx.binaries.aether_host, iso, request_timeout=min(ctx.timeout, 10.0)) as host:
+            assert host.client is not None
+            for label, bad_path in (
+                ("bmp_overflow", bmp_overflow),
+                ("bmp_huge", bmp_huge),
+                ("hdr_huge", hdr_huge),
+            ):
+                try:
+                    res = host.client.call("native_import_asset", {"path": str(bad_path)})
+                    raise AssertionError(f"Expected HostRpcError for {label}, got {res}")
+                except HostRpcError:
+                    pass
+
+        cook = CookProcess(ctx.binaries.aether_cook, iso, timeout=min(ctx.timeout, 15.0))
+        for idx, (label, bad_path) in enumerate((
+            ("bmp_overflow", bmp_overflow),
+            ("bmp_huge", bmp_huge),
+            ("hdr_huge", hdr_huge),
+        )):
+            res = cook.run(["--input", str(bad_path), "--output", str(iso.path(f"out_{idx}")), "--strict"])
+            assert res.returncode == 1, (
+                f"{label}: expected clean rc=1 error (not panic/OOM), got rc={res.returncode}\n"
+                f"STDOUT: {res.stdout}\nSTDERR: {res.stderr}"
+            )
+
+
+@e2e_test(
+    id="T2_T5_09",
+    tier=2,
+    features=("P07",),
+    title="NEW-GAP-03: Crafted 108B PLY (element vertex 10000000000 / face 10000000000) rejected without OOM abort",
+    requires=("has_host", "has_aether_cook"),
+    milestone="M6",
+)
+def test_t2_t5_09_ply_element_bounds_rejected_promptly(ctx: E2EContext) -> None:
+    with ctx.new_isolated_env("aether_t5_09_") as iso:
+        ply_v = iso.path("evil_vertex.ply")
+        ply_v.write_text(
+            "ply\nformat ascii 1.0\nelement vertex 10000000000\n"
+            "property float x\nproperty float y\nproperty float z\nend_header\n",
+            encoding="utf-8",
+        )
+        ply_f = iso.path("evil_face.ply")
+        ply_f.write_text(
+            "ply\nformat ascii 1.0\nelement vertex 3\n"
+            "property float x\nproperty float y\nproperty float z\n"
+            "element face 10000000000\nproperty list uchar int vertex_indices\n"
+            "end_header\n0 0 0\n1 0 0\n0 1 0\n",
+            encoding="utf-8",
+        )
+
+        with HostProcess(ctx.binaries.aether_host, iso, request_timeout=min(ctx.timeout, 10.0)) as host:
+            assert host.client is not None
+            for label, bad_ply in (("ply_vertex", ply_v), ("ply_face", ply_f)):
+                try:
+                    res = host.client.call("native_import_asset", {"path": str(bad_ply)})
+                    raise AssertionError(f"Expected HostRpcError for {label}, got {res}")
+                except HostRpcError:
+                    pass
+
+        cook = CookProcess(ctx.binaries.aether_cook, iso, timeout=min(ctx.timeout, 15.0))
+        for idx, (label, bad_ply) in enumerate((("ply_vertex", ply_v), ("ply_face", ply_f))):
+            res = cook.run(["--input", str(bad_ply), "--output", str(iso.path(f"out_{idx}")), "--strict"])
+            assert res.returncode == 1, (
+                f"{label}: expected clean rc=1 error (not OOM), got rc={res.returncode}\n"
+                f"STDOUT: {res.stdout}\nSTDERR: {res.stderr}"
+            )

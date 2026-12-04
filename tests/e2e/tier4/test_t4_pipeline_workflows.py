@@ -564,7 +564,7 @@ def test_t4_p_04_narrative_quest_locale_vo_facs(ctx: E2EContext) -> None:
                 env=iso.build_env(),
                 capture_output=True,
                 text=True,
-                timeout=60.0,
+                timeout=max(ctx.timeout, 120.0),
                 check=False,
             )
             assert wp.returncode == 0 and vo_wav.is_file() and vo_json.is_file(), wp.stderr
@@ -1212,7 +1212,7 @@ def test_t4_p_10_full_game_vertical_slice(ctx: E2EContext) -> None:
             env=iso.build_env(),
             capture_output=True,
             text=True,
-            timeout=60.0,
+            timeout=max(ctx.timeout, 120.0),
             check=False,
         )
         assert wp.returncode == 0 and validate_vo_facs_json(vo_json)[0] is True

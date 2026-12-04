@@ -409,6 +409,12 @@ pub fn decode_jpeg_rgba(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
                 if !matches!(ncomp, 1 | 3) || payload.len() < 6 + ncomp * 3 || width == 0 || height == 0 {
                     return Err("unsupported JPEG SOF component count or dimensions".into());
                 }
+                let _ = crate::asset_import::validate_image_dimensions(
+                    "JPEG",
+                    width as u32,
+                    height as u32,
+                    4,
+                )?;
                 components.clear();
                 for c in 0..ncomp {
                     let off = 6 + c * 3;

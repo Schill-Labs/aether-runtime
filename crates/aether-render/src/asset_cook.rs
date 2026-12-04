@@ -4601,7 +4601,8 @@ fn extract_asset_stem_lower(path_hint: &str) -> String {
     stem.to_ascii_lowercase()
 }
 
-fn is_linear_only_stem(stem_lower: &str) -> bool {
+pub fn is_linear_only_stem(stem: &str) -> bool {
+    let stem_lower = stem.to_ascii_lowercase();
     if stem_lower == "metallic_roughness"
         || stem_lower.ends_with("_metallic_roughness")
         || stem_lower.starts_with("metallic_roughness_")

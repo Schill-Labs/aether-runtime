@@ -152,8 +152,14 @@ fn four_scene_holders_unify_into_canonical_scene_and_sync_to_bindless_gpu() {
         .any(|e| e.name == "Studio_Lantern"));
 
     // 4. ImportedScene holder (`Lantern.glb`) -> UnifiedScene parts + textures
-    let lantern = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../public/scenes/photoreal-studio/Lantern.glb");
+    let lantern_dir = TempDirGuard::new("lantern_unify");
+    let lantern = lantern_dir.path().join("Lantern.glb");
+    fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../public/scenes/photoreal-studio/Lantern.glb"),
+        &lantern,
+    )
+    .expect("copy Lantern.glb to temp dir");
     let imp = session
         .call("native_import_asset", json!({ "path": lantern.display().to_string() }))
         .unwrap();
@@ -542,8 +548,14 @@ fn runtime_world_matrix_delete_resurrection_material_sync_and_cross_holder_undo_
     session
         .call("spawn", json!({ "kind": "orb", "x": -1.0, "y": 1.0, "z": -1.0 }))
         .unwrap();
-    let lantern = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../public/scenes/photoreal-studio/Lantern.glb");
+    let lantern_dir = TempDirGuard::new("lantern_undo");
+    let lantern = lantern_dir.path().join("Lantern.glb");
+    fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../public/scenes/photoreal-studio/Lantern.glb"),
+        &lantern,
+    )
+    .expect("copy Lantern.glb to temp dir");
     session
         .call("native_import_asset", json!({ "path": lantern.display().to_string() }))
         .unwrap();

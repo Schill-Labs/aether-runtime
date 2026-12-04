@@ -10348,6 +10348,37 @@ fn srgb_to_linear(color: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
+
+    struct TempLanternGuard {
+        dir: PathBuf,
+        lantern_path: PathBuf,
+    }
+
+    impl TempLanternGuard {
+        fn copy(tag: &str) -> Self {
+            let dir = std::env::temp_dir().join(format!(
+                "aether_app_{tag}_{}_{}",
+                std::process::id(),
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_nanos())
+                    .unwrap_or(0)
+            ));
+            fs::create_dir_all(&dir).expect("create temp lantern dir");
+            let src = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../public/scenes/photoreal-studio/Lantern.glb");
+            let lantern_path = dir.join("Lantern.glb");
+            fs::copy(&src, &lantern_path).expect("copy Lantern.glb to temp dir");
+            Self { dir, lantern_path }
+        }
+    }
+
+    impl Drop for TempLanternGuard {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.dir);
+        }
+    }
 
     #[test]
     fn native_agent_session_boots_edits_captures_and_profiles_on_gpu() {
@@ -10420,8 +10451,8 @@ mod tests {
             .unwrap_err();
         assert!(drm_err.contains("refused"));
 
-        let lantern = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../public/scenes/photoreal-studio/Lantern.glb");
+        let lantern_guard = TempLanternGuard::copy("lantern_sponza");
+        let lantern = &lantern_guard.lantern_path;
         let imported = session
             .call(
                 "native_import_asset",
@@ -10740,8 +10771,8 @@ End Actor"#,
             .unwrap();
         assert!(parts["active_particles"].as_u64().unwrap() > 0);
 
-        let lantern = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../public/scenes/photoreal-studio/Lantern.glb");
+        let lantern_guard = TempLanternGuard::copy("lantern_lod");
+        let lantern = &lantern_guard.lantern_path;
         session
             .call("native_import_asset", json!({ "path": lantern.display().to_string() }))
             .unwrap();

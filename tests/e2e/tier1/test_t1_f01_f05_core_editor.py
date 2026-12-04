@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import shutil
 import subprocess
 import urllib.error
 import urllib.request
@@ -801,11 +802,13 @@ def test_f04_studio_mode_lantern_hdri(ctx: E2EContext) -> None:
     pub = existing_public_paths(ctx.engine_root)
     assert pub["lantern_glb"].is_file() and pub["studio_hdr"].is_file()
     with ctx.new_isolated_env("aether_t1_f04_03_") as iso:
+        public_copy = iso.path("public_copy")
+        shutil.copytree(pub["public_dir"] / "scenes", public_copy / "scenes")
         with HostProcess(ctx.binaries.aether_host, iso, width=320, height=180, request_timeout=ctx.timeout) as host:
             assert host.client is not None
             cfg = host.client.call(
                 "native_render_config",
-                {"studio_mode": True, "studio_assets": str(pub["public_dir"])},
+                {"studio_mode": True, "studio_assets": str(public_copy)},
             )
             assert cfg["studio_mode"] is True, cfg
             cap_path = iso.path("studio_lantern.png")

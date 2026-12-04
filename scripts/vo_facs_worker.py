@@ -49,8 +49,28 @@ def _ensure_audio_deps() -> None:
         sf = _sf
 
 
+def _configure_offline_hf_if_cached(need_tts: bool) -> None:
+    if os.environ.get("HF_HUB_OFFLINE"):
+        return
+    try:
+        whisper_snap = find_snapshot_dir(WHISPER_REPO_ID, ("config.json", "model.bin"))
+        kokoro_snap = (
+            find_snapshot_dir(KOKORO_REPO_ID, ("config.json", "kokoro-v1_0.pth"))
+            if need_tts
+            else None
+        )
+        anchor = kokoro_snap or whisper_snap
+        cache_root = anchor.parent.parent
+        if not os.environ.get("HF_HUB_CACHE"):
+            os.environ["HF_HUB_CACHE"] = str(cache_root)
+        os.environ["HF_HUB_OFFLINE"] = "1"
+    except FileNotFoundError:
+        pass
+
+
 def _ensure_ml_deps(need_tts: bool) -> None:
     global torch, WhisperModel, KModel, KPipeline
+    _configure_offline_hf_if_cached(need_tts=need_tts)
     _ensure_audio_deps()
     if torch is None:
         import torch as _torch

@@ -2520,6 +2520,42 @@ fn try_decode_native(bytes: &[u8]) -> Option<DecodedImage> {
     decode_image_bytes(bytes, None).ok()
 }
 
+pub const MAX_IMAGE_DIM: u32 = 16_384;
+pub const MAX_DECODED_IMAGE_BYTES: usize = 1024 * 1024 * 1024; // 1 GiB cap
+
+pub fn validate_image_dimensions(
+    codec: &str,
+    width: u32,
+    height: u32,
+    bytes_per_pixel: usize,
+) -> Result<usize, String> {
+    if width == 0 || height == 0 {
+        return Err(format!("{codec} decode error: zero image dimensions"));
+    }
+    if width > MAX_IMAGE_DIM || height > MAX_IMAGE_DIM {
+        return Err(format!(
+            "{codec} decode error: dimensions {width}x{height} exceed max {MAX_IMAGE_DIM}"
+        ));
+    }
+    let pixel_count = (width as usize)
+        .checked_mul(height as usize)
+        .ok_or_else(|| format!("{codec} decode error: pixel count overflow for {width}x{height}"))?;
+    let raw_bytes = pixel_count
+        .checked_mul(bytes_per_pixel)
+        .ok_or_else(|| format!("{codec} decode error: byte size overflow for {width}x{height}"))?;
+    let rgba_bytes = pixel_count
+        .checked_mul(4)
+        .ok_or_else(|| {
+            format!("{codec} decode error: RGBA byte size overflow for {width}x{height}")
+        })?;
+    if raw_bytes > MAX_DECODED_IMAGE_BYTES || rgba_bytes > MAX_DECODED_IMAGE_BYTES {
+        return Err(format!(
+            "{codec} decode error: decoded size ({raw_bytes} / {rgba_bytes} bytes) exceeds cap {MAX_DECODED_IMAGE_BYTES}"
+        ));
+    }
+    Ok(pixel_count)
+}
+
 fn decode_webp_bytes(bytes: &[u8]) -> Result<DecodedImage, String> {
     if bytes.len() < 12 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WEBP" {
         return Err("WebP decode error: invalid or truncated WebP header".to_string());
@@ -2527,8 +2563,13 @@ fn decode_webp_bytes(bytes: &[u8]) -> Result<DecodedImage, String> {
     let decoder = WebPDecoder::new(Cursor::new(bytes))
         .map_err(|e| format!("WebP decode error (invalid/truncated WebP): {e}"))?;
     let (width, height) = decoder.dimensions();
-    if width == 0 || height == 0 {
-        return Err("WebP decode error: zero image dimensions".to_string());
+    let _ = validate_image_dimensions("WebP", width, height, 4)?;
+    let total_bytes = usize::try_from(decoder.total_bytes())
+        .map_err(|_| "WebP decode error: decoded byte size overflows usize".to_string())?;
+    if total_bytes > MAX_DECODED_IMAGE_BYTES {
+        return Err(format!(
+            "WebP decode error: decoded size {total_bytes} exceeds cap {MAX_DECODED_IMAGE_BYTES}"
+        ));
     }
     let dyn_img = DynamicImage::from_decoder(decoder)
         .map_err(|e| format!("WebP decode error (corrupt/truncated WebP): {e}"))?;
@@ -2558,16 +2599,32 @@ fn decode_exr_bytes(bytes: &[u8]) -> Result<DecodedImage, String> {
     let decoder = OpenExrDecoder::with_alpha_preference(Cursor::new(bytes), Some(true))
         .map_err(|e| format!("OpenEXR decode error (invalid/truncated EXR): {e}"))?;
     let (width, height) = decoder.dimensions();
-    if width == 0 || height == 0 {
-        return Err("OpenEXR decode error: zero image dimensions".to_string());
-    }
     let ct = decoder.color_type();
-    let mut raw = vec![0u8; decoder.total_bytes() as usize];
+    let bpp = match ct {
+        ColorType::Rgba32F => 16,
+        ColorType::Rgb32F => 12,
+        other => {
+            return Err(format!(
+                "OpenEXR decode error: unsupported EXR color type {other:?}"
+            ));
+        }
+    };
+    let pixel_count = validate_image_dimensions("OpenEXR", width, height, bpp)?;
+    let total_bytes = usize::try_from(decoder.total_bytes())
+        .map_err(|_| "OpenEXR decode error: decoded byte size overflows usize".to_string())?;
+    if total_bytes > MAX_DECODED_IMAGE_BYTES {
+        return Err(format!(
+            "OpenEXR decode error: decoded size {total_bytes} exceeds cap {MAX_DECODED_IMAGE_BYTES}"
+        ));
+    }
+    let mut raw = vec![0u8; total_bytes];
     decoder
         .read_image(&mut raw)
         .map_err(|e| format!("OpenEXR decode error (corrupt/truncated EXR): {e}"))?;
-    let pixel_count = (width as usize) * (height as usize);
-    let mut rgba = Vec::with_capacity(pixel_count * 4);
+    let rgba_bytes = pixel_count
+        .checked_mul(4)
+        .ok_or_else(|| "OpenEXR decode error: RGBA byte size overflow".to_string())?;
+    let mut rgba = Vec::with_capacity(rgba_bytes);
     match ct {
         ColorType::Rgba32F => {
             for px in raw.as_chunks::<16>().0 {
@@ -2614,8 +2671,8 @@ fn decode_exr_bytes(bytes: &[u8]) -> Result<DecodedImage, String> {
     })
 }
 
-const MAX_KTX2_DIM: u32 = 16_384;
-const MAX_KTX2_DECODED_BYTES: usize = 1024 * 1024 * 1024; // 1 GiB cap
+const MAX_KTX2_DIM: u32 = MAX_IMAGE_DIM;
+const MAX_KTX2_DECODED_BYTES: usize = MAX_DECODED_IMAGE_BYTES;
 
 fn decode_basisu_bytes(bytes: &[u8]) -> Result<DecodedImage, String> {
     let transcoder = basisu::Transcoder::new(bytes)
@@ -2623,15 +2680,7 @@ fn decode_basisu_bytes(bytes: &[u8]) -> Result<DecodedImage, String> {
     let info = transcoder
         .image_level_info(0)
         .map_err(|e| format!("BasisU level_info error: {e:?}"))?;
-    if info.width == 0 || info.height == 0 {
-        return Err("BasisU decode error: zero image dimensions".to_string());
-    }
-    if info.width > MAX_KTX2_DIM || info.height > MAX_KTX2_DIM {
-        return Err(format!(
-            "BasisU decode error: dimensions {}x{} exceed max {MAX_KTX2_DIM}",
-            info.width, info.height
-        ));
-    }
+    let _ = validate_image_dimensions("BasisU", info.width, info.height, 4)?;
     let rgba = transcoder
         .transcode(0, basisu::TargetFormat::Rgba32, basisu::DecodeFlags::NONE)
         .map_err(|e| format!("BasisU transcode error (corrupt/truncated payload): {e:?}"))?;
@@ -2838,7 +2887,24 @@ fn decode_png_bytes(bytes: &[u8]) -> Result<DecodedImage, String> {
     let mut decoder = png::Decoder::new(Cursor::new(bytes));
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
     let mut reader = decoder.read_info().map_err(|e| e.to_string())?;
-    let mut buf = vec![0u8; reader.output_buffer_size()];
+    let (png_w, png_h, bpp) = {
+        let info = reader.info();
+        let bpp = match info.color_type {
+            png::ColorType::Rgba => 4,
+            png::ColorType::Rgb => 3,
+            png::ColorType::GrayscaleAlpha => 2,
+            png::ColorType::Grayscale | png::ColorType::Indexed => 4,
+        };
+        (info.width, info.height, bpp)
+    };
+    let _ = validate_image_dimensions("PNG", png_w, png_h, bpp)?;
+    let out_buf_size = reader.output_buffer_size();
+    if out_buf_size > MAX_DECODED_IMAGE_BYTES {
+        return Err(format!(
+            "PNG decode error: output buffer size {out_buf_size} exceeds cap {MAX_DECODED_IMAGE_BYTES}"
+        ));
+    }
+    let mut buf = vec![0u8; out_buf_size];
     let info = reader.next_frame(&mut buf).map_err(|e| e.to_string())?;
     buf.truncate(info.buffer_size());
     let rgba = match info.color_type {
@@ -2861,9 +2927,20 @@ fn decode_hdr_bytes(bytes: &[u8]) -> Result<DecodedImage, String> {
         return Err("expected Rgb32F HDR image".into());
     }
     let (width, height) = decoder.dimensions();
-    let mut raw = vec![0u8; decoder.total_bytes() as usize];
+    let pixel_count = validate_image_dimensions("HDR", width, height, 12)?;
+    let total_bytes = usize::try_from(decoder.total_bytes())
+        .map_err(|_| "HDR decode error: decoded byte size overflows usize".to_string())?;
+    if total_bytes > MAX_DECODED_IMAGE_BYTES {
+        return Err(format!(
+            "HDR decode error: decoded size {total_bytes} exceeds cap {MAX_DECODED_IMAGE_BYTES}"
+        ));
+    }
+    let mut raw = vec![0u8; total_bytes];
     decoder.read_image(&mut raw).map_err(|e| e.to_string())?;
-    let mut rgba = Vec::with_capacity((width * height * 4) as usize);
+    let rgba_bytes = pixel_count
+        .checked_mul(4)
+        .ok_or_else(|| "HDR decode error: RGBA byte size overflow".to_string())?;
+    let mut rgba = Vec::with_capacity(rgba_bytes);
     for chunk in raw.as_chunks::<12>().0 {
         let r = f32::from_le_bytes(chunk[0..4].try_into().unwrap());
         let g = f32::from_le_bytes(chunk[4..8].try_into().unwrap());
@@ -2896,35 +2973,43 @@ pub fn decode_tga_bytes(bytes: &[u8]) -> Result<DecodedImage, String> {
     let height = u16::from_le_bytes([bytes[14], bytes[15]]) as usize;
     let bpp = bytes[16] as usize;
     let descriptor = bytes[17];
-    if width == 0 || height == 0 || width > 16384 || height > 16384 || !matches!(bpp, 8 | 24 | 32) {
-        return Err("invalid TGA dimensions or bit depth".into());
+    if !matches!(bpp, 8 | 24 | 32) {
+        return Err("invalid TGA bit depth".into());
     }
     let bytes_per_px = bpp / 8;
-    let pixel_count = width * height;
+    let pixel_count = validate_image_dimensions("TGA", width as u32, height as u32, bytes_per_px)?;
+    let needed = pixel_count
+        .checked_mul(bytes_per_px)
+        .ok_or("TGA pixel buffer overflow")?;
     let mut offset = 18 + id_len;
     if offset >= bytes.len() {
         return Err("truncated TGA pixel data".into());
     }
-    let mut raw = Vec::with_capacity(pixel_count * bytes_per_px);
+    let mut raw;
     if image_type == 2 || image_type == 3 {
-        let needed = pixel_count * bytes_per_px;
         let end = offset.checked_add(needed).ok_or("TGA overflow")?;
         let slice = bytes.get(offset..end).ok_or("truncated uncompressed TGA")?;
+        raw = Vec::with_capacity(needed);
         raw.extend_from_slice(slice);
     } else {
-        while raw.len() < pixel_count * bytes_per_px {
+        raw = Vec::with_capacity(needed.min(4 * 1024 * 1024));
+        while raw.len() < needed {
             let header = *bytes.get(offset).ok_or("truncated RLE TGA packet")?;
             offset += 1;
             let count = (header & 0x7F) as usize + 1;
             if header & 0x80 != 0 {
-                let end = offset + bytes_per_px;
+                let end = offset.checked_add(bytes_per_px).ok_or("TGA RLE overflow")?;
                 let px = bytes.get(offset..end).ok_or("truncated RLE TGA pixel")?;
                 offset = end;
                 for _ in 0..count {
                     raw.extend_from_slice(px);
+                    if raw.len() >= needed {
+                        break;
+                    }
                 }
             } else {
-                let end = offset + count * bytes_per_px;
+                let packet_bytes = count.checked_mul(bytes_per_px).ok_or("TGA RLE overflow")?;
+                let end = offset.checked_add(packet_bytes).ok_or("TGA RLE overflow")?;
                 let slice = bytes.get(offset..end).ok_or("truncated raw TGA packet")?;
                 offset = end;
                 raw.extend_from_slice(slice);
@@ -2933,7 +3018,8 @@ pub fn decode_tga_bytes(bytes: &[u8]) -> Result<DecodedImage, String> {
     }
 
     let top_origin = (descriptor & 0x20) != 0;
-    let mut rgba = vec![255u8; pixel_count * 4];
+    let rgba_bytes = pixel_count.checked_mul(4).ok_or("TGA RGBA overflow")?;
+    let mut rgba = vec![255u8; rgba_bytes];
     for y in 0..height {
         let src_y = if top_origin { y } else { height - 1 - y };
         for x in 0..width {
@@ -2969,17 +3055,56 @@ pub fn decode_bmp_bytes(bytes: &[u8]) -> Result<DecodedImage, String> {
     if width <= 0 || height_raw == 0 || !matches!(bpp, 24 | 32) || (compression != 0 && compression != 3) {
         return Err("unsupported BMP format (need uncompressed 24/32-bit)".into());
     }
-    let w = width as usize;
-    let h = height_raw.unsigned_abs() as usize;
+    let w_u32 = width as u32;
+    let h_u32 = height_raw.unsigned_abs();
+    if w_u32 > MAX_IMAGE_DIM || h_u32 > MAX_IMAGE_DIM {
+        return Err(format!(
+            "BMP decode error: dimensions {w_u32}x{h_u32} exceed max {MAX_IMAGE_DIM}"
+        ));
+    }
+    let w = w_u32 as usize;
+    let h = h_u32 as usize;
     let top_down = height_raw < 0;
-    let stride = (w * bpp).div_ceil(32) * 4;
+    let row_bits = w
+        .checked_mul(bpp)
+        .ok_or_else(|| "BMP decode error: row bit width overflow".to_string())?;
+    let stride = (row_bits
+        .checked_add(31)
+        .ok_or_else(|| "BMP decode error: stride overflow".to_string())?
+        / 32)
+        .checked_mul(4)
+        .ok_or_else(|| "BMP decode error: stride byte overflow".to_string())?;
+    let required_bytes = h
+        .checked_mul(stride)
+        .ok_or_else(|| "BMP decode error: pixel buffer size overflow".to_string())?;
+    let pixel_count = w
+        .checked_mul(h)
+        .ok_or_else(|| "BMP decode error: pixel count overflow".to_string())?;
+    let decoded_bytes = pixel_count
+        .checked_mul(4)
+        .ok_or_else(|| "BMP decode error: decoded RGBA size overflow".to_string())?;
+    if decoded_bytes > MAX_DECODED_IMAGE_BYTES {
+        return Err(format!(
+            "BMP decode error: decoded size {decoded_bytes} exceeds cap {MAX_DECODED_IMAGE_BYTES}"
+        ));
+    }
+    if !pixel_offset
+        .checked_add(required_bytes)
+        .is_some_and(|end| end <= bytes.len())
+    {
+        return Err("truncated BMP pixels".into());
+    }
     let bytes_per_px = bpp / 8;
-    let mut rgba = vec![255u8; w * h * 4];
+    let mut rgba = vec![255u8; decoded_bytes];
     for y in 0..h {
         let src_y = if top_down { y } else { h - 1 - y };
-        let row_start = pixel_offset + src_y * stride;
+        let row_start = pixel_offset
+            .checked_add(src_y.checked_mul(stride).ok_or("BMP row offset overflow")?)
+            .ok_or("BMP row start overflow")?;
         for x in 0..w {
-            let s = row_start + x * bytes_per_px;
+            let s = row_start
+                .checked_add(x.checked_mul(bytes_per_px).ok_or("BMP pixel offset overflow")?)
+                .ok_or("BMP pixel index overflow")?;
             let px = bytes.get(s..s + bytes_per_px).ok_or("truncated BMP pixels")?;
             let d = (y * w + x) * 4;
             rgba[d] = px[2];
@@ -2989,8 +3114,8 @@ pub fn decode_bmp_bytes(bytes: &[u8]) -> Result<DecodedImage, String> {
         }
     }
     Ok(DecodedImage {
-        width: w as u32,
-        height: h as u32,
+        width: w_u32,
+        height: h_u32,
         rgba,
     })
 }
@@ -3729,6 +3854,9 @@ fn load_stl(path: &Path, options: &ImportOptions) -> Result<ImportedScene, Strin
 }
 
 fn load_ply(path: &Path, options: &ImportOptions) -> Result<ImportedScene, String> {
+    const MAX_PLY_ELEMENTS: usize = 10_000_000;
+    const MIN_PLY_LINE_BYTES: usize = 4;
+
     let text = fs::read_to_string(path).map_err(|e| format!("read PLY {}: {e}", path.display()))?;
     let mut lines = text.lines();
     if lines.next().map(str::trim) != Some("ply") {
@@ -3739,20 +3867,29 @@ fn load_ply(path: &Path, options: &ImportOptions) -> Result<ImportedScene, Strin
     let mut in_vertex_elem = false;
     let mut props: Vec<String> = Vec::new();
     let mut ascii = false;
+    let mut saw_end_header = false;
+    let mut payload_start = 0usize;
     for line in lines.by_ref() {
         let t = line.trim();
         if t == "end_header" {
+            saw_end_header = true;
+            let line_off = (line.as_ptr() as usize).saturating_sub(text.as_ptr() as usize);
+            payload_start = line_off.saturating_add(line.len());
             break;
         }
         let toks: Vec<&str> = t.split_whitespace().collect();
         match toks.as_slice() {
             ["format", "ascii", ..] => ascii = true,
             ["element", "vertex", n] => {
-                vertex_count = n.parse().unwrap_or(0);
+                vertex_count = n
+                    .parse()
+                    .map_err(|_| format!("invalid PLY vertex count '{n}'"))?;
                 in_vertex_elem = true;
             }
             ["element", "face", n] => {
-                face_count = n.parse().unwrap_or(0);
+                face_count = n
+                    .parse()
+                    .map_err(|_| format!("invalid PLY face count '{n}'"))?;
                 in_vertex_elem = false;
             }
             ["element", ..] => in_vertex_elem = false,
@@ -3760,12 +3897,34 @@ fn load_ply(path: &Path, options: &ImportOptions) -> Result<ImportedScene, Strin
             _ => {}
         }
     }
+    if !saw_end_header {
+        return Err(format!("PLY '{}' missing end_header", path.display()));
+    }
     if !ascii {
         return Err(format!(
             "binary PLY '{}' is not supported; export as ASCII PLY or glTF/GLB",
             path.display()
         ));
     }
+    if vertex_count > MAX_PLY_ELEMENTS || face_count > MAX_PLY_ELEMENTS {
+        return Err(format!(
+            "PLY element counts (vertices={vertex_count}, faces={face_count}) exceed max {MAX_PLY_ELEMENTS}"
+        ));
+    }
+    let remaining_bytes = text.len().saturating_sub(payload_start);
+    let max_possible_lines = remaining_bytes.saturating_add(1) / MIN_PLY_LINE_BYTES;
+    let total_elements = vertex_count
+        .checked_add(face_count)
+        .ok_or_else(|| "PLY element count overflow".to_string())?;
+    if total_elements > max_possible_lines {
+        return Err(format!(
+            "PLY element counts (vertices={vertex_count}, faces={face_count}) exceed payload size ({remaining_bytes} bytes)"
+        ));
+    }
+    let max_indices = face_count
+        .checked_mul(3)
+        .ok_or_else(|| "PLY face index count overflow".to_string())?;
+
     let prop_idx = |names: &[&str]| props.iter().position(|p| names.iter().any(|n| p == n));
     let ix = prop_idx(&["x"]).ok_or("PLY missing vertex property x")?;
     let iy = prop_idx(&["y"]).ok_or("PLY missing vertex property y")?;
@@ -3815,7 +3974,7 @@ fn load_ply(path: &Path, options: &ImportOptions) -> Result<ImportedScene, Strin
         }
     }
 
-    let mut indices = Vec::with_capacity(face_count * 3);
+    let mut indices = Vec::with_capacity(max_indices);
     for _ in 0..face_count {
         let Some(line) = lines.next() else { break };
         let vals: Vec<u32> = line
@@ -6258,6 +6417,129 @@ Objects: {
         .unwrap();
         let err_tmj = import_asset(&bad_tmj, &ImportOptions::default()).unwrap_err();
         assert!(err_tmj.contains("multiple of 4"), "{err_tmj}");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn bmp_rejects_overflow_and_oversized_dimensions_without_panic_or_oom_t5() {
+        let make_bmp = |w: i32, h: i32, bpp: u16| -> Vec<u8> {
+            let mut bmp = vec![0u8; 54];
+            bmp[0..2].copy_from_slice(b"BM");
+            bmp[10..14].copy_from_slice(&54u32.to_le_bytes());
+            bmp[14..18].copy_from_slice(&40u32.to_le_bytes());
+            bmp[18..22].copy_from_slice(&w.to_le_bytes());
+            bmp[22..26].copy_from_slice(&h.to_le_bytes());
+            bmp[26..28].copy_from_slice(&1u16.to_le_bytes());
+            bmp[28..30].copy_from_slice(&bpp.to_le_bytes());
+            bmp
+        };
+
+        // 0x7FFFFFFF x i32::MIN used to panic with capacity overflow
+        let evil_overflow = make_bmp(i32::MAX, i32::MIN, 32);
+        assert!(decode_bmp_bytes(&evil_overflow).is_err());
+        assert!(decode_image_bytes(&evil_overflow, Some("bmp")).is_err());
+
+        // 100000 x 100000 used to hang allocating 40 GB
+        let evil_huge = make_bmp(100_000, 100_000, 32);
+        assert!(decode_bmp_bytes(&evil_huge).is_err());
+        assert!(decode_image_bytes(&evil_huge, Some("bmp")).is_err());
+
+        // Valid dim but truncated 54B payload must fail before allocating 4096*4096*4
+        let evil_trunc = make_bmp(4096, 4096, 32);
+        let err = decode_bmp_bytes(&evil_trunc).unwrap_err();
+        assert!(err.contains("truncated"), "{err}");
+    }
+
+    #[test]
+    fn sibling_image_decoders_reject_oversized_headers_before_allocation_t5() {
+        // 1) 45B HDR (-Y 100000 +X 100000)
+        let evil_hdr = b"#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 100000 +X 100000\n";
+        assert!(decode_hdr_bytes(evil_hdr).is_err());
+        assert!(decode_image_bytes(evil_hdr, Some("hdr")).is_err());
+
+        // 2) Oversized IHDR PNG (100000 x 100000) with valid CRC32
+        fn png_chunk(tag: &[u8; 4], data: &[u8]) -> Vec<u8> {
+            fn crc32(bytes: &[u8]) -> u32 {
+                let mut crc = 0xFFFF_FFFFu32;
+                for &b in bytes {
+                    crc ^= b as u32;
+                    for _ in 0..8 {
+                        let mask = (crc & 1).wrapping_neg();
+                        crc = (crc >> 1) ^ (0xEDB8_8320 & mask);
+                    }
+                }
+                !crc
+            }
+            let mut out = Vec::with_capacity(12 + data.len());
+            out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+            out.extend_from_slice(tag);
+            out.extend_from_slice(data);
+            let mut crc_in = Vec::with_capacity(4 + data.len());
+            crc_in.extend_from_slice(tag);
+            crc_in.extend_from_slice(data);
+            out.extend_from_slice(&crc32(&crc_in).to_be_bytes());
+            out
+        }
+        let mut ihdr = Vec::new();
+        ihdr.extend_from_slice(&100_000u32.to_be_bytes());
+        ihdr.extend_from_slice(&100_000u32.to_be_bytes());
+        ihdr.extend_from_slice(&[8, 6, 0, 0, 0]);
+        let mut evil_png = b"\x89PNG\r\n\x1a\n".to_vec();
+        evil_png.extend_from_slice(&png_chunk(b"IHDR", &ihdr));
+        evil_png.extend_from_slice(&png_chunk(b"IEND", &[]));
+        assert!(decode_png_bytes(&evil_png).is_err());
+        assert!(decode_image_bytes(&evil_png, Some("png")).is_err());
+
+        // 3) Oversized WebP VP8X (100000 x 100000)
+        let mut evil_webp = Vec::new();
+        evil_webp.extend_from_slice(b"RIFF");
+        evil_webp.extend_from_slice(&22u32.to_le_bytes());
+        evil_webp.extend_from_slice(b"WEBP");
+        evil_webp.extend_from_slice(b"VP8X");
+        evil_webp.extend_from_slice(&10u32.to_le_bytes());
+        evil_webp.extend_from_slice(&[0u8; 4]);
+        let w_m1 = (100_000u32 - 1).to_le_bytes();
+        let h_m1 = (100_000u32 - 1).to_le_bytes();
+        evil_webp.extend_from_slice(&w_m1[..3]);
+        evil_webp.extend_from_slice(&h_m1[..3]);
+        assert!(decode_webp_bytes(&evil_webp).is_err());
+
+        // 4) Minimal truncated/malformed EXR magic must return Err cleanly
+        let evil_exr = b"\x76\x2f\x31\x01\x02\x00\x00\x00";
+        assert!(decode_exr_bytes(evil_exr).is_err());
+
+        // 5) Oversized JPEG SOF0 (65535 x 65535)
+        let evil_jpg: &[u8] = &[
+            0xFF, 0xD8,
+            0xFF, 0xC0, 0x00, 0x0B, 0x08, 0xFF, 0xFF, 0xFF, 0xFF, 0x01, 0x01, 0x11, 0x00,
+            0xFF, 0xDA, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3F, 0x00,
+            0xFF, 0xD9,
+        ];
+        assert!(crate::jpeg::decode_jpeg_rgba(evil_jpg).is_err());
+    }
+
+    #[test]
+    fn ply_rejects_unbounded_vertex_and_face_counts_before_allocation_t5() {
+        let dir = std::env::temp_dir().join(format!("aether_ply_oom_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let bad_v = dir.join("evil_vertex.ply");
+        fs::write(
+            &bad_v,
+            "ply\nformat ascii 1.0\nelement vertex 10000000000\nproperty float x\nproperty float y\nproperty float z\nend_header\n",
+        )
+        .unwrap();
+        assert!(import_asset(&bad_v, &ImportOptions::default()).is_err());
+
+        let bad_f = dir.join("evil_face.ply");
+        fs::write(
+            &bad_f,
+            "ply\nformat ascii 1.0\nelement vertex 3\nproperty float x\nproperty float y\nproperty float z\nelement face 10000000000\nproperty list uchar int vertex_indices\nend_header\n0 0 0\n1 0 0\n0 1 0\n",
+        )
+        .unwrap();
+        assert!(import_asset(&bad_f, &ImportOptions::default()).is_err());
 
         let _ = fs::remove_dir_all(&dir);
     }

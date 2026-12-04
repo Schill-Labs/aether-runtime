@@ -130,7 +130,16 @@ fn prepare_vlm_image(req: &VlmCritiqueRequest) -> Result<PreparedVlmImage, Strin
         let mut reader = decoder
             .read_info()
             .map_err(|e| format!("corrupt PNG header: {e}"))?;
-        let mut buf = vec![0u8; reader.output_buffer_size()];
+        let (pw, ph) = {
+            let info = reader.info();
+            (info.width, info.height)
+        };
+        let _ = crate::asset_import::validate_image_dimensions("VLM PNG", pw, ph, 4)?;
+        let out_buf_size = reader.output_buffer_size();
+        if out_buf_size > crate::asset_import::MAX_DECODED_IMAGE_BYTES {
+            return Err("VLM PNG buffer exceeds cap".to_string());
+        }
+        let mut buf = vec![0u8; out_buf_size];
         let info = reader
             .next_frame(&mut buf)
             .map_err(|e| format!("corrupt PNG image data: {e}"))?;

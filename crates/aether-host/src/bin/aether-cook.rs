@@ -9,7 +9,9 @@ use aether_core::asset_meta::{AssetId, AssetRegistry, ASSET_META_EXT};
 use aether_host::asset_import::{
     decode_audio_file, decode_image_file, import_asset, is_audio_extension, ImportOptions,
 };
-use aether_render::asset_cook::{build_provenance_manifest, ProvenanceAssetRecord};
+use aether_render::asset_cook::{
+    build_provenance_manifest, is_linear_only_stem, ProvenanceAssetRecord,
+};
 use aether_render::{
     compress_rgba_to_bc1, compress_rgba_to_bc7_mode6, cook_audio_bytes, cook_mesh_lods,
     generate_mip_chain_rgba8, validate_orm_directory, validate_orm_meta, ApakReader, ApakWriter,
@@ -677,15 +679,11 @@ fn run_cook(cfg: &CookCliConfig) -> Result<Value, String> {
             }
         };
         let lower_stem = stem.to_ascii_lowercase();
-        let is_linear = lower_stem.contains("orm")
-            || lower_stem.contains("normal")
-            || lower_stem.contains("rough")
-            || lower_stem.contains("metal")
-            || lower_stem.ends_with("_n")
-            || lower_stem.ends_with("_ao")
-            || lower_stem.contains("_ao_")
-            || lower_stem.contains("occlusion");
-        let use_bc1 = lower_stem.contains("bc1");
+        let is_linear = is_linear_only_stem(&lower_stem)
+            || lower_stem
+                .split(['_', '-', '.'])
+                .any(|tok| matches!(tok, "n" | "ao" | "occlusion"));
+        let use_bc1 = lower_stem.split(['_', '-', '.']).any(|tok| tok == "bc1");
         let (bc_blob, mips) = encode_bc_mips(img.width, img.height, &img.rgba, !is_linear, use_bc1)?;
         let entry = unique_name(
             &mut used_entries,
@@ -1039,5 +1037,65 @@ mod tests {
                 .unwrap();
         let tex0 = &cook_manifest["textures"].as_array().unwrap()[0];
         assert_eq!(tex0["srgb"], false, "occlusionTexture must be cooked linear: {tex0}");
+    }
+
+    #[test]
+    fn standalone_texture_stem_tokenization_preserves_srgb_for_storm_albedo_and_linear_for_hero_orm() {
+        let td = TestDir::new("stem_tok");
+        let in_dir = td.0.join("in");
+        let out_dir = td.0.join("out");
+        fs::create_dir_all(&in_dir).unwrap();
+
+        let write_png = |path: &Path| {
+            let mut png_bytes = Vec::new();
+            let mut enc = png::Encoder::new(&mut png_bytes, 4, 4);
+            enc.set_color(png::ColorType::Rgba);
+            enc.set_depth(png::BitDepth::Eight);
+            let mut w = enc.write_header().unwrap();
+            w.write_image_data(&[160u8; 64]).unwrap();
+            drop(w);
+            fs::write(path, png_bytes).unwrap();
+        };
+
+        write_png(&in_dir.join("storm_albedo_01.png"));
+        write_png(&in_dir.join("normalmap_albedo.png"));
+        write_png(&in_dir.join("rough_stone_albedo.png"));
+        write_png(&in_dir.join("hero_orm_01.png"));
+        write_png(&in_dir.join("hero_normal_01.png"));
+
+        let cfg = CookCliConfig {
+            input: in_dir,
+            output: out_dir.clone(),
+            target: "windows".to_string(),
+            texture_dim: 64,
+            lods: vec![1.0],
+            validate_orm: false,
+            provenance: false,
+            strict: true,
+        };
+        let summary = run_cook(&cfg).expect("stem tokenization cook succeeds");
+        assert_eq!(summary["ok"], true);
+
+        let cook_manifest: Value =
+            serde_json::from_str(&fs::read_to_string(out_dir.join("cook_manifest.json")).unwrap())
+                .unwrap();
+        let textures = cook_manifest["textures"].as_array().unwrap();
+        let srgb_for = |needle: &str| -> bool {
+            textures
+                .iter()
+                .find(|t| {
+                    t["source"]
+                        .as_str()
+                        .is_some_and(|s| s.ends_with(needle))
+                })
+                .and_then(|t| t["srgb"].as_bool())
+                .unwrap_or_else(|| panic!("missing texture {needle} in {textures:?}"))
+        };
+
+        assert!(srgb_for("storm_albedo_01.png"), "storm_albedo_01 must cook srgb");
+        assert!(srgb_for("normalmap_albedo.png"), "normalmap_albedo must cook srgb");
+        assert!(srgb_for("rough_stone_albedo.png"), "rough_stone_albedo must cook srgb");
+        assert!(!srgb_for("hero_orm_01.png"), "hero_orm_01 must cook linear");
+        assert!(!srgb_for("hero_normal_01.png"), "hero_normal_01 must cook linear");
     }
 }
