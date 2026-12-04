@@ -1,0 +1,125 @@
+{
+  "schema_version": 1,
+  "brief_id": "02_wave_survival",
+  "brief_title": "Top-Down Wave Survival",
+  "driver": "null",
+  "transport": "http",
+  "git_commit": "f3aedcc",
+  "command": "python -m bench.b2p.runner --brief 02_wave_survival --driver-name null --transport http --driver-cmd \"python bench/b2p/drivers/null_driver.py\"",
+  "passed": false,
+  "human_interventions": 0,
+  "wall_clock_s": 0.031,
+  "tool_calls": 0,
+  "failed_calls": 0,
+  "tokens": null,
+  "scene_path": null,
+  "scene_sha256": "",
+  "world_hash": "",
+  "spec_sha256": "6f9471ec496f00fd1e4c174ea17c7cb47fc8c815be6866c3bce99cc387bc4349",
+  "checks": {
+    "integrity_no_tampering": {
+      "passed": true,
+      "reason": "ok",
+      "details": {
+        "spec_sha256": "6f9471ec496f00fd1e4c174ea17c7cb47fc8c815be6866c3bce99cc387bc4349",
+        "spec_tampered": false,
+        "human_interventions": 0,
+        "banned_violations": [],
+        "disk_tamper_reason": null
+      }
+    },
+    "scene_saved_and_loadable": {
+      "passed": false,
+      "reason": "saved scene file missing or empty",
+      "details": {
+        "scene_exists": false
+      }
+    },
+    "required_entities_and_counts": {
+      "passed": false,
+      "reason": "role 'arena' count=0 < min=1; role 'player' count=0 < min=1; role 'enemies' count=0 < min=3",
+      "details": {
+        "unified_count": 0,
+        "runtime_count": 0,
+        "roles": {
+          "arena": {
+            "count": 0,
+            "min_count": 1,
+            "max_count": null,
+            "min_pair_dist_m": 0.0,
+            "passed": false
+          },
+          "player": {
+            "count": 0,
+            "min_count": 1,
+            "max_count": 1,
+            "min_pair_dist_m": 0.0,
+            "passed": false
+          },
+          "enemies": {
+            "count": 0,
+            "min_count": 3,
+            "max_count": 50,
+            "min_pair_dist_m": 0.0,
+            "passed": false
+          }
+        }
+      }
+    },
+    "negative_guard_playtest": {
+      "passed": false,
+      "reason": "skipped because scene failed to load",
+      "details": {}
+    },
+    "scripted_playtest_reaches_win": {
+      "passed": false,
+      "reason": "skipped because scene failed to load",
+      "details": {}
+    },
+    "scripted_playtest_reaches_lose": {
+      "passed": false,
+      "reason": "skipped because scene failed to load",
+      "details": {}
+    },
+    "frame_time_budget": {
+      "passed": false,
+      "reason": "rendered scene empty (instances=0 < 1, triangles=0)",
+      "details": {
+        "gpu": true,
+        "adapter": "NVIDIA GeForce RTX 5060 Ti",
+        "backend": "Vulkan",
+        "width": 640,
+        "height": 360,
+        "instances": 0,
+        "triangles": 0,
+        "mean_frame_ms": 0.958,
+        "p95_frame_ms": 1.238,
+        "budget_ms": 16.67
+      }
+    },
+    "no_engine_errors": {
+      "passed": true,
+      "reason": "ok",
+      "details": {
+        "error_count": 0,
+        "sample_errors": []
+      }
+    }
+  },
+  "visual": {
+    "visual_score": null,
+    "reference_notes": [
+      "Overhead camera frames the 20x20 m arena cleanly without clipping perimeter walls.",
+      "Player, enemy wave units, and arena walls have clear visual separation.",
+      "HUD shows score, wave number, and player health clearly in the top-left/top-right corners."
+    ],
+    "capture": {
+      "captured": false,
+      "path": null
+    },
+    "query_screen": {
+      "supported": false,
+      "reason": "query_screen tool is not yet implemented in aether-host (pending sibling session)"
+    }
+  }
+}
