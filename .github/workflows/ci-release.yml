@@ -1,0 +1,77 @@
+name: Windows CI & Release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  windows-ci-and-package:
+    runs-on: windows-latest
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.99.1'
+          components: clippy
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Workspace Clippy (-D warnings)
+        run: cargo clippy --workspace --locked --all-targets -- -D warnings
+
+      - name: Core, Player, Studio & Host Tests
+        run: |
+          cargo test --locked -p aether-core --lib plugin_abi
+          cargo test --locked -p aether-player
+          cargo test --locked -p aether-studio --lib
+          cargo test --locked -p aether-host --lib mcp_schemas
+
+      - name: SaaS Self-Check
+        run: node saas/self-check.mjs
+
+      - name: Build Portable Windows x64 Release Binaries
+        env:
+          RUSTFLAGS: "-C target-cpu=x86-64-v2"
+        run: cargo build --release --locked --bin aether-studio --bin aether-host --bin aether-player --bin aether-cook
+
+      - name: Package Portable Windows x64 Zip
+        shell: pwsh
+        run: |
+          $stage = "dist-release/AetherEngine-windows-x64"
+          New-Item -ItemType Directory -Force -Path "$stage/examples/plugins" | Out-Null
+          foreach ($exe in @("aether-studio.exe", "aether-host.exe", "aether-player.exe", "aether-cook.exe")) {
+            Copy-Item "target/release/$exe" "$stage/$exe"
+          }
+          Copy-Item "README.md", "LICENSE-MIT", "LICENSE-APACHE" $stage
+          Copy-Item "examples/plugins/hello_aether_plugin.rs" "$stage/examples/plugins/"
+          Set-Content -Path "$stage/Launch_AetherStudio.bat" -Value "@echo off`r`nstart `"`" `"%~dp0aether-studio.exe`" --dx12 --ray-shadows --ultra`r`n"
+          Set-Content -Path "$stage/Launch_WebStudio.bat" -Value "@echo off`r`nstart `"Aether Host`" /MIN `"%~dp0aether-host.exe`" --http 127.0.0.1:8088 --dx12 --ray-shadows --taa`r`ntimeout /t 2 /nobreak >nul`r`nstart `"`" `"http://127.0.0.1:8088`"`r`n"
+          Compress-Archive -Path "$stage/*" -DestinationPath "dist-release/AetherEngine-windows-x64.zip" -Force
+          $hash = (Get-FileHash "dist-release/AetherEngine-windows-x64.zip" -Algorithm SHA256).Hash
+          Set-Content -Path "dist-release/SHA256SUMS.txt" -Value "$hash  AetherEngine-windows-x64.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AetherEngine-windows-x64
+          path: |
+            dist-release/AetherEngine-windows-x64.zip
+            dist-release/SHA256SUMS.txt
+
+      - name: Attach Assets to GitHub Release on Tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          gh release upload $tag dist-release/AetherEngine-windows-x64.zip dist-release/SHA256SUMS.txt --clobber

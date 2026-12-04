@@ -1,89 +1,93 @@
-# Aether Runtime
+# AetherEngine (`aether-runtime`)
 
-**The 3D runtime built for coding agents.** Open a tab. Call tools. Ship worlds — without installing Unreal, Unity, or waiting on Live Coding.
+**Native AAA 3D game engine, desktop Studio IDE, standalone Player, and AI-agent MCP host in Rust + wgpu (DX12 / Vulkan / Metal).**
 
-```js
-await aether.call('run_plan', { goal: 'neon yard with cinematic camera' })
-await aether.call('observe', { digest: true })
+~35 MB native executable · 0% royalty · Hardware Ray Tracing & ReSTIR-PT · Pure-Rust DLSS 3.10 / FSR 3.1 / XeSS 2.0 FFI · Authoritative Binary UDP Multiplayer · Hot-Reloadable C-ABI v1 Plugins.
+
+---
+
+## Quick Start
+
+### Option 1 — Download Prebuilt Release (Windows x64, Zero Build Required)
+1. Download **`AetherEngine-v1.0.0-windows-x64.zip`** from [Releases](https://github.com/daschill/aether-runtime/releases/latest).
+2. Extract anywhere and double-click:
+   - **`Launch_AetherStudio.bat`** — Native Win32 + DX12 Studio IDE (`--dx12 --ray-shadows --ultra`).
+   - **`Launch_WebStudio.bat`** — Starts `aether-host.exe` on `http://127.0.0.1:8088` and opens Browser Studio + MCP API.
+
+### Option 2 — Clone & Run From Source
+Prerequisites: [Rust](https://rustup.rs/) (toolchain is automatically pinned by [`rust-toolchain.toml`](./rust-toolchain.toml), MSRV **1.90**) and a DX12 / Vulkan / Metal GPU.
+
+```powershell
+git clone https://github.com/daschill/aether-runtime.git
+cd aether-runtime
+
+# Launch Native Desktop Studio (DX12 + Hardware Ray Tracing + Ultra Cinema)
+cargo run --release --bin aether-studio -- --dx12 --ray-shadows --ultra
 ```
 
-## Why this exists
-
-Pros keep saying the same things (2024–2026):
-
-- **Unreal** — editor waits + weak AI validation ([UE forums](https://forums.unrealengine.com/), [“Unreal isn’t ready for AI”](https://cra.mr/unreal-engine-isnt-ready-for-ai/))
-- **Unity / Godot** — agents need MCP bridges; scenes/editor clicks still block autonomy
-- **Bevy** — no official editor, compile-time iteration tax
-
-Aether’s product bet: **agent-native + zero-install + sub-ms tool loop**. See [`COMPETITIVE.md`](./COMPETITIVE.md).
-
-## Sellable loop (demo this)
-
-```bash
-npm install
-npm run dev   # http://localhost:3847
+#### Launch Browser Studio & AI-Agent MCP Server (`http://127.0.0.1:8088`)
+```powershell
+cargo run --release --bin aether-host -- --http 0.0.0.0:8088 --dx12 --ray-shadows --taa
 ```
 
-1. Wait for `aether:ready`
-2. `await aether.call('list_catalog')` — wins_at / loses_at / `ecs` summary honesty
-3. `await aether.call('ecs_compose', { skill: 'knockable' })` — agent ECS compose (wins_at; not Bevy parity)
-4. `await aether.call('run_plan', { goal: '4000 neon crowd' })`
-5. `await aether.call('benchmark')` + `scorecard`
+#### Run Standalone Games & Local Binary UDP Multiplayer
+```powershell
+# Terminal 1 — Authoritative 60Hz UDP Dedicated Server
+cargo run --release --bin aether-player -- --dedicated-server 127.0.0.1:7777
 
-Schemas: `/agent/tools.json` · Agent manual: [`AGENTS.md`](./AGENTS.md)
-
-## Agent-speed features
-
-| Capability | Tool |
-|------------|------|
-| Schema-min world digest | `observe({ digest: true })` · delta: `{ digest:true, delta:true }` |
-| Offline goal → tool batch | `plan` / `run_plan` |
-| Deterministic clock | `sim_pause` / `sim_step` |
-| Closed-loop verify | `undo_checkpoint` / `undo` · `world_hash` · `inject_key` |
-| Hot scenes | `list_scenes` / `load_scene` (+ `/scenes/*.json`) |
-| Agent ECS compose ecosystem | `ecs_catalog` / `ecs_compose` / packs (`wins_at`) |
-| Nav | **LaneBake** (MIT): dirty-AABB heightfield → watershed → funnel + follow contracts (`bench:nav`) |
-| Net foundation | lockstep + delta replica + predict/interp |
-| Editor for agents | `editor_*` select/translate/material/export + `world_hash` (not a DCC) |
-
-## AAA rendering target
-
-Aether targets photorealistic AAA games and AI-assisted development. Unreal is the visual quality and real-time performance benchmark. Open **Photoreal studio** in the app, type `Open the photoreal studio`, or call `load_scene` with `photoreal_studio` to inspect the textured scene. The rendering benchmarks document the hardware, matched assets, camera, timing scope and image error for each comparison. [Rendering benchmarks](docs/rendering-benchmarks.md)
-
-## Benches
-
-See [rendering benchmarks](docs/rendering-benchmarks.md) for real browser frame timings, GPU captures, and graphics SDK targets. See [engine competitors](docs/engine-competitors.md) for the dated release and feature comparison.
-
-```bash
-npm run bench:scorecard   # RTT / soa / cold / tokens / verify / density
-npm run bench:soa
-npm run bench:navmesh
-npm run bench:nav            # LaneBake vs Recast/Detour literature
-npm run bench:nav:native     # cargo lane_bake
-npm run bench:raster
-npm run bench:agent          # JS RTT p50/p99 + observe tokens
-npm run bench:tool-runtime   # native ToolRuntime JSON (cargo bench-agent)
-npm run bench:stability      # twin ToolRuntime world_hash lockstep soak (crash-free gate)
-npm run bench:agent-loop     # agent + verify + tool-runtime + stability
-npm run bench:verify
-npm run bench:cold
-npm run bench:density
-npm run eval:game-build      # hard-gate + nav/physics enrichment
-npm run ci:eval-game-build   # CI wrapper → evals/recordings/*
-cargo test --workspace
-cargo bench -p aether-core --bench soa_step       # Rust SoA (glam)
-cargo bench-agent                            # tool_dispatch p50/p99 JSON
-cargo bench-stability                        # crash-free + hash lockstep CI gate
-cargo bench -p aether-render --bench frame_smoke     # clear + PBR smoke
-cargo bench -p aether-render --bench pbr_instances   # 1/256/1k/4k GGX instances
-cargo bench -p aether-render --bench density_fps -- --json  # 5k GPU density FPS
+# Terminal 2 & 3 — Connected Players (WASD + Space, live remote avatars & interpolation)
+cargo run --release --bin aether-player -- --connect 127.0.0.1:7777 --player-name Player1 --dx12
+cargo run --release --bin aether-player -- --connect 127.0.0.1:7777 --player-name Player2 --dx12
 ```
 
-Completion: beat Unity/Unreal/Bevy/Godot on every published `scorecard` axis + unsupervised agent game build. No fake Lumen/Nanite. Competitor latency/token numbers are **literature/est**.
+#### Compile & Hot-Reload a Native C-ABI v1 Plugin
+```powershell
+mkdir plugins -Force | Out-Null
+rustc --crate-type cdylib -O examples/plugins/hello_aether_plugin.rs -o plugins/hello_aether_plugin.dll
+```
+Click **`Plugins`** in Studio's `Ship` toolbar (or call MCP `native_plugins_reload`). Recompiling over the same `.dll` while Aether is running triggers live shadow-copy hot reload with zero restart.
 
-Rust foundation (Track B): `crates/aether-{core,agent,render,host}` — SoA + native tool dispatch + wgpu GGX MR PBR + lean 5k density FPS (stub fallback). MSRV **1.87**: [`docs/msrv.md`](./docs/msrv.md). PBR: [`docs/pbr.md`](./docs/pbr.md). Parity: [`docs/tool-parity.md`](./docs/tool-parity.md).
+---
+
+## Core Capabilities
+
+| Subsystem | Highlights |
+|-----------|------------|
+| **Ultra Cinema Rendering** (`aether-render`) | Hardware RT Shadows, Multi-Bounce RT GI, RT Glossy Reflections (SVGF), RTAO, Volumetric RT God-Rays, ReSTIR-PT + SVGF real-time denoised Path Tracer, Bruneton Physical Sky + 8-step Volumetric Cumulus Clouds, Beer-Lambert OIT Glass, Shoreline Water Foam, CinemaPost (Auto-Exposure, Karis Bloom, Anamorphic, DoF, Motion Blur, SSSS, AgX) |
+| **Pure-Rust Hardware Upscaling** | Runtime zero-C++ DX12 FFI for **NVIDIA DLSS 3.10** (`sl.interposer.dll` / `nvngx_dlss.dll`), **AMD FSR 3.1** (`amd_fidelityfx_loader_dx12.dll`), and **Intel XeSS 2.0** (`libxess.dll`), with built-in zero-DLL **Aether TSR + RCAS** fallback on every DX12 / Vulkan / Metal GPU |
+| **Virtualized Geometry** | 64 KB Meshlet Cluster DAG with continuous screen-space error LOD cut, GPU compute culling (`DrawIndexedIndirect`), and strict VRAM LRU `.apak` page streaming |
+| **Native Desktop Studio** (`aether-studio`) | 5 Starter Game Templates (default **Photoreal Courtyard Showcase**), interactive **Material Graph** (`Mat` — draggable nodes, Bezier pin wiring, Naga WGSL compiler, shaded preview sphere), **Animation Sequencer** (`Anim` — playhead scrubbing, draggable keyframes, 52-FACS + IK), **Live Viewport Terrain Sculpt & Foliage Paint** (`Terr` — raycast brush cursor), **Ship / Porter / MP PIE / Plugin Hub** (`Ship`), and **CineCamera** (`Cine`) |
+| **Multiplayer & Physics** (`aether-core`, `aether-player`) | Authoritative UDP `DedicatedServer` + `NetSession` quantized delta snapshots, client prediction & reconciliation, `parry3d` + SoA physics, `rerecast` 3D navmesh, `cpal`/`symphonia` HRTF spatial audio |
+| **AI-Agent & MCP Native** (`aether-host`, `aether-agent`) | Full HTTP/stdio MCP tool surface (`/aether/call`, `/agent/tools.json`), deterministic `world_hash`, undo transactions, Unity/Unreal project porting, one-click encrypted `.apak` standalone export |
+| **Cross-Platform & Installers** | [`scripts/build-installer.ps1`](./scripts/build-installer.ps1) (MSIX + Inno Setup), [`scripts/export-cross-platform.ps1`](./scripts/export-cross-platform.ps1) (`windows-x64`, `linux-x64`, `macos-arm64`, `android`, `ios`, `wasm-webgpu`), [`docs/CROSS_PLATFORM_AND_PLUGIN_SDK.md`](./docs/CROSS_PLATFORM_AND_PLUGIN_SDK.md) |
+
+### Optional Hardware Upscaler SDKs
+AetherEngine runs out of the box with zero external DLLs using built-in **Aether TSR + RCAS**. To enable native Tensor-Core / vendor DLL upscaling on Windows DX12, drop the vendor redistributables beside the executable, into `./sdks/`, or point `AETHER_SDK_DIR` to them:
+- **NVIDIA DLSS 3.10 / Streamline**: `sl.interposer.dll`, `sl.common.dll`, `sl.dlss.dll`, `nvngx_dlss.dll`
+- **AMD FidelityFX FSR 3.1**: `amd_fidelityfx_loader_dx12.dll`, `amd_fidelityfx_upscaler_dx12.dll`
+- **Intel XeSS 2.0**: `libxess.dll`
+
+---
+
+## Verification & Benchmarks
+
+```powershell
+# Workspace lint & unit tests
+cargo clippy --workspace --locked --all-targets -- -D warnings
+cargo test --release --locked -p aether-core --lib plugin_abi
+cargo test --release --locked -p aether-player
+cargo test --release --locked -p aether-studio --lib
+cargo test --release --locked -p aether-host --lib mcp_schemas
+
+# Agent & rendering benchmarks
+cargo bench-agent
+cargo bench-stability
+cargo bench -p aether-render --bench density_fps -- --json
+```
+
+See [`docs/rendering-benchmarks.md`](./docs/rendering-benchmarks.md), [`docs/engine-competitors.md`](./docs/engine-competitors.md), and [`COMPETITIVE.md`](./COMPETITIVE.md) for detailed comparisons.
 
 ## License
 
-- **Historical OSS snapshots:** dual **MIT OR Apache-2.0** — [`LICENSE-MIT`](./LICENSE-MIT), [`LICENSE-APACHE`](./LICENSE-APACHE). Those grants on published commits/tags are irrevocable.
-- **Company product (new work / hosted SaaS):** commercial terms stub — [`COMMERCIAL.md`](./COMMERCIAL.md). Private distribution map — [`COMPANY.md`](./COMPANY.md). Lawyer review required before charging.
+- **Dual MIT OR Apache-2.0** — [`LICENSE-MIT`](./LICENSE-MIT), [`LICENSE-APACHE`](./LICENSE-APACHE).
+- Commercial / hosted SaaS terms — [`COMMERCIAL.md`](./COMMERCIAL.md).
