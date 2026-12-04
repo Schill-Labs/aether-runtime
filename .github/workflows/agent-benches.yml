@@ -49,7 +49,7 @@ jobs:
       - name: Install lavapipe (mesa Vulkan ICD)
         run: |
           sudo apt-get update -qq
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y mesa-vulkan-drivers
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y mesa-vulkan-drivers libasound2-dev pkg-config
           test -f /usr/share/vulkan/icd.d/lvp_icd.json
       - name: Density FPS (wgpu / lavapipe)
         env:

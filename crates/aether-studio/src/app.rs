@@ -27,6 +27,10 @@ use crate::viewport::{
     window_to_output_pixel, SwapchainNegotiationReport, TearOffKind, ViewportCamera,
     ViewportManager,
 };
+use crate::cinema_audio_panel::CinemaAudioPanel;
+use crate::dock_layout::DockLayoutState;
+use crate::physics_chars_panel::PhysicsCharsPanel;
+use crate::vault_export_panel::VaultExportPanel;
 use crate::win32_shell::{MouseButton, Win32Window, WindowEvent};
 use crate::world_vfx_panel::WorldVfxPanel;
 use aether_core::world_doc::EntityId;
@@ -106,6 +110,10 @@ pub struct StudioApp {
     pub terrain_tools: TerrainToolsPanel,
     pub ship_porter: ShipPorterPanel,
     pub world_vfx: WorldVfxPanel,
+    pub physics_chars: PhysicsCharsPanel,
+    pub cinema_audio: CinemaAudioPanel,
+    pub vault_export: VaultExportPanel,
+    pub dock_layout: DockLayoutState,
     pub show_cine_popover: bool,
     pub subsystems: Vec<Box<dyn EditorSubsystem>>,
     pub pie: PieSessionState,
@@ -267,6 +275,10 @@ impl StudioApp {
             terrain_tools: TerrainToolsPanel::default(),
             ship_porter: ShipPorterPanel::default(),
             world_vfx: WorldVfxPanel::default(),
+            physics_chars: PhysicsCharsPanel::default(),
+            cinema_audio: CinemaAudioPanel::default(),
+            vault_export: VaultExportPanel::default(),
+            dock_layout: DockLayoutState::default(),
             show_cine_popover: false,
             subsystems: Vec::new(),
             pie: PieSessionState::default(),
@@ -987,6 +999,9 @@ impl StudioApp {
             ("tb.tool.terr", "Terr", self.workspace_tool == WorkspaceTool::TerrainFoliage),
             ("tb.tool.ship", "Ship", self.workspace_tool == WorkspaceTool::ShipAndPorter),
             ("tb.tool.world", "World", self.workspace_tool == WorkspaceTool::WorldVfx),
+            ("tb.tool.phys", "Phys", self.workspace_tool == WorkspaceTool::PhysicsChars),
+            ("tb.tool.cinemaaudio", "Cine+", self.workspace_tool == WorkspaceTool::CinemaAudio),
+            ("tb.tool.vault", "Vault", self.workspace_tool == WorkspaceTool::VaultExport),
             ("tb.tool.cine", "Cine", self.show_cine_popover),
         ];
         for (id, label, active) in tool_btns {
@@ -1032,6 +1047,27 @@ impl StudioApp {
                             WorkspaceTool::None
                         } else {
                             WorkspaceTool::WorldVfx
+                        };
+                    }
+                    "tb.tool.phys" => {
+                        self.workspace_tool = if self.workspace_tool == WorkspaceTool::PhysicsChars {
+                            WorkspaceTool::None
+                        } else {
+                            WorkspaceTool::PhysicsChars
+                        };
+                    }
+                    "tb.tool.cinemaaudio" => {
+                        self.workspace_tool = if self.workspace_tool == WorkspaceTool::CinemaAudio {
+                            WorkspaceTool::None
+                        } else {
+                            WorkspaceTool::CinemaAudio
+                        };
+                    }
+                    "tb.tool.vault" => {
+                        self.workspace_tool = if self.workspace_tool == WorkspaceTool::VaultExport {
+                            WorkspaceTool::None
+                        } else {
+                            WorkspaceTool::VaultExport
                         };
                     }
                     "tb.tool.cine" => {
@@ -1169,6 +1205,23 @@ impl StudioApp {
                             r.configure_gpu_particles(Some(cfg));
                         }
                     }
+                }
+                WorkspaceTool::PhysicsChars => {
+                    tool_changed = self.physics_chars.render_panel(
+                        &mut self.ui,
+                        &mut self.host,
+                        tool_bounds,
+                    );
+                }
+                WorkspaceTool::CinemaAudio => {
+                    tool_changed = self.cinema_audio.render_panel(&mut self.ui, tool_bounds);
+                }
+                WorkspaceTool::VaultExport => {
+                    tool_changed = self.vault_export.render_panel(
+                        &mut self.ui,
+                        &mut self.host,
+                        tool_bounds,
+                    );
                 }
             }
             if tool_changed {

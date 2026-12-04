@@ -23,6 +23,7 @@ mod environment;
 pub mod gizmo;
 pub mod gpu_particles;
 mod gpu_timing;
+pub mod hair_groom;
 mod half_res_gi;
 #[cfg(windows)]
 pub mod intel_xess;
@@ -31,6 +32,7 @@ pub mod intel_framegen;
 mod knee_frame;
 pub mod mat_graph;
 pub mod meshlet;
+pub mod movie_render_queue;
 #[cfg(windows)]
 pub mod native_dlss_dx12;
 #[cfg(windows)]
@@ -104,6 +106,10 @@ pub use density::{
 pub use environment::HdrEnvironment;
 pub use gpu_particles::{
     GpuParticleConfig, GpuParticleEngine, WaterWakeSim, MAX_GPU_PARTICLES,
+};
+pub use hair_groom::{hair_groom_wgsl, pack_groom_vertices, GpuHairUniforms, GpuHairVertex};
+pub use movie_render_queue::{
+    MovieRenderQueue, MrqAovPass, MrqFrameResult, MrqJobConfig, MrqJobReport, MrqOutputFormat,
 };
 pub use niagara_vfx::{
     fluid_compute_wgsl, FluidGridConfig, FluidGridSolver, FluidSimStats, VfxColorGradient,

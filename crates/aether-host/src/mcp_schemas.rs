@@ -1024,6 +1024,120 @@ struct NativeNiagaraVfxArgs {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativeChaosDestructionArgs {
+    action: Option<String>,
+    preset: Option<String>,
+    point: Option<[f32; 3]>,
+    radius: Option<f32>,
+    impulse: Option<f32>,
+    steps: Option<u32>,
+    dt: Option<f32>,
+    throttle: Option<f32>,
+    brake: Option<f32>,
+    steer: Option<f32>,
+    handbrake: Option<bool>,
+    max_spawn: Option<u32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativeMetahumanCreatorArgs {
+    action: Option<String>,
+    archetype: Option<String>,
+    expression: Option<String>,
+    seed: Option<u64>,
+    name: Option<String>,
+    blend_t: Option<f32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativeHairGroomArgs {
+    action: Option<String>,
+    preset: Option<String>,
+    steps: Option<u32>,
+    dt: Option<f32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativeControlRigArgs {
+    action: Option<String>,
+    preset: Option<String>,
+    ground_y: Option<f32>,
+    iterations: Option<u32>,
+    vel_xz: Option<[f32; 2]>,
+    yaw_rad: Option<f32>,
+    crouch: Option<f32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativeCinematicsMrqArgs {
+    action: Option<String>,
+    preset: Option<String>,
+    time_s: Option<f32>,
+    width: Option<u32>,
+    height: Option<u32>,
+    frames: Option<u32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativeMetasoundsDspArgs {
+    action: Option<String>,
+    preset: Option<String>,
+    sample_rate: Option<u32>,
+    duration_s: Option<f32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativeGameplaySystemsArgs {
+    action: Option<String>,
+    ability_id: Option<String>,
+    now_s: Option<f32>,
+    dt: Option<f32>,
+    tags: Option<Vec<String>>,
+    crowd_count: Option<u32>,
+    camera_xz: Option<[f32; 2]>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativeEtasNetworkArgs {
+    action: Option<String>,
+    client_id: Option<u32>,
+    entity_id: Option<u32>,
+    vel_mps: Option<[f32; 3]>,
+    arrival_ns: Option<i64>,
+    claimed_ns: Option<i64>,
+    face: Option<u8>,
+    i: Option<u32>,
+    j: Option<u32>,
+    item_id: Option<u64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativeInsightsProfilerArgs {
+    action: Option<String>,
+    frame_index: Option<u64>,
+    entity_count: Option<u32>,
+    preset_name: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativeStarterVaultArgs {
+    action: Option<String>,
+    query: Option<String>,
+    mesh: Option<String>,
+    template: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativePlatformExportArgs {
+    action: Option<String>,
+    target: Option<String>,
+    project_name: Option<String>,
+    bundle_id: Option<String>,
+    version: Option<String>,
+    output_dir: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 struct NativeAnimEditorArgs {
     action: Option<AnimEditorActionArg>,
     preset: Option<String>,
@@ -2227,6 +2341,61 @@ impl McpDispatcher {
             strict_schema_for::<NativeNiagaraVfxArgs>(false),
         );
         push(
+            "native_chaos_destruction",
+            "Build and fracture 3D Voronoi structures, step tearable XPBD cloth, volumetric soft bodies, and Pacejka Chaos vehicles.",
+            strict_schema_for::<NativeChaosDestructionArgs>(false),
+        );
+        push(
+            "native_metahuman_creator",
+            "Synthesize parametric MetaHuman DNA characters (24 bones, optical skin SSS, 52 FACS expressions) and spawn into scene.",
+            strict_schema_for::<NativeMetahumanCreatorArgs>(false),
+        );
+        push(
+            "native_hair_groom",
+            "Simulate strand hair and fur grooms with scalp collision and pack GPU Marschner/Kajiya-Kay ribbon vertices.",
+            strict_schema_for::<NativeHairGroomArgs>(false),
+        );
+        push(
+            "native_control_rig",
+            "Solve 24-bone Full-Body Control Rig FABRIK IK with foot-locking and query multi-clip Motion Matching poses.",
+            strict_schema_for::<NativeControlRigArgs>(false),
+        );
+        push(
+            "native_cinematics_mrq",
+            "Evaluate multi-track Cinematic Sequencer timelines (camera cuts, cine lens, audio/VFX/FACS cues) and run offline Movie Render Queue AOV exports.",
+            strict_schema_for::<NativeCinematicsMrqArgs>(false),
+        );
+        push(
+            "native_metasounds_dsp",
+            "Evaluate visual MetaSounds DSP node graphs (oscillators, biquads, ADSR, Schroeder reverb, granular, adaptive stems) to stereo PCM.",
+            strict_schema_for::<NativeMetasoundsDspArgs>(false),
+        );
+        push(
+            "native_gameplay_systems",
+            "Drive Gameplay Ability System (GAS), visual StateTree/Behavior Trees, and 100k+ agent Mass Crowd SoA simulation.",
+            strict_schema_for::<NativeGameplaySystemsArgs>(false),
+        );
+        push(
+            "native_etas_network",
+            "Drive Sentience-Interactive ETAS Protocol v11 tickless event-time authoritative multiplayer, authenticated datagrams, multi-shard handoffs, Hilbert zones, and idempotent custody.",
+            strict_schema_for::<NativeEtasNetworkArgs>(false),
+        );
+        push(
+            "native_insights_profiler",
+            "Capture Unreal Insights-class CPU/GPU/VRAM frame telemetry and export Chrome Trace JSON or CSV.",
+            strict_schema_for::<NativeInsightsProfilerArgs>(false),
+        );
+        push(
+            "native_starter_vault",
+            "Browse 12 procedural PBR/Substrate materials, generate/spawn 10 procedural meshes, and load 5 playable genre project templates.",
+            strict_schema_for::<NativeStarterVaultArgs>(false),
+        );
+        push(
+            "native_platform_export",
+            "Run preflight checks and stage 1-click cross-platform exports for Windows, Linux, macOS, WebGPU/WASM, Android, and iOS.",
+            strict_schema_for::<NativePlatformExportArgs>(false),
+        );
+        push(
             "native_character_ai",
             "Drive 52-channel FACS morphs, AnimStateMachine, foot IK, CharacterController, AiPerception, and BehaviorTree.",
             strict_schema_for::<NativeCharacterAiArgs>(false),
@@ -3117,5 +3286,16 @@ mod tests {
         assert!(McpDispatcher::validate_args("native_world_partition", &json!({ "action": "bake_hlod", "cell_x": 0, "cell_z": 0 })).is_ok());
         assert!(McpDispatcher::validate_args("native_substrate_material", &json!({ "action": "set_viewmode", "viewmode": "world_normals" })).is_ok());
         assert!(McpDispatcher::validate_args("native_niagara_vfx", &json!({ "action": "step_fluid", "steps": 8 })).is_ok());
+        assert!(McpDispatcher::validate_args("native_chaos_destruction", &json!({ "action": "apply_impact", "impulse": 500.0 })).is_ok());
+        assert!(McpDispatcher::validate_args("native_metahuman_creator", &json!({ "action": "load_archetype", "archetype": "cyber" })).is_ok());
+        assert!(McpDispatcher::validate_args("native_hair_groom", &json!({ "action": "step_sim", "steps": 5 })).is_ok());
+        assert!(McpDispatcher::validate_args("native_control_rig", &json!({ "action": "solve_ik", "iterations": 6 })).is_ok());
+        assert!(McpDispatcher::validate_args("native_cinematics_mrq", &json!({ "action": "evaluate", "time_s": 1.5 })).is_ok());
+        assert!(McpDispatcher::validate_args("native_metasounds_dsp", &json!({ "action": "render_stereo", "duration_s": 0.25 })).is_ok());
+        assert!(McpDispatcher::validate_args("native_gameplay_systems", &json!({ "action": "step_crowd", "crowd_count": 10000 })).is_ok());
+        assert!(McpDispatcher::validate_args("native_etas_network", &json!({ "action": "ingest_and_resolve", "client_id": 1 })).is_ok());
+        assert!(McpDispatcher::validate_args("native_insights_profiler", &json!({ "action": "capture_frame", "frame_index": 1 })).is_ok());
+        assert!(McpDispatcher::validate_args("native_starter_vault", &json!({ "action": "list_materials" })).is_ok());
+        assert!(McpDispatcher::validate_args("native_platform_export", &json!({ "action": "preflight", "target": "webgpu" })).is_ok());
     }
 }

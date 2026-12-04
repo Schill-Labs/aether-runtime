@@ -508,6 +508,7 @@ pub struct NativeAgentSession {
     weather: aether_core::WeatherSystem,
     platform_target: aether_render::PlatformTarget,
     editor: Box<crate::editor::EditorState>,
+    unreal_suite: Box<crate::unreal_suite_tools::UnrealSuiteState>,
     unified: Box<UnifiedBridge>,
     shooter: Box<aether_core::TacticalSandbox>,
     survival: Box<aether_core::SurvivalWorld>,
@@ -652,6 +653,7 @@ impl NativeAgentSession {
             weather: aether_core::WeatherSystem::default(),
             platform_target: aether_render::PlatformTarget::PcDx12Ultra,
             editor: Box::new(crate::editor::EditorState::new()),
+            unreal_suite: Box::new(crate::unreal_suite_tools::UnrealSuiteState::default()),
             unified,
             shooter: Box::new(aether_core::TacticalSandbox::default()),
             survival: Box::new(aether_core::SurvivalWorld::default()),
@@ -1246,6 +1248,17 @@ impl NativeAgentSession {
                     "native_world_partition",
                     "native_substrate_material",
                     "native_niagara_vfx",
+                    "native_chaos_destruction",
+                    "native_metahuman_creator",
+                    "native_hair_groom",
+                    "native_control_rig",
+                    "native_cinematics_mrq",
+                    "native_metasounds_dsp",
+                    "native_gameplay_systems",
+                    "native_etas_network",
+                    "native_insights_profiler",
+                    "native_starter_vault",
+                    "native_platform_export",
                     "native_character_ai",
                     "native_physics_advanced",
                     "native_gpu_particles",
@@ -1438,6 +1451,26 @@ impl NativeAgentSession {
             "native_world_partition" => self.editor.handle_world_partition(&args),
             "native_substrate_material" => self.editor.handle_substrate_material(&args, &mut self.renderer),
             "native_niagara_vfx" => self.editor.handle_niagara_vfx(&args, &mut self.renderer),
+            "native_chaos_destruction" => {
+                self.unreal_suite
+                    .handle_chaos_destruction(&args, Some(&mut self.unified.scene))
+            }
+            "native_metahuman_creator" => {
+                self.unreal_suite
+                    .handle_metahuman_creator(&args, Some(&mut self.unified.scene))
+            }
+            "native_hair_groom" => self.unreal_suite.handle_hair_groom(&args),
+            "native_control_rig" => self.unreal_suite.handle_control_rig(&args),
+            "native_cinematics_mrq" => self.unreal_suite.handle_cinematics_mrq(&args),
+            "native_metasounds_dsp" => self.unreal_suite.handle_metasounds_dsp(&args),
+            "native_gameplay_systems" => self.unreal_suite.handle_gameplay_systems(&args),
+            "native_etas_network" => self.unreal_suite.handle_etas_network(&args),
+            "native_insights_profiler" => self.unreal_suite.handle_insights_profiler(&args),
+            "native_starter_vault" => {
+                self.unreal_suite
+                    .handle_starter_vault(&args, Some(&mut self.unified.scene))
+            }
+            "native_platform_export" => self.unreal_suite.handle_platform_export(&args),
             "native_character_ai" => {
                 let res = self.editor.handle_character_ai(&args)?;
                 self.active_gameplay_ground = true;

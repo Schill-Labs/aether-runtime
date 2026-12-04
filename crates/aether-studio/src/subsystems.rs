@@ -16,6 +16,9 @@ pub enum WorkspaceTool {
     TerrainFoliage,
     ShipAndPorter,
     WorldVfx,
+    PhysicsChars,
+    CinemaAudio,
+    VaultExport,
 }
 
 impl WorkspaceTool {
@@ -27,6 +30,9 @@ impl WorkspaceTool {
             Self::TerrainFoliage => "Terr",
             Self::ShipAndPorter => "Ship",
             Self::WorldVfx => "World",
+            Self::PhysicsChars => "Phys",
+            Self::CinemaAudio => "Cine+",
+            Self::VaultExport => "Vault",
         }
     }
 }

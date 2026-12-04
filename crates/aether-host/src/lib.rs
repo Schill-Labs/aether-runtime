@@ -1,3 +1,5 @@
+#![recursion_limit = "256"]
+
 pub mod ai_hub;
 pub mod app;
 pub mod asset_import;
@@ -16,6 +18,7 @@ pub mod project_porter;
 pub mod ptex_import;
 pub mod studio;
 pub mod unified_bridge;
+pub mod unreal_suite_tools;
 pub mod ws_viewport;
 
 pub use aether_core::world_doc::{

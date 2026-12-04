@@ -3,7 +3,9 @@ pub mod anim_sequencer;
 pub mod app;
 pub mod asset_browser;
 pub mod blueprint_editor;
+pub mod cinema_audio_panel;
 pub mod config;
+pub mod dock_layout;
 pub mod game_ui_editor;
 pub mod gizmo_ctrl;
 pub mod input_bridge;
@@ -11,6 +13,7 @@ pub mod inspector;
 pub mod material_editor;
 pub mod os_integration;
 pub mod outliner;
+pub mod physics_chars_panel;
 pub mod pie;
 pub mod pipeline_bridge;
 pub mod ship_porter;
@@ -19,6 +22,7 @@ pub mod templates;
 pub mod terrain_tools;
 pub mod ui;
 pub mod ui_renderer;
+pub mod vault_export_panel;
 pub mod viewport;
 pub mod win32_shell;
 pub mod world_vfx_panel;
@@ -66,4 +70,11 @@ pub use viewport::{
     SwapchainNegotiationReport, TearOffKind, TearOffViewport, ViewportCamera, ViewportManager,
 };
 pub use win32_shell::{enable_per_monitor_dpi_awareness, MouseButton, Win32Window, WindowEvent};
+pub use cinema_audio_panel::{CinemaAudioPanel, CinemaAudioSubTab};
+pub use dock_layout::{
+    DockLayoutState, DockNode, DockPaneKind, DockSplitAxis, DockWorkspacePreset,
+    FloatingWindowSpec,
+};
+pub use physics_chars_panel::{PhysicsCharsPanel, PhysicsCharsSubTab};
+pub use vault_export_panel::{VaultExportPanel, VaultExportSubTab};
 pub use world_vfx_panel::{WorldVfxPanel, WorldVfxSubTab};

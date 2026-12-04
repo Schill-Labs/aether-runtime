@@ -15,9 +15,18 @@ pub mod animation;
 pub mod asset_meta;
 pub mod audio;
 pub mod audio_device;
+pub mod chaos_physics;
 pub mod character_ai;
+pub mod cinematics;
+pub mod control_rig;
+pub mod etas_net;
+pub mod gameplay_systems;
 pub mod greybox;
+pub mod hair_groom;
 pub mod human_ai;
+pub mod insights_profiler;
+pub mod metahuman;
+pub mod metasounds;
 pub mod motion;
 pub mod narrative;
 pub mod nav;
@@ -27,12 +36,14 @@ pub mod pcg;
 pub mod physics;
 pub mod physics_ext;
 pub mod physics_parry;
+pub mod platform_export;
 pub mod plugin_abi;
 pub mod profiler;
 pub mod save_game;
 pub mod scene;
 pub mod scripting;
 pub mod shooter;
+pub mod starter_vault;
 pub mod survival;
 pub mod vr;
 pub mod water;
@@ -161,6 +172,56 @@ pub use vr::{
 pub use weather::{
     kelvin_to_rgb, LightningEvent, SolarState, TimeOfDay, WeatherPreset, WeatherProfile,
     WeatherSystem, WindField3D,
+};
+pub use chaos_physics::{
+    ChaosVehicleSim, ChaosVehicleTelemetry, ChaosWheelState, ClothConstraint, ClusterBond,
+    DestructionStats, PacejkaTireCurve, SoftBodySim, StructuralMaterialPreset, VehiclePreset,
+    VoronoiCell, VoronoiDestructible, XpbdClothSim,
+};
+pub use control_rig::{
+    ControlRig, ControlRigJoint, ControlRigPreset, ControlRigSolveReport, MotionClipTag,
+    MotionDatabaseEntry, MotionMatchQueryResult, MotionMatchingRig, RigEffector,
+};
+pub use hair_groom::{HairGroomConfig, HairGroomPreset, HairGroomSim, HairStrand};
+pub use metahuman::{
+    CharacterArchetype, CharacterDna, FacialExpressionPreset, HumanoidBone, SynthesizedCharacter,
+};
+pub use cinematics::{
+    AudioTrackCue, CameraCutSegment, CineCameraKeyframe, CineCameraSample, CineCameraTrack,
+    CineLensConfig, CinematicSequence, EvaluatedCinematicFrame, FacsTrackCue, VfxTrackCue,
+};
+pub use etas_net::{
+    capsule_hit_test_mm, clamp_view_time, face_ij_to_hilbert, hilbert_to_face_ij, judge_input_time,
+    was_void_before, ClaimedTime, EchoClockWindow, EtasCellId, EtasClientAction, EtasCustodian,
+    EtasCustodyLedger, EtasCustodyMove, EtasDecisionKey, EtasDecisionLog, EtasDecisionRecord,
+    EtasEntityHandoff, EtasEpoch, EtasInputPacket, EtasMoveOutcome, EtasSealedDatagram,
+    EtasServerEngine, EtasShardCandidate, EtasShardId, EtasShardMachine, EtasTimeline,
+    EtasTimingConfig, EtasVerdict, EtasZoneEntry, EtasZoneTable, EventTime, LocalTime, Nanos,
+    PosMm, ProcTime, TrajectorySegment, VelMmS, ViewTime, WireTime, WorldTime,
+    ETAS_HEARTBEAT_NS, ETAS_JUDGING_WINDOW_NS, ETAS_LEAD_SLACK_NS, ETAS_PROTOCOL_VERSION,
+    ETAS_REWIND_CAP_NS, ETAS_WORLD_SHARD_ID,
+};
+pub use gameplay_systems::{
+    AbilityActivationReport, AbilitySystemComponent, ActiveGameplayEffect, AttributeModifier,
+    AttributeSet, GameplayAbility, GameplayEffect, GameplayTag, MassCrowdStats, MassCrowdWorld,
+    StateTreeExecutionReport, StateTreeGraph, StateTreeNode, StateTreeNodeKind, StateTreeStatus,
+};
+pub use insights_profiler::{
+    FrameInsightRecord, GpuPassTiming, InsightsProfiler, InsightsSummary, ProfilerScopeSample,
+    VramCategoryBudget, MAX_INSIGHT_FRAMES,
+};
+pub use metasounds::{
+    BiquadMode, MetaSoundBuffer, MetaSoundEdge, MetaSoundGraph, MetaSoundNode, MetaSoundNodeKind,
+    OscWaveform,
+};
+pub use platform_export::{
+    fnv1a64, ExportConfig, ExportTargetPlatform, ExportedArtifact, PlatformExportReport,
+    PlatformExporter, PreflightCheck,
+};
+pub use starter_vault::{
+    builtin_material_presets, generate_genre_template, generate_mesh, GenreTemplateBlueprint,
+    GenreTemplateKind, ProceduralMeshKind, StarterContentVault, TemplateEntityBlueprint,
+    VaultMaterialPreset, VaultMeshData,
 };
 pub use pcg::{
     PcgBiome, PcgContext, PcgEdge, PcgEvalResult, PcgGraph, PcgHeightfield, PcgNode, PcgNodeKind,
