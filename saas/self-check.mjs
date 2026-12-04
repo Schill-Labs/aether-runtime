@@ -12,6 +12,10 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { canonicalUpdateManifestMessage, mintLicenseLease } from './entitlements.mjs'
 
+// The self-check exercises mock Stripe + the dev signing seed, so it opts in to dev mode for itself
+// (and for the server it spawns). CI does not need to set AETHER_SAAS_DEV_MODE.
+process.env.AETHER_SAAS_DEV_MODE = '1'
+
 const ROOT = dirname(fileURLToPath(import.meta.url))
 const PORT = 18787
 const STORE = join(ROOT, '.data', 'self-check-entitlements.json')
@@ -23,6 +27,8 @@ const child = spawn(process.execPath, [join(ROOT, 'server.mjs')], {
   env: {
     ...process.env,
     PORT: String(PORT),
+    AETHER_SAAS_DEV_MODE: '1',
+    AETHER_LICENSE_PRIVATE_KEY: '',
     AETHER_ENTITLEMENTS_PATH: STORE,
     // Force mock: strip Stripe secrets if present
     STRIPE_SECRET_KEY: '',
@@ -60,8 +66,116 @@ function kill() {
   child.kill('SIGTERM')
 }
 
+// Spawn a second server with dev mode OFF (given extra env) and return { code, output } or the live child.
+function spawnSecure(port, extraEnv) {
+  const env = {
+    ...process.env,
+    PORT: String(port),
+    AETHER_ENTITLEMENTS_PATH: join(ROOT, '.data', `self-check-secure-${port}.json`),
+    AETHER_SAAS_DEV_MODE: '',
+    AETHER_LICENSE_PRIVATE_KEY: '',
+    STRIPE_SECRET_KEY: '',
+    STRIPE_WEBHOOK_SECRET: '',
+    STRIPE_PRICE_ID: '',
+    STRIPE_PRICE_ID_INDIE_PRO: '',
+    STRIPE_PRICE_ID_STUDIO: '',
+    STRIPE_PRICE_ID_ENTERPRISE: '',
+    ...extraEnv,
+  }
+  const c = spawn(process.execPath, [join(ROOT, 'server.mjs')], { env, stdio: ['ignore', 'pipe', 'pipe'] })
+  let out = ''
+  c.stdout.on('data', (d) => (out += d.toString()))
+  c.stderr.on('data', (d) => (out += d.toString()))
+  return { c, out: () => out }
+}
+
+async function expectStartupRefusal(port, extraEnv, mustMention) {
+  const { c, out } = spawnSecure(port, extraEnv)
+  const code = await new Promise((resolve) => {
+    const t = setTimeout(() => {
+      c.kill('SIGTERM')
+      resolve('timeout')
+    }, 8000)
+    c.on('exit', (cd) => {
+      clearTimeout(t)
+      resolve(cd)
+    })
+  })
+  assert.equal(code, 1, `server must exit 1 without dev mode (got ${code}): ${out()}`)
+  assert.ok(out().includes(mustMention), `startup error must mention ${mustMention}: ${out()}`)
+}
+
 try {
+  // --- Dev mode OFF: missing secrets are startup errors, never silent fallbacks ---
+  await expectStartupRefusal(18788, {}, 'AETHER_LICENSE_PRIVATE_KEY')
+  await expectStartupRefusal(
+    18789,
+    { AETHER_LICENSE_PRIVATE_KEY: '11'.repeat(32) },
+    'STRIPE_WEBHOOK_SECRET',
+  )
+  {
+    // Fully configured secure server: webhooks without a valid signature are refused, mock ids are dead.
+    const { c, out } = spawnSecure(18790, {
+      AETHER_LICENSE_PRIVATE_KEY: '11'.repeat(32),
+      STRIPE_SECRET_KEY: 'sk_test_selfcheck_not_real',
+      STRIPE_PRICE_ID: 'price_selfcheck',
+      STRIPE_WEBHOOK_SECRET: 'whsec_selfcheck',
+    })
+    try {
+      let up = false
+      for (let i = 0; i < 60 && !up; i++) {
+        try {
+          up = (await fetch('http://127.0.0.1:18790/health')).ok
+        } catch {
+          await sleep(50)
+        }
+      }
+      assert.ok(up, `secure server did not boot: ${out()}`)
+      assert.equal(out().includes('WARNING'), false, 'no dev-mode warning when dev mode is off')
+      const unsigned = await fetch('http://127.0.0.1:18790/api/webhook', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: 'checkout.session.completed', data: { object: { id: 'cs_x', customer: 'cus_x' } } }),
+      })
+      assert.equal(unsigned.status, 400, 'unsigned webhook must be refused when a secret is set')
+      const mockClaim = await fetch('http://127.0.0.1:18790/api/session/claim', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ session_id: 'cs_mock_attack' }),
+      })
+      assert.notEqual(mockClaim.status, 200, 'cs_mock_ session ids must not provision outside dev mode')
+      const upd = await fetch('http://127.0.0.1:18790/api/updater/manifest')
+      assert.equal(upd.status, 503, 'updater manifest needs real hashes outside dev mode')
+    } finally {
+      c.kill('SIGTERM')
+    }
+  }
+  {
+    // Library-level: signing and unsigned webhooks refuse with dev mode off.
+    process.env.AETHER_SAAS_DEV_MODE = ''
+    const prevKey = process.env.AETHER_LICENSE_PRIVATE_KEY
+    const prevWh = process.env.STRIPE_WEBHOOK_SECRET
+    delete process.env.AETHER_LICENSE_PRIVATE_KEY
+    delete process.env.STRIPE_WEBHOOK_SECRET
+    const { getLicenseKeyPair } = await import('./entitlements.mjs')
+    const { constructEvent } = await import('./stripe.mjs')
+    assert.throws(() => getLicenseKeyPair(), /AETHER_LICENSE_PRIVATE_KEY/)
+    assert.throws(
+      () => mintLicenseLease({ customerId: 'cus_x', licenseId: 'lic_x', tier: 'indie_pro' }),
+      /AETHER_LICENSE_PRIVATE_KEY/,
+    )
+    assert.throws(
+      () => constructEvent(Buffer.from('{"type":"x","data":{}}'), undefined),
+      /unsigned webhook/,
+    )
+    process.env.AETHER_SAAS_DEV_MODE = '1'
+    assert.ok(getLicenseKeyPair().publicKeyHex.length === 64, 'dev mode may use the dev seed')
+    if (prevKey !== undefined) process.env.AETHER_LICENSE_PRIVATE_KEY = prevKey
+    if (prevWh !== undefined) process.env.STRIPE_WEBHOOK_SECRET = prevWh
+  }
+
   const health = await waitHealth()
+  assert.equal(boot.includes('WARNING: AETHER_SAAS_DEV_MODE=1'), true, 'loud dev-mode warning at startup')
   assert.equal(health.ok, true)
   assert.equal(health.mock, true)
 

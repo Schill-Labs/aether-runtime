@@ -4,7 +4,8 @@
  * Env: STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET,
  *      STRIPE_PRICE_ID_INDIE_PRO (fallback STRIPE_PRICE_ID),
  *      STRIPE_PRICE_ID_STUDIO, STRIPE_PRICE_ID_ENTERPRISE,
- *      STRIPE_PORTAL_RETURN_URL, AETHER_LICENSE_PRIVATE_KEY
+ *      STRIPE_PORTAL_RETURN_URL, AETHER_LICENSE_PRIVATE_KEY (required),
+ *      AETHER_SAAS_DEV_MODE=1 (local development ONLY: mock Stripe, dev signing seed, unsigned webhooks)
  * Optional: PORT (8787), AETHER_RUNTIME_ORIGIN (http://127.0.0.1:3847), AETHER_ENTITLEMENTS_PATH
  */
 import { createHash } from 'node:crypto'
@@ -34,6 +35,7 @@ import {
 } from './entitlements.mjs'
 import {
   stripeConfig,
+  stripeConfigProblems,
   tierForPriceId,
   createCheckoutSession,
   createPortalSession,
@@ -41,6 +43,7 @@ import {
   constructEvent,
   mapSubStatus,
 } from './stripe.mjs'
+import { isDevMode, DEV_MODE_WARNING } from './devmode.mjs'
 import { bootSnippet, firstPlayablePath, FIRST_PLAYABLE_GOAL } from './onboarding.mjs'
 
 const ROOT = dirname(fileURLToPath(import.meta.url))
@@ -156,6 +159,9 @@ async function handleWebhook(req, res) {
   try {
     event = constructEvent(raw, req.headers['stripe-signature'])
   } catch (err) {
+    if (err?.code === 'webhook_not_configured') {
+      return json(res, 503, { error: 'webhook_not_configured', message: String(err.message) })
+    }
     return json(res, 400, { error: 'webhook_invalid', message: String(err.message || err) })
   }
 
@@ -335,7 +341,7 @@ const server = createServer(async (req, res) => {
         tier: resolvedTier,
         apiKey: result.apiKey,
         apiKeyPrefix: result.entitlement.apiKeyPrefix,
-        mock: stripeConfig().mock || String(body.session_id).startsWith('cs_mock_'),
+        mock: stripeConfig().mock,
       })
     }
 
@@ -630,16 +636,26 @@ const server = createServer(async (req, res) => {
       const version =
         (url.searchParams.get('version') || process.env.AETHER_RELEASE_VERSION || '0.1.0').trim() ||
         '0.1.0'
+      const envSha = (process.env.AETHER_UPDATER_SHA256 || '').trim()
+      const envBytes = (process.env.AETHER_UPDATER_BYTES || '').trim()
+      const envPublished = (process.env.AETHER_RELEASE_PUBLISHED_AT || '').trim()
+      if (!isDevMode() && (!/^[0-9a-fA-F]{64}$/.test(envSha) || !envBytes || !envPublished)) {
+        return json(res, 503, {
+          error: 'updater_not_configured',
+          message:
+            'Set AETHER_UPDATER_SHA256 (64 hex), AETHER_UPDATER_BYTES and AETHER_RELEASE_PUBLISHED_AT to serve a signed updater manifest (placeholder values are served only with AETHER_SAAS_DEV_MODE=1).',
+        })
+      }
       const mainSha =
-        (process.env.AETHER_UPDATER_SHA256 || '').trim() ||
+        envSha ||
         createHash('sha256').update(`aether-studio-${version}-${channel}-${platform}`).digest('hex')
-      const bytes = Number(process.env.AETHER_UPDATER_BYTES || 48_234_496)
+      const bytes = Number(envBytes || 48_234_496)
       const manifest = signUpdateManifest({
         product: 'Aether Studio',
         version,
         channel,
         platform,
-        published_at_utc: process.env.AETHER_RELEASE_PUBLISHED_AT || '2026-12-03T00:00:00Z',
+        published_at_utc: envPublished || '2026-12-03T00:00:00Z',
         download_url: `${origin}/downloads/aether-studio-${version}-${platform}.zip`,
         sha256: mainSha,
         bytes,
@@ -720,9 +736,38 @@ const server = createServer(async (req, res) => {
 
     json(res, 404, { error: 'not_found' })
   } catch (err) {
+    if (err?.code === 'license_key_missing' || err?.code === 'stripe_not_configured') {
+      return json(res, 503, { error: err.code, message: String(err.message) })
+    }
     json(res, 500, { error: 'server_error', message: String(err?.message || err) })
   }
 })
+
+function startupProblems() {
+  const problems = []
+  if (!isDevMode()) {
+    try {
+      getLicenseKeyPair()
+    } catch (err) {
+      problems.push(String(err?.message || err))
+    }
+    const missing = stripeConfigProblems()
+    if (missing.length) {
+      problems.push(`missing Stripe configuration: ${missing.join(', ')}`)
+    }
+  }
+  return problems
+}
+
+const problems = startupProblems()
+if (problems.length) {
+  for (const p of problems) console.error(`[aether-saas] FATAL: ${p}`)
+  console.error(
+    '[aether-saas] Refusing to start. Provide the settings above, or set AETHER_SAAS_DEV_MODE=1 for local development only.',
+  )
+  process.exit(1)
+}
+if (isDevMode()) console.warn(DEV_MODE_WARNING)
 
 await loadEntitlements()
 server.listen(PORT, '0.0.0.0', () => {

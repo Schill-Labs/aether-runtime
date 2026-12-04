@@ -2,6 +2,7 @@ import { createHash, createPrivateKey, createPublicKey, randomBytes, sign, verif
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { isDevMode } from './devmode.mjs'
 
 const ROOT = dirname(fileURLToPath(import.meta.url))
 const STORE_PATH = process.env.AETHER_ENTITLEMENTS_PATH || join(ROOT, '.data', 'entitlements.json')
@@ -206,7 +207,7 @@ function parseEd25519PrivateKey(rawInput) {
 /**
  * Derive or load the server-only Ed25519 signing keypair and public verifying key metadata.
  * Reads `AETHER_LICENSE_PRIVATE_KEY` (PEM PKCS8, hex seed/keypair/DER, or base64/base64url),
- * falling back to the deterministic server-only dev seed in local dev/test mode.
+ * The deterministic dev seed is used ONLY when `AETHER_SAAS_DEV_MODE=1`; otherwise a missing key throws.
  */
 export function getLicenseKeyPair() {
   const envRaw = (process.env.AETHER_LICENSE_PRIVATE_KEY || '').trim()
@@ -214,6 +215,13 @@ export function getLicenseKeyPair() {
   if (envRaw) {
     privateKey = parseEd25519PrivateKey(envRaw)
   } else {
+    if (!isDevMode()) {
+      const err = new Error(
+        'AETHER_LICENSE_PRIVATE_KEY is not set: refusing to sign. Set it to the Ed25519 private key, or set AETHER_SAAS_DEV_MODE=1 for local development only.',
+      )
+      err.code = 'license_key_missing'
+      throw err
+    }
     const devSeed = createHash('sha256').update(DEV_ED25519_SEED_LABEL).digest()
     const pkcs8 = Buffer.concat([ED25519_PKCS8_PREFIX, devSeed])
     privateKey = createPrivateKey({ key: pkcs8, format: 'der', type: 'pkcs8' })

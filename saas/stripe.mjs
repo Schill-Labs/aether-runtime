@@ -1,11 +1,13 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
+import { isDevMode } from './devmode.mjs'
 
 /**
  * Env: STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET,
  *      STRIPE_PRICE_ID_INDIE_PRO (fallback STRIPE_PRICE_ID),
  *      STRIPE_PRICE_ID_STUDIO, STRIPE_PRICE_ID_ENTERPRISE,
  *      STRIPE_PORTAL_RETURN_URL.
- * When unset → mock mode (local/dev without Stripe).
+ * Mock mode (fake checkout, unsigned webhooks) exists ONLY when AETHER_SAAS_DEV_MODE=1.
+ * Otherwise a missing secret key, price id or webhook secret is a startup error / refused request.
  */
 
 const mockCheckoutSessions = new Map()
@@ -21,8 +23,29 @@ export function stripeConfig() {
   }
   const portalReturnUrl = process.env.STRIPE_PORTAL_RETURN_URL || ''
   const hasAnyPrice = Boolean(priceId || priceIds.indie_pro || priceIds.studio || priceIds.enterprise)
-  const mock = !secretKey || !hasAnyPrice
-  return { secretKey, webhookSecret, priceId, priceIds, portalReturnUrl, mock }
+  const mock = isDevMode() && (!secretKey || !hasAnyPrice)
+  return { secretKey, webhookSecret, priceId, priceIds, portalReturnUrl, mock, hasAnyPrice }
+}
+
+/** Human-readable list of missing production Stripe settings (empty when OK or in dev mock mode). */
+export function stripeConfigProblems(cfg = stripeConfig()) {
+  if (cfg.mock) return []
+  const problems = []
+  if (!cfg.secretKey) problems.push('STRIPE_SECRET_KEY')
+  if (!cfg.hasAnyPrice) problems.push('STRIPE_PRICE_ID (or STRIPE_PRICE_ID_INDIE_PRO / _STUDIO / _ENTERPRISE)')
+  if (!cfg.webhookSecret) problems.push('STRIPE_WEBHOOK_SECRET')
+  return problems
+}
+
+function assertStripeReady(cfg) {
+  if (cfg.mock) return
+  if (!cfg.secretKey) {
+    const err = new Error(
+      'STRIPE_SECRET_KEY is not set (set AETHER_SAAS_DEV_MODE=1 for local mock mode only)',
+    )
+    err.code = 'stripe_not_configured'
+    throw err
+  }
 }
 
 export function priceIdForTier(tier, cfg = stripeConfig()) {
@@ -68,6 +91,7 @@ async function stripeForm(secretKey, path, fields) {
 export async function createCheckoutSession(opts) {
   const cfg = stripeConfig()
   const tier = String(opts.tier || 'indie_pro').trim().toLowerCase() || 'indie_pro'
+  assertStripeReady(cfg)
   if (cfg.mock) {
     const id = `cs_mock_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
     if (mockCheckoutSessions.size > 512) {
@@ -107,7 +131,8 @@ export async function createCheckoutSession(opts) {
 export async function createPortalSession(opts) {
   const cfg = stripeConfig()
   if (!opts.customerId) throw new Error('customerId required')
-  if (cfg.mock || String(opts.customerId).startsWith('cus_mock_')) {
+  assertStripeReady(cfg)
+  if (cfg.mock) {
     const url = new URL(opts.returnUrl)
     url.searchParams.set('portal', 'mock')
     url.searchParams.set('customer_id', opts.customerId)
@@ -124,7 +149,9 @@ export async function createPortalSession(opts) {
 
 export async function retrieveCheckoutSession(sessionId) {
   const cfg = stripeConfig()
-  if (cfg.mock || String(sessionId).startsWith('cs_mock_')) {
+  assertStripeReady(cfg)
+  // `cs_mock_` ids are honoured only in dev-mode mock mode; in production they go to Stripe and fail.
+  if (cfg.mock) {
     const saved = mockCheckoutSessions.get(sessionId)
     return {
       id: sessionId,
@@ -149,14 +176,19 @@ export async function retrieveCheckoutSession(sessionId) {
 }
 
 /**
- * Verify Stripe-Signature header. In mock mode (no webhook secret), accept JSON as-is.
+ * Verify Stripe-Signature header. Unsigned JSON is accepted ONLY when AETHER_SAAS_DEV_MODE=1 and no
+ * STRIPE_WEBHOOK_SECRET is set; otherwise a missing secret refuses every webhook.
  * @param {Buffer} rawBody
  * @param {string | undefined} signatureHeader
  */
 export function constructEvent(rawBody, signatureHeader) {
   const cfg = stripeConfig()
   if (!cfg.webhookSecret) {
-    // shortcut: unsigned mock webhooks when STRIPE_WEBHOOK_SECRET unset, upgrade for prod
+    if (!isDevMode()) {
+      const err = new Error('STRIPE_WEBHOOK_SECRET is not configured: refusing unsigned webhook')
+      err.code = 'webhook_not_configured'
+      throw err
+    }
     const parsed = JSON.parse(rawBody.toString('utf8'))
     if (!parsed?.type || !parsed?.data) throw new Error('invalid mock event')
     return parsed
