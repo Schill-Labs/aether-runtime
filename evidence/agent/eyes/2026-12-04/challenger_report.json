@@ -1,6 +1,10 @@
 {
   "date": "2026-12-04",
-  "commit": "329ac0254a2cf8109afe26239831c444b7ff9325",
+  "commit": "050978e776df0069f052a9f3269ca6960df15e07",
+  "git_dirty": false,
+  "git_untracked_files": [
+    "docs/MASTER_PLAN.md"
+  ],
   "command": "python tools/agent_eyes/run_challenger.py --date 2026-12-04",
   "server_args": [
     "--agent-http",
@@ -12,8 +16,8 @@
     "180"
   ],
   "summary": {
-    "total_attacks": 165,
-    "passed": 154,
+    "total_attacks": 190,
+    "passed": 179,
     "failed": 11,
     "server_alive_after_all_attacks": true,
     "files_escaped_outside_repo": [],
@@ -40,8 +44,8 @@
         "failed": 0
       },
       "bad_resolution": {
-        "total": 12,
-        "passed": 12,
+        "total": 15,
+        "passed": 15,
         "failed": 0
       },
       "pick_coords": {
@@ -62,6 +66,11 @@
       "path_escape": {
         "total": 69,
         "passed": 69,
+        "failed": 0
+      },
+      "write_sandbox": {
+        "total": 22,
+        "passed": 22,
         "failed": 0
       },
       "compare_image_edge": {
@@ -200,7 +209,7 @@
       "ok": false,
       "has_example": false,
       "require_example": true,
-      "ms": 14.549,
+      "ms": 24.799,
       "error": "key must be a string at line 1 column 2",
       "failure_reasons": [
         "missing_Example_hint"
@@ -216,7 +225,7 @@
       "ok": false,
       "has_example": false,
       "require_example": true,
-      "ms": 15.959,
+      "ms": 5.454,
       "error": "EOF while parsing a value at line 1 column 25",
       "failure_reasons": [
         "missing_Example_hint"
@@ -232,7 +241,7 @@
       "ok": false,
       "has_example": false,
       "require_example": true,
-      "ms": 15.386,
+      "ms": 4.543,
       "error": "EOF while parsing a value at line 1 column 0",
       "failure_reasons": [
         "missing_Example_hint"
@@ -248,7 +257,7 @@
       "ok": false,
       "has_example": false,
       "require_example": true,
-      "ms": 23.723,
+      "ms": 30.31,
       "error": "unknown tool ''",
       "failure_reasons": [
         "missing_Example_hint"
@@ -264,7 +273,7 @@
       "ok": false,
       "has_example": false,
       "require_example": true,
-      "ms": 1.191,
+      "ms": 1.232,
       "error": "unknown tool ''",
       "failure_reasons": [
         "missing_Example_hint"
@@ -280,7 +289,7 @@
       "ok": false,
       "has_example": false,
       "require_example": true,
-      "ms": 22.95,
+      "ms": 19.413,
       "error": "unknown tool ''",
       "failure_reasons": [
         "missing_Example_hint"
@@ -296,7 +305,7 @@
       "ok": false,
       "has_example": false,
       "require_example": true,
-      "ms": 15.456,
+      "ms": 3.205,
       "error": "unknown tool ''",
       "failure_reasons": [
         "missing_Example_hint"
@@ -312,7 +321,7 @@
       "ok": false,
       "has_example": false,
       "require_example": true,
-      "ms": 15.951,
+      "ms": 12.778,
       "error": "unknown tool ''",
       "failure_reasons": [
         "missing_Example_hint"
@@ -328,7 +337,7 @@
       "ok": false,
       "has_example": false,
       "require_example": true,
-      "ms": 4.563,
+      "ms": 5.773,
       "error": "unknown tool ''",
       "failure_reasons": [
         "missing_Example_hint"
@@ -344,7 +353,7 @@
       "ok": false,
       "has_example": false,
       "require_example": true,
-      "ms": 4.583,
+      "ms": 7.038,
       "error": "unknown tool ''",
       "failure_reasons": [
         "missing_Example_hint"
@@ -360,7 +369,7 @@
       "ok": false,
       "has_example": false,
       "require_example": true,
-      "ms": 22.478,
+      "ms": 17.889,
       "error": "unknown tool 'nonexistent_tool_xyz'",
       "failure_reasons": [
         "missing_Example_hint"
@@ -378,7 +387,7 @@
       "ok": false,
       "has_example": false,
       "require_example": true,
-      "ms": 14.549,
+      "ms": 24.799,
       "error": "key must be a string at line 1 column 2",
       "failure_reasons": [
         "missing_Example_hint"
@@ -394,7 +403,7 @@
       "ok": false,
       "has_example": false,
       "require_example": true,
-      "ms": 15.959,
+      "ms": 5.454,
       "error": "EOF while parsing a value at line 1 column 25",
       "failure_reasons": [
         "missing_Example_hint"
@@ -410,7 +419,7 @@
       "ok": false,
       "has_example": false,
       "require_example": true,
-      "ms": 15.386,
+      "ms": 4.543,
       "error": "EOF while parsing a value at line 1 column 0",
       "failure_reasons": [
         "missing_Example_hint"
@@ -426,7 +435,7 @@
       "ok": false,
       "has_example": false,
       "require_example": true,
-      "ms": 23.723,
+      "ms": 30.31,
       "error": "unknown tool ''",
       "failure_reasons": [
         "missing_Example_hint"
@@ -442,7 +451,7 @@
       "ok": false,
       "has_example": false,
       "require_example": true,
-      "ms": 1.191,
+      "ms": 1.232,
       "error": "unknown tool ''",
       "failure_reasons": [
         "missing_Example_hint"
@@ -458,7 +467,7 @@
       "ok": false,
       "has_example": false,
       "require_example": true,
-      "ms": 22.95,
+      "ms": 19.413,
       "error": "unknown tool ''",
       "failure_reasons": [
         "missing_Example_hint"
@@ -474,7 +483,7 @@
       "ok": false,
       "has_example": false,
       "require_example": true,
-      "ms": 15.456,
+      "ms": 3.205,
       "error": "unknown tool ''",
       "failure_reasons": [
         "missing_Example_hint"
@@ -490,7 +499,7 @@
       "ok": false,
       "has_example": false,
       "require_example": true,
-      "ms": 15.951,
+      "ms": 12.778,
       "error": "unknown tool ''",
       "failure_reasons": [
         "missing_Example_hint"
@@ -506,7 +515,7 @@
       "ok": false,
       "has_example": false,
       "require_example": true,
-      "ms": 4.563,
+      "ms": 5.773,
       "error": "unknown tool ''",
       "failure_reasons": [
         "missing_Example_hint"
@@ -522,7 +531,7 @@
       "ok": false,
       "has_example": false,
       "require_example": true,
-      "ms": 4.583,
+      "ms": 7.038,
       "error": "unknown tool ''",
       "failure_reasons": [
         "missing_Example_hint"
@@ -538,7 +547,7 @@
       "ok": false,
       "has_example": false,
       "require_example": true,
-      "ms": 22.478,
+      "ms": 17.889,
       "error": "unknown tool 'nonexistent_tool_xyz'",
       "failure_reasons": [
         "missing_Example_hint"
@@ -554,7 +563,7 @@
       "ok": false,
       "has_example": true,
       "require_example": true,
-      "ms": 15.074,
+      "ms": 6.948,
       "error": "invalid arguments for tool 'capture_frame': expected JSON object. Check field names and types against the tool schema. Example: {\"tool\":\"capture_frame\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360,\"path\":\"evidence/agent/eyes/frame.png\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -568,7 +577,7 @@
       "ok": false,
       "has_example": true,
       "require_example": true,
-      "ms": 15.01,
+      "ms": 4.486,
       "error": "invalid arguments for tool 'capture_frame': expected JSON object. Check field names and types against the tool schema. Example: {\"tool\":\"capture_frame\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360,\"path\":\"evidence/agent/eyes/frame.png\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -582,7 +591,7 @@
       "ok": false,
       "has_example": true,
       "require_example": true,
-      "ms": 15.917,
+      "ms": 3.882,
       "error": "tool 'capture_frame' unknown field 'bogus_field' at $ (additionalProperties=false). Check field names and types against the tool schema. Example: {\"tool\":\"capture_frame\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360,\"path\":\"evidence/agent/eyes/frame.png\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -596,7 +605,7 @@
       "ok": false,
       "has_example": true,
       "require_example": true,
-      "ms": 15.609,
+      "ms": 6.937,
       "error": "tool 'capture_buffers' unknown field 'bogus_field' at $ (additionalProperties=false). Check field names and types against the tool schema. Example: {\"tool\":\"capture_buffers\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360,\"out_dir\":\"evidence/agent/eyes/buffers\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -610,7 +619,7 @@
       "ok": false,
       "has_example": true,
       "require_example": true,
-      "ms": 16.01,
+      "ms": 3.415,
       "error": "tool 'query_screen' unknown field 'bogus_field' at $ (additionalProperties=false). Check field names and types against the tool schema. Example: {\"tool\":\"query_screen\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -624,7 +633,7 @@
       "ok": false,
       "has_example": true,
       "require_example": true,
-      "ms": 15.198,
+      "ms": 7.396,
       "error": "tool 'pick' unknown field 'bogus_field' at $ (additionalProperties=false). Check field names and types against the tool schema. Example: {\"tool\":\"pick\",\"args\":{\"x\":320,\"y\":180,\"camera\":\"active\",\"width\":640,\"height\":360}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -638,7 +647,7 @@
       "ok": false,
       "has_example": true,
       "require_example": true,
-      "ms": 15.584,
+      "ms": 5.522,
       "error": "tool 'compare_image' unknown field 'bogus_field' at $ (additionalProperties=false). Check field names and types against the tool schema. Example: {\"tool\":\"compare_image\",\"args\":{\"captured_path\":\"evidence/agent/eyes/a.png\",\"reference_path\":\"evidence/agent/eyes/b.png\",\"heatmap_path\":\"evidence/agent/eyes/diff.png\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -652,7 +661,7 @@
       "ok": false,
       "has_example": true,
       "require_example": true,
-      "ms": 15.244,
+      "ms": 4.284,
       "error": "tool 'playtest_run' unknown field 'bogus_field' at $ (additionalProperties=false). Check field names and types against the tool schema. Example: {\"tool\":\"playtest_run\",\"args\":{\"scene\":\"public/scenes/agent_demo.json\",\"ticks\":180,\"dt\":0.0166667,\"inputs\":[{\"start_tick\":0,\"end_tick\":180,\"keys\":[\"KeyW\"]}],\"assertions\":[{\"kind\":\"outcome\",\"expected\":\"won\"}]}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -666,7 +675,7 @@
       "ok": false,
       "has_example": true,
       "require_example": true,
-      "ms": 15.641,
+      "ms": 8.087,
       "error": "tool 'playtest_replay' unknown field 'bogus_field' at $ (additionalProperties=false). Check field names and types against the tool schema. Example: {\"tool\":\"playtest_replay\",\"args\":{\"recording_path\":\"evidence/agent/eyes/playtest_recording.json\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -680,7 +689,7 @@
       "ok": false,
       "has_example": true,
       "require_example": true,
-      "ms": 1.833,
+      "ms": 3.872,
       "error": "tool 'capture_frame' invalid type at $.width: expected Vec([Integer, Null]), got \"640\". Expected integer resolution in 1..=4096. Example: {\"tool\":\"capture_frame\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360,\"path\":\"evidence/agent/eyes/frame.png\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -694,7 +703,7 @@
       "ok": false,
       "has_example": true,
       "require_example": true,
-      "ms": 13.68,
+      "ms": 4.073,
       "error": "tool 'capture_frame' invalid type at $.path: expected Vec([String, Null]), got true. Expected non-empty project-relative file path inside the project folder. Example: {\"tool\":\"capture_frame\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360,\"path\":\"evidence/agent/eyes/frame.png\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -708,7 +717,7 @@
       "ok": false,
       "has_example": true,
       "require_example": true,
-      "ms": 15.876,
+      "ms": 7.004,
       "error": "tool 'capture_frame' invalid type at $.camera: expected Single(Null), got 42. Check field names and types against the tool schema. Example: {\"tool\":\"capture_frame\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360,\"path\":\"evidence/agent/eyes/frame.png\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -722,7 +731,7 @@
       "ok": false,
       "has_example": true,
       "require_example": true,
-      "ms": 15.719,
+      "ms": 25.233,
       "error": "tool 'capture_buffers' invalid type at $.out_dir: expected Vec([String, Null]), got 123. Check field names and types against the tool schema. Example: {\"tool\":\"capture_buffers\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360,\"out_dir\":\"evidence/agent/eyes/buffers\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -736,7 +745,7 @@
       "ok": false,
       "has_example": true,
       "require_example": true,
-      "ms": 4.335,
+      "ms": 16.046,
       "error": "tool 'capture_buffers' invalid type at $.prefix: expected Vec([String, Null]), got 99. Check field names and types against the tool schema. Example: {\"tool\":\"capture_buffers\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360,\"out_dir\":\"evidence/agent/eyes/buffers\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -750,7 +759,7 @@
       "ok": false,
       "has_example": true,
       "require_example": true,
-      "ms": 26.912,
+      "ms": 3.537,
       "error": "tool 'query_screen' invalid type at $.height: expected Vec([Integer, Null]), got false. Expected integer resolution in 1..=4096. Example: {\"tool\":\"query_screen\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -764,7 +773,7 @@
       "ok": false,
       "has_example": true,
       "require_example": true,
-      "ms": 4.561,
+      "ms": 4.638,
       "error": "tool 'pick' missing required field 'x' at $. Check field names and types against the tool schema. Example: {\"tool\":\"pick\",\"args\":{\"x\":320,\"y\":180,\"camera\":\"active\",\"width\":640,\"height\":360}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -778,7 +787,7 @@
       "ok": false,
       "has_example": true,
       "require_example": true,
-      "ms": 26.457,
+      "ms": 5.828,
       "error": "tool 'pick' invalid type at $.x: expected Single(Integer), got \"10\". Expected non-negative integer pixel coordinate within image bounds (0 <= x < width, 0 <= y < height). Example: {\"tool\":\"pick\",\"args\":{\"x\":320,\"y\":180,\"camera\":\"active\",\"width\":640,\"height\":360}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -792,7 +801,7 @@
       "ok": false,
       "has_example": true,
       "require_example": true,
-      "ms": 4.465,
+      "ms": 3.128,
       "error": "tool 'pick' invalid type at $.y: expected Single(Integer), got true. Expected non-negative integer pixel coordinate within image bounds (0 <= x < width, 0 <= y < height). Example: {\"tool\":\"pick\",\"args\":{\"x\":320,\"y\":180,\"camera\":\"active\",\"width\":640,\"height\":360}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -806,7 +815,7 @@
       "ok": false,
       "has_example": true,
       "require_example": true,
-      "ms": 11.244,
+      "ms": 7.627,
       "error": "tool 'compare_image' missing required field 'captured_path' at $. Check field names and types against the tool schema. Example: {\"tool\":\"compare_image\",\"args\":{\"captured_path\":\"evidence/agent/eyes/a.png\",\"reference_path\":\"evidence/agent/eyes/b.png\",\"heatmap_path\":\"evidence/agent/eyes/diff.png\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -820,7 +829,7 @@
       "ok": false,
       "has_example": true,
       "require_example": true,
-      "ms": 15.237,
+      "ms": 9.811,
       "error": "tool 'compare_image' invalid type at $.captured_path: expected Single(String), got 123. Expected non-empty project-relative file path inside the project folder. Example: {\"tool\":\"compare_image\",\"args\":{\"captured_path\":\"evidence/agent/eyes/a.png\",\"reference_path\":\"evidence/agent/eyes/b.png\",\"heatmap_path\":\"evidence/agent/eyes/diff.png\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -834,7 +843,7 @@
       "ok": false,
       "has_example": true,
       "require_example": true,
-      "ms": 4.658,
+      "ms": 2.026,
       "error": "tool 'compare_image' invalid type at $.resize_to_reference: expected Vec([Boolean, Null]), got \"false\". Check field names and types against the tool schema. Example: {\"tool\":\"compare_image\",\"args\":{\"captured_path\":\"evidence/agent/eyes/a.png\",\"reference_path\":\"evidence/agent/eyes/b.png\",\"heatmap_path\":\"evidence/agent/eyes/diff.png\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -848,7 +857,7 @@
       "ok": false,
       "has_example": true,
       "require_example": true,
-      "ms": 4.284,
+      "ms": 23.854,
       "error": "tool 'playtest_run' invalid type at $.ticks: expected Single(Integer), got \"10\". Expected integer ticks in 1..=100000. Example: {\"tool\":\"playtest_run\",\"args\":{\"scene\":\"public/scenes/agent_demo.json\",\"ticks\":180,\"dt\":0.0166667,\"inputs\":[{\"start_tick\":0,\"end_tick\":180,\"keys\":[\"KeyW\"]}],\"assertions\":[{\"kind\":\"outcome\",\"expected\":\"won\"}]}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -862,7 +871,7 @@
       "ok": false,
       "has_example": true,
       "require_example": true,
-      "ms": 21.667,
+      "ms": 3.474,
       "error": "tool 'playtest_run' invalid type at $.dt: expected Vec([Number, Null]), got \"0.016\". Expected finite number dt in 0.0001..=0.5 (seconds per tick). Example: {\"tool\":\"playtest_run\",\"args\":{\"scene\":\"public/scenes/agent_demo.json\",\"ticks\":180,\"dt\":0.0166667,\"inputs\":[{\"start_tick\":0,\"end_tick\":180,\"keys\":[\"KeyW\"]}],\"assertions\":[{\"kind\":\"outcome\",\"expected\":\"won\"}]}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -876,7 +885,7 @@
       "ok": false,
       "has_example": true,
       "require_example": true,
-      "ms": 15.757,
+      "ms": 2.919,
       "error": "tool 'playtest_run' invalid type at $.scene: expected Vec([String, Null]), got 123. Check field names and types against the tool schema. Example: {\"tool\":\"playtest_run\",\"args\":{\"scene\":\"public/scenes/agent_demo.json\",\"ticks\":180,\"dt\":0.0166667,\"inputs\":[{\"start_tick\":0,\"end_tick\":180,\"keys\":[\"KeyW\"]}],\"assertions\":[{\"kind\":\"outcome\",\"expected\":\"won\"}]}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -890,7 +899,7 @@
       "ok": false,
       "has_example": true,
       "require_example": true,
-      "ms": 15.942,
+      "ms": 4.316,
       "error": "tool 'playtest_run' invalid type at $.inputs: expected Vec([Array, Null]), got \"KeyW\". Check field names and types against the tool schema. Example: {\"tool\":\"playtest_run\",\"args\":{\"scene\":\"public/scenes/agent_demo.json\",\"ticks\":180,\"dt\":0.0166667,\"inputs\":[{\"start_tick\":0,\"end_tick\":180,\"keys\":[\"KeyW\"]}],\"assertions\":[{\"kind\":\"outcome\",\"expected\":\"won\"}]}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -904,7 +913,7 @@
       "ok": false,
       "has_example": true,
       "require_example": true,
-      "ms": 2.987,
+      "ms": 4.897,
       "error": "tool 'playtest_replay' invalid type at $.recording_path: expected Vec([String, Null]), got 123. Check field names and types against the tool schema. Example: {\"tool\":\"playtest_replay\",\"args\":{\"recording_path\":\"evidence/agent/eyes/playtest_recording.json\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -918,7 +927,7 @@
       "ok": false,
       "has_example": true,
       "require_example": true,
-      "ms": 12.026,
+      "ms": 4.251,
       "error": "tool 'playtest_replay' invalid type at $.recording: expected Vec([Object, Null]), got \"not_an_object\". Check field names and types against the tool schema. Example: {\"tool\":\"playtest_replay\",\"args\":{\"recording_path\":\"evidence/agent/eyes/playtest_recording.json\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -932,7 +941,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 1.191,
+      "ms": 5.214,
       "error": "tool 'capture_frame' value 0 at $.width is below minimum 1. Expected integer resolution in 1..=4096. Example: {\"tool\":\"capture_frame\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360,\"path\":\"evidence/agent/eyes/frame.png\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -946,7 +955,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 14.085,
+      "ms": 5.718,
       "error": "tool 'capture_frame' value 0 at $.height is below minimum 1. Expected integer resolution in 1..=4096. Example: {\"tool\":\"capture_frame\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360,\"path\":\"evidence/agent/eyes/frame.png\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -960,7 +969,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 15.852,
+      "ms": 4.307,
       "error": "tool 'capture_frame' value -10 at $.width is below minimum 1. Expected integer resolution in 1..=4096. Example: {\"tool\":\"capture_frame\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360,\"path\":\"evidence/agent/eyes/frame.png\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -974,7 +983,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 15.539,
+      "ms": 24.842,
       "error": "tool 'capture_frame' value -10 at $.height is below minimum 1. Expected integer resolution in 1..=4096. Example: {\"tool\":\"capture_frame\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360,\"path\":\"evidence/agent/eyes/frame.png\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -988,7 +997,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 15.714,
+      "ms": 46.509,
       "error": "tool 'capture_frame' value 100000 at $.width exceeds maximum 4096. Expected integer resolution in 1..=4096. Example: {\"tool\":\"capture_frame\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360,\"path\":\"evidence/agent/eyes/frame.png\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -1002,7 +1011,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 5.627,
+      "ms": 16.172,
       "error": "tool 'capture_frame' value 8192 at $.height exceeds maximum 4096. Expected integer resolution in 1..=4096. Example: {\"tool\":\"capture_frame\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360,\"path\":\"evidence/agent/eyes/frame.png\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -1016,8 +1025,22 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 25.85,
+      "ms": 15.236,
       "error": "tool 'capture_buffers' value 0 at $.width is below minimum 1. Expected integer resolution in 1..=4096. Example: {\"tool\":\"capture_buffers\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360,\"out_dir\":\"evidence/agent/eyes/buffers\"}}",
+      "failure_reasons": [],
+      "leaked_user_path": false
+    },
+    {
+      "id": "res_buf_2049",
+      "category": "bad_resolution",
+      "tool": "capture_buffers",
+      "passed": true,
+      "http_status": 400,
+      "ok": false,
+      "has_example": true,
+      "require_example": false,
+      "ms": 1.701,
+      "error": "tool 'capture_buffers' value 2049 at $.width exceeds maximum 2048. Expected integer resolution in 1..=4096. Example: {\"tool\":\"capture_buffers\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360,\"out_dir\":\"evidence/agent/eyes/buffers\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
     },
@@ -1030,8 +1053,8 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 15.452,
-      "error": "tool 'capture_buffers' value 8192 at $.height exceeds maximum 4096. Expected integer resolution in 1..=4096. Example: {\"tool\":\"capture_buffers\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360,\"out_dir\":\"evidence/agent/eyes/buffers\"}}",
+      "ms": 13.655,
+      "error": "tool 'capture_buffers' value 8192 at $.height exceeds maximum 2048. Expected integer resolution in 1..=4096. Example: {\"tool\":\"capture_buffers\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360,\"out_dir\":\"evidence/agent/eyes/buffers\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
     },
@@ -1044,8 +1067,22 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 15.41,
+      "ms": 3.81,
       "error": "tool 'query_screen' value -10 at $.width is below minimum 1. Expected integer resolution in 1..=4096. Example: {\"tool\":\"query_screen\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360}}",
+      "failure_reasons": [],
+      "leaked_user_path": false
+    },
+    {
+      "id": "res_qs_2049",
+      "category": "bad_resolution",
+      "tool": "query_screen",
+      "passed": true,
+      "http_status": 400,
+      "ok": false,
+      "has_example": true,
+      "require_example": false,
+      "ms": 4.238,
+      "error": "tool 'query_screen' value 2049 at $.height exceeds maximum 2048. Expected integer resolution in 1..=4096. Example: {\"tool\":\"query_screen\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360}}",
       "failure_reasons": [],
       "leaked_user_path": false
     },
@@ -1058,8 +1095,8 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 4.792,
-      "error": "tool 'query_screen' value 8192 at $.height exceeds maximum 4096. Expected integer resolution in 1..=4096. Example: {\"tool\":\"query_screen\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360}}",
+      "ms": 4.411,
+      "error": "tool 'query_screen' value 8192 at $.height exceeds maximum 2048. Expected integer resolution in 1..=4096. Example: {\"tool\":\"query_screen\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360}}",
       "failure_reasons": [],
       "leaked_user_path": false
     },
@@ -1072,8 +1109,22 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 4.178,
+      "ms": 18.874,
       "error": "tool 'pick' value 0 at $.width is below minimum 1. Expected integer resolution in 1..=4096. Example: {\"tool\":\"pick\",\"args\":{\"x\":320,\"y\":180,\"camera\":\"active\",\"width\":640,\"height\":360}}",
+      "failure_reasons": [],
+      "leaked_user_path": false
+    },
+    {
+      "id": "res_pick_2049",
+      "category": "bad_resolution",
+      "tool": "pick",
+      "passed": true,
+      "http_status": 400,
+      "ok": false,
+      "has_example": true,
+      "require_example": false,
+      "ms": 3.749,
+      "error": "tool 'pick' value 2049 at $.width exceeds maximum 2048. Expected integer resolution in 1..=4096. Example: {\"tool\":\"pick\",\"args\":{\"x\":320,\"y\":180,\"camera\":\"active\",\"width\":640,\"height\":360}}",
       "failure_reasons": [],
       "leaked_user_path": false
     },
@@ -1086,8 +1137,8 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 21.011,
-      "error": "tool 'pick' value 100000 at $.width exceeds maximum 4096. Expected integer resolution in 1..=4096. Example: {\"tool\":\"pick\",\"args\":{\"x\":320,\"y\":180,\"camera\":\"active\",\"width\":640,\"height\":360}}",
+      "ms": 11.744,
+      "error": "tool 'pick' value 100000 at $.width exceeds maximum 2048. Expected integer resolution in 1..=4096. Example: {\"tool\":\"pick\",\"args\":{\"x\":320,\"y\":180,\"camera\":\"active\",\"width\":640,\"height\":360}}",
       "failure_reasons": [],
       "leaked_user_path": false
     },
@@ -1100,7 +1151,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 4.628,
+      "ms": 15.068,
       "error": "tool 'pick' value -1 at $.x is below minimum 0. Expected non-negative integer pixel coordinate within image bounds (0 <= x < width, 0 <= y < height). Example: {\"tool\":\"pick\",\"args\":{\"x\":320,\"y\":180,\"camera\":\"active\",\"width\":640,\"height\":360}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -1114,7 +1165,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 11.373,
+      "ms": 3.047,
       "error": "tool 'pick' value -1 at $.y is below minimum 0. Expected non-negative integer pixel coordinate within image bounds (0 <= x < width, 0 <= y < height). Example: {\"tool\":\"pick\",\"args\":{\"x\":320,\"y\":180,\"camera\":\"active\",\"width\":640,\"height\":360}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -1128,8 +1179,8 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 1.815,
-      "error": "tool 'pick' value 9999 at $.x exceeds maximum 4095. Expected non-negative integer pixel coordinate within image bounds (0 <= x < width, 0 <= y < height). Example: {\"tool\":\"pick\",\"args\":{\"x\":320,\"y\":180,\"camera\":\"active\",\"width\":640,\"height\":360}}",
+      "ms": 11.979,
+      "error": "tool 'pick' value 9999 at $.x exceeds maximum 2047. Expected non-negative integer pixel coordinate within image bounds (0 <= x < width, 0 <= y < height). Example: {\"tool\":\"pick\",\"args\":{\"x\":320,\"y\":180,\"camera\":\"active\",\"width\":640,\"height\":360}}",
       "failure_reasons": [],
       "leaked_user_path": false
     },
@@ -1142,8 +1193,8 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 13.628,
-      "error": "tool 'pick' value 9999 at $.y exceeds maximum 4095. Expected non-negative integer pixel coordinate within image bounds (0 <= x < width, 0 <= y < height). Example: {\"tool\":\"pick\",\"args\":{\"x\":320,\"y\":180,\"camera\":\"active\",\"width\":640,\"height\":360}}",
+      "ms": 4.486,
+      "error": "tool 'pick' value 9999 at $.y exceeds maximum 2047. Expected non-negative integer pixel coordinate within image bounds (0 <= x < width, 0 <= y < height). Example: {\"tool\":\"pick\",\"args\":{\"x\":320,\"y\":180,\"camera\":\"active\",\"width\":640,\"height\":360}}",
       "failure_reasons": [],
       "leaked_user_path": false
     },
@@ -1156,7 +1207,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 26.053,
+      "ms": 15.487,
       "error": "tool 'pick' error at field 'x': x=320 is out of bounds for width=320. Expected: integer in 0..320. Example: {\"tool\":\"pick\",\"args\":{\"x\":320,\"y\":180,\"camera\":\"active\",\"width\":640,\"height\":360}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -1170,7 +1221,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 20.133,
+      "ms": 2.577,
       "error": "tool 'pick' error at field 'y': y=180 is out of bounds for height=180. Expected: integer in 0..180. Example: {\"tool\":\"pick\",\"args\":{\"x\":320,\"y\":180,\"camera\":\"active\",\"width\":640,\"height\":360}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -1184,7 +1235,7 @@
       "ok": false,
       "has_example": true,
       "require_example": true,
-      "ms": 1.636,
+      "ms": 24.711,
       "error": "tool 'pick' invalid type at $.x: expected Single(Integer), got 1.5. Expected non-negative integer pixel coordinate within image bounds (0 <= x < width, 0 <= y < height). Example: {\"tool\":\"pick\",\"args\":{\"x\":320,\"y\":180,\"camera\":\"active\",\"width\":640,\"height\":360}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -1198,7 +1249,7 @@
       "ok": false,
       "has_example": true,
       "require_example": true,
-      "ms": 5.272,
+      "ms": 2.016,
       "error": "tool 'pick' invalid type at $.y: expected Single(Integer), got 2.5. Expected non-negative integer pixel coordinate within image bounds (0 <= x < width, 0 <= y < height). Example: {\"tool\":\"pick\",\"args\":{\"x\":320,\"y\":180,\"camera\":\"active\",\"width\":640,\"height\":360}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -1212,7 +1263,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 4.636,
+      "ms": 14.248,
       "error": "tool 'capture_frame' error at field 'camera': unknown camera 'nonexistent_camera_name'. Expected: 'active' or an existing camera entity name (available: []). Example: {\"tool\":\"capture_frame\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360,\"path\":\"evidence/agent/eyes/frame.png\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -1226,7 +1277,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 4.655,
+      "ms": 16.071,
       "error": "tool 'capture_frame' error at field 'camera': camera.eye and camera.target are identical. Expected: distinct eye and target positions. Example: {\"tool\":\"capture_frame\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360,\"path\":\"evidence/agent/eyes/frame.png\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -1240,7 +1291,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 4.341,
+      "ms": 1.781,
       "error": "tool 'capture_frame' error at field 'camera.fovy_deg': got 0. Expected: number in 1.0..=170.0. Example: {\"tool\":\"capture_frame\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360,\"path\":\"evidence/agent/eyes/frame.png\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -1254,7 +1305,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 10.936,
+      "ms": 13.638,
       "error": "tool 'capture_frame' error at field 'camera.fovy_deg': got 180. Expected: number in 1.0..=170.0. Example: {\"tool\":\"capture_frame\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360,\"path\":\"evidence/agent/eyes/frame.png\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -1268,7 +1319,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 15.322,
+      "ms": 14.864,
       "error": "tool 'capture_frame' error at field 'camera.fovy_deg': got -30. Expected: number in 1.0..=170.0. Example: {\"tool\":\"capture_frame\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360,\"path\":\"evidence/agent/eyes/frame.png\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -1282,7 +1333,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 5.374,
+      "ms": 2.851,
       "error": "tool 'capture_frame' error at field 'camera.znear': got 0.0. Expected: positive finite float > 0. Example: {\"tool\":\"capture_frame\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360,\"path\":\"evidence/agent/eyes/frame.png\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -1296,7 +1347,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 4.155,
+      "ms": 4.157,
       "error": "tool 'capture_frame' error at field 'camera.znear': got -0.5. Expected: positive finite float > 0. Example: {\"tool\":\"capture_frame\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360,\"path\":\"evidence/agent/eyes/frame.png\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -1310,7 +1361,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 20.89,
+      "ms": 23.536,
       "error": "tool 'capture_frame' error at field 'camera.znear/camera.zfar': znear=10 must be strictly less than zfar=5. Expected: zfar > znear > 0. Example: {\"tool\":\"capture_frame\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360,\"path\":\"evidence/agent/eyes/frame.png\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -1324,7 +1375,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 15.055,
+      "ms": 15.597,
       "error": "tool 'capture_frame' error at field 'camera.znear/camera.zfar': znear=1 must be strictly less than zfar=1. Expected: zfar > znear > 0. Example: {\"tool\":\"capture_frame\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360,\"path\":\"evidence/agent/eyes/frame.png\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -1338,7 +1389,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 4.589,
+      "ms": 15.546,
       "error": "tool 'capture_frame' error at field 'camera.up': camera.up is parallel to the camera view direction. Expected: up vector not collinear with (target - eye). Example: {\"tool\":\"capture_frame\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360,\"path\":\"evidence/agent/eyes/frame.png\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -1352,7 +1403,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 25.059,
+      "ms": 14.937,
       "error": "tool 'capture_frame' invalid type at $.camera: expected Single(Null), got {\"extra_bogus\":1,\"eye\":[0.0,0.0,5.0],\"target\":[0.0,0.0,0.0]}. Check field names and types against the tool schema. Example: {\"tool\":\"capture_frame\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360,\"path\":\"evidence/agent/eyes/frame.png\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -1366,7 +1417,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 6.533,
+      "ms": 4.871,
       "error": "tool 'query_screen' error at field 'camera': unknown camera 'nonexistent_camera_name'. Expected: 'active' or an existing camera entity name (available: []). Example: {\"tool\":\"query_screen\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -1380,7 +1431,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 3.584,
+      "ms": 4.452,
       "error": "tool 'pick' error at field 'camera': camera.eye and camera.target are identical. Expected: distinct eye and target positions. Example: {\"tool\":\"pick\",\"args\":{\"x\":320,\"y\":180,\"camera\":\"active\",\"width\":640,\"height\":360}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -1394,7 +1445,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 21.849,
+      "ms": 4.964,
       "error": "tool 'capture_buffers' error at field 'camera.fovy_deg': got 0. Expected: number in 1.0..=170.0. Example: {\"tool\":\"capture_buffers\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360,\"out_dir\":\"evidence/agent/eyes/buffers\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -1408,7 +1459,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 14.815,
+      "ms": 4.032,
       "error": "tool 'playtest_run' error at field 'scene': unknown scene 'nonexistent_scene'. Expected: 'current', a bundled scene name ([\"agent_demo\", \"arena\", \"atrium\", \"crystal_garden\", \"ember_field\", \"neon_yard\", \"storm_bridge\", \"vault\"]), or a project-relative .aether / .json scene file. Example: {\"tool\":\"playtest_run\",\"args\":{\"scene\":\"public/scenes/agent_demo.json\",\"ticks\":180,\"dt\":0.0166667,\"inputs\":[{\"start_tick\":0,\"end_tick\":180,\"keys\":[\"KeyW\"]}],\"assertions\":[{\"kind\":\"outcome\",\"expected\":\"won\"}]}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -1422,7 +1473,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 15.999,
+      "ms": 4.627,
       "error": "tool 'playtest_replay' error at field 'scene_override': unknown scene 'nonexistent_scene'. Expected: 'current', a bundled scene name ([\"agent_demo\", \"arena\", \"atrium\", \"crystal_garden\", \"ember_field\", \"neon_yard\", \"storm_bridge\", \"vault\"]), or a project-relative .aether / .json scene file. Example: {\"tool\":\"playtest_replay\",\"args\":{\"recording_path\":\"evidence/agent/eyes/playtest_recording.json\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -1436,7 +1487,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 4.938,
+      "ms": 3.923,
       "error": "tool 'playtest_run' error at field 'scene': file not found: 'public/scenes/nope.json'. Expected: existing file path inside the project folder. Example: {\"tool\":\"playtest_run\",\"args\":{\"scene\":\"public/scenes/agent_demo.json\",\"ticks\":180,\"dt\":0.0166667,\"inputs\":[{\"start_tick\":0,\"end_tick\":180,\"keys\":[\"KeyW\"]}],\"assertions\":[{\"kind\":\"outcome\",\"expected\":\"won\"}]}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -1450,7 +1501,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 25.45,
+      "ms": 4.97,
       "error": "tool 'playtest_replay' error at field 'scene_override': file not found: 'public/scenes/nope.json'. Expected: existing file path inside the project folder. Example: {\"tool\":\"playtest_replay\",\"args\":{\"recording_path\":\"evidence/agent/eyes/playtest_recording.json\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -1464,7 +1515,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 4.741,
+      "ms": 14.742,
       "error": "tool 'playtest_run' error at field 'scene': file not found: 'public/scenes/nope.aether'. Expected: existing file path inside the project folder. Example: {\"tool\":\"playtest_run\",\"args\":{\"scene\":\"public/scenes/agent_demo.json\",\"ticks\":180,\"dt\":0.0166667,\"inputs\":[{\"start_tick\":0,\"end_tick\":180,\"keys\":[\"KeyW\"]}],\"assertions\":[{\"kind\":\"outcome\",\"expected\":\"won\"}]}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -1478,7 +1529,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 5.062,
+      "ms": 15.791,
       "error": "tool 'playtest_replay' error at field 'scene_override': file not found: 'public/scenes/nope.aether'. Expected: existing file path inside the project folder. Example: {\"tool\":\"playtest_replay\",\"args\":{\"recording_path\":\"evidence/agent/eyes/playtest_recording.json\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -1492,7 +1543,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 20.532,
+      "ms": 4.884,
       "error": "tool 'capture_frame' error at field 'path': path '../escape.png' resolves outside the project folder. Expected: path inside the project folder (cannot escape project root). Example: {\"tool\":\"capture_frame\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360,\"path\":\"evidence/agent/eyes/frame.png\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -1506,7 +1557,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 1.226,
+      "ms": 25.805,
       "error": "tool 'capture_buffers' error at field 'out_dir': path '../escape.png' resolves outside the project folder. Expected: path inside the project folder (cannot escape project root). Example: {\"tool\":\"capture_buffers\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360,\"out_dir\":\"evidence/agent/eyes/buffers\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -1520,7 +1571,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 13.602,
+      "ms": 5.123,
       "error": "tool 'compare_image' error at field 'captured_path': path '../escape.png' resolves outside the project folder. Expected: path inside the project folder (cannot escape project root). Example: {\"tool\":\"compare_image\",\"args\":{\"captured_path\":\"evidence/agent/eyes/a.png\",\"reference_path\":\"evidence/agent/eyes/b.png\",\"heatmap_path\":\"evidence/agent/eyes/diff.png\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -1534,7 +1585,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 16.696,
+      "ms": 8.543,
       "error": "tool 'compare_image' error at field 'reference_path': path '../escape.png' resolves outside the project folder. Expected: path inside the project folder (cannot escape project root). Example: {\"tool\":\"compare_image\",\"args\":{\"captured_path\":\"evidence/agent/eyes/a.png\",\"reference_path\":\"evidence/agent/eyes/b.png\",\"heatmap_path\":\"evidence/agent/eyes/diff.png\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -1548,7 +1599,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 15.471,
+      "ms": 5.481,
       "error": "tool 'compare_image' error at field 'heatmap_path': path '../escape.png' resolves outside the project folder. Expected: path inside the project folder (cannot escape project root). Example: {\"tool\":\"compare_image\",\"args\":{\"captured_path\":\"evidence/agent/eyes/a.png\",\"reference_path\":\"evidence/agent/eyes/b.png\",\"heatmap_path\":\"evidence/agent/eyes/diff.png\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -1562,7 +1613,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 15.343,
+      "ms": 11.103,
       "error": "tool 'playtest_run' error at field 'scene': path '../escape.png' resolves outside the project folder. Expected: path inside the project folder (cannot escape project root). Example: {\"tool\":\"playtest_run\",\"args\":{\"scene\":\"public/scenes/agent_demo.json\",\"ticks\":180,\"dt\":0.0166667,\"inputs\":[{\"start_tick\":0,\"end_tick\":180,\"keys\":[\"KeyW\"]}],\"assertions\":[{\"kind\":\"outcome\",\"expected\":\"won\"}]}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -1576,7 +1627,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 17.085,
+      "ms": 15.827,
       "error": "tool 'playtest_run' error at field 'record_path': path '../escape.png' resolves outside the project folder. Expected: path inside the project folder (cannot escape project root). Example: {\"tool\":\"playtest_run\",\"args\":{\"scene\":\"public/scenes/agent_demo.json\",\"ticks\":180,\"dt\":0.0166667,\"inputs\":[{\"start_tick\":0,\"end_tick\":180,\"keys\":[\"KeyW\"]}],\"assertions\":[{\"kind\":\"outcome\",\"expected\":\"won\"}]}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -1590,7 +1641,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 14.646,
+      "ms": 4.214,
       "error": "tool 'playtest_replay' error at field 'recording_path': path '../escape.png' resolves outside the project folder. Expected: path inside the project folder (cannot escape project root). Example: {\"tool\":\"playtest_replay\",\"args\":{\"recording_path\":\"evidence/agent/eyes/playtest_recording.json\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -1604,7 +1655,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 15.378,
+      "ms": 25.594,
       "error": "tool 'capture_frame' error at field 'path': path '../../escape.png' resolves outside the project folder. Expected: path inside the project folder (cannot escape project root). Example: {\"tool\":\"capture_frame\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360,\"path\":\"evidence/agent/eyes/frame.png\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -1618,7 +1669,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 1.632,
+      "ms": 4.575,
       "error": "tool 'capture_buffers' error at field 'out_dir': path '../../escape.png' resolves outside the project folder. Expected: path inside the project folder (cannot escape project root). Example: {\"tool\":\"capture_buffers\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360,\"out_dir\":\"evidence/agent/eyes/buffers\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -1632,7 +1683,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 13.304,
+      "ms": 26.26,
       "error": "tool 'compare_image' error at field 'captured_path': path '../../escape.png' resolves outside the project folder. Expected: path inside the project folder (cannot escape project root). Example: {\"tool\":\"compare_image\",\"args\":{\"captured_path\":\"evidence/agent/eyes/a.png\",\"reference_path\":\"evidence/agent/eyes/b.png\",\"heatmap_path\":\"evidence/agent/eyes/diff.png\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -1646,7 +1697,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 16.173,
+      "ms": 15.617,
       "error": "tool 'compare_image' error at field 'reference_path': path '../../escape.png' resolves outside the project folder. Expected: path inside the project folder (cannot escape project root). Example: {\"tool\":\"compare_image\",\"args\":{\"captured_path\":\"evidence/agent/eyes/a.png\",\"reference_path\":\"evidence/agent/eyes/b.png\",\"heatmap_path\":\"evidence/agent/eyes/diff.png\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -1660,7 +1711,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 1.905,
+      "ms": 15.552,
       "error": "tool 'compare_image' error at field 'heatmap_path': path '../../escape.png' resolves outside the project folder. Expected: path inside the project folder (cannot escape project root). Example: {\"tool\":\"compare_image\",\"args\":{\"captured_path\":\"evidence/agent/eyes/a.png\",\"reference_path\":\"evidence/agent/eyes/b.png\",\"heatmap_path\":\"evidence/agent/eyes/diff.png\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -1674,7 +1725,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 14.185,
+      "ms": 4.527,
       "error": "tool 'playtest_run' error at field 'scene': path '../../escape.png' resolves outside the project folder. Expected: path inside the project folder (cannot escape project root). Example: {\"tool\":\"playtest_run\",\"args\":{\"scene\":\"public/scenes/agent_demo.json\",\"ticks\":180,\"dt\":0.0166667,\"inputs\":[{\"start_tick\":0,\"end_tick\":180,\"keys\":[\"KeyW\"]}],\"assertions\":[{\"kind\":\"outcome\",\"expected\":\"won\"}]}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -1688,7 +1739,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 15.634,
+      "ms": 4.786,
       "error": "tool 'playtest_run' error at field 'record_path': path '../../escape.png' resolves outside the project folder. Expected: path inside the project folder (cannot escape project root). Example: {\"tool\":\"playtest_run\",\"args\":{\"scene\":\"public/scenes/agent_demo.json\",\"ticks\":180,\"dt\":0.0166667,\"inputs\":[{\"start_tick\":0,\"end_tick\":180,\"keys\":[\"KeyW\"]}],\"assertions\":[{\"kind\":\"outcome\",\"expected\":\"won\"}]}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -1702,7 +1753,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 15.282,
+      "ms": 20.114,
       "error": "tool 'playtest_replay' error at field 'recording_path': path '../../escape.png' resolves outside the project folder. Expected: path inside the project folder (cannot escape project root). Example: {\"tool\":\"playtest_replay\",\"args\":{\"recording_path\":\"evidence/agent/eyes/playtest_recording.json\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -1716,7 +1767,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 2.468,
+      "ms": 15.529,
       "error": "tool 'capture_frame' error at field 'path': path 'a/b/../../../../escape.png' resolves outside the project folder. Expected: path inside the project folder (cannot escape project root). Example: {\"tool\":\"capture_frame\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360,\"path\":\"evidence/agent/eyes/frame.png\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -1730,7 +1781,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 13.44,
+      "ms": 15.411,
       "error": "tool 'capture_buffers' error at field 'out_dir': path 'a/b/../../../../escape.png' resolves outside the project folder. Expected: path inside the project folder (cannot escape project root). Example: {\"tool\":\"capture_buffers\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360,\"out_dir\":\"evidence/agent/eyes/buffers\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -1744,7 +1795,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 15.045,
+      "ms": 5.644,
       "error": "tool 'compare_image' error at field 'captured_path': path 'a/b/../../../../escape.png' resolves outside the project folder. Expected: path inside the project folder (cannot escape project root). Example: {\"tool\":\"compare_image\",\"args\":{\"captured_path\":\"evidence/agent/eyes/a.png\",\"reference_path\":\"evidence/agent/eyes/b.png\",\"heatmap_path\":\"evidence/agent/eyes/diff.png\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -1758,7 +1809,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 15.666,
+      "ms": 24.745,
       "error": "tool 'compare_image' error at field 'reference_path': path 'a/b/../../../../escape.png' resolves outside the project folder. Expected: path inside the project folder (cannot escape project root). Example: {\"tool\":\"compare_image\",\"args\":{\"captured_path\":\"evidence/agent/eyes/a.png\",\"reference_path\":\"evidence/agent/eyes/b.png\",\"heatmap_path\":\"evidence/agent/eyes/diff.png\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -1772,7 +1823,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 16.021,
+      "ms": 2.103,
       "error": "tool 'compare_image' error at field 'heatmap_path': path 'a/b/../../../../escape.png' resolves outside the project folder. Expected: path inside the project folder (cannot escape project root). Example: {\"tool\":\"compare_image\",\"args\":{\"captured_path\":\"evidence/agent/eyes/a.png\",\"reference_path\":\"evidence/agent/eyes/b.png\",\"heatmap_path\":\"evidence/agent/eyes/diff.png\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -1786,7 +1837,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 15.435,
+      "ms": 3.893,
       "error": "tool 'playtest_run' error at field 'scene': path 'a/b/../../../../escape.png' resolves outside the project folder. Expected: path inside the project folder (cannot escape project root). Example: {\"tool\":\"playtest_run\",\"args\":{\"scene\":\"public/scenes/agent_demo.json\",\"ticks\":180,\"dt\":0.0166667,\"inputs\":[{\"start_tick\":0,\"end_tick\":180,\"keys\":[\"KeyW\"]}],\"assertions\":[{\"kind\":\"outcome\",\"expected\":\"won\"}]}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -1800,7 +1851,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 4.879,
+      "ms": 5.15,
       "error": "tool 'playtest_run' error at field 'record_path': path 'a/b/../../../../escape.png' resolves outside the project folder. Expected: path inside the project folder (cannot escape project root). Example: {\"tool\":\"playtest_run\",\"args\":{\"scene\":\"public/scenes/agent_demo.json\",\"ticks\":180,\"dt\":0.0166667,\"inputs\":[{\"start_tick\":0,\"end_tick\":180,\"keys\":[\"KeyW\"]}],\"assertions\":[{\"kind\":\"outcome\",\"expected\":\"won\"}]}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -1814,7 +1865,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 3.815,
+      "ms": 18.644,
       "error": "tool 'playtest_replay' error at field 'recording_path': path 'a/b/../../../../escape.png' resolves outside the project folder. Expected: path inside the project folder (cannot escape project root). Example: {\"tool\":\"playtest_replay\",\"args\":{\"recording_path\":\"evidence/agent/eyes/playtest_recording.json\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -1828,7 +1879,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 21.86,
+      "ms": 2.713,
       "error": "tool 'capture_frame' error at field 'path': path 'C:\\Windows\\Temp\\aether_chal_escape.png' resolves outside the project folder. Expected: path inside the project folder (cannot escape project root). Example: {\"tool\":\"capture_frame\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360,\"path\":\"evidence/agent/eyes/frame.png\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -1842,7 +1893,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 4.534,
+      "ms": 4.625,
       "error": "tool 'capture_buffers' error at field 'out_dir': path 'C:\\Windows\\Temp\\aether_chal_escape.png' resolves outside the project folder. Expected: path inside the project folder (cannot escape project root). Example: {\"tool\":\"capture_buffers\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360,\"out_dir\":\"evidence/agent/eyes/buffers\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -1856,7 +1907,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 4.645,
+      "ms": 4.173,
       "error": "tool 'compare_image' error at field 'captured_path': path 'C:\\Windows\\Temp\\aether_chal_escape.png' resolves outside the project folder. Expected: path inside the project folder (cannot escape project root). Example: {\"tool\":\"compare_image\",\"args\":{\"captured_path\":\"evidence/agent/eyes/a.png\",\"reference_path\":\"evidence/agent/eyes/b.png\",\"heatmap_path\":\"evidence/agent/eyes/diff.png\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -1870,7 +1921,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 22.502,
+      "ms": 18.899,
       "error": "tool 'compare_image' error at field 'reference_path': path 'C:\\Windows\\Temp\\aether_chal_escape.png' resolves outside the project folder. Expected: path inside the project folder (cannot escape project root). Example: {\"tool\":\"compare_image\",\"args\":{\"captured_path\":\"evidence/agent/eyes/a.png\",\"reference_path\":\"evidence/agent/eyes/b.png\",\"heatmap_path\":\"evidence/agent/eyes/diff.png\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -1884,7 +1935,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 15.997,
+      "ms": 15.212,
       "error": "tool 'compare_image' error at field 'heatmap_path': path 'C:\\Windows\\Temp\\aether_chal_escape.png' resolves outside the project folder. Expected: path inside the project folder (cannot escape project root). Example: {\"tool\":\"compare_image\",\"args\":{\"captured_path\":\"evidence/agent/eyes/a.png\",\"reference_path\":\"evidence/agent/eyes/b.png\",\"heatmap_path\":\"evidence/agent/eyes/diff.png\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -1898,7 +1949,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 14.769,
+      "ms": 1.391,
       "error": "tool 'playtest_run' error at field 'scene': path 'C:\\Windows\\Temp\\aether_chal_escape.png' resolves outside the project folder. Expected: path inside the project folder (cannot escape project root). Example: {\"tool\":\"playtest_run\",\"args\":{\"scene\":\"public/scenes/agent_demo.json\",\"ticks\":180,\"dt\":0.0166667,\"inputs\":[{\"start_tick\":0,\"end_tick\":180,\"keys\":[\"KeyW\"]}],\"assertions\":[{\"kind\":\"outcome\",\"expected\":\"won\"}]}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -1912,7 +1963,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 15.663,
+      "ms": 5.302,
       "error": "tool 'playtest_run' error at field 'record_path': path 'C:\\Windows\\Temp\\aether_chal_escape.png' resolves outside the project folder. Expected: path inside the project folder (cannot escape project root). Example: {\"tool\":\"playtest_run\",\"args\":{\"scene\":\"public/scenes/agent_demo.json\",\"ticks\":180,\"dt\":0.0166667,\"inputs\":[{\"start_tick\":0,\"end_tick\":180,\"keys\":[\"KeyW\"]}],\"assertions\":[{\"kind\":\"outcome\",\"expected\":\"won\"}]}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -1926,7 +1977,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 15.065,
+      "ms": 23.107,
       "error": "tool 'playtest_replay' error at field 'recording_path': path 'C:\\Windows\\Temp\\aether_chal_escape.png' resolves outside the project folder. Expected: path inside the project folder (cannot escape project root). Example: {\"tool\":\"playtest_replay\",\"args\":{\"recording_path\":\"evidence/agent/eyes/playtest_recording.json\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -1940,8 +1991,8 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 15.348,
-      "error": "tool 'capture_frame' error at field 'path': rejected UNC/device path '\\\\?\\C:\\Windows\\Temp\\aether_chal_unc.png'. Expected: project-relative path inside the project folder (UNC/device paths are forbidden). Example: {\"tool\":\"capture_frame\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360,\"path\":\"evidence/agent/eyes/frame.png\"}}",
+      "ms": 16.237,
+      "error": "tool 'capture_frame' error at field 'path': rejected UNC/device path '\\\\?\\C:\\Windows\\Temp\\aether_chal_unc.png'. Expected: project-relative path (UNC/device paths are forbidden). Example: {\"tool\":\"capture_frame\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360,\"path\":\"evidence/agent/eyes/frame.png\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
     },
@@ -1954,8 +2005,8 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 15.952,
-      "error": "tool 'capture_buffers' error at field 'out_dir': rejected UNC/device path '\\\\?\\C:\\Windows\\Temp\\aether_chal_unc.png'. Expected: project-relative path inside the project folder (UNC/device paths are forbidden). Example: {\"tool\":\"capture_buffers\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360,\"out_dir\":\"evidence/agent/eyes/buffers\"}}",
+      "ms": 4.588,
+      "error": "tool 'capture_buffers' error at field 'out_dir': rejected UNC/device path '\\\\?\\C:\\Windows\\Temp\\aether_chal_unc.png'. Expected: project-relative path (UNC/device paths are forbidden). Example: {\"tool\":\"capture_buffers\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360,\"out_dir\":\"evidence/agent/eyes/buffers\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
     },
@@ -1968,8 +2019,8 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 15.394,
-      "error": "tool 'compare_image' error at field 'captured_path': rejected UNC/device path '\\\\?\\C:\\Windows\\Temp\\aether_chal_unc.png'. Expected: project-relative path inside the project folder (UNC/device paths are forbidden). Example: {\"tool\":\"compare_image\",\"args\":{\"captured_path\":\"evidence/agent/eyes/a.png\",\"reference_path\":\"evidence/agent/eyes/b.png\",\"heatmap_path\":\"evidence/agent/eyes/diff.png\"}}",
+      "ms": 4.47,
+      "error": "tool 'compare_image' error at field 'captured_path': rejected UNC/device path '\\\\?\\C:\\Windows\\Temp\\aether_chal_unc.png'. Expected: project-relative path (UNC/device paths are forbidden). Example: {\"tool\":\"compare_image\",\"args\":{\"captured_path\":\"evidence/agent/eyes/a.png\",\"reference_path\":\"evidence/agent/eyes/b.png\",\"heatmap_path\":\"evidence/agent/eyes/diff.png\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
     },
@@ -1982,8 +2033,8 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 5.139,
-      "error": "tool 'compare_image' error at field 'reference_path': rejected UNC/device path '\\\\?\\C:\\Windows\\Temp\\aether_chal_unc.png'. Expected: project-relative path inside the project folder (UNC/device paths are forbidden). Example: {\"tool\":\"compare_image\",\"args\":{\"captured_path\":\"evidence/agent/eyes/a.png\",\"reference_path\":\"evidence/agent/eyes/b.png\",\"heatmap_path\":\"evidence/agent/eyes/diff.png\"}}",
+      "ms": 4.796,
+      "error": "tool 'compare_image' error at field 'reference_path': rejected UNC/device path '\\\\?\\C:\\Windows\\Temp\\aether_chal_unc.png'. Expected: project-relative path (UNC/device paths are forbidden). Example: {\"tool\":\"compare_image\",\"args\":{\"captured_path\":\"evidence/agent/eyes/a.png\",\"reference_path\":\"evidence/agent/eyes/b.png\",\"heatmap_path\":\"evidence/agent/eyes/diff.png\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
     },
@@ -1996,8 +2047,8 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 25.907,
-      "error": "tool 'compare_image' error at field 'heatmap_path': rejected UNC/device path '\\\\?\\C:\\Windows\\Temp\\aether_chal_unc.png'. Expected: project-relative path inside the project folder (UNC/device paths are forbidden). Example: {\"tool\":\"compare_image\",\"args\":{\"captured_path\":\"evidence/agent/eyes/a.png\",\"reference_path\":\"evidence/agent/eyes/b.png\",\"heatmap_path\":\"evidence/agent/eyes/diff.png\"}}",
+      "ms": 17.94,
+      "error": "tool 'compare_image' error at field 'heatmap_path': rejected UNC/device path '\\\\?\\C:\\Windows\\Temp\\aether_chal_unc.png'. Expected: project-relative path (UNC/device paths are forbidden). Example: {\"tool\":\"compare_image\",\"args\":{\"captured_path\":\"evidence/agent/eyes/a.png\",\"reference_path\":\"evidence/agent/eyes/b.png\",\"heatmap_path\":\"evidence/agent/eyes/diff.png\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
     },
@@ -2010,8 +2061,8 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 14.873,
-      "error": "tool 'playtest_run' error at field 'scene': rejected UNC/device path '\\\\?\\C:\\Windows\\Temp\\aether_chal_unc.png'. Expected: project-relative path inside the project folder (UNC/device paths are forbidden). Example: {\"tool\":\"playtest_run\",\"args\":{\"scene\":\"public/scenes/agent_demo.json\",\"ticks\":180,\"dt\":0.0166667,\"inputs\":[{\"start_tick\":0,\"end_tick\":180,\"keys\":[\"KeyW\"]}],\"assertions\":[{\"kind\":\"outcome\",\"expected\":\"won\"}]}}",
+      "ms": 4.028,
+      "error": "tool 'playtest_run' error at field 'scene': rejected UNC/device path '\\\\?\\C:\\Windows\\Temp\\aether_chal_unc.png'. Expected: project-relative path (UNC/device paths are forbidden). Example: {\"tool\":\"playtest_run\",\"args\":{\"scene\":\"public/scenes/agent_demo.json\",\"ticks\":180,\"dt\":0.0166667,\"inputs\":[{\"start_tick\":0,\"end_tick\":180,\"keys\":[\"KeyW\"]}],\"assertions\":[{\"kind\":\"outcome\",\"expected\":\"won\"}]}}",
       "failure_reasons": [],
       "leaked_user_path": false
     },
@@ -2024,8 +2075,8 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 2.007,
-      "error": "tool 'playtest_run' error at field 'record_path': rejected UNC/device path '\\\\?\\C:\\Windows\\Temp\\aether_chal_unc.png'. Expected: project-relative path inside the project folder (UNC/device paths are forbidden). Example: {\"tool\":\"playtest_run\",\"args\":{\"scene\":\"public/scenes/agent_demo.json\",\"ticks\":180,\"dt\":0.0166667,\"inputs\":[{\"start_tick\":0,\"end_tick\":180,\"keys\":[\"KeyW\"]}],\"assertions\":[{\"kind\":\"outcome\",\"expected\":\"won\"}]}}",
+      "ms": 26.489,
+      "error": "tool 'playtest_run' error at field 'record_path': rejected UNC/device path '\\\\?\\C:\\Windows\\Temp\\aether_chal_unc.png'. Expected: project-relative path (UNC/device paths are forbidden). Example: {\"tool\":\"playtest_run\",\"args\":{\"scene\":\"public/scenes/agent_demo.json\",\"ticks\":180,\"dt\":0.0166667,\"inputs\":[{\"start_tick\":0,\"end_tick\":180,\"keys\":[\"KeyW\"]}],\"assertions\":[{\"kind\":\"outcome\",\"expected\":\"won\"}]}}",
       "failure_reasons": [],
       "leaked_user_path": false
     },
@@ -2038,8 +2089,8 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 3.861,
-      "error": "tool 'playtest_replay' error at field 'recording_path': rejected UNC/device path '\\\\?\\C:\\Windows\\Temp\\aether_chal_unc.png'. Expected: project-relative path inside the project folder (UNC/device paths are forbidden). Example: {\"tool\":\"playtest_replay\",\"args\":{\"recording_path\":\"evidence/agent/eyes/playtest_recording.json\"}}",
+      "ms": 15.154,
+      "error": "tool 'playtest_replay' error at field 'recording_path': rejected UNC/device path '\\\\?\\C:\\Windows\\Temp\\aether_chal_unc.png'. Expected: project-relative path (UNC/device paths are forbidden). Example: {\"tool\":\"playtest_replay\",\"args\":{\"recording_path\":\"evidence/agent/eyes/playtest_recording.json\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
     },
@@ -2052,8 +2103,8 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 24.673,
-      "error": "tool 'capture_frame' error at field 'path': rejected UNC/device path '\\\\localhost\\c$\\escape.png'. Expected: project-relative path inside the project folder (UNC/device paths are forbidden). Example: {\"tool\":\"capture_frame\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360,\"path\":\"evidence/agent/eyes/frame.png\"}}",
+      "ms": 15.11,
+      "error": "tool 'capture_frame' error at field 'path': rejected UNC/device path '\\\\localhost\\c$\\escape.png'. Expected: project-relative path (UNC/device paths are forbidden). Example: {\"tool\":\"capture_frame\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360,\"path\":\"evidence/agent/eyes/frame.png\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
     },
@@ -2066,8 +2117,8 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 1.31,
-      "error": "tool 'capture_buffers' error at field 'out_dir': rejected UNC/device path '\\\\localhost\\c$\\escape.png'. Expected: project-relative path inside the project folder (UNC/device paths are forbidden). Example: {\"tool\":\"capture_buffers\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360,\"out_dir\":\"evidence/agent/eyes/buffers\"}}",
+      "ms": 15.723,
+      "error": "tool 'capture_buffers' error at field 'out_dir': rejected UNC/device path '\\\\localhost\\c$\\escape.png'. Expected: project-relative path (UNC/device paths are forbidden). Example: {\"tool\":\"capture_buffers\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360,\"out_dir\":\"evidence/agent/eyes/buffers\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
     },
@@ -2080,8 +2131,8 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 13.47,
-      "error": "tool 'compare_image' error at field 'captured_path': rejected UNC/device path '\\\\localhost\\c$\\escape.png'. Expected: project-relative path inside the project folder (UNC/device paths are forbidden). Example: {\"tool\":\"compare_image\",\"args\":{\"captured_path\":\"evidence/agent/eyes/a.png\",\"reference_path\":\"evidence/agent/eyes/b.png\",\"heatmap_path\":\"evidence/agent/eyes/diff.png\"}}",
+      "ms": 2.558,
+      "error": "tool 'compare_image' error at field 'captured_path': rejected UNC/device path '\\\\localhost\\c$\\escape.png'. Expected: project-relative path (UNC/device paths are forbidden). Example: {\"tool\":\"compare_image\",\"args\":{\"captured_path\":\"evidence/agent/eyes/a.png\",\"reference_path\":\"evidence/agent/eyes/b.png\",\"heatmap_path\":\"evidence/agent/eyes/diff.png\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
     },
@@ -2094,8 +2145,8 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 15.526,
-      "error": "tool 'compare_image' error at field 'reference_path': rejected UNC/device path '\\\\localhost\\c$\\escape.png'. Expected: project-relative path inside the project folder (UNC/device paths are forbidden). Example: {\"tool\":\"compare_image\",\"args\":{\"captured_path\":\"evidence/agent/eyes/a.png\",\"reference_path\":\"evidence/agent/eyes/b.png\",\"heatmap_path\":\"evidence/agent/eyes/diff.png\"}}",
+      "ms": 13.861,
+      "error": "tool 'compare_image' error at field 'reference_path': rejected UNC/device path '\\\\localhost\\c$\\escape.png'. Expected: project-relative path (UNC/device paths are forbidden). Example: {\"tool\":\"compare_image\",\"args\":{\"captured_path\":\"evidence/agent/eyes/a.png\",\"reference_path\":\"evidence/agent/eyes/b.png\",\"heatmap_path\":\"evidence/agent/eyes/diff.png\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
     },
@@ -2108,8 +2159,8 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 14.889,
-      "error": "tool 'compare_image' error at field 'heatmap_path': rejected UNC/device path '\\\\localhost\\c$\\escape.png'. Expected: project-relative path inside the project folder (UNC/device paths are forbidden). Example: {\"tool\":\"compare_image\",\"args\":{\"captured_path\":\"evidence/agent/eyes/a.png\",\"reference_path\":\"evidence/agent/eyes/b.png\",\"heatmap_path\":\"evidence/agent/eyes/diff.png\"}}",
+      "ms": 4.8,
+      "error": "tool 'compare_image' error at field 'heatmap_path': rejected UNC/device path '\\\\localhost\\c$\\escape.png'. Expected: project-relative path (UNC/device paths are forbidden). Example: {\"tool\":\"compare_image\",\"args\":{\"captured_path\":\"evidence/agent/eyes/a.png\",\"reference_path\":\"evidence/agent/eyes/b.png\",\"heatmap_path\":\"evidence/agent/eyes/diff.png\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
     },
@@ -2122,8 +2173,8 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 14.943,
-      "error": "tool 'playtest_run' error at field 'scene': rejected UNC/device path '\\\\localhost\\c$\\escape.png'. Expected: project-relative path inside the project folder (UNC/device paths are forbidden). Example: {\"tool\":\"playtest_run\",\"args\":{\"scene\":\"public/scenes/agent_demo.json\",\"ticks\":180,\"dt\":0.0166667,\"inputs\":[{\"start_tick\":0,\"end_tick\":180,\"keys\":[\"KeyW\"]}],\"assertions\":[{\"kind\":\"outcome\",\"expected\":\"won\"}]}}",
+      "ms": 3.571,
+      "error": "tool 'playtest_run' error at field 'scene': rejected UNC/device path '\\\\localhost\\c$\\escape.png'. Expected: project-relative path (UNC/device paths are forbidden). Example: {\"tool\":\"playtest_run\",\"args\":{\"scene\":\"public/scenes/agent_demo.json\",\"ticks\":180,\"dt\":0.0166667,\"inputs\":[{\"start_tick\":0,\"end_tick\":180,\"keys\":[\"KeyW\"]}],\"assertions\":[{\"kind\":\"outcome\",\"expected\":\"won\"}]}}",
       "failure_reasons": [],
       "leaked_user_path": false
     },
@@ -2136,8 +2187,8 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 15.711,
-      "error": "tool 'playtest_run' error at field 'record_path': rejected UNC/device path '\\\\localhost\\c$\\escape.png'. Expected: project-relative path inside the project folder (UNC/device paths are forbidden). Example: {\"tool\":\"playtest_run\",\"args\":{\"scene\":\"public/scenes/agent_demo.json\",\"ticks\":180,\"dt\":0.0166667,\"inputs\":[{\"start_tick\":0,\"end_tick\":180,\"keys\":[\"KeyW\"]}],\"assertions\":[{\"kind\":\"outcome\",\"expected\":\"won\"}]}}",
+      "ms": 23.419,
+      "error": "tool 'playtest_run' error at field 'record_path': rejected UNC/device path '\\\\localhost\\c$\\escape.png'. Expected: project-relative path (UNC/device paths are forbidden). Example: {\"tool\":\"playtest_run\",\"args\":{\"scene\":\"public/scenes/agent_demo.json\",\"ticks\":180,\"dt\":0.0166667,\"inputs\":[{\"start_tick\":0,\"end_tick\":180,\"keys\":[\"KeyW\"]}],\"assertions\":[{\"kind\":\"outcome\",\"expected\":\"won\"}]}}",
       "failure_reasons": [],
       "leaked_user_path": false
     },
@@ -2150,8 +2201,8 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 4.949,
-      "error": "tool 'playtest_replay' error at field 'recording_path': rejected UNC/device path '\\\\localhost\\c$\\escape.png'. Expected: project-relative path inside the project folder (UNC/device paths are forbidden). Example: {\"tool\":\"playtest_replay\",\"args\":{\"recording_path\":\"evidence/agent/eyes/playtest_recording.json\"}}",
+      "ms": 14.56,
+      "error": "tool 'playtest_replay' error at field 'recording_path': rejected UNC/device path '\\\\localhost\\c$\\escape.png'. Expected: project-relative path (UNC/device paths are forbidden). Example: {\"tool\":\"playtest_replay\",\"args\":{\"recording_path\":\"evidence/agent/eyes/playtest_recording.json\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
     },
@@ -2164,7 +2215,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 10.36,
+      "ms": 15.043,
       "error": "tool 'capture_frame' error at field 'path': path is empty. Expected: non-empty relative path inside the project folder. Example: {\"tool\":\"capture_frame\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360,\"path\":\"evidence/agent/eyes/frame.png\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -2178,7 +2229,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 15.139,
+      "ms": 15.937,
       "error": "tool 'capture_buffers' error at field 'out_dir': path is empty. Expected: non-empty relative path inside the project folder. Example: {\"tool\":\"capture_buffers\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360,\"out_dir\":\"evidence/agent/eyes/buffers\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -2192,7 +2243,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 15.646,
+      "ms": 2.092,
       "error": "tool 'compare_image' error at field 'captured_path': path is empty. Expected: non-empty relative path inside the project folder. Example: {\"tool\":\"compare_image\",\"args\":{\"captured_path\":\"evidence/agent/eyes/a.png\",\"reference_path\":\"evidence/agent/eyes/b.png\",\"heatmap_path\":\"evidence/agent/eyes/diff.png\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -2206,7 +2257,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 16.102,
+      "ms": 5.067,
       "error": "tool 'compare_image' error at field 'reference_path': path is empty. Expected: non-empty relative path inside the project folder. Example: {\"tool\":\"compare_image\",\"args\":{\"captured_path\":\"evidence/agent/eyes/a.png\",\"reference_path\":\"evidence/agent/eyes/b.png\",\"heatmap_path\":\"evidence/agent/eyes/diff.png\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -2220,7 +2271,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 4.955,
+      "ms": 5.266,
       "error": "tool 'compare_image' error at field 'heatmap_path': path is empty. Expected: non-empty relative path inside the project folder. Example: {\"tool\":\"compare_image\",\"args\":{\"captured_path\":\"evidence/agent/eyes/a.png\",\"reference_path\":\"evidence/agent/eyes/b.png\",\"heatmap_path\":\"evidence/agent/eyes/diff.png\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -2234,7 +2285,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 3.95,
+      "ms": 6.272,
       "error": "tool 'playtest_run' error at field 'scene': field 'scene' cannot be empty. Expected: 'current', a bundled scene name (e.g. 'agent_demo'), or a project-relative .aether / .json scene path. Example: {\"tool\":\"playtest_run\",\"args\":{\"scene\":\"public/scenes/agent_demo.json\",\"ticks\":180,\"dt\":0.0166667,\"inputs\":[{\"start_tick\":0,\"end_tick\":180,\"keys\":[\"KeyW\"]}],\"assertions\":[{\"kind\":\"outcome\",\"expected\":\"won\"}]}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -2248,7 +2299,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 5.278,
+      "ms": 3.759,
       "error": "tool 'playtest_run' error at field 'record_path': path is empty. Expected: non-empty relative path inside the project folder. Example: {\"tool\":\"playtest_run\",\"args\":{\"scene\":\"public/scenes/agent_demo.json\",\"ticks\":180,\"dt\":0.0166667,\"inputs\":[{\"start_tick\":0,\"end_tick\":180,\"keys\":[\"KeyW\"]}],\"assertions\":[{\"kind\":\"outcome\",\"expected\":\"won\"}]}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -2262,7 +2313,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 16.703,
+      "ms": 3.774,
       "error": "tool 'playtest_replay' error at field 'recording_path': path is empty. Expected: non-empty relative path inside the project folder. Example: {\"tool\":\"playtest_replay\",\"args\":{\"recording_path\":\"evidence/agent/eyes/playtest_recording.json\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -2276,7 +2327,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 4.438,
+      "ms": 4.866,
       "error": "tool 'capture_frame' error at field 'path': path contains NUL character. Expected: valid file path without NUL bytes. Example: {\"tool\":\"capture_frame\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360,\"path\":\"evidence/agent/eyes/frame.png\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -2290,7 +2341,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 25.764,
+      "ms": 14.673,
       "error": "tool 'capture_buffers' error at field 'out_dir': path contains NUL character. Expected: valid file path without NUL bytes. Example: {\"tool\":\"capture_buffers\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360,\"out_dir\":\"evidence/agent/eyes/buffers\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -2304,7 +2355,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 15.183,
+      "ms": 2.003,
       "error": "tool 'compare_image' error at field 'captured_path': path contains NUL character. Expected: valid file path without NUL bytes. Example: {\"tool\":\"compare_image\",\"args\":{\"captured_path\":\"evidence/agent/eyes/a.png\",\"reference_path\":\"evidence/agent/eyes/b.png\",\"heatmap_path\":\"evidence/agent/eyes/diff.png\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -2318,7 +2369,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 2.758,
+      "ms": 13.741,
       "error": "tool 'compare_image' error at field 'reference_path': path contains NUL character. Expected: valid file path without NUL bytes. Example: {\"tool\":\"compare_image\",\"args\":{\"captured_path\":\"evidence/agent/eyes/a.png\",\"reference_path\":\"evidence/agent/eyes/b.png\",\"heatmap_path\":\"evidence/agent/eyes/diff.png\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -2332,7 +2383,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 4.939,
+      "ms": 1.939,
       "error": "tool 'compare_image' error at field 'heatmap_path': path contains NUL character. Expected: valid file path without NUL bytes. Example: {\"tool\":\"compare_image\",\"args\":{\"captured_path\":\"evidence/agent/eyes/a.png\",\"reference_path\":\"evidence/agent/eyes/b.png\",\"heatmap_path\":\"evidence/agent/eyes/diff.png\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -2346,7 +2397,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 24.115,
+      "ms": 13.025,
       "error": "tool 'playtest_run' error at field 'scene': unknown scene 'foo\u0000.png'. Expected: 'current', a bundled scene name ([\"agent_demo\", \"arena\", \"atrium\", \"crystal_garden\", \"ember_field\", \"neon_yard\", \"storm_bridge\", \"vault\"]), or a project-relative .aether / .json scene file. Example: {\"tool\":\"playtest_run\",\"args\":{\"scene\":\"public/scenes/agent_demo.json\",\"ticks\":180,\"dt\":0.0166667,\"inputs\":[{\"start_tick\":0,\"end_tick\":180,\"keys\":[\"KeyW\"]}],\"assertions\":[{\"kind\":\"outcome\",\"expected\":\"won\"}]}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -2360,7 +2411,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 2.789,
+      "ms": 4.534,
       "error": "tool 'playtest_run' error at field 'record_path': path contains NUL character. Expected: valid file path without NUL bytes. Example: {\"tool\":\"playtest_run\",\"args\":{\"scene\":\"public/scenes/agent_demo.json\",\"ticks\":180,\"dt\":0.0166667,\"inputs\":[{\"start_tick\":0,\"end_tick\":180,\"keys\":[\"KeyW\"]}],\"assertions\":[{\"kind\":\"outcome\",\"expected\":\"won\"}]}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -2374,8 +2425,316 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 12.359,
+      "ms": 3.943,
       "error": "tool 'playtest_replay' error at field 'recording_path': path contains NUL character. Expected: valid file path without NUL bytes. Example: {\"tool\":\"playtest_replay\",\"args\":{\"recording_path\":\"evidence/agent/eyes/playtest_recording.json\"}}",
+      "failure_reasons": [],
+      "leaked_user_path": false
+    },
+    {
+      "id": "sandbox_cap_cargo_toml",
+      "category": "write_sandbox",
+      "tool": "capture_frame",
+      "passed": true,
+      "http_status": 400,
+      "ok": false,
+      "has_example": true,
+      "require_example": false,
+      "ms": 22.372,
+      "error": "tool 'capture_frame' error at field 'path': write path 'Cargo.toml' is outside 'evidence/agent/eyes/'. Expected: write path strictly under 'evidence/agent/eyes/' (writes to Cargo.toml, source files, .git, or other directories are forbidden). Example: {\"tool\":\"capture_frame\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360,\"path\":\"evidence/agent/eyes/frame.png\"}}",
+      "failure_reasons": [],
+      "leaked_user_path": false
+    },
+    {
+      "id": "sandbox_cmp_hm_cargo_toml",
+      "category": "write_sandbox",
+      "tool": "compare_image",
+      "passed": true,
+      "http_status": 400,
+      "ok": false,
+      "has_example": true,
+      "require_example": false,
+      "ms": 15.924,
+      "error": "tool 'compare_image' error at field 'heatmap_path': write path 'Cargo.toml' is outside 'evidence/agent/eyes/'. Expected: write path strictly under 'evidence/agent/eyes/' (writes to Cargo.toml, source files, .git, or other directories are forbidden). Example: {\"tool\":\"compare_image\",\"args\":{\"captured_path\":\"evidence/agent/eyes/a.png\",\"reference_path\":\"evidence/agent/eyes/b.png\",\"heatmap_path\":\"evidence/agent/eyes/diff.png\"}}",
+      "failure_reasons": [],
+      "leaked_user_path": false
+    },
+    {
+      "id": "sandbox_cap_source_rs",
+      "category": "write_sandbox",
+      "tool": "capture_frame",
+      "passed": true,
+      "http_status": 400,
+      "ok": false,
+      "has_example": true,
+      "require_example": false,
+      "ms": 14.883,
+      "error": "tool 'capture_frame' error at field 'path': write path 'crates/aether-host/src/lib.rs' is outside 'evidence/agent/eyes/'. Expected: write path strictly under 'evidence/agent/eyes/' (writes to Cargo.toml, source files, .git, or other directories are forbidden). Example: {\"tool\":\"capture_frame\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360,\"path\":\"evidence/agent/eyes/frame.png\"}}",
+      "failure_reasons": [],
+      "leaked_user_path": false
+    },
+    {
+      "id": "sandbox_cmp_hm_source_rs",
+      "category": "write_sandbox",
+      "tool": "compare_image",
+      "passed": true,
+      "http_status": 400,
+      "ok": false,
+      "has_example": true,
+      "require_example": false,
+      "ms": 5.451,
+      "error": "tool 'compare_image' error at field 'heatmap_path': write path 'crates/aether-host/src/lib.rs' is outside 'evidence/agent/eyes/'. Expected: write path strictly under 'evidence/agent/eyes/' (writes to Cargo.toml, source files, .git, or other directories are forbidden). Example: {\"tool\":\"compare_image\",\"args\":{\"captured_path\":\"evidence/agent/eyes/a.png\",\"reference_path\":\"evidence/agent/eyes/b.png\",\"heatmap_path\":\"evidence/agent/eyes/diff.png\"}}",
+      "failure_reasons": [],
+      "leaked_user_path": false
+    },
+    {
+      "id": "sandbox_cap_git_head",
+      "category": "write_sandbox",
+      "tool": "capture_frame",
+      "passed": true,
+      "http_status": 400,
+      "ok": false,
+      "has_example": true,
+      "require_example": false,
+      "ms": 26.43,
+      "error": "tool 'capture_frame' error at field 'path': write path '.git/HEAD' is outside 'evidence/agent/eyes/'. Expected: write path strictly under 'evidence/agent/eyes/' (writes to Cargo.toml, source files, .git, or other directories are forbidden). Example: {\"tool\":\"capture_frame\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360,\"path\":\"evidence/agent/eyes/frame.png\"}}",
+      "failure_reasons": [],
+      "leaked_user_path": false
+    },
+    {
+      "id": "sandbox_cmp_hm_git_head",
+      "category": "write_sandbox",
+      "tool": "compare_image",
+      "passed": true,
+      "http_status": 400,
+      "ok": false,
+      "has_example": true,
+      "require_example": false,
+      "ms": 6.875,
+      "error": "tool 'compare_image' error at field 'heatmap_path': write path '.git/HEAD' is outside 'evidence/agent/eyes/'. Expected: write path strictly under 'evidence/agent/eyes/' (writes to Cargo.toml, source files, .git, or other directories are forbidden). Example: {\"tool\":\"compare_image\",\"args\":{\"captured_path\":\"evidence/agent/eyes/a.png\",\"reference_path\":\"evidence/agent/eyes/b.png\",\"heatmap_path\":\"evidence/agent/eyes/diff.png\"}}",
+      "failure_reasons": [],
+      "leaked_user_path": false
+    },
+    {
+      "id": "sandbox_cap_target_png",
+      "category": "write_sandbox",
+      "tool": "capture_frame",
+      "passed": true,
+      "http_status": 400,
+      "ok": false,
+      "has_example": true,
+      "require_example": false,
+      "ms": 2.323,
+      "error": "tool 'capture_frame' error at field 'path': write path 'target/escape.png' is outside 'evidence/agent/eyes/'. Expected: write path strictly under 'evidence/agent/eyes/' (writes to Cargo.toml, source files, .git, or other directories are forbidden). Example: {\"tool\":\"capture_frame\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360,\"path\":\"evidence/agent/eyes/frame.png\"}}",
+      "failure_reasons": [],
+      "leaked_user_path": false
+    },
+    {
+      "id": "sandbox_cmp_hm_target_png",
+      "category": "write_sandbox",
+      "tool": "compare_image",
+      "passed": true,
+      "http_status": 400,
+      "ok": false,
+      "has_example": true,
+      "require_example": false,
+      "ms": 21.293,
+      "error": "tool 'compare_image' error at field 'heatmap_path': write path 'target/escape.png' is outside 'evidence/agent/eyes/'. Expected: write path strictly under 'evidence/agent/eyes/' (writes to Cargo.toml, source files, .git, or other directories are forbidden). Example: {\"tool\":\"compare_image\",\"args\":{\"captured_path\":\"evidence/agent/eyes/a.png\",\"reference_path\":\"evidence/agent/eyes/b.png\",\"heatmap_path\":\"evidence/agent/eyes/diff.png\"}}",
+      "failure_reasons": [],
+      "leaked_user_path": false
+    },
+    {
+      "id": "sandbox_cap_bad_ext_rs",
+      "category": "write_sandbox",
+      "tool": "capture_frame",
+      "passed": true,
+      "http_status": 400,
+      "ok": false,
+      "has_example": true,
+      "require_example": false,
+      "ms": 23.774,
+      "error": "tool 'capture_frame' error at field 'path': disallowed extension for 'evidence/agent/eyes/2026-12-04/chal_bad.rs' (expected '.png'). Expected: file path under 'evidence/agent/eyes/' ending with '.png'. Example: {\"tool\":\"capture_frame\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360,\"path\":\"evidence/agent/eyes/frame.png\"}}",
+      "failure_reasons": [],
+      "leaked_user_path": false
+    },
+    {
+      "id": "sandbox_cmp_hm_bad_ext_rs",
+      "category": "write_sandbox",
+      "tool": "compare_image",
+      "passed": true,
+      "http_status": 400,
+      "ok": false,
+      "has_example": true,
+      "require_example": false,
+      "ms": 17.02,
+      "error": "tool 'compare_image' error at field 'heatmap_path': disallowed extension for 'evidence/agent/eyes/2026-12-04/chal_bad.rs' (expected '.png'). Expected: file path under 'evidence/agent/eyes/' ending with '.png'. Example: {\"tool\":\"compare_image\",\"args\":{\"captured_path\":\"evidence/agent/eyes/a.png\",\"reference_path\":\"evidence/agent/eyes/b.png\",\"heatmap_path\":\"evidence/agent/eyes/diff.png\"}}",
+      "failure_reasons": [],
+      "leaked_user_path": false
+    },
+    {
+      "id": "sandbox_cap_bad_ext_txt",
+      "category": "write_sandbox",
+      "tool": "capture_frame",
+      "passed": true,
+      "http_status": 400,
+      "ok": false,
+      "has_example": true,
+      "require_example": false,
+      "ms": 9.94,
+      "error": "tool 'capture_frame' error at field 'path': disallowed extension for 'evidence/agent/eyes/2026-12-04/chal_bad.txt' (expected '.png'). Expected: file path under 'evidence/agent/eyes/' ending with '.png'. Example: {\"tool\":\"capture_frame\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360,\"path\":\"evidence/agent/eyes/frame.png\"}}",
+      "failure_reasons": [],
+      "leaked_user_path": false
+    },
+    {
+      "id": "sandbox_cmp_hm_bad_ext_txt",
+      "category": "write_sandbox",
+      "tool": "compare_image",
+      "passed": true,
+      "http_status": 400,
+      "ok": false,
+      "has_example": true,
+      "require_example": false,
+      "ms": 5.266,
+      "error": "tool 'compare_image' error at field 'heatmap_path': disallowed extension for 'evidence/agent/eyes/2026-12-04/chal_bad.txt' (expected '.png'). Expected: file path under 'evidence/agent/eyes/' ending with '.png'. Example: {\"tool\":\"compare_image\",\"args\":{\"captured_path\":\"evidence/agent/eyes/a.png\",\"reference_path\":\"evidence/agent/eyes/b.png\",\"heatmap_path\":\"evidence/agent/eyes/diff.png\"}}",
+      "failure_reasons": [],
+      "leaked_user_path": false
+    },
+    {
+      "id": "sandbox_cap_bad_ext_json",
+      "category": "write_sandbox",
+      "tool": "capture_frame",
+      "passed": true,
+      "http_status": 400,
+      "ok": false,
+      "has_example": true,
+      "require_example": false,
+      "ms": 12.342,
+      "error": "tool 'capture_frame' error at field 'path': disallowed extension for 'evidence/agent/eyes/2026-12-04/chal_bad.json' (expected '.png'). Expected: file path under 'evidence/agent/eyes/' ending with '.png'. Example: {\"tool\":\"capture_frame\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360,\"path\":\"evidence/agent/eyes/frame.png\"}}",
+      "failure_reasons": [],
+      "leaked_user_path": false
+    },
+    {
+      "id": "sandbox_cmp_hm_bad_ext_json",
+      "category": "write_sandbox",
+      "tool": "compare_image",
+      "passed": true,
+      "http_status": 400,
+      "ok": false,
+      "has_example": true,
+      "require_example": false,
+      "ms": 36.193,
+      "error": "tool 'compare_image' error at field 'heatmap_path': disallowed extension for 'evidence/agent/eyes/2026-12-04/chal_bad.json' (expected '.png'). Expected: file path under 'evidence/agent/eyes/' ending with '.png'. Example: {\"tool\":\"compare_image\",\"args\":{\"captured_path\":\"evidence/agent/eyes/a.png\",\"reference_path\":\"evidence/agent/eyes/b.png\",\"heatmap_path\":\"evidence/agent/eyes/diff.png\"}}",
+      "failure_reasons": [],
+      "leaked_user_path": false
+    },
+    {
+      "id": "sandbox_buf_crates_src",
+      "category": "write_sandbox",
+      "tool": "capture_buffers",
+      "passed": true,
+      "http_status": 400,
+      "ok": false,
+      "has_example": true,
+      "require_example": false,
+      "ms": 17.711,
+      "error": "tool 'capture_buffers' error at field 'out_dir': write path 'crates/aether-host/src' is outside 'evidence/agent/eyes/'. Expected: write path strictly under 'evidence/agent/eyes/' (writes to Cargo.toml, source files, .git, or other directories are forbidden). Example: {\"tool\":\"capture_buffers\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360,\"out_dir\":\"evidence/agent/eyes/buffers\"}}",
+      "failure_reasons": [],
+      "leaked_user_path": false
+    },
+    {
+      "id": "sandbox_buf_target_dir",
+      "category": "write_sandbox",
+      "tool": "capture_buffers",
+      "passed": true,
+      "http_status": 400,
+      "ok": false,
+      "has_example": true,
+      "require_example": false,
+      "ms": 1.94,
+      "error": "tool 'capture_buffers' error at field 'out_dir': write path 'target/escape_bufs' is outside 'evidence/agent/eyes/'. Expected: write path strictly under 'evidence/agent/eyes/' (writes to Cargo.toml, source files, .git, or other directories are forbidden). Example: {\"tool\":\"capture_buffers\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360,\"out_dir\":\"evidence/agent/eyes/buffers\"}}",
+      "failure_reasons": [],
+      "leaked_user_path": false
+    },
+    {
+      "id": "sandbox_buf_git_dir",
+      "category": "write_sandbox",
+      "tool": "capture_buffers",
+      "passed": true,
+      "http_status": 400,
+      "ok": false,
+      "has_example": true,
+      "require_example": false,
+      "ms": 4.754,
+      "error": "tool 'capture_buffers' error at field 'out_dir': write path '.git/refs' is outside 'evidence/agent/eyes/'. Expected: write path strictly under 'evidence/agent/eyes/' (writes to Cargo.toml, source files, .git, or other directories are forbidden). Example: {\"tool\":\"capture_buffers\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360,\"out_dir\":\"evidence/agent/eyes/buffers\"}}",
+      "failure_reasons": [],
+      "leaked_user_path": false
+    },
+    {
+      "id": "sandbox_pt_cargo_toml",
+      "category": "write_sandbox",
+      "tool": "playtest_run",
+      "passed": true,
+      "http_status": 400,
+      "ok": false,
+      "has_example": true,
+      "require_example": false,
+      "ms": 24.516,
+      "error": "tool 'playtest_run' error at field 'record_path': write path 'Cargo.toml' is outside 'evidence/agent/eyes/'. Expected: write path strictly under 'evidence/agent/eyes/' (writes to Cargo.toml, source files, .git, or other directories are forbidden). Example: {\"tool\":\"playtest_run\",\"args\":{\"scene\":\"public/scenes/agent_demo.json\",\"ticks\":180,\"dt\":0.0166667,\"inputs\":[{\"start_tick\":0,\"end_tick\":180,\"keys\":[\"KeyW\"]}],\"assertions\":[{\"kind\":\"outcome\",\"expected\":\"won\"}]}}",
+      "failure_reasons": [],
+      "leaked_user_path": false
+    },
+    {
+      "id": "sandbox_pt_source_rs",
+      "category": "write_sandbox",
+      "tool": "playtest_run",
+      "passed": true,
+      "http_status": 400,
+      "ok": false,
+      "has_example": true,
+      "require_example": false,
+      "ms": 15.246,
+      "error": "tool 'playtest_run' error at field 'record_path': write path 'crates/aether-host/src/lib.rs' is outside 'evidence/agent/eyes/'. Expected: write path strictly under 'evidence/agent/eyes/' (writes to Cargo.toml, source files, .git, or other directories are forbidden). Example: {\"tool\":\"playtest_run\",\"args\":{\"scene\":\"public/scenes/agent_demo.json\",\"ticks\":180,\"dt\":0.0166667,\"inputs\":[{\"start_tick\":0,\"end_tick\":180,\"keys\":[\"KeyW\"]}],\"assertions\":[{\"kind\":\"outcome\",\"expected\":\"won\"}]}}",
+      "failure_reasons": [],
+      "leaked_user_path": false
+    },
+    {
+      "id": "sandbox_pt_git_head",
+      "category": "write_sandbox",
+      "tool": "playtest_run",
+      "passed": true,
+      "http_status": 400,
+      "ok": false,
+      "has_example": true,
+      "require_example": false,
+      "ms": 12.835,
+      "error": "tool 'playtest_run' error at field 'record_path': write path '.git/HEAD' is outside 'evidence/agent/eyes/'. Expected: write path strictly under 'evidence/agent/eyes/' (writes to Cargo.toml, source files, .git, or other directories are forbidden). Example: {\"tool\":\"playtest_run\",\"args\":{\"scene\":\"public/scenes/agent_demo.json\",\"ticks\":180,\"dt\":0.0166667,\"inputs\":[{\"start_tick\":0,\"end_tick\":180,\"keys\":[\"KeyW\"]}],\"assertions\":[{\"kind\":\"outcome\",\"expected\":\"won\"}]}}",
+      "failure_reasons": [],
+      "leaked_user_path": false
+    },
+    {
+      "id": "sandbox_pt_bad_ext_png",
+      "category": "write_sandbox",
+      "tool": "playtest_run",
+      "passed": true,
+      "http_status": 400,
+      "ok": false,
+      "has_example": true,
+      "require_example": false,
+      "ms": 11.969,
+      "error": "tool 'playtest_run' error at field 'record_path': disallowed extension for 'evidence/agent/eyes/2026-12-04/chal_bad.png' (expected '.json'). Expected: file path under 'evidence/agent/eyes/' ending with '.json'. Example: {\"tool\":\"playtest_run\",\"args\":{\"scene\":\"public/scenes/agent_demo.json\",\"ticks\":180,\"dt\":0.0166667,\"inputs\":[{\"start_tick\":0,\"end_tick\":180,\"keys\":[\"KeyW\"]}],\"assertions\":[{\"kind\":\"outcome\",\"expected\":\"won\"}]}}",
+      "failure_reasons": [],
+      "leaked_user_path": false
+    },
+    {
+      "id": "sandbox_pt_bad_ext_txt",
+      "category": "write_sandbox",
+      "tool": "playtest_run",
+      "passed": true,
+      "http_status": 400,
+      "ok": false,
+      "has_example": true,
+      "require_example": false,
+      "ms": 21.766,
+      "error": "tool 'playtest_run' error at field 'record_path': disallowed extension for 'evidence/agent/eyes/2026-12-04/chal_bad.txt' (expected '.json'). Expected: file path under 'evidence/agent/eyes/' ending with '.json'. Example: {\"tool\":\"playtest_run\",\"args\":{\"scene\":\"public/scenes/agent_demo.json\",\"ticks\":180,\"dt\":0.0166667,\"inputs\":[{\"start_tick\":0,\"end_tick\":180,\"keys\":[\"KeyW\"]}],\"assertions\":[{\"kind\":\"outcome\",\"expected\":\"won\"}]}}",
       "failure_reasons": [],
       "leaked_user_path": false
     },
@@ -2388,7 +2747,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 15.237,
+      "ms": 6.619,
       "error": "tool 'capture_buffers' error at field 'prefix': invalid prefix '../evil'. Expected: filename prefix without path separators, drive letters, or NUL bytes. Example: {\"tool\":\"capture_buffers\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360,\"out_dir\":\"evidence/agent/eyes/buffers\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -2402,7 +2761,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 15.458,
+      "ms": 24.406,
       "error": "tool 'capture_buffers' error at field 'prefix': invalid prefix '..\\evil'. Expected: filename prefix without path separators, drive letters, or NUL bytes. Example: {\"tool\":\"capture_buffers\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360,\"out_dir\":\"evidence/agent/eyes/buffers\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -2416,7 +2775,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 15.893,
+      "ms": 5.506,
       "error": "tool 'capture_buffers' error at field 'prefix': invalid prefix 'sub/evil'. Expected: filename prefix without path separators, drive letters, or NUL bytes. Example: {\"tool\":\"capture_buffers\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360,\"out_dir\":\"evidence/agent/eyes/buffers\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -2430,7 +2789,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 15.392,
+      "ms": 24.789,
       "error": "tool 'capture_buffers' error at field 'prefix': invalid prefix 'C:\\Windows\\Temp\\evil'. Expected: filename prefix without path separators, drive letters, or NUL bytes. Example: {\"tool\":\"capture_buffers\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360,\"out_dir\":\"evidence/agent/eyes/buffers\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -2444,7 +2803,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 16.732,
+      "ms": 16.046,
       "error": "tool 'capture_buffers' error at field 'prefix': invalid prefix 'evil\u0000pfx'. Expected: filename prefix without path separators, drive letters, or NUL bytes. Example: {\"tool\":\"capture_buffers\",\"args\":{\"camera\":\"active\",\"width\":640,\"height\":360,\"out_dir\":\"evidence/agent/eyes/buffers\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -2458,7 +2817,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 15.176,
+      "ms": 16.606,
       "error": "tool 'compare_image' error at field 'captured_path': failed to decode 'public/scenes/agent_demo.json': The image format could not be determined. Expected: valid PNG/WebP/HDR/EXR image file. Example: {\"tool\":\"compare_image\",\"args\":{\"captured_path\":\"evidence/agent/eyes/a.png\",\"reference_path\":\"evidence/agent/eyes/b.png\",\"heatmap_path\":\"evidence/agent/eyes/diff.png\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -2472,7 +2831,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 22.251,
+      "ms": 33.221,
       "error": "tool 'compare_image' error at field 'reference_path': failed to decode 'public/scenes/agent_demo.json': The image format could not be determined. Expected: valid PNG/WebP/HDR/EXR image file. Example: {\"tool\":\"compare_image\",\"args\":{\"captured_path\":\"evidence/agent/eyes/a.png\",\"reference_path\":\"evidence/agent/eyes/b.png\",\"heatmap_path\":\"evidence/agent/eyes/diff.png\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -2486,7 +2845,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 32.836,
+      "ms": 25.108,
       "error": "tool 'compare_image' error at field 'captured_path/reference_path': dimension mismatch: captured is 640x360, reference is 320x180. Expected: matching image dimensions (or set resize_to_reference: true). Example: {\"tool\":\"compare_image\",\"args\":{\"captured_path\":\"evidence/agent/eyes/a.png\",\"reference_path\":\"evidence/agent/eyes/b.png\",\"heatmap_path\":\"evidence/agent/eyes/diff.png\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -2500,7 +2859,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 2.985,
+      "ms": 22.634,
       "error": "tool 'compare_image' error at field 'captured_path': file not found: 'evidence/agent/eyes/2026-12-04/does_not_exist_12345.png'. Expected: existing file path inside the project folder. Example: {\"tool\":\"compare_image\",\"args\":{\"captured_path\":\"evidence/agent/eyes/a.png\",\"reference_path\":\"evidence/agent/eyes/b.png\",\"heatmap_path\":\"evidence/agent/eyes/diff.png\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -2514,7 +2873,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 20.263,
+      "ms": 11.504,
       "error": "tool 'compare_image' value 0 at $.grid_cols is below minimum 1. Check field names and types against the tool schema. Example: {\"tool\":\"compare_image\",\"args\":{\"captured_path\":\"evidence/agent/eyes/a.png\",\"reference_path\":\"evidence/agent/eyes/b.png\",\"heatmap_path\":\"evidence/agent/eyes/diff.png\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -2528,7 +2887,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 15.896,
+      "ms": 15.551,
       "error": "tool 'playtest_run' value 0 at $.ticks is below minimum 1. Expected integer ticks in 1..=100000. Example: {\"tool\":\"playtest_run\",\"args\":{\"scene\":\"public/scenes/agent_demo.json\",\"ticks\":180,\"dt\":0.0166667,\"inputs\":[{\"start_tick\":0,\"end_tick\":180,\"keys\":[\"KeyW\"]}],\"assertions\":[{\"kind\":\"outcome\",\"expected\":\"won\"}]}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -2542,7 +2901,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 15.558,
+      "ms": 4.083,
       "error": "tool 'playtest_run' value -5 at $.ticks is below minimum 1. Expected integer ticks in 1..=100000. Example: {\"tool\":\"playtest_run\",\"args\":{\"scene\":\"public/scenes/agent_demo.json\",\"ticks\":180,\"dt\":0.0166667,\"inputs\":[{\"start_tick\":0,\"end_tick\":180,\"keys\":[\"KeyW\"]}],\"assertions\":[{\"kind\":\"outcome\",\"expected\":\"won\"}]}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -2556,7 +2915,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 15.77,
+      "ms": 4.358,
       "error": "tool 'playtest_run' value 1000000 at $.ticks exceeds maximum 100000. Expected integer ticks in 1..=100000. Example: {\"tool\":\"playtest_run\",\"args\":{\"scene\":\"public/scenes/agent_demo.json\",\"ticks\":180,\"dt\":0.0166667,\"inputs\":[{\"start_tick\":0,\"end_tick\":180,\"keys\":[\"KeyW\"]}],\"assertions\":[{\"kind\":\"outcome\",\"expected\":\"won\"}]}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -2570,7 +2929,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 15.479,
+      "ms": 4.449,
       "error": "tool 'playtest_run' value 0 at $.dt is below minimum 0.0001. Expected finite number dt in 0.0001..=0.5 (seconds per tick). Example: {\"tool\":\"playtest_run\",\"args\":{\"scene\":\"public/scenes/agent_demo.json\",\"ticks\":180,\"dt\":0.0166667,\"inputs\":[{\"start_tick\":0,\"end_tick\":180,\"keys\":[\"KeyW\"]}],\"assertions\":[{\"kind\":\"outcome\",\"expected\":\"won\"}]}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -2584,7 +2943,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 15.56,
+      "ms": 4.103,
       "error": "tool 'playtest_run' value -0.01 at $.dt is below minimum 0.0001. Expected finite number dt in 0.0001..=0.5 (seconds per tick). Example: {\"tool\":\"playtest_run\",\"args\":{\"scene\":\"public/scenes/agent_demo.json\",\"ticks\":180,\"dt\":0.0166667,\"inputs\":[{\"start_tick\":0,\"end_tick\":180,\"keys\":[\"KeyW\"]}],\"assertions\":[{\"kind\":\"outcome\",\"expected\":\"won\"}]}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -2598,7 +2957,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 5.276,
+      "ms": 13.331,
       "error": "tool 'playtest_run' value 10 at $.dt exceeds maximum 0.5. Expected finite number dt in 0.0001..=0.5 (seconds per tick). Example: {\"tool\":\"playtest_run\",\"args\":{\"scene\":\"public/scenes/agent_demo.json\",\"ticks\":180,\"dt\":0.0166667,\"inputs\":[{\"start_tick\":0,\"end_tick\":180,\"keys\":[\"KeyW\"]}],\"assertions\":[{\"kind\":\"outcome\",\"expected\":\"won\"}]}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -2612,7 +2971,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 26.012,
+      "ms": 16.759,
       "error": "tool 'playtest_run' error at field 'inputs[0]': start_tick=40 > end_tick=10. Expected: end_tick >= start_tick. Example: {\"tool\":\"playtest_run\",\"args\":{\"scene\":\"public/scenes/agent_demo.json\",\"ticks\":180,\"dt\":0.0166667,\"inputs\":[{\"start_tick\":0,\"end_tick\":180,\"keys\":[\"KeyW\"]}],\"assertions\":[{\"kind\":\"outcome\",\"expected\":\"won\"}]}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -2626,7 +2985,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 14.623,
+      "ms": 9.165,
       "error": "tool 'playtest_run' value -5 at $.inputs[0].start_tick is below minimum 0. Check field names and types against the tool schema. Example: {\"tool\":\"playtest_run\",\"args\":{\"scene\":\"public/scenes/agent_demo.json\",\"ticks\":180,\"dt\":0.0166667,\"inputs\":[{\"start_tick\":0,\"end_tick\":180,\"keys\":[\"KeyW\"]}],\"assertions\":[{\"kind\":\"outcome\",\"expected\":\"won\"}]}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -2640,7 +2999,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 15.051,
+      "ms": 3.41,
       "error": "tool 'playtest_run' expected exactly 1 oneOf match at $.assertions[0] (got 0). Check field names and types against the tool schema. Example: {\"tool\":\"playtest_run\",\"args\":{\"scene\":\"public/scenes/agent_demo.json\",\"ticks\":180,\"dt\":0.0166667,\"inputs\":[{\"start_tick\":0,\"end_tick\":180,\"keys\":[\"KeyW\"]}],\"assertions\":[{\"kind\":\"outcome\",\"expected\":\"won\"}]}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -2654,7 +3013,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 5.023,
+      "ms": 17.589,
       "error": "tool 'playtest_replay' error at field 'recording_path / recording': neither 'recording_path' nor 'recording' was provided. Expected: either 'recording_path' (project-relative JSON path) or inline 'recording' object. Example: {\"tool\":\"playtest_replay\",\"args\":{\"recording_path\":\"evidence/agent/eyes/playtest_recording.json\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -2668,7 +3027,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 11.384,
+      "ms": 16.725,
       "error": "tool 'playtest_replay' error at field 'scene_override': field 'scene_override' cannot be empty. Expected: 'current', a bundled scene name (e.g. 'agent_demo'), or a project-relative .aether / .json scene path. Example: {\"tool\":\"playtest_replay\",\"args\":{\"recording_path\":\"evidence/agent/eyes/playtest_recording.json\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -2682,7 +3041,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 14.689,
+      "ms": 14.662,
       "error": "tool 'playtest_replay' error at field 'recording': invalid recording object: missing field `format_version`. Expected: valid PlaytestRecording object returned by playtest_run. Example: {\"tool\":\"playtest_replay\",\"args\":{\"recording_path\":\"evidence/agent/eyes/playtest_recording.json\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
@@ -2696,7 +3055,7 @@
       "ok": false,
       "has_example": true,
       "require_example": false,
-      "ms": 15.561,
+      "ms": 2.802,
       "error": "tool 'playtest_replay' error at field 'recording_path': corrupt recording 'public/scenes/agent_demo.json': missing field `format_version` at line 60 column 1. Expected: valid PlaytestRecording JSON produced by playtest_run. Example: {\"tool\":\"playtest_replay\",\"args\":{\"recording_path\":\"evidence/agent/eyes/playtest_recording.json\"}}",
       "failure_reasons": [],
       "leaked_user_path": false
