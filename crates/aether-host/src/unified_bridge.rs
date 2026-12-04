@@ -2976,6 +2976,127 @@ impl UnifiedBridge {
             .filter(|&&id| id != self.root_entity_id)
             .count()
     }
+
+    /// Collect visible entity geometry from `UnifiedScene` + `mesh_cache` for offscreen agent perception passes.
+    pub(crate) fn collect_eyes_draws(&self) -> Vec<EyesDrawSource> {
+        let mut draws = Vec::new();
+        for ent in self.scene.entities.values() {
+            if !ent.visible {
+                continue;
+            }
+            if let Some(wv) = &ent.water_volume {
+                let wp = [
+                    ent.world_matrix[3][0],
+                    ent.world_matrix[3][1],
+                    ent.world_matrix[3][2],
+                ];
+                let x0 = wp[0] - wv.half_extents[0];
+                let x1 = wp[0] + wv.half_extents[0];
+                let y = wp[1] + wv.half_extents[1];
+                let z0 = wp[2] - wv.half_extents[2];
+                let z1 = wp[2] + wv.half_extents[2];
+                let verts = vec![
+                    [x0, y, z0, 0.0, 1.0, 0.0],
+                    [x0, y, z1, 0.0, 1.0, 0.0],
+                    [x1, y, z1, 0.0, 1.0, 0.0],
+                    [x1, y, z0, 0.0, 1.0, 0.0],
+                ];
+                draws.push(EyesDrawSource {
+                    entity_id: ent.id.0,
+                    model: Mat4::IDENTITY.to_cols_array_2d(),
+                    double_sided: true,
+                    vertices: verts,
+                    indices: vec![0, 1, 2, 0, 2, 3],
+                });
+                continue;
+            }
+            let Some(mref) = &ent.mesh else {
+                continue;
+            };
+            let mut mesh_key = if ent.skeleton_pose.is_some() {
+                let sk_key = format!("skinned:{}", ent.id.0);
+                if self.mesh_cache.contains_key(&sk_key) {
+                    sk_key
+                } else {
+                    mref.asset_path.clone()
+                }
+            } else {
+                mref.asset_path.clone()
+            };
+            if !self.mesh_cache.contains_key(&mesh_key) {
+                if let Some(aid) = mref.asset_id.as_deref() {
+                    let by_id = format!("asset:{aid}:part:{}", mref.submesh_index);
+                    if self.mesh_cache.contains_key(&by_id) {
+                        mesh_key = by_id;
+                    }
+                }
+            }
+            if !self.mesh_cache.contains_key(&mesh_key) {
+                mesh_key = "primitive:cube".to_string();
+            }
+            let Some(cm) = self.mesh_cache.get(&mesh_key) else {
+                continue;
+            };
+            if cm.vertices.is_empty() || cm.indices.is_empty() {
+                continue;
+            }
+            let double_sided = ent
+                .material
+                .and_then(|mid| self.scene.materials.get(&mid))
+                .is_some_and(|m| m.double_sided);
+            let vertices: Vec<[f32; 6]> = cm
+                .vertices
+                .iter()
+                .map(|v| {
+                    [
+                        v.position[0],
+                        v.position[1],
+                        v.position[2],
+                        v.normal[0],
+                        v.normal[1],
+                        v.normal[2],
+                    ]
+                })
+                .collect();
+            draws.push(EyesDrawSource {
+                entity_id: ent.id.0,
+                model: ent.world_matrix,
+                double_sided,
+                vertices,
+                indices: cm.indices.clone(),
+            });
+        }
+        draws
+    }
+
+    /// Return structured material properties for an entity in `UnifiedScene`.
+    pub(crate) fn entity_material_info(&self, entity_id: u64) -> Option<Value> {
+        let ent = self.scene.entities.get(&EntityId(entity_id))?;
+        let mid = ent.material?;
+        let mat = self.scene.materials.get(&mid)?;
+        Some(json!({
+            "id": mat.id.0,
+            "name": mat.name,
+            "preset": mat.preset,
+            "shader_model": format!("{:?}", mat.shader_model),
+            "base_color": mat.base_color,
+            "metallic": mat.metallic,
+            "roughness": mat.roughness,
+            "emissive": mat.emissive,
+            "double_sided": mat.double_sided,
+            "alpha_blend": mat.alpha_blend,
+        }))
+    }
+}
+
+/// Draw item extracted from `UnifiedBridge` for GPU perception buffer rendering.
+#[derive(Clone, Debug)]
+pub(crate) struct EyesDrawSource {
+    pub entity_id: u64,
+    pub model: [[f32; 4]; 4],
+    pub double_sided: bool,
+    pub vertices: Vec<[f32; 6]>,
+    pub indices: Vec<u32>,
 }
 
 pub fn _assert_tx_types_compile(_: Option<SceneTransaction>) {}

@@ -1,5 +1,7 @@
 #![recursion_limit = "256"]
 
+pub mod agent_eyes;
+pub mod agent_playtest;
 pub mod ai_hub;
 pub mod app;
 pub mod asset_import;
