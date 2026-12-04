@@ -2,7 +2,8 @@
 //! (`LogicGraph`), unified input with DualSense haptics, and accessible UI layout engine.
 
 use glam::{Mat4, Quat, Vec2, Vec3};
-use std::collections::{HashMap, HashSet};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 // ============================================================================
 // 1. SceneGraph, Prefabs, ObjectPool, UndoStack
@@ -735,14 +736,14 @@ impl LogicGraph {
 // 3. InputSystem (Keyboard/Mouse + Gamepad + DualSense Haptics + Context Stack)
 // ============================================================================
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum GamepadKind {
     Xbox,
     DualSense,
     SwitchPro,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct DualSenseHaptics {
     pub left_trigger_resistance: f32,
     pub right_trigger_resistance: f32,
@@ -750,7 +751,7 @@ pub struct DualSenseHaptics {
     pub high_freq_rumble: f32,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum InputSource {
     Key(String),
     MouseButton(u8),
@@ -758,14 +759,14 @@ pub enum InputSource {
     GamepadAxis(String),
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct InputBinding {
     pub action: String,
     pub source: InputSource,
     pub scale: f32,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct InputContext {
     pub name: String,
     pub bindings: Vec<InputBinding>,
@@ -809,6 +810,14 @@ impl InputSystem {
 
     pub fn pop_context(&mut self) -> Option<InputContext> {
         self.context_stack.pop()
+    }
+
+    pub fn contexts(&self) -> &[InputContext] {
+        &self.context_stack
+    }
+
+    pub fn replace_contexts(&mut self, contexts: Vec<InputContext>) {
+        self.context_stack = contexts;
     }
 
     pub fn rebind_action(
@@ -1099,7 +1108,7 @@ pub struct InventoryLayoutSpec {
 }
 
 /// Single dialogue response option with optional variable gate.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct DialogueChoiceSpec {
     pub id: String,
     pub text_key: String,
@@ -1109,7 +1118,7 @@ pub struct DialogueChoiceSpec {
 }
 
 /// Single node inside a branching [`DialogueTree`].
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct DialogueNodeSpec {
     pub id: String,
     pub speaker_key: String,
@@ -1118,7 +1127,7 @@ pub struct DialogueNodeSpec {
 }
 
 /// Declarative branching dialogue graph.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct DialogueTree {
     pub root_node: String,
     pub nodes: HashMap<String, DialogueNodeSpec>,
@@ -1192,7 +1201,7 @@ pub struct UiQuad {
     pub focused: bool,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LocaleTable {
     current_locale: String,
     tables: HashMap<String, HashMap<String, String>>,
@@ -1206,8 +1215,22 @@ impl LocaleTable {
         }
     }
 
+    pub fn current_locale(&self) -> &str {
+        &self.current_locale
+    }
+
     pub fn set_locale(&mut self, locale: impl Into<String>) {
         self.current_locale = locale.into();
+    }
+
+    pub fn locales(&self) -> Vec<String> {
+        let mut locs: Vec<String> = self.tables.keys().cloned().collect();
+        locs.sort();
+        locs
+    }
+
+    pub fn entries_for(&self, locale: &str) -> Option<&HashMap<String, String>> {
+        self.tables.get(locale)
     }
 
     pub fn insert(&mut self, locale: impl Into<String>, key: impl Into<String>, text: impl Into<String>) {
@@ -1224,6 +1247,273 @@ impl LocaleTable {
             .map(String::as_str)
             .unwrap_or(key)
     }
+
+    fn resolve_target_locales(&self, locale: Option<&str>) -> Vec<String> {
+        match locale {
+            Some(req) => {
+                if self.tables.contains_key(req) {
+                    vec![req.to_string()]
+                } else if !self.current_locale.is_empty()
+                    && self.tables.contains_key(&self.current_locale)
+                {
+                    vec![self.current_locale.clone()]
+                } else if let Some(first) = self.locales().into_iter().next() {
+                    vec![first]
+                } else {
+                    Vec::new()
+                }
+            }
+            None => self.locales(),
+        }
+    }
+
+    /// Export localization entries as RFC 4180 CSV (`locale,key,text`).
+    /// If `locale` is `Some(req)` and missing, gracefully falls back to `current_locale`
+    /// or the first available locale (or header-only if empty).
+    pub fn to_csv(&self, locale: Option<&str>) -> String {
+        let mut out = String::from("locale,key,text\n");
+        let target_locales = self.resolve_target_locales(locale);
+        for loc in target_locales {
+            if let Some(entries) = self.tables.get(&loc) {
+                let mut keys: Vec<&String> = entries.keys().collect();
+                keys.sort();
+                for k in keys {
+                    if let Some(v) = entries.get(k) {
+                        out.push_str(&csv_escape(&loc));
+                        out.push(',');
+                        out.push_str(&csv_escape(k));
+                        out.push(',');
+                        out.push_str(&csv_escape(v));
+                        out.push('\n');
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// Import localization entries from RFC 4180 CSV (`locale,key,text`).
+    pub fn from_csv(&mut self, csv: &str) -> Result<usize, String> {
+        let trimmed = csv.trim_start_matches('\u{feff}');
+        if trimmed.trim().is_empty() {
+            return Err("empty CSV input".to_string());
+        }
+        let rows = parse_csv_rows(trimmed)?;
+        let Some(header) = rows.first() else {
+            return Err("missing CSV header".to_string());
+        };
+        if header.len() != 3
+            || !header[0].trim().eq_ignore_ascii_case("locale")
+            || !header[1].trim().eq_ignore_ascii_case("key")
+            || !header[2].trim().eq_ignore_ascii_case("text")
+        {
+            return Err(format!(
+                "expected CSV header 'locale,key,text', got {:?}",
+                header
+            ));
+        }
+        let mut count = 0usize;
+        for (row_idx, row) in rows.iter().enumerate().skip(1) {
+            if row.len() == 1 && row[0].is_empty() {
+                continue;
+            }
+            if row.len() != 3 {
+                return Err(format!(
+                    "CSV row {} expected 3 columns (locale,key,text), got {}",
+                    row_idx + 1,
+                    row.len()
+                ));
+            }
+            let loc = row[0].trim();
+            let key = &row[1];
+            let text = &row[2];
+            if loc.is_empty() {
+                return Err(format!("CSV row {} has empty locale", row_idx + 1));
+            }
+            if self.current_locale.is_empty() {
+                self.current_locale = loc.to_string();
+            }
+            self.insert(loc.to_string(), key.clone(), text.clone());
+            count += 1;
+        }
+        Ok(count)
+    }
+
+    /// Export localization entries as deterministic sorted JSON.
+    pub fn to_json_value(&self, locale: Option<&str>) -> serde_json::Value {
+        let target_locales = self.resolve_target_locales(locale);
+        let mut locales_map = serde_json::Map::new();
+        for loc in target_locales {
+            if let Some(entries) = self.tables.get(&loc) {
+                let sorted: BTreeMap<&String, &String> = entries.iter().collect();
+                let mut inner = serde_json::Map::new();
+                for (k, v) in sorted {
+                    inner.insert(k.clone(), serde_json::Value::String(v.clone()));
+                }
+                locales_map.insert(loc, serde_json::Value::Object(inner));
+            }
+        }
+        let mut root = serde_json::Map::new();
+        root.insert(
+            "current_locale".to_string(),
+            serde_json::Value::String(self.current_locale.clone()),
+        );
+        root.insert(
+            "locales".to_string(),
+            serde_json::Value::Object(locales_map),
+        );
+        if let Some(req) = locale {
+            if !self.tables.contains_key(req) {
+                root.insert(
+                    "requested_locale_missing".to_string(),
+                    serde_json::Value::String(req.to_string()),
+                );
+            }
+        }
+        serde_json::Value::Object(root)
+    }
+
+    /// Import localization entries from JSON produced by [`LocaleTable::to_json_value`],
+    /// a flat `{ "<locale>": { "<key>": "<text>" } }` object, or a row array
+    /// `[{ "locale": "...", "key": "...", "text": "..." }]`.
+    pub fn from_json_value(&mut self, val: &serde_json::Value) -> Result<usize, String> {
+        let mut count = 0usize;
+        match val {
+            serde_json::Value::Object(obj) => {
+                if let Some(cur) = obj.get("current_locale").and_then(|v| v.as_str()) {
+                    if !cur.is_empty() {
+                        self.current_locale = cur.to_string();
+                    }
+                }
+                let locales_obj = if let Some(inner) = obj.get("locales") {
+                    inner
+                        .as_object()
+                        .ok_or_else(|| "'locales' must be a JSON object".to_string())?
+                } else {
+                    obj
+                };
+                for (loc, entries_val) in locales_obj {
+                    if loc == "current_locale" || loc == "requested_locale_missing" {
+                        continue;
+                    }
+                    let entries = entries_val.as_object().ok_or_else(|| {
+                        format!("locale '{loc}' entries must be a JSON object")
+                    })?;
+                    if self.current_locale.is_empty() {
+                        self.current_locale = loc.clone();
+                    }
+                    for (k, v) in entries {
+                        let text = v.as_str().ok_or_else(|| {
+                            format!("locale '{loc}' key '{k}' value must be a string")
+                        })?;
+                        self.insert(loc.clone(), k.clone(), text.to_string());
+                        count += 1;
+                    }
+                }
+            }
+            serde_json::Value::Array(arr) => {
+                for (idx, item) in arr.iter().enumerate() {
+                    let row = item.as_object().ok_or_else(|| {
+                        format!("locale array item {idx} must be an object")
+                    })?;
+                    let loc = row
+                        .get("locale")
+                        .and_then(|v| v.as_str())
+                        .ok_or_else(|| format!("locale array item {idx} missing 'locale'"))?;
+                    let key = row
+                        .get("key")
+                        .and_then(|v| v.as_str())
+                        .ok_or_else(|| format!("locale array item {idx} missing 'key'"))?;
+                    let text = row
+                        .get("text")
+                        .and_then(|v| v.as_str())
+                        .ok_or_else(|| format!("locale array item {idx} missing 'text'"))?;
+                    if self.current_locale.is_empty() {
+                        self.current_locale = loc.to_string();
+                    }
+                    self.insert(loc.to_string(), key.to_string(), text.to_string());
+                    count += 1;
+                }
+            }
+            _ => return Err("locale JSON must be an object or array".to_string()),
+        }
+        Ok(count)
+    }
+}
+
+fn csv_escape(field: &str) -> String {
+    if field.contains([',', '"', '\n', '\r']) {
+        let mut out = String::with_capacity(field.len() + 2);
+        out.push('"');
+        for ch in field.chars() {
+            if ch == '"' {
+                out.push_str("\"\"");
+            } else {
+                out.push(ch);
+            }
+        }
+        out.push('"');
+        out
+    } else {
+        field.to_string()
+    }
+}
+
+fn parse_csv_rows(input: &str) -> Result<Vec<Vec<String>>, String> {
+    let mut rows: Vec<Vec<String>> = Vec::new();
+    let mut row: Vec<String> = Vec::new();
+    let mut field = String::new();
+    let mut in_quotes = false;
+    let mut chars = input.chars().peekable();
+
+    while let Some(ch) = chars.next() {
+        if in_quotes {
+            match ch {
+                '"' => {
+                    if chars.peek() == Some(&'"') {
+                        chars.next();
+                        field.push('"');
+                    } else {
+                        in_quotes = false;
+                    }
+                }
+                c => field.push(c),
+            }
+        } else {
+            match ch {
+                '"' => {
+                    if field.is_empty() {
+                        in_quotes = true;
+                    } else {
+                        return Err("unexpected quote inside unquoted CSV field".to_string());
+                    }
+                }
+                ',' => {
+                    row.push(std::mem::take(&mut field));
+                }
+                '\r' => {
+                    if chars.peek() == Some(&'\n') {
+                        chars.next();
+                    }
+                    row.push(std::mem::take(&mut field));
+                    rows.push(std::mem::take(&mut row));
+                }
+                '\n' => {
+                    row.push(std::mem::take(&mut field));
+                    rows.push(std::mem::take(&mut row));
+                }
+                c => field.push(c),
+            }
+        }
+    }
+    if in_quotes {
+        return Err("unterminated quoted string in CSV".to_string());
+    }
+    if !field.is_empty() || !row.is_empty() {
+        row.push(field);
+        rows.push(row);
+    }
+    Ok(rows)
 }
 
 #[derive(Clone, Debug)]
@@ -2301,5 +2591,73 @@ mod tests {
         assert_eq!(ui.selected_inventory_slot(20), None);
         let quads_shrunk = ui.layout(1280.0, 720.0);
         assert!((quads_shrunk[1].x - 42.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn locale_table_csv_and_json_roundtrip_and_missing_fallback() {
+        let mut table = LocaleTable::new("en-US");
+        assert_eq!(table.current_locale(), "en-US");
+        assert!(table.locales().is_empty());
+        assert_eq!(table.to_csv(None), "locale,key,text\n");
+        assert_eq!(table.to_csv(Some("xx-MISSING")), "locale,key,text\n");
+
+        table.insert("en-US", "greet", "Hello, \"Traveler\"!\nReady?");
+        table.insert("en-US", "farewell", "Safe travels");
+        table.insert("es-ES", "greet", "Hola, viajero");
+        assert_eq!(table.locales(), vec!["en-US".to_string(), "es-ES".to_string()]);
+        assert_eq!(table.entries_for("en-US").unwrap().len(), 2);
+
+        let csv_all = table.to_csv(None);
+        let mut parsed_csv = LocaleTable::default();
+        let imported = parsed_csv.from_csv(&csv_all).expect("csv roundtrip");
+        assert_eq!(imported, 3);
+        assert_eq!(parsed_csv.translate("greet"), "Hello, \"Traveler\"!\nReady?");
+        parsed_csv.set_locale("es-ES");
+        assert_eq!(parsed_csv.translate("greet"), "Hola, viajero");
+
+        // Missing requested locale gracefully falls back to current_locale
+        let fallback_csv = table.to_csv(Some("xx-MISSING"));
+        assert!(fallback_csv.contains("en-US,farewell,Safe travels"));
+
+        // JSON deterministic round-trip
+        let json_val = table.to_json_value(None);
+        let mut parsed_json = LocaleTable::default();
+        let imported_json = parsed_json.from_json_value(&json_val).expect("json roundtrip");
+        assert_eq!(imported_json, 3);
+        assert_eq!(parsed_json, table);
+
+        // Missing requested locale in JSON gracefully falls back with diagnostic
+        let missing_json = table.to_json_value(Some("xx-MISSING"));
+        assert_eq!(missing_json["requested_locale_missing"], "xx-MISSING");
+        assert!(missing_json["locales"]["en-US"].is_object());
+
+        // Malformed CSV rejected
+        assert!(parsed_csv.from_csv("bad,header\n1,2\n").is_err());
+    }
+
+    #[test]
+    fn dialogue_tree_serde_roundtrip() {
+        let mut tree = DialogueTree {
+            root_node: "start".to_string(),
+            nodes: HashMap::new(),
+        };
+        tree.nodes.insert(
+            "start".to_string(),
+            DialogueNodeSpec {
+                id: "start".to_string(),
+                speaker_key: "start.speaker".to_string(),
+                body_key: "start.body".to_string(),
+                choices: vec![DialogueChoiceSpec {
+                    id: "c0".to_string(),
+                    text_key: "start.choice.c0".to_string(),
+                    next_node: Some("end".to_string()),
+                    required_var: Some("rep".to_string()),
+                    min_value: 1.0,
+                }],
+            },
+        );
+        let json = serde_json::to_string(&tree).unwrap();
+        let restored: DialogueTree = serde_json::from_str(&json).unwrap();
+        assert_eq!(restored, tree);
     }
 }

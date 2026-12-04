@@ -89,6 +89,7 @@ on input("jump") {
             ent.script = Some(ScriptComponentRef {
                 script_id: "pie_actor".to_string(),
                 source_path: Some(script_path.display().to_string()),
+                asset_id: None,
                 enabled: true,
                 vars: Default::default(),
             });

@@ -1,12 +1,15 @@
 //! Canonical unified world document (`UnifiedScene`), transactional AI/editor edits,
 //! deterministic `UndoStack`, `SceneGraph` interop, and lossless diffable `.aether` text codec.
 
+use crate::asset_meta::{AssetId, AssetRegistry};
+use crate::narrative::NarrativeState;
 use crate::scene::{EntityNode, SceneGraph};
 use crate::weather::{WeatherPreset, WeatherSystem};
 use glam::{EulerRot, Mat4, Quat, Vec3};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
+use std::str::FromStr;
 
 /// Canonical 64-bit entity identifier in [`UnifiedScene`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -95,6 +98,8 @@ impl Transform {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct MeshRef {
     pub asset_path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asset_id: Option<String>,
     pub submesh_index: u32,
     pub lod_bias: f32,
     pub cast_shadows: bool,
@@ -107,6 +112,7 @@ impl Default for MeshRef {
     fn default() -> Self {
         Self {
             asset_path: "primitive:cube".to_string(),
+            asset_id: None,
             submesh_index: 0,
             lod_bias: 0.0,
             cast_shadows: true,
@@ -204,6 +210,8 @@ pub struct MaterialGraphDef {
     pub double_sided: bool,
     pub alpha_blend: bool,
     pub textures: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub texture_asset_ids: BTreeMap<String, String>,
     pub graph_nodes: Vec<MaterialNodeDef>,
     pub graph_edges: Vec<MaterialEdgeDef>,
 }
@@ -239,6 +247,7 @@ impl Default for MaterialGraphDef {
             double_sided: false,
             alpha_blend: false,
             textures: BTreeMap::new(),
+            texture_asset_ids: BTreeMap::new(),
             graph_nodes: Vec::new(),
             graph_edges: Vec::new(),
         }
@@ -335,6 +344,8 @@ impl Default for CameraDef {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SkeletonPoseRef {
     pub skeleton_asset: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asset_id: Option<String>,
     pub bone_matrices: Vec<[[f32; 4]; 4]>,
     #[serde(with = "serde_f32_52")]
     pub morph_weights: [f32; 52],
@@ -346,6 +357,7 @@ impl Default for SkeletonPoseRef {
     fn default() -> Self {
         Self {
             skeleton_asset: String::new(),
+            asset_id: None,
             bone_matrices: Vec::new(),
             morph_weights: [0.0; 52],
             active_clip: None,
@@ -362,6 +374,7 @@ impl SkeletonPoseRef {
     ) -> Self {
         Self {
             skeleton_asset: skeleton_asset.into(),
+            asset_id: None,
             bone_matrices: mats.iter().map(Mat4::to_cols_array_2d).collect(),
             morph_weights: *morphs,
             active_clip: None,
@@ -484,6 +497,8 @@ pub struct DecalDef {
     pub color: [f32; 3],
     pub emissive: f32,
     pub texture_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asset_id: Option<String>,
 }
 
 impl Default for DecalDef {
@@ -495,6 +510,7 @@ impl Default for DecalDef {
             color: [1.0, 1.0, 1.0],
             emissive: 0.0,
             texture_path: None,
+            asset_id: None,
         }
     }
 }
@@ -606,6 +622,8 @@ impl Default for AudioSourceRef {
 pub struct ScriptComponentRef {
     pub script_id: String,
     pub source_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asset_id: Option<String>,
     pub enabled: bool,
     pub vars: BTreeMap<String, f32>,
 }
@@ -615,6 +633,7 @@ impl Default for ScriptComponentRef {
         Self {
             script_id: String::new(),
             source_path: None,
+            asset_id: None,
             enabled: true,
             vars: BTreeMap::new(),
         }
@@ -735,6 +754,8 @@ pub struct SceneSnapshot {
     pub prefabs: BTreeMap<String, PrefabDef>,
     pub weather: WeatherState,
     pub active_camera: Option<EntityId>,
+    #[serde(default)]
+    pub narrative: NarrativeState,
     pub next_entity_id: u64,
     pub next_material_id: u64,
 }
@@ -877,6 +898,8 @@ pub struct UnifiedScene {
     pub prefabs: BTreeMap<String, PrefabDef>,
     pub weather: WeatherState,
     pub active_camera: Option<EntityId>,
+    #[serde(default)]
+    pub narrative: NarrativeState,
     next_entity_id: u64,
     next_material_id: u64,
     next_tx_id: u64,
@@ -901,6 +924,7 @@ impl UnifiedScene {
             prefabs: BTreeMap::new(),
             weather: WeatherState::default(),
             active_camera: None,
+            narrative: NarrativeState::default(),
             next_entity_id: 1,
             next_material_id: 1,
             next_tx_id: 1,
@@ -1077,6 +1101,7 @@ impl UnifiedScene {
 
     /// Top-down deterministic world matrix propagation from all root entities.
     pub fn propagate_transforms(&mut self) {
+        crate::profile_scope!("UnifiedScene::propagate_transforms", "scene");
         let roots: Vec<EntityId> = self
             .entities
             .values()
@@ -1155,6 +1180,7 @@ impl UnifiedScene {
             prefabs: self.prefabs.clone(),
             weather: self.weather.clone(),
             active_camera: self.active_camera,
+            narrative: self.narrative.clone(),
             next_entity_id: self.next_entity_id,
             next_material_id: self.next_material_id,
         }
@@ -1168,6 +1194,7 @@ impl UnifiedScene {
         self.prefabs = snap.prefabs.clone();
         self.weather = snap.weather.clone();
         self.active_camera = snap.active_camera;
+        self.narrative = snap.narrative.clone();
         self.next_entity_id = snap.next_entity_id;
         self.next_material_id = snap.next_material_id;
         self.dirty_entities.extend(self.entities.keys().copied());
@@ -1232,6 +1259,13 @@ impl UnifiedScene {
 
     pub fn active_tx_depth(&self) -> usize {
         self.tx_stack.len()
+    }
+
+    pub fn current_tx_id(&self) -> TxId {
+        self.tx_stack
+            .last()
+            .map(|t| t.id)
+            .unwrap_or_else(|| TxId(self.next_tx_id.saturating_sub(1)))
     }
 
     pub fn undo(&mut self) -> bool {
@@ -1359,6 +1393,7 @@ impl UnifiedScene {
 
     /// Serialize the entire scene deterministically into the diffable text-native `.aether` format.
     pub fn to_aether_text(&self) -> String {
+        crate::profile_scope!("UnifiedScene::to_aether_text", "scene");
         let mut out = String::new();
         let cam_str = match self.active_camera {
             Some(id) => id.0.to_string(),
@@ -1425,6 +1460,13 @@ impl UnifiedScene {
             out.push_str(&format!("  alpha_blend = {}\n", mat.alpha_blend));
             for (slot, path) in &mat.textures {
                 out.push_str(&format!("  texture {} = {}\n", escape_str(slot), escape_str(path)));
+            }
+            for (slot, aid) in &mat.texture_asset_ids {
+                out.push_str(&format!(
+                    "  texture_asset_id {} = {}\n",
+                    escape_str(slot),
+                    escape_str(aid)
+                ));
             }
             for node in &mat.graph_nodes {
                 out.push_str(&format!("  node {} {} {{\n", node.id, escape_str(&node.kind)));
@@ -1518,6 +1560,9 @@ impl UnifiedScene {
             if let Some(sk) = &ent.skeleton_pose {
                 out.push_str("  skeleton_pose {\n");
                 out.push_str(&format!("    skeleton_asset = {}\n", escape_str(&sk.skeleton_asset)));
+                if let Some(aid) = &sk.asset_id {
+                    out.push_str(&format!("    asset_id = {}\n", escape_str(aid)));
+                }
                 if let Some(clip) = &sk.active_clip {
                     out.push_str(&format!("    active_clip = {}\n", escape_str(clip)));
                 }
@@ -1538,6 +1583,9 @@ impl UnifiedScene {
                 out.push_str(&format!("    emissive = {}\n", fmt_f32(d.emissive)));
                 if let Some(tp) = &d.texture_path {
                     out.push_str(&format!("    texture_path = {}\n", escape_str(tp)));
+                }
+                if let Some(aid) = &d.asset_id {
+                    out.push_str(&format!("    asset_id = {}\n", escape_str(aid)));
                 }
                 out.push_str("  }\n");
             }
@@ -1592,6 +1640,9 @@ impl UnifiedScene {
                 if let Some(sp) = &sc.source_path {
                     out.push_str(&format!("    source_path = {}\n", escape_str(sp)));
                 }
+                if let Some(aid) = &sc.asset_id {
+                    out.push_str(&format!("    asset_id = {}\n", escape_str(aid)));
+                }
                 out.push_str(&format!("    enabled = {}\n", sc.enabled));
                 for (k, v) in &sc.vars {
                     out.push_str(&format!("    var {} = {}\n", escape_str(k), fmt_f32(*v)));
@@ -1601,19 +1652,192 @@ impl UnifiedScene {
             out.push_str("}\n");
         }
 
+        if !self.narrative.is_empty() {
+            if let Ok(json_str) = self.narrative.to_canonical_compact_json() {
+                out.push_str("# aether_narrative_v1 ");
+                out.push_str(&json_str);
+                out.push('\n');
+            }
+        }
+
         out
     }
 
     /// Parse a `.aether` text scene document back into a [`UnifiedScene`].
     pub fn from_aether_text(input: &str) -> Result<Self, AetherTextError> {
+        crate::profile_scope!("UnifiedScene::from_aether_text", "scene");
         let mut parser = AetherParser::new(input);
         parser.parse_scene()
+    }
+
+    /// Deterministic FNV-1a digest over `UnifiedScene` (entities, transforms, materials, and
+    /// optional `asset_id`s when present — omitting `None` so legacy hashes remain identical).
+    pub fn deterministic_world_hash(&self) -> String {
+        crate::profile_scope!("UnifiedScene::deterministic_world_hash", "scene");
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+        let mix = |h: &mut u64, bytes: &[u8]| {
+            for &b in bytes {
+                *h ^= u64::from(b);
+                *h = h.wrapping_mul(0x0000_0100_0000_01b3);
+            }
+        };
+        mix(&mut h, self.name.as_bytes());
+        for ent in self.entities.values() {
+            mix(&mut h, &ent.id.0.to_le_bytes());
+            mix(&mut h, ent.name.as_bytes());
+            mix(&mut h, &[u8::from(ent.visible)]);
+            for f in ent
+                .transform
+                .translation
+                .iter()
+                .chain(ent.transform.rotation.iter())
+                .chain(ent.transform.scale.iter())
+            {
+                let quantized = (f * 1000.0).round() as i32;
+                mix(&mut h, &quantized.to_le_bytes());
+            }
+            if let Some(mid) = ent.material {
+                mix(&mut h, &mid.0.to_le_bytes());
+                if let Some(mat) = self.materials.get(&mid) {
+                    mix(&mut h, mat.preset.as_bytes());
+                    for (slot, aid) in &mat.texture_asset_ids {
+                        mix(&mut h, b"tex_id:");
+                        mix(&mut h, slot.as_bytes());
+                        mix(&mut h, aid.as_bytes());
+                    }
+                }
+            }
+            if let Some(aid) = ent.mesh.as_ref().and_then(|m| m.asset_id.as_deref()) {
+                mix(&mut h, b"mesh_id:");
+                mix(&mut h, aid.as_bytes());
+            }
+            if let Some(aid) = ent.skeleton_pose.as_ref().and_then(|s| s.asset_id.as_deref()) {
+                mix(&mut h, b"skel_id:");
+                mix(&mut h, aid.as_bytes());
+            }
+            if let Some(aid) = ent.decal.as_ref().and_then(|d| d.asset_id.as_deref()) {
+                mix(&mut h, b"decal_id:");
+                mix(&mut h, aid.as_bytes());
+            }
+            if let Some(aid) = ent.script.as_ref().and_then(|s| s.asset_id.as_deref()) {
+                mix(&mut h, b"script_id:");
+                mix(&mut h, aid.as_bytes());
+            }
+        }
+        if !self.narrative.is_empty() {
+            mix(&mut h, b"narrative:");
+            mix(&mut h, &self.narrative.deterministic_hash().to_le_bytes());
+        }
+        format!("{h:016x}")
+    }
+
+    /// Rebind entity/material/prefab asset paths from an `AssetRegistry` using persisted `asset_id`s.
+    /// Returns the number of asset path references updated.
+    pub fn rebind_asset_paths_from_registry(&mut self, registry: &AssetRegistry) -> usize {
+        let mut updated = 0usize;
+        let resolve_str = |aid_str: &str| -> Option<String> {
+            let aid = AssetId::from_str(aid_str).ok()?;
+            let path = registry.get_path(aid)?;
+            if path.exists() {
+                Some(path.to_string_lossy().into_owned())
+            } else {
+                None
+            }
+        };
+
+        for mat in self.materials.values_mut() {
+            for (slot, aid_str) in &mat.texture_asset_ids {
+                if let Some(new_path) = resolve_str(aid_str) {
+                    if mat.textures.get(slot) != Some(&new_path) {
+                        mat.textures.insert(slot.clone(), new_path);
+                        updated += 1;
+                    }
+                }
+            }
+        }
+
+        for prefab in self.prefabs.values_mut() {
+            for spec in &mut prefab.entities {
+                if let Some(mesh) = &mut spec.mesh {
+                    if let Some(aid_str) = mesh.asset_id.as_deref() {
+                        if let Some(new_path) = resolve_str(aid_str) {
+                            if mesh.asset_path != new_path {
+                                mesh.asset_path = new_path;
+                                updated += 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        let mut dirty_ids = Vec::new();
+        for (&eid, ent) in &mut self.entities {
+            let mut ent_changed = false;
+            if let Some(mesh) = &mut ent.mesh {
+                if let Some(aid_str) = mesh.asset_id.as_deref() {
+                    if let Some(new_path) = resolve_str(aid_str) {
+                        if mesh.asset_path != new_path {
+                            mesh.asset_path = new_path;
+                            updated += 1;
+                            ent_changed = true;
+                        }
+                    }
+                }
+            }
+            if let Some(sk) = &mut ent.skeleton_pose {
+                if let Some(aid_str) = sk.asset_id.as_deref() {
+                    if let Some(new_path) = resolve_str(aid_str) {
+                        if sk.skeleton_asset != new_path {
+                            sk.skeleton_asset = new_path;
+                            updated += 1;
+                            ent_changed = true;
+                        }
+                    }
+                }
+            }
+            if let Some(decal) = &mut ent.decal {
+                if let Some(aid_str) = decal.asset_id.as_deref() {
+                    if let Some(new_path) = resolve_str(aid_str) {
+                        if decal.texture_path.as_deref() != Some(new_path.as_str()) {
+                            decal.texture_path = Some(new_path);
+                            updated += 1;
+                            ent_changed = true;
+                        }
+                    }
+                }
+            }
+            if let Some(script) = &mut ent.script {
+                if let Some(aid_str) = script.asset_id.as_deref() {
+                    if let Some(new_path) = resolve_str(aid_str) {
+                        if script.source_path.as_deref() != Some(new_path.as_str()) {
+                            script.source_path = Some(new_path);
+                            updated += 1;
+                            ent_changed = true;
+                        }
+                    }
+                }
+            }
+            if ent_changed {
+                dirty_ids.push(eid);
+            }
+        }
+        for eid in dirty_ids {
+            self.dirty_entities.insert(eid);
+        }
+        if updated > 0 {
+            self.revision += 1;
+        }
+        updated
     }
 }
 
 fn write_mesh_block(out: &mut String, indent: &str, m: &MeshRef) {
     out.push_str(&format!("{indent}mesh {{\n"));
     out.push_str(&format!("{indent}  asset_path = {}\n", escape_str(&m.asset_path)));
+    if let Some(aid) = &m.asset_id {
+        out.push_str(&format!("{indent}  asset_id = {}\n", escape_str(aid)));
+    }
     out.push_str(&format!("{indent}  submesh_index = {}\n", m.submesh_index));
     out.push_str(&format!("{indent}  lod_bias = {}\n", fmt_f32(m.lod_bias)));
     out.push_str(&format!("{indent}  cast_shadows = {}\n", m.cast_shadows));
@@ -1707,18 +1931,34 @@ fn escape_str(s: &str) -> String {
 
 struct AetherParser<'a> {
     lines: Vec<(usize, &'a str)>,
+    narrative_v1_lines: Vec<(usize, &'a str)>,
     idx: usize,
 }
 
 impl<'a> AetherParser<'a> {
     fn new(input: &'a str) -> Self {
-        let lines = input
-            .lines()
-            .enumerate()
-            .map(|(i, l)| (i + 1, l.trim()))
-            .filter(|(_, l)| !l.is_empty() && !l.starts_with('#') && !l.starts_with("//"))
-            .collect();
-        Self { lines, idx: 0 }
+        let mut lines = Vec::new();
+        let mut narrative_v1_lines = Vec::new();
+        for (i, raw) in input.lines().enumerate() {
+            let lno = i + 1;
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            if let Some(rest) = trimmed.strip_prefix("# aether_narrative_v1 ") {
+                narrative_v1_lines.push((lno, rest.trim()));
+                continue;
+            }
+            if trimmed.starts_with('#') || trimmed.starts_with("//") {
+                continue;
+            }
+            lines.push((lno, trimmed));
+        }
+        Self {
+            lines,
+            narrative_v1_lines,
+            idx: 0,
+        }
     }
 
     fn err(&self, line: usize, message: impl Into<String>) -> AetherTextError {
@@ -1783,6 +2023,8 @@ impl<'a> AetherParser<'a> {
         while let Some((lno, line)) = self.next_line() {
             if line == "weather {" {
                 scene.weather = self.parse_weather()?;
+            } else if line == "narrative {" {
+                scene.narrative = self.parse_narrative_block()?;
             } else if line.starts_with("material ") && line.ends_with('{') {
                 let mat = self.parse_material(lno, line)?;
                 if mat.id.0 >= scene.next_material_id {
@@ -1801,6 +2043,11 @@ impl<'a> AetherParser<'a> {
             } else {
                 return Err(self.err(lno, format!("unexpected top-level line '{line}'")));
             }
+        }
+
+        for &(nlno, njson) in &self.narrative_v1_lines {
+            scene.narrative = NarrativeState::from_json_str(njson)
+                .map_err(|e| self.err(nlno, format!("invalid aether_narrative_v1 payload: {e}")))?;
         }
 
         // Rebuild consistent parent->children vectors if needed and propagate world matrices.
@@ -1841,6 +2088,11 @@ impl<'a> AetherParser<'a> {
 
         while let Some((lno, line)) = self.next_line() {
             if line == "}" {
+                for &(nlno, njson) in &self.narrative_v1_lines {
+                    scene.narrative = NarrativeState::from_json_str(njson).map_err(|e| {
+                        self.err(nlno, format!("invalid aether_narrative_v1 payload: {e}"))
+                    })?;
+                }
                 let parent_links: Vec<(EntityId, EntityId)> = scene
                     .entities
                     .values()
@@ -1861,6 +2113,8 @@ impl<'a> AetherParser<'a> {
             }
             if line == "weather {" {
                 scene.weather = self.parse_weather()?;
+            } else if line == "narrative {" {
+                scene.narrative = self.parse_narrative_block()?;
             } else if line.starts_with("material ") && line.ends_with('{') {
                 let mat = self.parse_material(lno, line)?;
                 if mat.id.0 >= scene.next_material_id {
@@ -2068,6 +2322,38 @@ impl<'a> AetherParser<'a> {
         Err(self.err(self.last_line_no(), "unclosed light block"))
     }
 
+    fn parse_narrative_block(&mut self) -> Result<NarrativeState, AetherTextError> {
+        let mut parsed: Option<NarrativeState> = None;
+        while let Some((lno, line)) = self.next_line() {
+            if line == "}" {
+                return Ok(parsed.unwrap_or_default());
+            }
+            if line.starts_with('{') {
+                parsed = Some(
+                    NarrativeState::from_json_str(line)
+                        .map_err(|e| self.err(lno, format!("invalid narrative JSON: {e}")))?,
+                );
+                continue;
+            }
+            let (k, v) = split_kv(line, lno)?;
+            match k {
+                "json" => {
+                    let json_str = if v.starts_with('"') {
+                        parse_quoted_exact(v, lno)?
+                    } else {
+                        v.to_string()
+                    };
+                    parsed = Some(
+                        NarrativeState::from_json_str(&json_str)
+                            .map_err(|e| self.err(lno, format!("invalid narrative json: {e}")))?,
+                    );
+                }
+                other => return Err(self.err(lno, format!("unknown narrative key '{other}'"))),
+            }
+        }
+        Err(self.err(self.last_line_no(), "unclosed narrative block"))
+    }
+
     fn parse_weather(&mut self) -> Result<WeatherState, AetherTextError> {
         let mut w = WeatherState::default();
         while let Some((lno, line)) = self.next_line() {
@@ -2192,6 +2478,12 @@ impl<'a> AetherParser<'a> {
                 let slot = parse_quoted_exact(tex_q.trim(), lno)?;
                 let path = parse_quoted_exact(v, lno)?;
                 mat.textures.insert(slot, path);
+                continue;
+            }
+            if let Some(tid_q) = k.strip_prefix("texture_asset_id ") {
+                let slot = parse_quoted_exact(tid_q.trim(), lno)?;
+                let aid = parse_quoted_exact(v, lno)?;
+                mat.texture_asset_ids.insert(slot, aid);
                 continue;
             }
             match k {
@@ -2379,6 +2671,7 @@ impl<'a> AetherParser<'a> {
             let (k, v) = split_kv(line, lno)?;
             match k {
                 "asset_path" => m.asset_path = parse_quoted_exact(v, lno)?,
+                "asset_id" => m.asset_id = Some(parse_quoted_exact(v, lno)?),
                 "submesh_index" => m.submesh_index = parse_u32(v, lno)?,
                 "lod_bias" => m.lod_bias = parse_f32(v, lno)?,
                 "cast_shadows" => m.cast_shadows = parse_bool(v, lno)?,
@@ -2473,6 +2766,7 @@ impl<'a> AetherParser<'a> {
             }
             match k {
                 "skeleton_asset" => sk.skeleton_asset = parse_quoted_exact(v, lno)?,
+                "asset_id" => sk.asset_id = Some(parse_quoted_exact(v, lno)?),
                 "active_clip" => sk.active_clip = Some(parse_quoted_exact(v, lno)?),
                 "clip_time" => sk.clip_time = parse_f32(v, lno)?,
                 "bone_count" => {
@@ -2515,6 +2809,7 @@ impl<'a> AetherParser<'a> {
                 "color" => d.color = parse_vec3(v, lno)?,
                 "emissive" => d.emissive = parse_f32(v, lno)?,
                 "texture_path" => d.texture_path = Some(parse_quoted_exact(v, lno)?),
+                "asset_id" => d.asset_id = Some(parse_quoted_exact(v, lno)?),
                 other => return Err(self.err(lno, format!("unknown decal key '{other}'"))),
             }
         }
@@ -2645,6 +2940,7 @@ impl<'a> AetherParser<'a> {
             match k {
                 "script_id" => sc.script_id = parse_quoted_exact(v, lno)?,
                 "source_path" => sc.source_path = Some(parse_quoted_exact(v, lno)?),
+                "asset_id" => sc.asset_id = Some(parse_quoted_exact(v, lno)?),
                 "enabled" => sc.enabled = parse_bool(v, lno)?,
                 other => return Err(self.err(lno, format!("unknown script key '{other}'"))),
             }
@@ -3102,6 +3398,7 @@ mod tests {
             });
             hero.skeleton_pose = Some(SkeletonPoseRef {
                 skeleton_asset: "assets/hero.skel".to_string(),
+                asset_id: None,
                 bone_matrices: vec![bone_a, bone_b],
                 morph_weights: morphs,
                 active_clip: Some("Idle".to_string()),
@@ -3136,6 +3433,7 @@ mod tests {
             hero.script = Some(ScriptComponentRef {
                 script_id: "hero_ctrl".to_string(),
                 source_path: Some("scripts/hero.aeth".to_string()),
+                asset_id: None,
                 enabled: true,
                 vars,
             });
@@ -3262,6 +3560,7 @@ mod tests {
         ent.script = Some(ScriptComponentRef {
             script_id: "s=1".to_string(),
             source_path: None,
+            asset_id: None,
             enabled: true,
             vars,
         });
@@ -3338,5 +3637,232 @@ scene "BaselineAether" {
 
         let unclosed_src = "scene \"Broken\" {\n  entity \"X\" {\n";
         assert!(UnifiedScene::from_aether_text(unclosed_src).is_err());
+    }
+
+    #[test]
+    fn asset_ids_roundtrip_aether_text_affect_world_hash_and_rebind_moved_paths() {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static SEQ: AtomicU64 = AtomicU64::new(0);
+        let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+        let base = std::env::var_os("CARGO_TARGET_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| {
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("..")
+                    .join("..")
+                    .join("target-test")
+            });
+        let root = base
+            .join("world_doc_rebind_tests")
+            .join(format!("t_{}_{}", std::process::id(), seq));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+
+        let mesh_old = root.join("crate.glb");
+        let tex_old = root.join("crate_albedo.png");
+        std::fs::write(&mesh_old, b"glb-data").unwrap();
+        std::fs::write(&tex_old, b"png-data").unwrap();
+
+        let mesh_meta =
+            AssetRegistry::load_or_create_meta(&mesh_old, "mesh", None).expect("mesh meta");
+        let tex_meta =
+            AssetRegistry::load_or_create_meta(&tex_old, "texture", None).expect("tex meta");
+
+        let mut scene = UnifiedScene::new("AssetIdentityScene");
+        let mut mat = MaterialGraphDef {
+            id: MaterialId(1),
+            name: "CrateMat".to_string(),
+            ..Default::default()
+        };
+        mat.textures
+            .insert("albedo".to_string(), tex_old.to_string_lossy().into_owned());
+        let mid = scene.insert_material(mat);
+
+        let eid = scene.spawn("Crate");
+        {
+            let e = scene.get_mut(eid).unwrap();
+            e.material = Some(mid);
+            e.mesh = Some(MeshRef {
+                asset_path: mesh_old.to_string_lossy().into_owned(),
+                ..Default::default()
+            });
+            e.skeleton_pose = Some(SkeletonPoseRef {
+                skeleton_asset: "skel/crate.skel".to_string(),
+                ..Default::default()
+            });
+            e.decal = Some(DecalDef {
+                texture_path: Some("tex/decal.png".to_string()),
+                ..Default::default()
+            });
+            e.script = Some(ScriptComponentRef {
+                script_id: "crate_ctrl".to_string(),
+                source_path: Some("scripts/crate.aeth".to_string()),
+                ..Default::default()
+            });
+        }
+
+        // Hash without asset_ids must stay invariant and backward-compatible
+        let hash_without_ids = scene.deterministic_world_hash();
+        assert_eq!(hash_without_ids.len(), 16);
+
+        // Attach asset_ids
+        let mesh_id_str = mesh_meta.asset_id.to_string();
+        let tex_id_str = tex_meta.asset_id.to_string();
+        let skel_id_str = AssetId::new_v4().to_string();
+        let decal_id_str = AssetId::new_v4().to_string();
+        let script_id_str = AssetId::new_v4().to_string();
+        scene
+            .materials
+            .get_mut(&mid)
+            .unwrap()
+            .texture_asset_ids
+            .insert("albedo".to_string(), tex_id_str.clone());
+        {
+            let e = scene.get_mut(eid).unwrap();
+            e.mesh.as_mut().unwrap().asset_id = Some(mesh_id_str.clone());
+            e.skeleton_pose.as_mut().unwrap().asset_id = Some(skel_id_str.clone());
+            e.decal.as_mut().unwrap().asset_id = Some(decal_id_str.clone());
+            e.script.as_mut().unwrap().asset_id = Some(script_id_str.clone());
+        }
+
+        let hash_with_ids = scene.deterministic_world_hash();
+        assert_ne!(hash_with_ids, hash_without_ids);
+
+        // Round-trip through .aether text format
+        let text = scene.to_aether_text();
+        let mut parsed = UnifiedScene::from_aether_text(&text).expect("round-trip with asset_ids");
+        assert_eq!(parsed.to_aether_text(), text);
+        assert_eq!(parsed.deterministic_world_hash(), hash_with_ids);
+
+        // Move both assets + sidecars into nested directories
+        let moved_dir = root.join("props").join("level1");
+        std::fs::create_dir_all(&moved_dir).unwrap();
+        let mesh_new = moved_dir.join("crate_moved.glb");
+        let tex_new = moved_dir.join("crate_albedo_moved.png");
+        std::fs::rename(&mesh_old, &mesh_new).unwrap();
+        std::fs::rename(
+            AssetRegistry::sidecar_path(&mesh_old),
+            AssetRegistry::sidecar_path(&mesh_new),
+        )
+        .unwrap();
+        std::fs::rename(&tex_old, &tex_new).unwrap();
+        std::fs::rename(
+            AssetRegistry::sidecar_path(&tex_old),
+            AssetRegistry::sidecar_path(&tex_new),
+        )
+        .unwrap();
+
+        let mut reg = AssetRegistry::new();
+        assert_eq!(reg.scan_root(&root).unwrap(), 2);
+
+        let rebound = parsed.rebind_asset_paths_from_registry(&reg);
+        assert_eq!(rebound, 2);
+        assert_eq!(
+            parsed.get(eid).unwrap().mesh.as_ref().unwrap().asset_path,
+            mesh_new.to_string_lossy()
+        );
+        assert_eq!(
+            parsed
+                .materials
+                .get(&mid)
+                .unwrap()
+                .textures
+                .get("albedo")
+                .map(String::as_str),
+            Some(tex_new.to_string_lossy().as_ref())
+        );
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn narrative_state_world_hash_aether_text_roundtrip_and_undo_rollback() {
+        use crate::narrative::QuestStatus;
+
+        let mut scene = UnifiedScene::new("NarrativeWorld");
+        let e1 = scene.spawn("Quartermaster");
+        let base_hash = scene.deterministic_world_hash();
+        let base_text = scene.to_aether_text();
+        assert!(!base_text.contains("aether_narrative_v1"));
+
+        let ink_json = r##"{
+          "inkVersion": 21,
+          "root": [
+            [{"^->": "start"}, "done"],
+            "done",
+            {
+              "start": [
+                "#speaker:Quartermaster",
+                "#quest:q_intro:active",
+                "^Vault gate sealed.",
+                "\n",
+                ["ev", "str", "^Inspect relay", "/str", "/ev", {"*": ".^.c-0", "flg": 20}, {"c-0": ["\n", {"->": "inspect_relay"}, {"#f": 5}]}]
+              ],
+              "inspect_relay": [
+                "#speaker:Quartermaster",
+                "#quest:q_intro:completed",
+                "^Relay online.",
+                "\n",
+                "done"
+              ]
+            }
+          ]
+        }"##;
+
+        let tx = scene.begin_tx("load narrative");
+        scene.narrative.load_ink_str(ink_json, Some("start")).unwrap();
+        let loaded_hash = scene.deterministic_world_hash();
+        assert_ne!(loaded_hash, base_hash);
+        assert_eq!(
+            scene.narrative.quests.quests.get("q_intro").map(|q| q.status),
+            Some(QuestStatus::Active)
+        );
+
+        // Rollback restores empty narrative and original world hash
+        scene.rollback(tx).unwrap();
+        assert!(scene.narrative.is_empty());
+        assert_eq!(scene.deterministic_world_hash(), base_hash);
+
+        // Commit + choose + UndoStack undo/redo
+        let tx2 = scene.begin_tx("commit narrative");
+        scene.narrative.load_ink_str(ink_json, Some("start")).unwrap();
+        scene.commit(tx2).unwrap();
+        let tx3 = scene.begin_tx("choose relay");
+        scene.narrative.choose(0).unwrap();
+        scene.commit(tx3).unwrap();
+        let after_choose_hash = scene.deterministic_world_hash();
+        assert_eq!(
+            scene.narrative.quests.quests.get("q_intro").map(|q| q.status),
+            Some(QuestStatus::Completed)
+        );
+
+        // Deterministic .aether text round-trip (comment-prefixed # aether_narrative_v1)
+        let text1 = scene.to_aether_text();
+        assert!(text1.contains("# aether_narrative_v1 "));
+        let parsed = UnifiedScene::from_aether_text(&text1).expect("parse .aether with narrative");
+        assert_eq!(parsed.deterministic_world_hash(), after_choose_hash);
+        assert_eq!(parsed.to_aether_text(), text1);
+        assert_eq!(parsed.narrative, scene.narrative);
+
+        // UndoStack undoes choice and restores Active quest state
+        assert!(scene.undo());
+        assert_eq!(scene.deterministic_world_hash(), loaded_hash);
+        assert_eq!(
+            scene.narrative.quests.quests.get("q_intro").map(|q| q.status),
+            Some(QuestStatus::Active)
+        );
+        assert!(scene.redo());
+        assert_eq!(scene.deterministic_world_hash(), after_choose_hash);
+
+        // Tolerate `narrative { json = "..." }` block form as well
+        let block_doc = format!(
+            "aether_scene v1 \"BlockDoc\" next_entity_id=2 next_material_id=1 active_camera=none\n\
+             entity 1 \"Quartermaster\" {{\n  visible = true\n}}\n\
+             narrative {{\n  json = {}\n}}\n",
+            escape_str(&scene.narrative.to_canonical_compact_json().unwrap())
+        );
+        let parsed_block = UnifiedScene::from_aether_text(&block_doc).expect("narrative block");
+        assert_eq!(parsed_block.narrative, scene.narrative);
+        let _ = e1;
     }
 }

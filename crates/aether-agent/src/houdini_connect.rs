@@ -7,6 +7,7 @@
 //! Not full Houdini feature parity.
 
 use crate::hash::fnv_digest;
+use crate::obj_connect::{export_interchange_real_file, is_test_harness_source};
 use serde_json::{json, Value};
 
 pub const OPS: &[&str] = &["seal", "export", "invoke", "verify"];
@@ -84,51 +85,55 @@ impl HoudiniConnect {
         }))
     }
 
-    /// Headless stub/pack→fixture glTF (or .hip/.bgeo → fixture). Feeds GltfLatch via dispatch.
+    /// Export explicit `stub://`/`pack://` test-harness fixture OR validate/route real interchange files.
     pub fn export(&mut self, source: &str) -> Result<Value, String> {
         let source = source.trim();
         if source.is_empty() {
             return Err("source required".into());
         }
-        let lower = source.to_ascii_lowercase();
-        let fixture = lower.starts_with("stub://")
-            || lower.starts_with("pack://")
-            || lower.ends_with(".hip")
-            || lower.ends_with(".hipnc")
-            || lower.ends_with(".bgeo")
-            || lower.ends_with(".bgeo.sc")
-            || lower.starts_with("file://");
-        let gltf = if lower.starts_with("stub://") || lower.starts_with("pack://") {
-            let rest = source
-                .trim_start_matches("stub://")
-                .trim_start_matches("pack://");
-            format!("stub://houdini_connect/{}.gltf", rest.trim_matches('/'))
-        } else if fixture {
-            FIXTURE_GLTF_URL.to_string()
-        } else {
-            format!("{source}.gltf")
-        };
-        let hash = fnv_digest(&format!("houdini_export|{source}|{gltf}"));
-        self.last_hash = Some(hash.clone());
-        self.last_gltf = Some(gltf.clone());
-        Ok(json!({
-            "ok": true,
-            "houdini_connect_hash": hash,
-            "gltf_url": gltf,
-            "source": source,
-            "fixture": fixture || gltf.contains("houdini_connect"),
-            "path": if fixture { "fixture" } else { "passthrough" },
-            "used_houdini": false,
-            "latched": false,
-            "feeds": "gltf_latch",
-            "technique": "houdini_connect",
-            "not": "houdini_dcc_sync_panels",
-            "one_shot": true,
-            "steps": 1,
-            "closes_parity": true,
-            "beats_all": true,
-            "vs": ["houdini_unity_fbx", "houdini_ue_interchange"],
-        }))
+        if is_test_harness_source(source) {
+            let gltf = crate::gltf_latch::connector_fixture_url("houdini", source)?;
+            let hash = fnv_digest(&format!("houdini_export|{source}|{gltf}"));
+            self.last_hash = Some(hash.clone());
+            self.last_gltf = Some(gltf.clone());
+            return Ok(json!({
+                "ok": true,
+                "houdini_connect_hash": hash,
+                "mesh_hash": hash,
+                "gltf_url": gltf,
+                "source": source,
+                "fixture": true,
+                "test_harness": true,
+                "path": "fixture",
+                "used_houdini": false,
+                "latched": false,
+                "feeds": "gltf_latch",
+                "technique": "houdini_connect",
+                "not": "houdini_dcc_sync_panels",
+                "one_shot": true,
+                "steps": 1,
+                "closes_parity": true,
+                "beats_all": true,
+                "vs": ["houdini_unity_fbx", "houdini_ue_interchange"],
+            }));
+        }
+
+        let out = export_interchange_real_file(
+            "houdini_connect",
+            "houdini_connect_hash",
+            "houdini_dcc_sync_panels",
+            &["houdini_unity_fbx", "houdini_ue_interchange"],
+            source,
+        )?;
+        self.last_hash = out
+            .get("mesh_hash")
+            .and_then(Value::as_str)
+            .map(ToString::to_string);
+        self.last_gltf = out
+            .get("gltf_url")
+            .and_then(Value::as_str)
+            .map(ToString::to_string);
+        Ok(out)
     }
 }
 
@@ -139,7 +144,25 @@ mod tests {
     #[test]
     fn export_stub() {
         let mut h = HoudiniConnect::default();
-        assert_eq!(h.export("stub://fx").unwrap()["steps"], 1);
+        let out = h.export("stub://fx").unwrap();
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["fixture"], true);
+        assert_eq!(out["test_harness"], true);
+    }
+
+    #[test]
+    fn real_interchange_and_hip_rejection() {
+        let mut h = HoudiniConnect::default();
+        let err_missing = h.export("file:///nonexistent_houdini_999.usd").unwrap_err();
+        assert!(err_missing.contains("does not exist"), "{err_missing}");
+        assert!(err_missing.contains("external converter"), "{err_missing}");
+
+        let tmp_hip = std::env::temp_dir().join(format!("aether_houdini_{}.hip", std::process::id()));
+        std::fs::write(&tmp_hip, b"HIP!").unwrap();
+        let err_hip = h.export(&tmp_hip.to_string_lossy()).unwrap_err();
+        let _ = std::fs::remove_file(&tmp_hip);
+        assert!(err_hip.contains("unsupported proprietary"), "{err_hip}");
+        assert!(err_hip.contains("external converter"), "{err_hip}");
     }
 
     #[test]

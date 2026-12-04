@@ -2,19 +2,25 @@
 //! with Unity/Unreal PBR channel conversions, strict DRM refusal, and GPU upload adapters.
 
 use aether_core::{
-    AnimChannel, AnimationClip, ChannelValues, Interpolation, Joint, Skeleton,
+    decode_audio_bytes, AnimChannel, AnimationClip, ChannelValues, Interpolation, Joint, Skeleton,
 };
+pub use aether_core::{AudioAsset, AudioFormat};
 use aether_render::{
     Camera, IndexedMaterial, IndexedMesh, MaterialExtras, MeshInstance, PbrTextureSet, RgbaMap,
     TangentNormalMap, TemporalInstance, Vertex, MAX_INSTANCES,
 };
 use glam::{Mat3, Mat4, Quat, Vec2, Vec3, Vec4};
-use image::{codecs::hdr::HdrDecoder, ColorType, ImageDecoder};
+use image::{
+    codecs::{hdr::HdrDecoder, openexr::OpenExrDecoder, webp::WebPDecoder},
+    ColorType, DynamicImage, ImageDecoder,
+};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 const DRM_SUFFIXES: &[&str] = &[
     ".uasset",
@@ -100,6 +106,7 @@ pub struct ImportedPart {
     pub metallic_roughness: Option<usize>,
     pub emissive: Option<usize>,
     pub normal: Option<usize>,
+    pub occlusion: Option<usize>,
     pub normal_scale: f32,
     pub alpha_cutoff: f32,
     pub double_sided: bool,
@@ -113,6 +120,10 @@ pub struct ImportedPart {
     pub skin_weights: Vec<[f32; 4]>,
     /// Mesh-local bind-pose vertices (positions + normals before node `world` transform) for exact glTF 2.0 skinning.
     pub bind_vertices: Vec<Vertex>,
+    /// Optional raw glTF/asset node name (used for exact collider suffix matching).
+    pub node_name: Option<String>,
+    /// Optional raw glTF/asset mesh name (used for exact collider suffix matching).
+    pub mesh_name: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -390,6 +401,43 @@ fn apply_channel_conventions(
     notes
 }
 
+pub fn is_audio_extension(ext: &str) -> bool {
+    matches!(
+        ext.trim().trim_start_matches('.').to_ascii_lowercase().as_str(),
+        "wav" | "flac" | "ogg" | "opus"
+    )
+}
+
+pub fn decode_audio_file(path: &Path) -> Result<(AudioAsset, Vec<u8>), String> {
+    check_drm_path(path)?;
+    if !path.exists() {
+        return Err(format!("audio file not found: {}", path.display()));
+    }
+    if !path.is_file() {
+        return Err(format!("audio path is not a file: {}", path.display()));
+    }
+    let bytes = fs::read(path).map_err(|e| format!("read audio {}: {e}", path.display()))?;
+    if bytes.is_empty() {
+        return Err(format!(
+            "empty audio file (zero bytes): {}",
+            path.display()
+        ));
+    }
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
+    let stem = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or("audio");
+    let mut asset = decode_audio_bytes(&bytes, Some(&ext), stem)?;
+    asset.source_path = path.display().to_string();
+    Ok((asset, bytes))
+}
+
 pub fn import_asset(path: &Path, options: &ImportOptions) -> Result<ImportedScene, String> {
     check_drm_path(path)?;
     if !path.exists() {
@@ -406,11 +454,55 @@ pub fn import_asset(path: &Path, options: &ImportOptions) -> Result<ImportedScen
     match ext.as_str() {
         "gltf" | "glb" => load_gltf_or_glb(path, options),
         "obj" => load_obj_with_mtl(path, options),
-        "fbx" => load_fbx_ascii(path, options),
+        "fbx" => {
+            let mut prefix = [0u8; 20];
+            let is_binary_fbx = fs::File::open(path)
+                .and_then(|mut f| {
+                    use std::io::Read as _;
+                    let n = f.read(&mut prefix)?;
+                    Ok(prefix[..n].starts_with(b"Kaydara FBX Binary"))
+                })
+                .unwrap_or(false);
+            if is_binary_fbx {
+                transcode_via_blender(path, "fbx", options)
+            } else {
+                load_fbx_ascii(path, options)
+            }
+        }
+        "usd" | "usda" | "usdc" => transcode_via_blender(path, "usd", options),
         "stl" => load_stl(path, options),
         "ply" => load_ply(path, options),
+        "map" => load_trenchbroom_map(path, options),
+        "ldtk" => load_ldtk_json(path, options),
+        "tmj" => load_tiled_tmj(path, options),
+        "tmx" => load_tiled_tmx(path, options),
+        "wav" | "flac" | "ogg" | "opus" => {
+            let (asset, _) = decode_audio_file(path)?;
+            Ok(ImportedScene {
+                source_path: path.display().to_string(),
+                format: asset.format.as_str().to_string(),
+                convention: options.convention,
+                images: Vec::new(),
+                parts: Vec::new(),
+                bounds_min: [0.0; 3],
+                bounds_max: [0.0; 3],
+                total_vertices: 0,
+                total_triangles: 0,
+                conversions_applied: vec![format!(
+                    "audio_decoded:{}:{}:{}ch:{}frames",
+                    asset.format.as_str(),
+                    asset.sample_rate,
+                    asset.channels,
+                    asset.frame_count()
+                )],
+                skeleton_joints: Vec::new(),
+                animations: Vec::new(),
+                morph_target_count: 0,
+                morph_target_names: Vec::new(),
+            })
+        }
         _ => Err(format!(
-            "unsupported mesh extension '.{ext}' for {}; supported legal exports: .gltf, .glb, .obj, .fbx (ASCII), .stl, .ply (or pass a pack directory)",
+            "unsupported extension '.{ext}' for {}; supported legal exports: .gltf, .glb, .obj, .fbx, .usd/.usda/.usdc, .stl, .ply, .map, .ldtk, .tmj, .tmx, .wav, .flac, .ogg, .opus (or pass a pack directory)",
             path.display()
         )),
     }
@@ -425,8 +517,16 @@ pub fn import_pack_directory(
     }
     let mut meshes = Vec::new();
     let mut textures = Vec::new();
+    let mut audio_files = Vec::new();
     let mut drm_found = Vec::new();
-    collect_files_recursive(root, 0, &mut meshes, &mut textures, &mut drm_found)?;
+    collect_files_recursive(
+        root,
+        0,
+        &mut meshes,
+        &mut textures,
+        &mut audio_files,
+        &mut drm_found,
+    )?;
     if let Some(first_drm) = drm_found.first() {
         check_drm_path(first_drm)?;
     }
@@ -439,6 +539,7 @@ pub fn import_pack_directory(
             "convention": options.convention.as_str(),
             "discovered_meshes": meshes.iter().map(|p| p.display().to_string()).collect::<Vec<_>>(),
             "discovered_textures": textures.len(),
+            "discovered_audio": audio_files.len(),
             "primary_mesh": primary.display().to_string(),
             "imported": scene.summary_json(),
         });
@@ -505,6 +606,7 @@ pub fn import_pack_directory(
         metallic_roughness: slot_map[1],
         emissive: slot_map[2],
         normal: slot_map[3],
+        occlusion: None,
         normal_scale: 1.0,
         alpha_cutoff: 0.0,
         double_sided: false,
@@ -515,6 +617,8 @@ pub fn import_pack_directory(
         skin_joints: Vec::new(),
         skin_weights: Vec::new(),
         bind_vertices: Vec::new(),
+        node_name: None,
+        mesh_name: None,
     };
     let conversions_applied = apply_channel_conventions(&mut images, &[part.clone()], options);
     normalize_or_scale_parts(&mut [&mut part], options);
@@ -569,6 +673,7 @@ fn collect_files_recursive(
     depth: usize,
     meshes: &mut Vec<PathBuf>,
     textures: &mut Vec<PathBuf>,
+    audio_files: &mut Vec<PathBuf>,
     drm_found: &mut Vec<PathBuf>,
 ) -> Result<(), String> {
     if depth > 6 {
@@ -578,7 +683,7 @@ fn collect_files_recursive(
     for entry in entries.flatten() {
         let path = entry.path();
         if path.is_dir() {
-            collect_files_recursive(&path, depth + 1, meshes, textures, drm_found)?;
+            collect_files_recursive(&path, depth + 1, meshes, textures, audio_files, drm_found)?;
             continue;
         }
         let lower = path.to_string_lossy().to_ascii_lowercase();
@@ -592,9 +697,880 @@ fn collect_files_recursive(
             .map(str::to_ascii_lowercase)
             .unwrap_or_default();
         match ext.as_str() {
-            "gltf" | "glb" | "obj" | "fbx" | "stl" | "ply" => meshes.push(path),
-            "png" | "jpg" | "jpeg" | "tga" | "bmp" | "hdr" | "webp" => textures.push(path),
+            "gltf" | "glb" | "obj" | "fbx" | "stl" | "ply" | "usd" | "usda" | "usdc" => {
+                meshes.push(path)
+            }
+            "png" | "jpg" | "jpeg" | "tga" | "bmp" | "hdr" | "webp" | "exr" | "ktx2" | "basis" => {
+                textures.push(path)
+            }
+            "wav" | "flac" | "ogg" | "opus" => audio_files.push(path),
             _ => {}
+        }
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// glTF 2.0 / GLB Validation, EXT_meshopt_compression, & Blender FBX/USD Transcode
+// ---------------------------------------------------------------------------
+
+fn find_gltf_validator_bin() -> Option<PathBuf> {
+    if let Ok(explicit) = std::env::var("AETHER_GLTF_VALIDATOR") {
+        let p = PathBuf::from(explicit.trim());
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    let names = if cfg!(windows) {
+        &[
+            "gltf_validator.exe",
+            "glTF-Validator.exe",
+            "gltf-validator.exe",
+        ][..]
+    } else {
+        &["gltf_validator", "glTF-Validator", "gltf-validator"][..]
+    };
+    if let Some(path_var) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&path_var) {
+            for name in names {
+                let candidate = dir.join(name);
+                if candidate.is_file() {
+                    return Some(candidate);
+                }
+            }
+        }
+    }
+    let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    for rel in [
+        "../../../.tools/bin/gltf_validator.exe",
+        "../../.tools/bin/gltf_validator.exe",
+        "../../../.tools/bin/gltf_validator",
+        "../../.tools/bin/gltf_validator",
+    ] {
+        let cand = manifest_dir.join(rel);
+        if cand.is_file() {
+            return Some(cand);
+        }
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        for anc in exe.ancestors().take(5) {
+            for name in names {
+                let cand = anc.join(".tools").join("bin").join(name);
+                if cand.is_file() {
+                    return Some(cand);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn find_blender_bin() -> Option<PathBuf> {
+    if let Ok(explicit) = std::env::var("BLENDER_BIN") {
+        let p = PathBuf::from(explicit.trim());
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    let win_default = Path::new(r"C:\Program Files\Blender Foundation\Blender 5.2\blender.exe");
+    if win_default.is_file() {
+        return Some(win_default.to_path_buf());
+    }
+    let exe_name = if cfg!(windows) { "blender.exe" } else { "blender" };
+    if let Some(path_var) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&path_var) {
+            let cand = dir.join(exe_name);
+            if cand.is_file() {
+                return Some(cand);
+            }
+        }
+    }
+    None
+}
+
+fn find_blender_export_script() -> Option<PathBuf> {
+    if let Ok(root) = std::env::var("AETHER_ENGINE_ROOT") {
+        let cand = Path::new(root.trim())
+            .join("scripts")
+            .join("blender_export_headless.py");
+        if cand.is_file() {
+            return Some(cand);
+        }
+    }
+    let manifest_rel = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../scripts/blender_export_headless.py");
+    if manifest_rel.is_file() {
+        return Some(manifest_rel);
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        for anc in cwd.ancestors().take(5) {
+            let cand = anc.join("scripts").join("blender_export_headless.py");
+            if cand.is_file() {
+                return Some(cand);
+            }
+        }
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        for anc in exe.ancestors().take(5) {
+            let cand = anc.join("scripts").join("blender_export_headless.py");
+            if cand.is_file() {
+                return Some(cand);
+            }
+        }
+    }
+    None
+}
+
+fn transcode_via_blender(
+    src: &Path,
+    mode: &str,
+    options: &ImportOptions,
+) -> Result<ImportedScene, String> {
+    let raw_head = fs::read(src).map_err(|e| format!("read {mode} '{}': {e}", src.display()))?;
+    if raw_head.is_empty() {
+        return Err(format!(
+            "invalid {mode} file '{}': file is empty (0 bytes)",
+            src.display()
+        ));
+    }
+    let Some(blender) = find_blender_bin() else {
+        return Err(format!(
+            "Blender binary not found to transcode {mode} '{}'; set BLENDER_BIN or export as glTF/GLB",
+            src.display()
+        ));
+    };
+    let Some(script) = find_blender_export_script() else {
+        return Err(format!(
+            "scripts/blender_export_headless.py not found for {mode} transcode of '{}'",
+            src.display()
+        ));
+    };
+
+    static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp_glb = std::env::temp_dir().join(format!(
+        "aether_transcode_{}_{}_{}.glb",
+        mode,
+        std::process::id(),
+        seq
+    ));
+
+    let out = Command::new(&blender)
+        .args([
+            "-b",
+            "--factory-startup",
+            "-noaudio",
+            "--python",
+            &script.to_string_lossy(),
+            "--",
+            "--mode",
+            mode,
+            "--in",
+            &src.to_string_lossy(),
+            "--out",
+            &tmp_glb.to_string_lossy(),
+        ])
+        .output()
+        .map_err(|e| format!("failed to launch Blender for {mode} transcode: {e}"))?;
+
+    if !out.status.success() || !tmp_glb.is_file() {
+        let _ = fs::remove_file(&tmp_glb);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        return Err(format!(
+            "Blender {mode} export failed for '{}' (invalid/corrupt {mode}): {} {}",
+            src.display(),
+            stderr.trim(),
+            stdout.trim()
+        ));
+    }
+
+    let mut scene = load_gltf_or_glb(&tmp_glb, options);
+    let _ = fs::remove_file(&tmp_glb);
+    if let Ok(ref mut s) = scene {
+        s.source_path = src.display().to_string();
+        s.format = format!("{mode}_blender_transcode");
+    }
+    scene
+}
+
+fn parse_gltf_raw_json_checked(path: &Path, raw: &[u8]) -> Result<Value, String> {
+    if raw.starts_with(b"glTF") {
+        if raw.len() < 20 {
+            return Err(format!(
+                "invalid GLB '{}': truncated header ({} bytes)",
+                path.display(),
+                raw.len()
+            ));
+        }
+        let chunk_len = u32::from_le_bytes([raw[12], raw[13], raw[14], raw[15]]) as usize;
+        if &raw[16..20] != b"JSON" {
+            return Err(format!(
+                "invalid GLB '{}': first chunk is not JSON",
+                path.display()
+            ));
+        }
+        let end = 20usize
+            .checked_add(chunk_len)
+            .filter(|&e| e <= raw.len())
+            .ok_or_else(|| {
+                format!(
+                    "invalid GLB '{}': JSON chunk length {chunk_len} exceeds file size {}",
+                    path.display(),
+                    raw.len()
+                )
+            })?;
+        return serde_json::from_slice(&raw[20..end])
+            .map_err(|e| format!("invalid GLB '{}' JSON chunk: {e}", path.display()));
+    }
+    serde_json::from_slice(raw).map_err(|e| format!("invalid glTF JSON '{}': {e}", path.display()))
+}
+
+fn check_gltf_index(path: &Path, label: &str, val: &Value, len: usize) -> Result<usize, String> {
+    let Some(raw_idx) = val.as_u64() else {
+        return Err(format!(
+            "invalid glTF '{}': {label} must be a non-negative integer",
+            path.display()
+        ));
+    };
+    let Ok(idx) = usize::try_from(raw_idx) else {
+        return Err(format!(
+            "invalid glTF '{}': {label} index {raw_idx} out of bounds (len={len})",
+            path.display()
+        ));
+    };
+    if idx >= len {
+        return Err(format!(
+            "invalid glTF '{}': {label} index {idx} out of bounds (len={len})",
+            path.display()
+        ));
+    }
+    Ok(idx)
+}
+
+fn validate_gltf_raw_json_bounds(path: &Path, val: &Value) -> Result<(), String> {
+    if !val.is_object() {
+        return Err(format!(
+            "invalid glTF '{}': root JSON value must be an object",
+            path.display()
+        ));
+    }
+    let scenes = val.get("scenes").and_then(Value::as_array);
+    let scenes_len = scenes.map_or(0, Vec::len);
+    let nodes = val.get("nodes").and_then(Value::as_array);
+    let nodes_len = nodes.map_or(0, Vec::len);
+    let meshes = val.get("meshes").and_then(Value::as_array);
+    let meshes_len = meshes.map_or(0, Vec::len);
+    if meshes_len == 0 {
+        return Err(format!(
+            "invalid glTF '{}': empty meshes array (no triangle meshes found)",
+            path.display()
+        ));
+    }
+    let materials = val.get("materials").and_then(Value::as_array);
+    let materials_len = materials.map_or(0, Vec::len);
+    let textures = val.get("textures").and_then(Value::as_array);
+    let textures_len = textures.map_or(0, Vec::len);
+    let images = val.get("images").and_then(Value::as_array);
+    let images_len = images.map_or(0, Vec::len);
+    let skins = val.get("skins").and_then(Value::as_array);
+    let skins_len = skins.map_or(0, Vec::len);
+    let accessors = val.get("accessors").and_then(Value::as_array);
+    let accessors_len = accessors.map_or(0, Vec::len);
+    let buffer_views = val.get("bufferViews").and_then(Value::as_array);
+    let buffer_views_len = buffer_views.map_or(0, Vec::len);
+    let buffers_arr = val.get("buffers").and_then(Value::as_array);
+    let buffers_len = buffers_arr.map_or(0, Vec::len);
+    let base_dir = path.parent().unwrap_or_else(|| Path::new("."));
+    if let Some(buf_arr) = buffers_arr {
+        for (bi, buf) in buf_arr.iter().enumerate() {
+            if let Some(uri) = buf.get("uri").and_then(Value::as_str) {
+                if !uri.trim().starts_with("data:") {
+                    resolve_uri_path(base_dir, uri).map_err(|e| {
+                        format!(
+                            "invalid glTF '{}': buffer {bi} URI rejected: {e}",
+                            path.display()
+                        )
+                    })?;
+                }
+            }
+        }
+    }
+
+    if let Some(scene_val) = val.get("scene") {
+        check_gltf_index(path, "scene", scene_val, scenes_len)?;
+    }
+    if let Some(scene_arr) = scenes {
+        for (si, s) in scene_arr.iter().enumerate() {
+            if let Some(scene_nodes) = s.get("nodes").and_then(Value::as_array) {
+                for (ni, n) in scene_nodes.iter().enumerate() {
+                    check_gltf_index(path, &format!("scene {si} node[{ni}]"), n, nodes_len)?;
+                }
+            }
+        }
+    }
+    if let Some(node_arr) = nodes {
+        for (ni, n) in node_arr.iter().enumerate() {
+            if let Some(m_val) = n.get("mesh") {
+                check_gltf_index(path, &format!("node {ni} mesh"), m_val, meshes_len)?;
+            }
+            if let Some(s_val) = n.get("skin") {
+                check_gltf_index(path, &format!("node {ni} skin"), s_val, skins_len)?;
+            }
+            if let Some(children) = n.get("children").and_then(Value::as_array) {
+                for (ci, child) in children.iter().enumerate() {
+                    check_gltf_index(
+                        path,
+                        &format!("node {ni} child[{ci}]"),
+                        child,
+                        nodes_len,
+                    )?;
+                }
+            }
+        }
+    }
+    if let Some(acc_arr) = accessors {
+        for (ai, acc) in acc_arr.iter().enumerate() {
+            if let Some(bv_val) = acc.get("bufferView") {
+                check_gltf_index(path, &format!("accessor {ai} bufferView"), bv_val, buffer_views_len)?;
+            }
+            if let Some(sparse) = acc.get("sparse") {
+                if let Some(bv_val) = sparse.get("indices").and_then(|i| i.get("bufferView")) {
+                    check_gltf_index(
+                        path,
+                        &format!("accessor {ai} sparse.indices.bufferView"),
+                        bv_val,
+                        buffer_views_len,
+                    )?;
+                }
+                if let Some(bv_val) = sparse.get("values").and_then(|v| v.get("bufferView")) {
+                    check_gltf_index(
+                        path,
+                        &format!("accessor {ai} sparse.values.bufferView"),
+                        bv_val,
+                        buffer_views_len,
+                    )?;
+                }
+            }
+        }
+    }
+    if let Some(bv_arr) = buffer_views {
+        for (bi, bv) in bv_arr.iter().enumerate() {
+            let meshopt_ext = bv
+                .get("extensions")
+                .and_then(|e| e.get("EXT_meshopt_compression"));
+            if let Some(buf_val) = bv.get("buffer") {
+                check_gltf_index(path, &format!("bufferView {bi} buffer"), buf_val, buffers_len)?;
+            } else if meshopt_ext.is_none() && buffers_len == 0 {
+                return Err(format!(
+                    "invalid glTF '{}': bufferView {bi} buffer index 0 out of bounds (len=0)",
+                    path.display()
+                ));
+            }
+            if let Some(ext_buf) = meshopt_ext.and_then(|m| m.get("buffer")) {
+                check_gltf_index(
+                    path,
+                    &format!("bufferView {bi} EXT_meshopt_compression.buffer"),
+                    ext_buf,
+                    buffers_len,
+                )?;
+            }
+        }
+    }
+    if let Some(img_arr) = images {
+        for (ii, img) in img_arr.iter().enumerate() {
+            if let Some(bv_val) = img.get("bufferView") {
+                check_gltf_index(
+                    path,
+                    &format!("image {ii} bufferView"),
+                    bv_val,
+                    buffer_views_len,
+                )?;
+            }
+            if let Some(uri) = img.get("uri").and_then(Value::as_str) {
+                if !uri.trim().starts_with("data:") {
+                    resolve_uri_path(base_dir, uri).map_err(|e| {
+                        format!(
+                            "invalid glTF '{}': image {ii} URI rejected: {e}",
+                            path.display()
+                        )
+                    })?;
+                }
+            }
+        }
+    }
+    if let Some(tex_arr) = textures {
+        for (ti, tex) in tex_arr.iter().enumerate() {
+            if let Some(src_val) = tex.get("source") {
+                check_gltf_index(path, &format!("texture {ti} source"), src_val, images_len)?;
+            }
+        }
+    }
+    if let Some(mat_arr) = materials {
+        for (mi, mat) in mat_arr.iter().enumerate() {
+            if let Some(pbr) = mat.get("pbrMetallicRoughness") {
+                for key in ["baseColorTexture", "metallicRoughnessTexture"] {
+                    if let Some(idx_val) = pbr.get(key).and_then(|t| t.get("index")) {
+                        check_gltf_index(
+                            path,
+                            &format!("material {mi} {key}.index"),
+                            idx_val,
+                            textures_len,
+                        )?;
+                    }
+                }
+            }
+            for key in ["normalTexture", "occlusionTexture", "emissiveTexture"] {
+                if let Some(idx_val) = mat.get(key).and_then(|t| t.get("index")) {
+                    check_gltf_index(
+                        path,
+                        &format!("material {mi} {key}.index"),
+                        idx_val,
+                        textures_len,
+                    )?;
+                }
+            }
+        }
+    }
+    if let Some(skin_arr) = skins {
+        for (si, skin) in skin_arr.iter().enumerate() {
+            if let Some(joints) = skin.get("joints").and_then(Value::as_array) {
+                for (ji, joint) in joints.iter().enumerate() {
+                    check_gltf_index(
+                        path,
+                        &format!("skin {si} joint[{ji}]"),
+                        joint,
+                        nodes_len,
+                    )?;
+                }
+            }
+            if let Some(ibm_val) = skin.get("inverseBindMatrices") {
+                check_gltf_index(
+                    path,
+                    &format!("skin {si} inverseBindMatrices"),
+                    ibm_val,
+                    accessors_len,
+                )?;
+            }
+            if let Some(skel_val) = skin.get("skeleton") {
+                check_gltf_index(path, &format!("skin {si} skeleton"), skel_val, nodes_len)?;
+            }
+        }
+    }
+    if let Some(anim_arr) = val.get("animations").and_then(Value::as_array) {
+        for (ai, anim) in anim_arr.iter().enumerate() {
+            let samplers = anim.get("samplers").and_then(Value::as_array);
+            let samplers_len = samplers.map_or(0, Vec::len);
+            if let Some(sampler_arr) = samplers {
+                for (si, sampler) in sampler_arr.iter().enumerate() {
+                    if let Some(in_val) = sampler.get("input") {
+                        check_gltf_index(
+                            path,
+                            &format!("animation {ai} sampler {si} input"),
+                            in_val,
+                            accessors_len,
+                        )?;
+                    }
+                    if let Some(out_val) = sampler.get("output") {
+                        check_gltf_index(
+                            path,
+                            &format!("animation {ai} sampler {si} output"),
+                            out_val,
+                            accessors_len,
+                        )?;
+                    }
+                }
+            }
+            if let Some(channel_arr) = anim.get("channels").and_then(Value::as_array) {
+                for (ci, ch) in channel_arr.iter().enumerate() {
+                    if let Some(samp_val) = ch.get("sampler") {
+                        check_gltf_index(
+                            path,
+                            &format!("animation {ai} channel {ci} sampler"),
+                            samp_val,
+                            samplers_len,
+                        )?;
+                    }
+                    if let Some(node_val) = ch.get("target").and_then(|t| t.get("node")) {
+                        check_gltf_index(
+                            path,
+                            &format!("animation {ai} channel {ci} target.node"),
+                            node_val,
+                            nodes_len,
+                        )?;
+                    }
+                }
+            }
+        }
+    }
+
+    let mut has_pos = false;
+    if let Some(m_arr) = meshes {
+        for (mi, m) in m_arr.iter().enumerate() {
+            if let Some(prims) = m.get("primitives").and_then(Value::as_array) {
+                for (pi, p) in prims.iter().enumerate() {
+                    if let Some(attrs) = p.get("attributes").and_then(Value::as_object) {
+                        for (attr_name, attr_val) in attrs {
+                            check_gltf_index(
+                                path,
+                                &format!("mesh {mi} primitive {pi} attribute {attr_name} accessor"),
+                                attr_val,
+                                accessors_len,
+                            )?;
+                            if attr_name == "POSITION" {
+                                has_pos = true;
+                            }
+                        }
+                    }
+                    if let Some(idx_val) = p.get("indices") {
+                        check_gltf_index(
+                            path,
+                            &format!("mesh {mi} primitive {pi} indices accessor"),
+                            idx_val,
+                            accessors_len,
+                        )?;
+                    }
+                    if let Some(mat_val) = p.get("material") {
+                        check_gltf_index(
+                            path,
+                            &format!("mesh {mi} primitive {pi} material"),
+                            mat_val,
+                            materials_len,
+                        )?;
+                    }
+                    if let Some(targets) = p.get("targets").and_then(Value::as_array) {
+                        for (ti, target) in targets.iter().enumerate() {
+                            if let Some(target_obj) = target.as_object() {
+                                for (t_attr, t_val) in target_obj {
+                                    check_gltf_index(
+                                        path,
+                                        &format!(
+                                            "mesh {mi} primitive {pi} target {ti} attribute {t_attr} accessor"
+                                        ),
+                                        t_val,
+                                        accessors_len,
+                                    )?;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if !has_pos {
+        return Err(format!(
+            "invalid glTF '{}': no primitive with POSITION attribute",
+            path.display()
+        ));
+    }
+    Ok(())
+}
+
+/// Structurally validate a glTF/GLB asset (pure-Rust bounds + Khronos `gltf_validator` CLI gate).
+pub fn validate_gltf_asset(path: &Path, raw: &[u8]) -> Result<(), String> {
+    if raw.is_empty() {
+        return Err(format!(
+            "invalid empty glTF/GLB '{}' (0 bytes, no mesh data)",
+            path.display()
+        ));
+    }
+    let val = parse_gltf_raw_json_checked(path, raw)?;
+    validate_gltf_raw_json_bounds(path, &val)?;
+
+    let _doc = gltf::Gltf::from_slice(raw)
+        .map_err(|e| format!("invalid glTF parse error '{}': {e}", path.display()))?;
+
+    if let Some(validator_bin) = find_gltf_validator_bin() {
+        if path.is_file() {
+            if let Ok(output) = Command::new(&validator_bin)
+                .args(["-o", &path.to_string_lossy()])
+                .output()
+            {
+                let stdout = String::from_utf8_lossy(&output.stdout);
+                if let Ok(report) = serde_json::from_str::<Value>(&stdout) {
+                    let messages = report
+                        .get("issues")
+                        .and_then(|i| i.get("messages"))
+                        .and_then(Value::as_array)
+                        .cloned()
+                        .unwrap_or_default();
+                    let fatal_errs: Vec<String> = messages
+                        .iter()
+                        .filter(|m| m.get("severity").and_then(Value::as_u64) == Some(0))
+                        .filter(|m| {
+                            let code = m.get("code").and_then(Value::as_str).unwrap_or("");
+                            let ptr = m.get("pointer").and_then(Value::as_str).unwrap_or("");
+                            let msg = m.get("message").and_then(Value::as_str).unwrap_or("");
+                            let mentions_aether_mime = msg.contains("image/webp")
+                                || msg.contains("image/x-exr")
+                                || msg.contains("image/exr")
+                                || msg.contains("image/ktx2")
+                                || msg.contains("image/basis");
+                            let is_aether_mime_err = mentions_aether_mime
+                                && ((ptr.contains("/images/") && ptr.ends_with("/mimeType"))
+                                    || code == "IMAGE_NON_ENABLED_MIME_TYPE"
+                                    || code == "TEXTURE_INVALID_IMAGE_MIME_TYPE");
+                            // Aether's glTF loader synthesizes zero UVs when TEXCOORD_0 is omitted.
+                            let is_missing_uv = code == "MESH_PRIMITIVE_TOO_FEW_TEXCOORDS";
+                            !(is_aether_mime_err || is_missing_uv)
+                        })
+                        .map(|m| {
+                            let code = m.get("code").and_then(Value::as_str).unwrap_or("ERR");
+                            let msg = m.get("message").and_then(Value::as_str).unwrap_or("");
+                            format!("{code}: {msg}")
+                        })
+                        .collect();
+                    if !fatal_errs.is_empty() {
+                        return Err(format!(
+                            "glTF-Validator rejected invalid glTF '{}': {}",
+                            path.display(),
+                            fatal_errs.join("; ")
+                        ));
+                    }
+                } else if !output.status.success() {
+                    return Err(format!(
+                        "glTF-Validator rejected invalid glTF '{}': {}",
+                        path.display(),
+                        String::from_utf8_lossy(&output.stderr).trim()
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn decode_ext_meshopt_compression(
+    raw_json: &mut Value,
+    buffers: &mut Vec<Vec<u8>>,
+) -> Result<(), String> {
+    const MAX_DECODED_MESHOPT_BYTES: usize = 256 * 1024 * 1024; // 256 MiB hard cap
+    const MAX_MESHOPT_EXPANSION_RATIO: usize = 1024;
+    const MIN_MESHOPT_EXPANSION_BUDGET: usize = 1024 * 1024; // 1 MiB
+
+    let Some(bvs) = raw_json.get_mut("bufferViews").and_then(Value::as_array_mut) else {
+        return Ok(());
+    };
+    let mut new_bufs: Vec<Vec<u8>> = Vec::new();
+    let base_buf_idx = buffers.len();
+    let mut total_decoded_bytes = 0usize;
+
+    for bv in bvs.iter_mut() {
+        let Some(ext_val) = bv
+            .get("extensions")
+            .and_then(|e| e.get("EXT_meshopt_compression"))
+            .cloned()
+        else {
+            continue;
+        };
+        let src_buf_idx_u64 = ext_val
+            .get("buffer")
+            .and_then(Value::as_u64)
+            .ok_or("EXT_meshopt_compression missing buffer")?;
+        let src_buf_idx = usize::try_from(src_buf_idx_u64)
+            .map_err(|_| "EXT_meshopt_compression buffer index overflows usize")?;
+        let byte_offset_u64 = ext_val
+            .get("byteOffset")
+            .and_then(Value::as_u64)
+            .unwrap_or(0);
+        let byte_offset = usize::try_from(byte_offset_u64)
+            .map_err(|_| "EXT_meshopt_compression byteOffset overflows usize")?;
+        let byte_length_u64 = ext_val
+            .get("byteLength")
+            .and_then(Value::as_u64)
+            .ok_or("EXT_meshopt_compression missing byteLength")?;
+        let byte_length = usize::try_from(byte_length_u64)
+            .map_err(|_| "EXT_meshopt_compression byteLength overflows usize")?;
+        let byte_stride_u64 = ext_val
+            .get("byteStride")
+            .and_then(Value::as_u64)
+            .ok_or("EXT_meshopt_compression missing byteStride")?;
+        let byte_stride = usize::try_from(byte_stride_u64)
+            .map_err(|_| "EXT_meshopt_compression byteStride overflows usize")?;
+        let count_u64 = ext_val
+            .get("count")
+            .and_then(Value::as_u64)
+            .ok_or("EXT_meshopt_compression missing count")?;
+        let count = usize::try_from(count_u64)
+            .map_err(|_| "EXT_meshopt_compression count overflows usize")?;
+        let mode = ext_val
+            .get("mode")
+            .and_then(Value::as_str)
+            .ok_or("EXT_meshopt_compression missing mode")?;
+        let filter = ext_val
+            .get("filter")
+            .and_then(Value::as_str)
+            .unwrap_or("NONE");
+
+        if count == 0 {
+            return Err("EXT_meshopt_compression count must be > 0".into());
+        }
+        match mode {
+            "ATTRIBUTES" => {
+                if byte_stride == 0 || byte_stride > 256 || !byte_stride.is_multiple_of(4) {
+                    return Err(format!(
+                        "EXT_meshopt_compression ATTRIBUTES invalid byteStride {byte_stride} (expected 4..=256 and multiple of 4)"
+                    ));
+                }
+            }
+            "TRIANGLES" => {
+                if !matches!(byte_stride, 2 | 4) {
+                    return Err(format!(
+                        "EXT_meshopt_compression TRIANGLES invalid byteStride {byte_stride} (expected 2 or 4)"
+                    ));
+                }
+                if !count.is_multiple_of(3) {
+                    return Err(format!(
+                        "EXT_meshopt_compression TRIANGLES count {count} must be a multiple of 3"
+                    ));
+                }
+            }
+            "INDICES" => {
+                if !matches!(byte_stride, 2 | 4) {
+                    return Err(format!(
+                        "EXT_meshopt_compression INDICES invalid byteStride {byte_stride} (expected 2 or 4)"
+                    ));
+                }
+            }
+            other => {
+                return Err(format!(
+                    "unsupported EXT_meshopt_compression mode '{other}'"
+                ));
+            }
+        }
+
+        let src_buf = buffers
+            .get(src_buf_idx)
+            .ok_or("EXT_meshopt_compression buffer index out of bounds")?;
+        let end = byte_offset
+            .checked_add(byte_length)
+            .ok_or("EXT_meshopt_compression offset overflow")?;
+        let encoded = src_buf
+            .get(byte_offset..end)
+            .ok_or("EXT_meshopt_compression slice out of bounds")?;
+        if encoded.is_empty() {
+            return Err("EXT_meshopt_compression encoded slice must be non-empty".into());
+        }
+
+        let decoded_len = count
+            .checked_mul(byte_stride)
+            .ok_or("EXT_meshopt_compression output size overflow")?;
+        if decoded_len > MAX_DECODED_MESHOPT_BYTES {
+            return Err(format!(
+                "EXT_meshopt_compression decoded size {decoded_len} exceeds cap {MAX_DECODED_MESHOPT_BYTES}"
+            ));
+        }
+        let max_ratio_bytes = encoded
+            .len()
+            .saturating_mul(MAX_MESHOPT_EXPANSION_RATIO)
+            .max(MIN_MESHOPT_EXPANSION_BUDGET);
+        if decoded_len > max_ratio_bytes {
+            return Err(format!(
+                "EXT_meshopt_compression decoded size {decoded_len} exceeds expansion bound {max_ratio_bytes} for {} encoded bytes",
+                encoded.len()
+            ));
+        }
+        total_decoded_bytes = total_decoded_bytes
+            .checked_add(decoded_len)
+            .ok_or("EXT_meshopt_compression total decoded size overflow")?;
+        if total_decoded_bytes > MAX_DECODED_MESHOPT_BYTES {
+            return Err(format!(
+                "EXT_meshopt_compression cumulative decoded size {total_decoded_bytes} exceeds cap {MAX_DECODED_MESHOPT_BYTES}"
+            ));
+        }
+
+        let mut decoded = vec![0u8; decoded_len];
+
+        let rc = match mode {
+            "ATTRIBUTES" => unsafe {
+                meshopt::ffi::meshopt_decodeVertexBuffer(
+                    decoded.as_mut_ptr().cast(),
+                    count,
+                    byte_stride,
+                    encoded.as_ptr(),
+                    encoded.len(),
+                )
+            },
+            "TRIANGLES" => unsafe {
+                meshopt::ffi::meshopt_decodeIndexBuffer(
+                    decoded.as_mut_ptr().cast(),
+                    count,
+                    byte_stride,
+                    encoded.as_ptr(),
+                    encoded.len(),
+                )
+            },
+            "INDICES" => unsafe {
+                meshopt::ffi::meshopt_decodeIndexSequence(
+                    decoded.as_mut_ptr().cast(),
+                    count,
+                    byte_stride,
+                    encoded.as_ptr(),
+                    encoded.len(),
+                )
+            },
+            other => {
+                return Err(format!(
+                    "unsupported EXT_meshopt_compression mode '{other}'"
+                ));
+            }
+        };
+        if rc != 0 {
+            return Err(format!(
+                "EXT_meshopt_compression decode failed with code {rc} (mode={mode})"
+            ));
+        }
+
+        match filter {
+            "OCTAHEDRAL" if matches!(byte_stride, 4 | 8) => unsafe {
+                meshopt::ffi::meshopt_decodeFilterOct(
+                    decoded.as_mut_ptr().cast(),
+                    count,
+                    byte_stride,
+                );
+            },
+            "QUATERNION" if byte_stride == 8 => unsafe {
+                meshopt::ffi::meshopt_decodeFilterQuat(
+                    decoded.as_mut_ptr().cast(),
+                    count,
+                    byte_stride,
+                );
+            },
+            "EXPONENTIAL" if byte_stride.is_multiple_of(4) && byte_stride > 0 => unsafe {
+                meshopt::ffi::meshopt_decodeFilterExp(
+                    decoded.as_mut_ptr().cast(),
+                    count,
+                    byte_stride,
+                );
+            },
+            _ => {}
+        }
+
+        let new_idx = base_buf_idx + new_bufs.len();
+        new_bufs.push(decoded);
+        if let Some(obj) = bv.as_object_mut() {
+            obj.insert("buffer".into(), json!(new_idx));
+            obj.insert("byteOffset".into(), json!(0));
+            obj.insert("byteLength".into(), json!(decoded_len));
+            obj.remove("extensions");
+        }
+    }
+
+    if !new_bufs.is_empty() {
+        let new_buf_metas: Vec<Value> = new_bufs
+            .iter()
+            .map(|b| json!({ "byteLength": b.len() }))
+            .collect();
+        buffers.extend(new_bufs);
+        if let Some(arr) = raw_json.get_mut("buffers").and_then(Value::as_array_mut) {
+            arr.extend(new_buf_metas);
+        }
+        if let Some(req) = raw_json
+            .get_mut("extensionsRequired")
+            .and_then(Value::as_array_mut)
+        {
+            req.retain(|v| v.as_str() != Some("EXT_meshopt_compression"));
         }
     }
     Ok(())
@@ -606,7 +1582,8 @@ fn collect_files_recursive(
 
 fn load_gltf_or_glb(path: &Path, options: &ImportOptions) -> Result<ImportedScene, String> {
     let raw = fs::read(path).map_err(|e| format!("read {}: {e}", path.display()))?;
-    let gltf = gltf::Gltf::from_slice(&raw).map_err(|e| format!("parse glTF {}: {e}", path.display()))?;
+    validate_gltf_asset(path, &raw)?;
+    let mut gltf = gltf::Gltf::from_slice(&raw).map_err(|e| format!("parse glTF {}: {e}", path.display()))?;
     let base_dir = path.parent().unwrap_or_else(|| Path::new("."));
 
     // Load all buffers (GLB binary chunk, data URI, or external .bin file).
@@ -624,13 +1601,34 @@ fn load_gltf_or_glb(path: &Path, options: &ImportOptions) -> Result<ImportedScen
                 if let Some(bytes) = decode_data_uri(uri)? {
                     buffers.push(bytes);
                 } else {
-                    let buf_path = resolve_uri_path(base_dir, uri);
+                    let buf_path = resolve_uri_path(base_dir, uri)?;
                     check_drm_path(&buf_path)?;
                     buffers.push(
                         fs::read(&buf_path)
                             .map_err(|e| format!("read glTF buffer {}: {e}", buf_path.display()))?,
                     );
                 }
+            }
+        }
+    }
+
+    if let Some(mut patched_json) = parse_gltf_raw_json(&raw) {
+        let has_meshopt = patched_json
+            .get("bufferViews")
+            .and_then(Value::as_array)
+            .is_some_and(|arr| {
+                arr.iter().any(|bv| {
+                    bv.get("extensions")
+                        .and_then(|e| e.get("EXT_meshopt_compression"))
+                        .is_some()
+                })
+            });
+        if has_meshopt {
+            decode_ext_meshopt_compression(&mut patched_json, &mut buffers)?;
+            validate_gltf_raw_json_bounds(path, &patched_json)?;
+            if let Ok(patched_bytes) = serde_json::to_vec(&patched_json) {
+                gltf = gltf::Gltf::from_slice(&patched_bytes)
+                    .map_err(|e| format!("parse decoded EXT_meshopt_compression glTF: {e}"))?;
             }
         }
     }
@@ -663,7 +1661,7 @@ fn load_gltf_or_glb(path: &Path, options: &ImportOptions) -> Result<ImportedScen
                         mime_hint: mime_type.unwrap_or("").to_string(),
                     });
                 } else {
-                    let img_path = resolve_uri_path(base_dir, uri);
+                    let img_path = resolve_uri_path(base_dir, uri)?;
                     check_drm_path(&img_path)?;
                     pending_images.push(PendingImage::File(img_path));
                 }
@@ -672,15 +1670,15 @@ fn load_gltf_or_glb(path: &Path, options: &ImportOptions) -> Result<ImportedScen
     }
     let mut images = decode_images_batch(&pending_images, options.max_texture_dim)?;
 
-    // Gather all (node_transform, mesh_index) instances across the default scene (or all meshes).
-    let mut mesh_instances: Vec<(Mat4, gltf::Mesh<'_>)> = Vec::new();
+    // Gather all (gltf_node_index, node_transform, mesh_index) instances across the default scene (or all meshes).
+    let mut mesh_instances: Vec<(Option<usize>, Mat4, gltf::Mesh<'_>)> = Vec::new();
     if let Some(scene) = gltf.default_scene().or_else(|| gltf.scenes().next()) {
         for root in scene.nodes() {
             collect_gltf_nodes(&root, Mat4::IDENTITY, &mut mesh_instances);
         }
     } else {
         for mesh in gltf.meshes() {
-            mesh_instances.push((Mat4::IDENTITY, mesh));
+            mesh_instances.push((None, Mat4::IDENTITY, mesh));
         }
     }
 
@@ -701,7 +1699,7 @@ fn load_gltf_or_glb(path: &Path, options: &ImportOptions) -> Result<ImportedScen
 
     let raw_json_for_names = parse_gltf_raw_json(&raw);
     let mut parts: Vec<ImportedPart> = Vec::new();
-    for (node_idx, (world, mesh)) in mesh_instances.into_iter().enumerate() {
+    for (node_idx, (gltf_node_idx, world, mesh)) in mesh_instances.into_iter().enumerate() {
         let normal_mat = Mat3::from_mat4(world).inverse().transpose();
         for (prim_idx, primitive) in mesh.primitives().enumerate() {
             if parts.len() >= MAX_INSTANCES as usize {
@@ -759,6 +1757,7 @@ fn load_gltf_or_glb(path: &Path, options: &ImportOptions) -> Result<ImportedScen
                 .map(|t| t.texture().source().index());
             let emissive_tex = material.emissive_texture().map(|t| t.texture().source().index());
             let normal_tex = material.normal_texture().map(|t| (t.texture().source().index(), t.scale()));
+            let occlusion_tex = material.occlusion_texture().map(|t| t.texture().source().index());
 
             let base_color = Some(base_tex.unwrap_or_else(|| {
                 let f = pbr.base_color_factor();
@@ -818,13 +1817,25 @@ fn load_gltf_or_glb(path: &Path, options: &ImportOptions) -> Result<ImportedScen
                 .map(|(position, normal)| Vertex { position, normal })
                 .collect();
 
-            let mesh_label = raw_json_for_names
+            let node_name = gltf_node_idx.and_then(|ni| {
+                raw_json_for_names
+                    .as_ref()
+                    .and_then(|j| j.get("nodes"))
+                    .and_then(|n| n.get(ni))
+                    .and_then(|n| n.get("name"))
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string)
+            });
+            let mesh_name = raw_json_for_names
                 .as_ref()
                 .and_then(|j| j.get("meshes"))
                 .and_then(|m| m.get(mesh.index()))
                 .and_then(|m| m.get("name"))
                 .and_then(Value::as_str)
-                .unwrap_or("");
+                .filter(|s| !s.is_empty())
+                .map(str::to_string);
+            let mesh_label = mesh_name.as_deref().unwrap_or("");
             let mat_label = material
                 .index()
                 .and_then(|mi| {
@@ -868,6 +1879,7 @@ fn load_gltf_or_glb(path: &Path, options: &ImportOptions) -> Result<ImportedScen
                 metallic_roughness,
                 emissive: emissive_tex,
                 normal: normal_tex.map(|(id, _)| id),
+                occlusion: occlusion_tex,
                 normal_scale: normal_tex.map_or(1.0, |(_, scale)| scale),
                 alpha_cutoff,
                 double_sided,
@@ -878,6 +1890,8 @@ fn load_gltf_or_glb(path: &Path, options: &ImportOptions) -> Result<ImportedScen
                 skin_joints,
                 skin_weights,
                 bind_vertices,
+                node_name,
+                mesh_name,
             });
         }
     }
@@ -1087,12 +2101,12 @@ fn extract_gltf_skeleton_and_morphs(
 fn collect_gltf_nodes<'a>(
     node: &gltf::Node<'a>,
     parent: Mat4,
-    out: &mut Vec<(Mat4, gltf::Mesh<'a>)>,
+    out: &mut Vec<(Option<usize>, Mat4, gltf::Mesh<'a>)>,
 ) {
     let local = Mat4::from_cols_array_2d(&node.transform().matrix());
     let world = parent * local;
     if let Some(mesh) = node.mesh() {
-        out.push((world, mesh));
+        out.push((Some(node.index()), world, mesh));
     }
     for child in node.children() {
         collect_gltf_nodes(&child, world, out);
@@ -1166,7 +2180,7 @@ fn load_obj_with_mtl(path: &Path, options: &ImportOptions) -> Result<ImportedSce
         match cmd {
             "mtllib" => {
                 let rel = tokens.collect::<Vec<_>>().join(" ");
-                let mtl_path = resolve_uri_path(base_dir, &rel);
+                let mtl_path = resolve_uri_path(base_dir, &rel)?;
                 if mtl_path.exists() {
                     check_drm_path(&mtl_path)?;
                     parse_mtl_into(&mtl_path, &mut materials)?;
@@ -1331,6 +2345,7 @@ fn load_obj_with_mtl(path: &Path, options: &ImportOptions) -> Result<ImportedSce
             metallic_roughness,
             emissive: slots[2],
             normal: slots[3],
+            occlusion: None,
             normal_scale: 1.0,
             alpha_cutoff: 0.0,
             double_sided: false,
@@ -1341,6 +2356,8 @@ fn load_obj_with_mtl(path: &Path, options: &ImportOptions) -> Result<ImportedSce
             skin_joints: Vec::new(),
             skin_weights: Vec::new(),
             bind_vertices: Vec::new(),
+            node_name: None,
+            mesh_name: None,
         });
     }
 
@@ -1431,19 +2448,19 @@ fn parse_mtl_into(path: &Path, out: &mut BTreeMap<String, MtlMaterial>) -> Resul
             "map_Kd" => {
                 if let Some(mat) = active.as_ref().and_then(|k| out.get_mut(k)) {
                     let rel = tokens.collect::<Vec<_>>().join(" ");
-                    mat.map_kd = Some(resolve_uri_path(base_dir, &rel));
+                    mat.map_kd = Some(resolve_uri_path(base_dir, &rel)?);
                 }
             }
             "map_Bump" | "bump" | "norm" => {
                 if let Some(mat) = active.as_ref().and_then(|k| out.get_mut(k)) {
                     let rel = tokens.collect::<Vec<_>>().join(" ");
-                    mat.map_normal = Some(resolve_uri_path(base_dir, &rel));
+                    mat.map_normal = Some(resolve_uri_path(base_dir, &rel)?);
                 }
             }
             "map_Ke" => {
                 if let Some(mat) = active.as_ref().and_then(|k| out.get_mut(k)) {
                     let rel = tokens.collect::<Vec<_>>().join(" ");
-                    mat.map_emissive = Some(resolve_uri_path(base_dir, &rel));
+                    mat.map_emissive = Some(resolve_uri_path(base_dir, &rel)?);
                 }
             }
             _ => {}
@@ -1473,7 +2490,7 @@ fn resolve_obj_index(idx: i32, len: usize) -> Option<usize> {
 }
 
 // ---------------------------------------------------------------------------
-// Image Decoding (100% pure-Rust parallel PNG, JPEG, HDR, TGA, BMP decoders)
+// Image Decoding (100% pure-Rust parallel PNG, JPEG, HDR, TGA, BMP, WebP, EXR, KTX2, BasisU)
 // ---------------------------------------------------------------------------
 
 enum PendingImage {
@@ -1481,23 +2498,58 @@ enum PendingImage {
     Bytes { bytes: Vec<u8>, mime_hint: String },
 }
 
+pub fn decode_image_file(path: &Path) -> Result<DecodedImage, String> {
+    let bytes = fs::read(path).map_err(|e| format!("read image {}: {e}", path.display()))?;
+    let hint = path.extension().and_then(|e| e.to_str());
+    decode_image_bytes(&bytes, hint).map_err(|e| format!("{} ({e})", path.display()))
+}
+
+pub fn decode_image_bytes(bytes: &[u8], hint: Option<&str>) -> Result<DecodedImage, String> {
+    let h = hint.unwrap_or("").to_ascii_lowercase();
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") || h.contains("png") {
+        return decode_png_bytes(bytes).map_err(|e| format!("PNG decode error: {e}"));
+    }
+    if bytes.starts_with(&[0xFF, 0xD8]) || h.contains("jpeg") || h.contains("jpg") {
+        return crate::jpeg::decode_jpeg_rgba(bytes)
+            .map(|(width, height, rgba)| DecodedImage { width, height, rgba })
+            .map_err(|e| format!("JPEG decode error: {e}"));
+    }
+    if bytes.starts_with(b"#?RADIANCE") || bytes.starts_with(b"#?RGBE") || h.contains("hdr") {
+        return decode_hdr_bytes(bytes).map_err(|e| format!("HDR decode error: {e}"));
+    }
+    if (bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP")
+        || h.contains("webp")
+    {
+        return decode_webp_bytes(bytes);
+    }
+    if bytes.starts_with(&[0x76, 0x2F, 0x31, 0x01]) || h.contains("exr") {
+        return decode_exr_bytes(bytes);
+    }
+    if bytes.starts_with(b"\xABKTX 20\xBB\r\n\x1A\n") || h.contains("ktx2") {
+        return decode_ktx2_bytes(bytes);
+    }
+    if bytes.starts_with(b"sB") || h.contains("basis") {
+        return decode_basisu_bytes(bytes);
+    }
+    if bytes.starts_with(b"BM") && bytes.len() >= 54 {
+        return decode_bmp_bytes(bytes);
+    }
+    if !bytes.starts_with(b"RIFF") {
+        if let Ok(tga) = decode_tga_bytes(bytes) {
+            return Ok(tga);
+        }
+    }
+    Err("unsupported image encoding (supported: PNG, JPEG, HDR, TGA, BMP, WebP, OpenEXR, KTX2, BasisU)".to_string())
+}
+
 fn decode_one_pending(item: &PendingImage, max_dim: u32) -> Result<DecodedImage, String> {
     let img = match item {
-        PendingImage::File(path) => {
-            let bytes = fs::read(path).map_err(|e| format!("read image {}: {e}", path.display()))?;
-            try_decode_native(&bytes).ok_or_else(|| {
-                format!(
-                    "unsupported image encoding in {} (supported pure-Rust formats: PNG, baseline JPEG, TGA, BMP, HDR)",
-                    path.display()
-                )
+        PendingImage::File(path) => decode_image_file(path)?,
+        PendingImage::Bytes { bytes, mime_hint } => {
+            decode_image_bytes(bytes, Some(mime_hint.as_str())).map_err(|e| {
+                format!("embedded image '{mime_hint}' failed: {e}")
             })?
         }
-        PendingImage::Bytes { bytes, mime_hint } => try_decode_native(bytes).ok_or_else(|| {
-            format!(
-                "unsupported embedded image encoding '{}' (supported pure-Rust formats: PNG, baseline JPEG, TGA, BMP, HDR)",
-                mime_hint
-            )
-        })?,
     };
     Ok(maybe_downsample(img, max_dim))
 }
@@ -1540,35 +2592,396 @@ fn decode_images_batch(pending: &[PendingImage], max_dim: u32) -> Result<Vec<Dec
     Ok(flat)
 }
 
+#[allow(dead_code)]
 fn try_decode_native(bytes: &[u8]) -> Option<DecodedImage> {
-    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-        return decode_png_bytes(bytes).ok();
+    decode_image_bytes(bytes, None).ok()
+}
+
+pub const MAX_IMAGE_DIM: u32 = 16_384;
+pub const MAX_DECODED_IMAGE_BYTES: usize = 1024 * 1024 * 1024; // 1 GiB cap
+
+pub fn validate_image_dimensions(
+    codec: &str,
+    width: u32,
+    height: u32,
+    bytes_per_pixel: usize,
+) -> Result<usize, String> {
+    if width == 0 || height == 0 {
+        return Err(format!("{codec} decode error: zero image dimensions"));
     }
-    if bytes.starts_with(&[0xFF, 0xD8]) {
-        if let Ok((width, height, rgba)) = crate::jpeg::decode_jpeg_rgba(bytes) {
-            return Some(DecodedImage { width, height, rgba });
+    if width > MAX_IMAGE_DIM || height > MAX_IMAGE_DIM {
+        return Err(format!(
+            "{codec} decode error: dimensions {width}x{height} exceed max {MAX_IMAGE_DIM}"
+        ));
+    }
+    let pixel_count = (width as usize)
+        .checked_mul(height as usize)
+        .ok_or_else(|| format!("{codec} decode error: pixel count overflow for {width}x{height}"))?;
+    let raw_bytes = pixel_count
+        .checked_mul(bytes_per_pixel)
+        .ok_or_else(|| format!("{codec} decode error: byte size overflow for {width}x{height}"))?;
+    let rgba_bytes = pixel_count
+        .checked_mul(4)
+        .ok_or_else(|| {
+            format!("{codec} decode error: RGBA byte size overflow for {width}x{height}")
+        })?;
+    if raw_bytes > MAX_DECODED_IMAGE_BYTES || rgba_bytes > MAX_DECODED_IMAGE_BYTES {
+        return Err(format!(
+            "{codec} decode error: decoded size ({raw_bytes} / {rgba_bytes} bytes) exceeds cap {MAX_DECODED_IMAGE_BYTES}"
+        ));
+    }
+    Ok(pixel_count)
+}
+
+fn decode_webp_bytes(bytes: &[u8]) -> Result<DecodedImage, String> {
+    if bytes.len() < 12 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WEBP" {
+        return Err("WebP decode error: invalid or truncated WebP header".to_string());
+    }
+    let decoder = WebPDecoder::new(Cursor::new(bytes))
+        .map_err(|e| format!("WebP decode error (invalid/truncated WebP): {e}"))?;
+    let (width, height) = decoder.dimensions();
+    let _ = validate_image_dimensions("WebP", width, height, 4)?;
+    let total_bytes = usize::try_from(decoder.total_bytes())
+        .map_err(|_| "WebP decode error: decoded byte size overflows usize".to_string())?;
+    if total_bytes > MAX_DECODED_IMAGE_BYTES {
+        return Err(format!(
+            "WebP decode error: decoded size {total_bytes} exceeds cap {MAX_DECODED_IMAGE_BYTES}"
+        ));
+    }
+    let dyn_img = DynamicImage::from_decoder(decoder)
+        .map_err(|e| format!("WebP decode error (corrupt/truncated WebP): {e}"))?;
+    let rgba8 = dyn_img.to_rgba8();
+    Ok(DecodedImage {
+        width: rgba8.width(),
+        height: rgba8.height(),
+        rgba: rgba8.into_raw(),
+    })
+}
+
+fn tone_map_linear_to_srgb_u8(c: f32) -> u8 {
+    let finite = if c.is_finite() { c.max(0.0) } else { 0.0 };
+    let mapped = finite / (1.0 + finite);
+    let srgb = if mapped <= 0.0031308 {
+        mapped * 12.92
+    } else {
+        1.055 * mapped.powf(1.0 / 2.4) - 0.055
+    };
+    (srgb.clamp(0.0, 1.0) * 255.0).round() as u8
+}
+
+fn decode_exr_bytes(bytes: &[u8]) -> Result<DecodedImage, String> {
+    if bytes.len() < 8 || !bytes.starts_with(&[0x76, 0x2F, 0x31, 0x01]) {
+        return Err("OpenEXR decode error: invalid or truncated EXR header".to_string());
+    }
+    let decoder = OpenExrDecoder::with_alpha_preference(Cursor::new(bytes), Some(true))
+        .map_err(|e| format!("OpenEXR decode error (invalid/truncated EXR): {e}"))?;
+    let (width, height) = decoder.dimensions();
+    let ct = decoder.color_type();
+    let bpp = match ct {
+        ColorType::Rgba32F => 16,
+        ColorType::Rgb32F => 12,
+        other => {
+            return Err(format!(
+                "OpenEXR decode error: unsupported EXR color type {other:?}"
+            ));
         }
-        return None;
+    };
+    let pixel_count = validate_image_dimensions("OpenEXR", width, height, bpp)?;
+    let total_bytes = usize::try_from(decoder.total_bytes())
+        .map_err(|_| "OpenEXR decode error: decoded byte size overflows usize".to_string())?;
+    if total_bytes > MAX_DECODED_IMAGE_BYTES {
+        return Err(format!(
+            "OpenEXR decode error: decoded size {total_bytes} exceeds cap {MAX_DECODED_IMAGE_BYTES}"
+        ));
     }
-    if bytes.starts_with(b"#?RADIANCE") || bytes.starts_with(b"#?RGBE") {
-        return decode_hdr_bytes(bytes).ok();
-    }
-    if bytes.starts_with(b"BM") && bytes.len() >= 54 {
-        return decode_bmp_bytes(bytes).ok();
-    }
-    if !bytes.starts_with(b"RIFF") {
-        if let Ok(tga) = decode_tga_bytes(bytes) {
-            return Some(tga);
+    let mut raw = vec![0u8; total_bytes];
+    decoder
+        .read_image(&mut raw)
+        .map_err(|e| format!("OpenEXR decode error (corrupt/truncated EXR): {e}"))?;
+    let rgba_bytes = pixel_count
+        .checked_mul(4)
+        .ok_or_else(|| "OpenEXR decode error: RGBA byte size overflow".to_string())?;
+    let mut rgba = Vec::with_capacity(rgba_bytes);
+    match ct {
+        ColorType::Rgba32F => {
+            for px in raw.as_chunks::<16>().0 {
+                let r = f32::from_le_bytes(px[0..4].try_into().unwrap());
+                let g = f32::from_le_bytes(px[4..8].try_into().unwrap());
+                let b = f32::from_le_bytes(px[8..12].try_into().unwrap());
+                let a = f32::from_le_bytes(px[12..16].try_into().unwrap());
+                let a_u8 = if a.is_finite() {
+                    (a.clamp(0.0, 1.0) * 255.0).round() as u8
+                } else {
+                    255
+                };
+                rgba.extend_from_slice(&[
+                    tone_map_linear_to_srgb_u8(r),
+                    tone_map_linear_to_srgb_u8(g),
+                    tone_map_linear_to_srgb_u8(b),
+                    a_u8,
+                ]);
+            }
+        }
+        ColorType::Rgb32F => {
+            for px in raw.as_chunks::<12>().0 {
+                let r = f32::from_le_bytes(px[0..4].try_into().unwrap());
+                let g = f32::from_le_bytes(px[4..8].try_into().unwrap());
+                let b = f32::from_le_bytes(px[8..12].try_into().unwrap());
+                rgba.extend_from_slice(&[
+                    tone_map_linear_to_srgb_u8(r),
+                    tone_map_linear_to_srgb_u8(g),
+                    tone_map_linear_to_srgb_u8(b),
+                    255,
+                ]);
+            }
+        }
+        other => {
+            return Err(format!(
+                "OpenEXR decode error: unsupported EXR color type {other:?}"
+            ));
         }
     }
-    None
+    Ok(DecodedImage {
+        width,
+        height,
+        rgba,
+    })
+}
+
+const MAX_KTX2_DIM: u32 = MAX_IMAGE_DIM;
+const MAX_KTX2_DECODED_BYTES: usize = MAX_DECODED_IMAGE_BYTES;
+
+fn decode_basisu_bytes(bytes: &[u8]) -> Result<DecodedImage, String> {
+    let transcoder = basisu::Transcoder::new(bytes)
+        .map_err(|e| format!("BasisU decode error (invalid/truncated BasisU): {e:?}"))?;
+    let info = transcoder
+        .image_level_info(0)
+        .map_err(|e| format!("BasisU level_info error: {e:?}"))?;
+    let _ = validate_image_dimensions("BasisU", info.width, info.height, 4)?;
+    let rgba = transcoder
+        .transcode(0, basisu::TargetFormat::Rgba32, basisu::DecodeFlags::NONE)
+        .map_err(|e| format!("BasisU transcode error (corrupt/truncated payload): {e:?}"))?;
+    Ok(DecodedImage {
+        width: info.width,
+        height: info.height,
+        rgba,
+    })
+}
+
+fn decode_ktx2_bytes(bytes: &[u8]) -> Result<DecodedImage, String> {
+    const KTX2_MAGIC: &[u8; 12] = b"\xABKTX 20\xBB\r\n\x1A\n";
+    if bytes.len() < 104 || !bytes.starts_with(KTX2_MAGIC) {
+        return Err("KTX2 decode error (invalid/truncated KTX2 header)".to_string());
+    }
+
+    match ktx2::Reader::new(bytes) {
+        Ok(reader) => {
+            let header = reader.header();
+            let w = header.pixel_width;
+            let h = header.pixel_height.max(1);
+            if w == 0 || header.pixel_height == 0 {
+                return Err("KTX2 decode error: zero pixel dimensions".to_string());
+            }
+            if w > MAX_KTX2_DIM || h > MAX_KTX2_DIM {
+                return Err(format!(
+                    "KTX2 decode error: dimensions {w}x{h} exceed max {MAX_KTX2_DIM}"
+                ));
+            }
+
+            // BasisLZ / UASTC supercompressed KTX2 or unspecified VkFormat -> Basis Universal transcoder
+            if header.format.is_none()
+                || matches!(
+                    header.supercompression_scheme,
+                    Some(ktx2::SupercompressionScheme::BasisLZ)
+                )
+            {
+                return decode_basisu_bytes(bytes)
+                    .map_err(|e| format!("KTX2 BasisU transcode error: {e}"));
+            }
+
+            let level = reader
+                .levels()
+                .next()
+                .ok_or_else(|| "KTX2 decode error (truncated KTX2: missing level 0)".to_string())?;
+            if header.supercompression_scheme.is_some() {
+                if let Ok(img) = decode_basisu_bytes(bytes) {
+                    return Ok(img);
+                }
+                return Err(format!(
+                    "KTX2 decode error: unsupported supercompression scheme {:?}",
+                    header.supercompression_scheme
+                ));
+            }
+
+            let fmt = header.format.expect("checked is_some above");
+            decode_ktx2_uncompressed_format(fmt, w, h, level.data)
+        }
+        Err(reader_err) => {
+            // Fallback 1: supercompressed BasisLZ/UASTC KTX2 that basisu can handle directly
+            if let Ok(img) = decode_basisu_bytes(bytes) {
+                return Ok(img);
+            }
+            // Fallback 2: minimal uncompressed KTX2 whose header & level-0 index are valid
+            // even if DFD padding/length is slightly non-canonical (e.g. minimal fixture writers).
+            let vk_format = u32::from_le_bytes(bytes[12..16].try_into().unwrap());
+            let w = u32::from_le_bytes(bytes[20..24].try_into().unwrap());
+            let h = u32::from_le_bytes(bytes[24..28].try_into().unwrap());
+            let supercompression = u32::from_le_bytes(bytes[44..48].try_into().unwrap());
+            let level0_off = usize::try_from(u64::from_le_bytes(bytes[80..88].try_into().unwrap())).ok();
+            let level0_len = usize::try_from(u64::from_le_bytes(bytes[88..96].try_into().unwrap())).ok();
+            if let (Some(level0_off), Some(level0_len)) = (level0_off, level0_len) {
+                if supercompression == 0
+                    && w > 0
+                    && h > 0
+                    && w <= MAX_KTX2_DIM
+                    && h <= MAX_KTX2_DIM
+                    && level0_off >= 104
+                    && level0_len > 0
+                    && level0_off
+                        .checked_add(level0_len)
+                        .is_some_and(|end| end <= bytes.len())
+                {
+                    if let Some(fmt) = ktx2::Format::new(vk_format) {
+                        if let Ok(img) = decode_ktx2_uncompressed_format(
+                            fmt,
+                            w,
+                            h,
+                            &bytes[level0_off..level0_off + level0_len],
+                        ) {
+                            return Ok(img);
+                        }
+                    }
+                }
+            }
+            Err(format!(
+                "KTX2 decode error (invalid/truncated KTX2): {reader_err:?}"
+            ))
+        }
+    }
+}
+
+fn decode_ktx2_uncompressed_format(
+    fmt: ktx2::Format,
+    w: u32,
+    h: u32,
+    data: &[u8],
+) -> Result<DecodedImage, String> {
+    if w == 0 || h == 0 {
+        return Err("KTX2 decode error: zero pixel dimensions".to_string());
+    }
+    if w > MAX_KTX2_DIM || h > MAX_KTX2_DIM {
+        return Err(format!(
+            "KTX2 decode error: dimensions {w}x{h} exceed max {MAX_KTX2_DIM}"
+        ));
+    }
+    let px_count = (w as usize)
+        .checked_mul(h as usize)
+        .ok_or_else(|| "KTX2 decode error: dimension overflow".to_string())?;
+    let rgba_bytes = px_count
+        .checked_mul(4)
+        .ok_or_else(|| "KTX2 decode error: RGBA byte count overflow".to_string())?;
+    if rgba_bytes > MAX_KTX2_DECODED_BYTES {
+        return Err(format!(
+            "KTX2 decode error: decoded size {rgba_bytes} exceeds cap {MAX_KTX2_DECODED_BYTES}"
+        ));
+    }
+
+    let rgba = match fmt {
+        ktx2::Format::R8G8B8A8_UNORM | ktx2::Format::R8G8B8A8_SRGB => {
+            let need = px_count
+                .checked_mul(4)
+                .ok_or_else(|| "KTX2 decode error: RGBA8 byte count overflow".to_string())?;
+            if data.len() < need {
+                return Err(format!(
+                    "KTX2 decode error (truncated RGBA8 payload: {} < {need})",
+                    data.len()
+                ));
+            }
+            data[..need].to_vec()
+        }
+        ktx2::Format::B8G8R8A8_UNORM | ktx2::Format::B8G8R8A8_SRGB => {
+            let need = px_count
+                .checked_mul(4)
+                .ok_or_else(|| "KTX2 decode error: BGRA8 byte count overflow".to_string())?;
+            if data.len() < need {
+                return Err("KTX2 decode error (truncated BGRA8 payload)".to_string());
+            }
+            let mut out = Vec::with_capacity(rgba_bytes);
+            for px in data[..need].as_chunks::<4>().0 {
+                out.extend_from_slice(&[px[2], px[1], px[0], px[3]]);
+            }
+            out
+        }
+        ktx2::Format::R8G8B8_UNORM | ktx2::Format::R8G8B8_SRGB => {
+            let need = px_count
+                .checked_mul(3)
+                .ok_or_else(|| "KTX2 decode error: RGB8 byte count overflow".to_string())?;
+            if data.len() < need {
+                return Err("KTX2 decode error (truncated RGB8 payload)".to_string());
+            }
+            let mut out = Vec::with_capacity(rgba_bytes);
+            for px in data[..need].as_chunks::<3>().0 {
+                out.extend_from_slice(&[px[0], px[1], px[2], 255]);
+            }
+            out
+        }
+        ktx2::Format::R8_UNORM | ktx2::Format::R8_SRGB => {
+            if data.len() < px_count {
+                return Err("KTX2 decode error (truncated R8 payload)".to_string());
+            }
+            let mut out = Vec::with_capacity(rgba_bytes);
+            for &g in &data[..px_count] {
+                out.extend_from_slice(&[g, g, g, 255]);
+            }
+            out
+        }
+        ktx2::Format::R8G8_UNORM | ktx2::Format::R8G8_SRGB => {
+            let need = px_count
+                .checked_mul(2)
+                .ok_or_else(|| "KTX2 decode error: RG8 byte count overflow".to_string())?;
+            if data.len() < need {
+                return Err("KTX2 decode error (truncated RG8 payload)".to_string());
+            }
+            let mut out = Vec::with_capacity(rgba_bytes);
+            for px in data[..need].as_chunks::<2>().0 {
+                out.extend_from_slice(&[px[0], px[1], 0, 255]);
+            }
+            out
+        }
+        other => {
+            return Err(format!("KTX2 decode error: unsupported format {other:?}"));
+        }
+    };
+
+    Ok(DecodedImage {
+        width: w,
+        height: h,
+        rgba,
+    })
 }
 
 fn decode_png_bytes(bytes: &[u8]) -> Result<DecodedImage, String> {
     let mut decoder = png::Decoder::new(Cursor::new(bytes));
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
     let mut reader = decoder.read_info().map_err(|e| e.to_string())?;
-    let mut buf = vec![0u8; reader.output_buffer_size()];
+    let (png_w, png_h, bpp) = {
+        let info = reader.info();
+        let bpp = match info.color_type {
+            png::ColorType::Rgba => 4,
+            png::ColorType::Rgb => 3,
+            png::ColorType::GrayscaleAlpha => 2,
+            png::ColorType::Grayscale | png::ColorType::Indexed => 4,
+        };
+        (info.width, info.height, bpp)
+    };
+    let _ = validate_image_dimensions("PNG", png_w, png_h, bpp)?;
+    let out_buf_size = reader.output_buffer_size();
+    if out_buf_size > MAX_DECODED_IMAGE_BYTES {
+        return Err(format!(
+            "PNG decode error: output buffer size {out_buf_size} exceeds cap {MAX_DECODED_IMAGE_BYTES}"
+        ));
+    }
+    let mut buf = vec![0u8; out_buf_size];
     let info = reader.next_frame(&mut buf).map_err(|e| e.to_string())?;
     buf.truncate(info.buffer_size());
     let rgba = match info.color_type {
@@ -1591,9 +3004,20 @@ fn decode_hdr_bytes(bytes: &[u8]) -> Result<DecodedImage, String> {
         return Err("expected Rgb32F HDR image".into());
     }
     let (width, height) = decoder.dimensions();
-    let mut raw = vec![0u8; decoder.total_bytes() as usize];
+    let pixel_count = validate_image_dimensions("HDR", width, height, 12)?;
+    let total_bytes = usize::try_from(decoder.total_bytes())
+        .map_err(|_| "HDR decode error: decoded byte size overflows usize".to_string())?;
+    if total_bytes > MAX_DECODED_IMAGE_BYTES {
+        return Err(format!(
+            "HDR decode error: decoded size {total_bytes} exceeds cap {MAX_DECODED_IMAGE_BYTES}"
+        ));
+    }
+    let mut raw = vec![0u8; total_bytes];
     decoder.read_image(&mut raw).map_err(|e| e.to_string())?;
-    let mut rgba = Vec::with_capacity((width * height * 4) as usize);
+    let rgba_bytes = pixel_count
+        .checked_mul(4)
+        .ok_or_else(|| "HDR decode error: RGBA byte size overflow".to_string())?;
+    let mut rgba = Vec::with_capacity(rgba_bytes);
     for chunk in raw.as_chunks::<12>().0 {
         let r = f32::from_le_bytes(chunk[0..4].try_into().unwrap());
         let g = f32::from_le_bytes(chunk[4..8].try_into().unwrap());
@@ -1626,35 +3050,43 @@ pub fn decode_tga_bytes(bytes: &[u8]) -> Result<DecodedImage, String> {
     let height = u16::from_le_bytes([bytes[14], bytes[15]]) as usize;
     let bpp = bytes[16] as usize;
     let descriptor = bytes[17];
-    if width == 0 || height == 0 || width > 16384 || height > 16384 || !matches!(bpp, 8 | 24 | 32) {
-        return Err("invalid TGA dimensions or bit depth".into());
+    if !matches!(bpp, 8 | 24 | 32) {
+        return Err("invalid TGA bit depth".into());
     }
     let bytes_per_px = bpp / 8;
-    let pixel_count = width * height;
+    let pixel_count = validate_image_dimensions("TGA", width as u32, height as u32, bytes_per_px)?;
+    let needed = pixel_count
+        .checked_mul(bytes_per_px)
+        .ok_or("TGA pixel buffer overflow")?;
     let mut offset = 18 + id_len;
     if offset >= bytes.len() {
         return Err("truncated TGA pixel data".into());
     }
-    let mut raw = Vec::with_capacity(pixel_count * bytes_per_px);
+    let mut raw;
     if image_type == 2 || image_type == 3 {
-        let needed = pixel_count * bytes_per_px;
         let end = offset.checked_add(needed).ok_or("TGA overflow")?;
         let slice = bytes.get(offset..end).ok_or("truncated uncompressed TGA")?;
+        raw = Vec::with_capacity(needed);
         raw.extend_from_slice(slice);
     } else {
-        while raw.len() < pixel_count * bytes_per_px {
+        raw = Vec::with_capacity(needed.min(4 * 1024 * 1024));
+        while raw.len() < needed {
             let header = *bytes.get(offset).ok_or("truncated RLE TGA packet")?;
             offset += 1;
             let count = (header & 0x7F) as usize + 1;
             if header & 0x80 != 0 {
-                let end = offset + bytes_per_px;
+                let end = offset.checked_add(bytes_per_px).ok_or("TGA RLE overflow")?;
                 let px = bytes.get(offset..end).ok_or("truncated RLE TGA pixel")?;
                 offset = end;
                 for _ in 0..count {
                     raw.extend_from_slice(px);
+                    if raw.len() >= needed {
+                        break;
+                    }
                 }
             } else {
-                let end = offset + count * bytes_per_px;
+                let packet_bytes = count.checked_mul(bytes_per_px).ok_or("TGA RLE overflow")?;
+                let end = offset.checked_add(packet_bytes).ok_or("TGA RLE overflow")?;
                 let slice = bytes.get(offset..end).ok_or("truncated raw TGA packet")?;
                 offset = end;
                 raw.extend_from_slice(slice);
@@ -1663,7 +3095,8 @@ pub fn decode_tga_bytes(bytes: &[u8]) -> Result<DecodedImage, String> {
     }
 
     let top_origin = (descriptor & 0x20) != 0;
-    let mut rgba = vec![255u8; pixel_count * 4];
+    let rgba_bytes = pixel_count.checked_mul(4).ok_or("TGA RGBA overflow")?;
+    let mut rgba = vec![255u8; rgba_bytes];
     for y in 0..height {
         let src_y = if top_origin { y } else { height - 1 - y };
         for x in 0..width {
@@ -1699,17 +3132,56 @@ pub fn decode_bmp_bytes(bytes: &[u8]) -> Result<DecodedImage, String> {
     if width <= 0 || height_raw == 0 || !matches!(bpp, 24 | 32) || (compression != 0 && compression != 3) {
         return Err("unsupported BMP format (need uncompressed 24/32-bit)".into());
     }
-    let w = width as usize;
-    let h = height_raw.unsigned_abs() as usize;
+    let w_u32 = width as u32;
+    let h_u32 = height_raw.unsigned_abs();
+    if w_u32 > MAX_IMAGE_DIM || h_u32 > MAX_IMAGE_DIM {
+        return Err(format!(
+            "BMP decode error: dimensions {w_u32}x{h_u32} exceed max {MAX_IMAGE_DIM}"
+        ));
+    }
+    let w = w_u32 as usize;
+    let h = h_u32 as usize;
     let top_down = height_raw < 0;
-    let stride = (w * bpp).div_ceil(32) * 4;
+    let row_bits = w
+        .checked_mul(bpp)
+        .ok_or_else(|| "BMP decode error: row bit width overflow".to_string())?;
+    let stride = (row_bits
+        .checked_add(31)
+        .ok_or_else(|| "BMP decode error: stride overflow".to_string())?
+        / 32)
+        .checked_mul(4)
+        .ok_or_else(|| "BMP decode error: stride byte overflow".to_string())?;
+    let required_bytes = h
+        .checked_mul(stride)
+        .ok_or_else(|| "BMP decode error: pixel buffer size overflow".to_string())?;
+    let pixel_count = w
+        .checked_mul(h)
+        .ok_or_else(|| "BMP decode error: pixel count overflow".to_string())?;
+    let decoded_bytes = pixel_count
+        .checked_mul(4)
+        .ok_or_else(|| "BMP decode error: decoded RGBA size overflow".to_string())?;
+    if decoded_bytes > MAX_DECODED_IMAGE_BYTES {
+        return Err(format!(
+            "BMP decode error: decoded size {decoded_bytes} exceeds cap {MAX_DECODED_IMAGE_BYTES}"
+        ));
+    }
+    if !pixel_offset
+        .checked_add(required_bytes)
+        .is_some_and(|end| end <= bytes.len())
+    {
+        return Err("truncated BMP pixels".into());
+    }
     let bytes_per_px = bpp / 8;
-    let mut rgba = vec![255u8; w * h * 4];
+    let mut rgba = vec![255u8; decoded_bytes];
     for y in 0..h {
         let src_y = if top_down { y } else { h - 1 - y };
-        let row_start = pixel_offset + src_y * stride;
+        let row_start = pixel_offset
+            .checked_add(src_y.checked_mul(stride).ok_or("BMP row offset overflow")?)
+            .ok_or("BMP row start overflow")?;
         for x in 0..w {
-            let s = row_start + x * bytes_per_px;
+            let s = row_start
+                .checked_add(x.checked_mul(bytes_per_px).ok_or("BMP pixel offset overflow")?)
+                .ok_or("BMP pixel index overflow")?;
             let px = bytes.get(s..s + bytes_per_px).ok_or("truncated BMP pixels")?;
             let d = (y * w + x) * 4;
             rgba[d] = px[2];
@@ -1719,8 +3191,8 @@ pub fn decode_bmp_bytes(bytes: &[u8]) -> Result<DecodedImage, String> {
         }
     }
     Ok(DecodedImage {
-        width: w as u32,
-        height: h as u32,
+        width: w_u32,
+        height: h_u32,
         rgba,
     })
 }
@@ -1949,9 +3421,126 @@ fn linear_rgba_to_srgb_bytes(f: [f32; 4]) -> [u8; 4] {
     [to_srgb(f[0]), to_srgb(f[1]), to_srgb(f[2]), (f[3].clamp(0.0, 1.0) * 255.0).round() as u8]
 }
 
-fn resolve_uri_path(base_dir: &Path, uri: &str) -> PathBuf {
-    let decoded = uri.replace("%20", " ");
-    base_dir.join(decoded)
+fn percent_decode_uri(uri: &str) -> Result<String, String> {
+    let bytes = uri.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            if i + 2 >= bytes.len() {
+                return Err(format!("invalid percent-encoding in URI '{uri}'"));
+            }
+            let hi = (bytes[i + 1] as char).to_digit(16);
+            let lo = (bytes[i + 2] as char).to_digit(16);
+            let (Some(hi), Some(lo)) = (hi, lo) else {
+                return Err(format!("invalid percent-encoding in URI '{uri}'"));
+            };
+            let decoded_byte = ((hi << 4) | lo) as u8;
+            if decoded_byte == 0 {
+                return Err(format!("null byte not allowed in URI '{uri}'"));
+            }
+            out.push(decoded_byte);
+            i += 3;
+        } else if bytes[i] == 0 {
+            return Err(format!("null byte not allowed in URI '{uri}'"));
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).map_err(|_| format!("non-UTF-8 percent-encoded URI '{uri}'"))
+}
+
+fn resolve_uri_path(base_dir: &Path, uri: &str) -> Result<PathBuf, String> {
+    let trimmed = uri.trim();
+    if trimmed.is_empty() {
+        return Err("empty external URI is not allowed".to_string());
+    }
+    if trimmed.starts_with("data:") || trimmed.contains("://") {
+        return Err(format!("unsupported URI scheme in external path '{uri}'"));
+    }
+    let decoded = percent_decode_uri(trimmed)?;
+    if decoded.trim().is_empty() {
+        return Err("empty decoded URI is not allowed".to_string());
+    }
+    if decoded.starts_with("data:") || decoded.contains("://") {
+        return Err(format!("unsupported URI scheme in external path '{uri}'"));
+    }
+    if decoded.split(['/', '\\']).any(|seg| seg == "..") {
+        return Err(format!(
+            "path traversal ('..') denied in external URI '{uri}'"
+        ));
+    }
+    let rel = Path::new(&decoded);
+    if rel.is_absolute() {
+        return Err(format!("absolute path denied in external URI '{uri}'"));
+    }
+    for comp in rel.components() {
+        match comp {
+            std::path::Component::ParentDir => {
+                return Err(format!(
+                    "path traversal ('..') denied in external URI '{uri}'"
+                ));
+            }
+            std::path::Component::RootDir | std::path::Component::Prefix(_) => {
+                return Err(format!(
+                    "absolute/drive-prefixed path denied in external URI '{uri}'"
+                ));
+            }
+            std::path::Component::CurDir | std::path::Component::Normal(_) => {}
+        }
+    }
+
+    let eff_base = if base_dir.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        base_dir
+    };
+    let joined = eff_base.join(rel);
+    if eff_base.exists() {
+        let canon_base = fs::canonicalize(eff_base)
+            .map_err(|e| format!("failed to canonicalize base dir '{}': {e}", eff_base.display()))?;
+        if joined.exists() {
+            let canon_target = fs::canonicalize(&joined).map_err(|e| {
+                format!("failed to canonicalize URI target '{}': {e}", joined.display())
+            })?;
+            if !canon_target.starts_with(&canon_base) {
+                return Err(format!(
+                    "path traversal denied: URI '{uri}' resolves outside '{}'",
+                    eff_base.display()
+                ));
+            }
+        } else {
+            let mut ancestor = joined.parent();
+            while let Some(dir) = ancestor {
+                if dir.as_os_str().is_empty() {
+                    let canon_dot = fs::canonicalize(Path::new("."))
+                        .map_err(|e| format!("failed to canonicalize base dir '.': {e}"))?;
+                    if !canon_dot.starts_with(&canon_base) {
+                        return Err(format!(
+                            "path traversal denied: URI '{uri}' escapes '{}'",
+                            eff_base.display()
+                        ));
+                    }
+                    break;
+                }
+                if dir.exists() {
+                    let canon_dir = fs::canonicalize(dir).map_err(|e| {
+                        format!("failed to canonicalize URI parent '{}': {e}", dir.display())
+                    })?;
+                    if !canon_dir.starts_with(&canon_base) {
+                        return Err(format!(
+                            "path traversal denied: URI '{uri}' escapes '{}'",
+                            eff_base.display()
+                        ));
+                    }
+                    break;
+                }
+                ancestor = dir.parent();
+            }
+        }
+    }
+    Ok(joined)
 }
 
 fn decode_data_uri(uri: &str) -> Result<Option<Vec<u8>>, String> {
@@ -2154,6 +3743,7 @@ fn load_fbx_ascii(path: &Path, options: &ImportOptions) -> Result<ImportedScene,
             metallic_roughness: Some(1),
             emissive: None,
             normal: None,
+            occlusion: None,
             normal_scale: 1.0,
             alpha_cutoff: 0.0,
             double_sided: false,
@@ -2164,6 +3754,8 @@ fn load_fbx_ascii(path: &Path, options: &ImportOptions) -> Result<ImportedScene,
             skin_joints: Vec::new(),
             skin_weights: Vec::new(),
             bind_vertices: Vec::new(),
+            node_name: None,
+            mesh_name: None,
         });
     }
 
@@ -2302,6 +3894,7 @@ fn load_stl(path: &Path, options: &ImportOptions) -> Result<ImportedScene, Strin
         metallic_roughness: Some(1),
         emissive: None,
         normal: None,
+        occlusion: None,
         normal_scale: 1.0,
         alpha_cutoff: 0.0,
         double_sided: false,
@@ -2312,6 +3905,8 @@ fn load_stl(path: &Path, options: &ImportOptions) -> Result<ImportedScene, Strin
         skin_joints: Vec::new(),
         skin_weights: Vec::new(),
         bind_vertices: Vec::new(),
+        node_name: None,
+        mesh_name: None,
     }];
     let conversions_applied = apply_channel_conventions(&mut images, &parts, options);
     let mut part_refs: Vec<&mut ImportedPart> = parts.iter_mut().collect();
@@ -2336,6 +3931,9 @@ fn load_stl(path: &Path, options: &ImportOptions) -> Result<ImportedScene, Strin
 }
 
 fn load_ply(path: &Path, options: &ImportOptions) -> Result<ImportedScene, String> {
+    const MAX_PLY_ELEMENTS: usize = 10_000_000;
+    const MIN_PLY_LINE_BYTES: usize = 4;
+
     let text = fs::read_to_string(path).map_err(|e| format!("read PLY {}: {e}", path.display()))?;
     let mut lines = text.lines();
     if lines.next().map(str::trim) != Some("ply") {
@@ -2346,20 +3944,29 @@ fn load_ply(path: &Path, options: &ImportOptions) -> Result<ImportedScene, Strin
     let mut in_vertex_elem = false;
     let mut props: Vec<String> = Vec::new();
     let mut ascii = false;
+    let mut saw_end_header = false;
+    let mut payload_start = 0usize;
     for line in lines.by_ref() {
         let t = line.trim();
         if t == "end_header" {
+            saw_end_header = true;
+            let line_off = (line.as_ptr() as usize).saturating_sub(text.as_ptr() as usize);
+            payload_start = line_off.saturating_add(line.len());
             break;
         }
         let toks: Vec<&str> = t.split_whitespace().collect();
         match toks.as_slice() {
             ["format", "ascii", ..] => ascii = true,
             ["element", "vertex", n] => {
-                vertex_count = n.parse().unwrap_or(0);
+                vertex_count = n
+                    .parse()
+                    .map_err(|_| format!("invalid PLY vertex count '{n}'"))?;
                 in_vertex_elem = true;
             }
             ["element", "face", n] => {
-                face_count = n.parse().unwrap_or(0);
+                face_count = n
+                    .parse()
+                    .map_err(|_| format!("invalid PLY face count '{n}'"))?;
                 in_vertex_elem = false;
             }
             ["element", ..] => in_vertex_elem = false,
@@ -2367,12 +3974,34 @@ fn load_ply(path: &Path, options: &ImportOptions) -> Result<ImportedScene, Strin
             _ => {}
         }
     }
+    if !saw_end_header {
+        return Err(format!("PLY '{}' missing end_header", path.display()));
+    }
     if !ascii {
         return Err(format!(
             "binary PLY '{}' is not supported; export as ASCII PLY or glTF/GLB",
             path.display()
         ));
     }
+    if vertex_count > MAX_PLY_ELEMENTS || face_count > MAX_PLY_ELEMENTS {
+        return Err(format!(
+            "PLY element counts (vertices={vertex_count}, faces={face_count}) exceed max {MAX_PLY_ELEMENTS}"
+        ));
+    }
+    let remaining_bytes = text.len().saturating_sub(payload_start);
+    let max_possible_lines = remaining_bytes.saturating_add(1) / MIN_PLY_LINE_BYTES;
+    let total_elements = vertex_count
+        .checked_add(face_count)
+        .ok_or_else(|| "PLY element count overflow".to_string())?;
+    if total_elements > max_possible_lines {
+        return Err(format!(
+            "PLY element counts (vertices={vertex_count}, faces={face_count}) exceed payload size ({remaining_bytes} bytes)"
+        ));
+    }
+    let max_indices = face_count
+        .checked_mul(3)
+        .ok_or_else(|| "PLY face index count overflow".to_string())?;
+
     let prop_idx = |names: &[&str]| props.iter().position(|p| names.iter().any(|n| p == n));
     let ix = prop_idx(&["x"]).ok_or("PLY missing vertex property x")?;
     let iy = prop_idx(&["y"]).ok_or("PLY missing vertex property y")?;
@@ -2422,7 +4051,7 @@ fn load_ply(path: &Path, options: &ImportOptions) -> Result<ImportedScene, Strin
         }
     }
 
-    let mut indices = Vec::with_capacity(face_count * 3);
+    let mut indices = Vec::with_capacity(max_indices);
     for _ in 0..face_count {
         let Some(line) = lines.next() else { break };
         let vals: Vec<u32> = line
@@ -2484,6 +4113,7 @@ fn load_ply(path: &Path, options: &ImportOptions) -> Result<ImportedScene, Strin
         metallic_roughness: Some(1),
         emissive: None,
         normal: None,
+        occlusion: None,
         normal_scale: 1.0,
         alpha_cutoff: 0.0,
         double_sided: false,
@@ -2494,6 +4124,8 @@ fn load_ply(path: &Path, options: &ImportOptions) -> Result<ImportedScene, Strin
         skin_joints: Vec::new(),
         skin_weights: Vec::new(),
         bind_vertices: Vec::new(),
+        node_name: None,
+        mesh_name: None,
     }];
     let conversions_applied = apply_channel_conventions(&mut images, &parts, options);
     let mut part_refs: Vec<&mut ImportedPart> = parts.iter_mut().collect();
@@ -2517,20 +4149,25 @@ fn load_ply(path: &Path, options: &ImportOptions) -> Result<ImportedScene, Strin
     })
 }
 
-/// Generate a simplified LOD copy of an imported scene using `aether_core::decimate_mesh_lod`.
+/// Generate a simplified LOD copy of an imported scene using `aether_render::simplify_mesh_lod` (`meshopt`).
 pub fn generate_lod_for_scene(scene: &ImportedScene, target_ratio: f32) -> ImportedScene {
+    let clamped_ratio = if target_ratio.is_finite() {
+        target_ratio.clamp(0.05, 1.0)
+    } else {
+        1.0
+    };
     let mut parts = Vec::with_capacity(scene.parts.len());
     let mut total_vertices = 0usize;
     let mut total_triangles = 0usize;
     for part in &scene.parts {
         let positions: Vec<[f32; 3]> = part.mesh.vertices.iter().map(|v| v.position).collect();
         let normals: Vec<[f32; 3]> = part.mesh.vertices.iter().map(|v| v.normal).collect();
-        let dec = aether_core::decimate_mesh_lod(
+        let dec = aether_render::simplify_mesh_lod(
             &positions,
             &normals,
             &part.texcoords,
             &part.mesh.indices,
-            target_ratio,
+            clamped_ratio,
         );
         let tangents = if part.tangents.is_empty() {
             Vec::new()
@@ -2558,6 +4195,7 @@ pub fn generate_lod_for_scene(scene: &ImportedScene, target_ratio: f32) -> Impor
             metallic_roughness: part.metallic_roughness,
             emissive: part.emissive,
             normal: part.normal,
+            occlusion: part.occlusion,
             normal_scale: part.normal_scale,
             alpha_cutoff: part.alpha_cutoff,
             double_sided: part.double_sided,
@@ -2568,10 +4206,12 @@ pub fn generate_lod_for_scene(scene: &ImportedScene, target_ratio: f32) -> Impor
             skin_joints: Vec::new(),
             skin_weights: Vec::new(),
             bind_vertices: Vec::new(),
+            node_name: part.node_name.clone(),
+            mesh_name: part.mesh_name.clone(),
         });
     }
     let mut conversions = scene.conversions_applied.clone();
-    conversions.push(format!("lod_decimated_{:.2}", target_ratio.clamp(0.05, 1.0)));
+    conversions.push(format!("lod_decimated_{:.2}", clamped_ratio));
     ImportedScene {
         source_path: scene.source_path.clone(),
         format: scene.format.clone(),
@@ -2588,6 +4228,1340 @@ pub fn generate_lod_for_scene(scene: &ImportedScene, target_ratio: f32) -> Impor
         morph_target_count: scene.morph_target_count,
         morph_target_names: scene.morph_target_names.clone(),
     }
+}
+
+// ---------------------------------------------------------------------------
+// Pure-Rust Level Importers: TrenchBroom .map, LDtk .ldtk, Tiled .tmj / .tmx
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug)]
+struct MapPlane {
+    normal: Vec3,
+    dist: f32,
+    texture: String,
+    u_axis: Option<(Vec3, f32)>,
+    v_axis: Option<(Vec3, f32)>,
+    scale: [f32; 2],
+}
+
+#[derive(Clone, Debug)]
+struct MapEntity {
+    props: BTreeMap<String, String>,
+    brushes: Vec<Vec<MapPlane>>,
+}
+
+fn strip_map_line_comment(line: &str) -> &str {
+    let mut in_quotes = false;
+    let mut escaped = false;
+    let bytes = line.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if escaped {
+            escaped = false;
+            i += 1;
+            continue;
+        }
+        if b == b'\\' && in_quotes {
+            escaped = true;
+            i += 1;
+            continue;
+        }
+        if b == b'"' {
+            in_quotes = !in_quotes;
+        } else if !in_quotes && b == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'/' {
+            return &line[..i];
+        }
+        i += 1;
+    }
+    line
+}
+
+fn parse_map_key_value(line: &str) -> Result<(String, String), String> {
+    let trimmed = line.trim();
+    let mut chars = trimmed.char_indices().peekable();
+    let read_quoted = |chars: &mut std::iter::Peekable<std::str::CharIndices<'_>>| -> Result<String, String> {
+        while let Some(&(_, c)) = chars.peek() {
+            if c.is_whitespace() {
+                chars.next();
+            } else {
+                break;
+            }
+        }
+        match chars.next() {
+            Some((_, '"')) => {}
+            _ => return Err(format!("expected quoted string in .map property line: '{trimmed}'")),
+        }
+        let mut out = String::new();
+        let mut esc = false;
+        for (_, c) in chars.by_ref() {
+            if esc {
+                out.push(c);
+                esc = false;
+            } else if c == '\\' {
+                esc = true;
+            } else if c == '"' {
+                return Ok(out);
+            } else {
+                out.push(c);
+            }
+        }
+        Err(format!("unclosed quote in .map property line: '{trimmed}'"))
+    };
+    let key = read_quoted(&mut chars)?;
+    let val = read_quoted(&mut chars)?;
+    for (_, rem) in chars {
+        if !rem.is_whitespace() {
+            return Err(format!("unexpected trailing token '{rem}' in .map property line: '{trimmed}'"));
+        }
+    }
+    Ok((key, val))
+}
+
+fn parse_map_plane_line(line: &str) -> Result<MapPlane, String> {
+    let mut rest = line.trim();
+    let mut pts = [Vec3::ZERO; 3];
+    for pt in &mut pts {
+        rest = rest.trim_start();
+        let Some(after_open) = rest.strip_prefix('(') else {
+            return Err(format!("malformed TrenchBroom .map plane (missing '('): '{line}'"));
+        };
+        let Some(close_idx) = after_open.find(')') else {
+            return Err(format!("malformed TrenchBroom .map plane (missing ')'): '{line}'"));
+        };
+        let inner = after_open[..close_idx].trim();
+        let coords: Vec<&str> = inner.split_whitespace().collect();
+        if coords.len() != 3 {
+            return Err(format!(
+                "malformed TrenchBroom .map plane point '({inner})' (expected 3 coordinates)"
+            ));
+        }
+        let x: f32 = coords[0]
+            .parse()
+            .map_err(|_| format!("invalid plane coordinate '{}' in '{line}'", coords[0]))?;
+        let y: f32 = coords[1]
+            .parse()
+            .map_err(|_| format!("invalid plane coordinate '{}' in '{line}'", coords[1]))?;
+        let z: f32 = coords[2]
+            .parse()
+            .map_err(|_| format!("invalid plane coordinate '{}' in '{line}'", coords[2]))?;
+        if !x.is_finite() || !y.is_finite() || !z.is_finite() {
+            return Err(format!("non-finite plane coordinate in '{line}'"));
+        }
+        *pt = Vec3::new(x, y, z);
+        rest = &after_open[close_idx + 1..];
+    }
+
+    rest = rest.trim_start();
+    if rest.is_empty() {
+        return Err(format!("malformed TrenchBroom .map plane (missing texture name): '{line}'"));
+    }
+    let (texture, after_tex) = if let Some(quoted) = rest.strip_prefix('"') {
+        let Some(end_q) = quoted.find('"') else {
+            return Err(format!("unclosed texture quote in .map plane: '{line}'"));
+        };
+        (quoted[..end_q].to_string(), quoted[end_q + 1..].trim_start())
+    } else {
+        let split_at = rest.find(char::is_whitespace).unwrap_or(rest.len());
+        (rest[..split_at].to_string(), rest[split_at..].trim_start())
+    };
+    if texture.is_empty() {
+        return Err(format!("empty texture name in .map plane: '{line}'"));
+    }
+
+    let mut u_axis = None;
+    let mut v_axis = None;
+    let mut scale = [1.0f32, 1.0f32];
+    if after_tex.starts_with('[') {
+        // Valve 220 UV axes: [ ux uy uz u_off ] [ vx vy vz v_off ] rot sx sy
+        fn parse_bracket<'a>(s: &'a str, line: &str) -> Result<((Vec3, f32), &'a str), String> {
+            let s = s.trim_start();
+            let Some(inner_start) = s.strip_prefix('[') else {
+                return Err(format!("malformed Valve 220 UV bracket in '{line}'"));
+            };
+            let Some(end_b) = inner_start.find(']') else {
+                return Err(format!("unclosed Valve 220 UV bracket in '{line}'"));
+            };
+            let toks: Vec<&str> = inner_start[..end_b].split_whitespace().collect();
+            if toks.len() != 4 {
+                return Err(format!("expected 4 values in Valve 220 UV axis in '{line}'"));
+            }
+            let x: f32 = toks[0].parse().map_err(|_| format!("invalid UV axis float in '{line}'"))?;
+            let y: f32 = toks[1].parse().map_err(|_| format!("invalid UV axis float in '{line}'"))?;
+            let z: f32 = toks[2].parse().map_err(|_| format!("invalid UV axis float in '{line}'"))?;
+            let off: f32 = toks[3].parse().map_err(|_| format!("invalid UV offset float in '{line}'"))?;
+            if !x.is_finite() || !y.is_finite() || !z.is_finite() || !off.is_finite() {
+                return Err(format!("non-finite UV axis value in '{line}'"));
+            }
+            Ok(((Vec3::new(x, y, z), off), &inner_start[end_b + 1..]))
+        }
+        let (ua, rem1) = parse_bracket(after_tex, line)?;
+        let (va, rem2) = parse_bracket(rem1, line)?;
+        u_axis = Some(ua);
+        v_axis = Some(va);
+        let tail: Vec<&str> = rem2.split_whitespace().collect();
+        if tail.len() >= 3 {
+            if let (Ok(sx), Ok(sy)) = (tail[1].parse::<f32>(), tail[2].parse::<f32>()) {
+                if sx.is_finite() && sx.abs() > 1e-5 {
+                    scale[0] = sx;
+                }
+                if sy.is_finite() && sy.abs() > 1e-5 {
+                    scale[1] = sy;
+                }
+            }
+        }
+    } else if !after_tex.is_empty() {
+        // Standard Quake: off_x off_y rot scale_x scale_y
+        let tail: Vec<&str> = after_tex.split_whitespace().collect();
+        if tail.len() < 5 {
+            return Err(format!(
+                "malformed standard .map plane texture parameters in '{line}'"
+            ));
+        }
+        for tok in &tail[..5] {
+            let v: f32 = tok
+                .parse()
+                .map_err(|_| format!("invalid plane texture parameter '{tok}' in '{line}'"))?;
+            if !v.is_finite() {
+                return Err(format!("non-finite plane texture parameter in '{line}'"));
+            }
+        }
+        if let (Ok(sx), Ok(sy)) = (tail[3].parse::<f32>(), tail[4].parse::<f32>()) {
+            if sx.abs() > 1e-5 {
+                scale[0] = sx;
+            }
+            if sy.abs() > 1e-5 {
+                scale[1] = sy;
+            }
+        }
+    }
+
+    // Quake/Valve .map plane winding: outward normal is (p2 - p0) x (p1 - p0)
+    let normal = (pts[2] - pts[0])
+        .cross(pts[1] - pts[0])
+        .try_normalize()
+        .ok_or_else(|| format!("degenerate collinear plane points in .map line: '{line}'"))?;
+    let dist = normal.dot(pts[0]);
+    Ok(MapPlane {
+        normal,
+        dist,
+        texture,
+        u_axis,
+        v_axis,
+        scale,
+    })
+}
+
+fn parse_trenchbroom_map_text(text: &str) -> Result<Vec<MapEntity>, String> {
+    let mut entities: Vec<MapEntity> = Vec::new();
+    let mut depth: u32 = 0;
+    let mut current_entity: Option<MapEntity> = None;
+    let mut current_brush: Vec<MapPlane> = Vec::new();
+
+    for (line_idx, raw_line) in text.lines().enumerate() {
+        let clean = strip_map_line_comment(raw_line).trim();
+        if clean.is_empty() {
+            continue;
+        }
+        if clean == "{" {
+            match depth {
+                0 => {
+                    depth = 1;
+                    current_entity = Some(MapEntity {
+                        props: BTreeMap::new(),
+                        brushes: Vec::new(),
+                    });
+                }
+                1 => {
+                    depth = 2;
+                    current_brush.clear();
+                }
+                _ => {
+                    return Err(format!(
+                        "unexpected nested '{{' inside brush at line {}",
+                        line_idx + 1
+                    ));
+                }
+            }
+            continue;
+        }
+        if clean == "}" {
+            match depth {
+                2 => {
+                    if current_brush.len() < 4 {
+                        return Err(format!(
+                            "TrenchBroom .map brush ending at line {} has only {} plane(s) (minimum 4)",
+                            line_idx + 1,
+                            current_brush.len()
+                        ));
+                    }
+                    if let Some(ent) = current_entity.as_mut() {
+                        ent.brushes.push(std::mem::take(&mut current_brush));
+                    }
+                    depth = 1;
+                }
+                1 => {
+                    if let Some(ent) = current_entity.take() {
+                        entities.push(ent);
+                    }
+                    depth = 0;
+                }
+                _ => {
+                    return Err(format!("unexpected '}}' at line {}", line_idx + 1));
+                }
+            }
+            continue;
+        }
+
+        match depth {
+            1 => {
+                let (k, v) = parse_map_key_value(clean)
+                    .map_err(|e| format!("line {}: {e}", line_idx + 1))?;
+                if let Some(ent) = current_entity.as_mut() {
+                    ent.props.insert(k, v);
+                }
+            }
+            2 => {
+                let plane = parse_map_plane_line(clean)
+                    .map_err(|e| format!("line {}: {e}", line_idx + 1))?;
+                current_brush.push(plane);
+            }
+            _ => {
+                return Err(format!(
+                    "unexpected token outside entity block at line {}: '{clean}'",
+                    line_idx + 1
+                ));
+            }
+        }
+    }
+
+    if depth != 0 {
+        return Err("unclosed '{' block in TrenchBroom .map file".to_string());
+    }
+    if entities.is_empty() {
+        return Err("TrenchBroom .map contains no entities".to_string());
+    }
+    Ok(entities)
+}
+
+fn quake_to_aether(v: Vec3, scale_meters: f32) -> [f32; 3] {
+    [v.x * scale_meters, v.z * scale_meters, -v.y * scale_meters]
+}
+
+fn quake_normal_to_aether(n: Vec3) -> [f32; 3] {
+    Vec3::new(n.x, n.z, -n.y)
+        .try_normalize()
+        .unwrap_or(Vec3::Y)
+        .to_array()
+}
+
+type BrushMeshResult = Result<(IndexedMesh, Vec<[f32; 2]>, Vec<[f32; 4]>), String>;
+
+fn build_brush_mesh(planes: &[MapPlane], scale_meters: f32) -> BrushMeshResult {
+    let n = planes.len();
+    let mut face_verts: Vec<Vec<Vec3>> = vec![Vec::new(); n];
+    const EPS_PLANE: f32 = 0.05;
+    const EPS_DEDUP: f32 = 0.01;
+
+    for i in 0..n {
+        for j in (i + 1)..n {
+            for k in (j + 1)..n {
+                let mat = Mat3::from_cols(planes[i].normal, planes[j].normal, planes[k].normal)
+                    .transpose();
+                if mat.determinant().abs() <= 1e-6 {
+                    continue;
+                }
+                let pt = mat.inverse() * Vec3::new(planes[i].dist, planes[j].dist, planes[k].dist);
+                if !pt.is_finite() {
+                    continue;
+                }
+                let inside = planes
+                    .iter()
+                    .all(|p| p.normal.dot(pt) - p.dist <= EPS_PLANE);
+                if !inside {
+                    continue;
+                }
+                for (m, plane) in planes.iter().enumerate() {
+                    if (plane.normal.dot(pt) - plane.dist).abs() <= EPS_PLANE {
+                        let list = &mut face_verts[m];
+                        if !list.iter().any(|existing| existing.distance(pt) <= EPS_DEDUP) {
+                            list.push(pt);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let mut positions = Vec::new();
+    let mut normals = Vec::new();
+    let mut uvs = Vec::new();
+    let mut indices = Vec::new();
+
+    for (face_idx, verts) in face_verts.iter().enumerate() {
+        if verts.len() < 3 {
+            continue;
+        }
+        let plane = &planes[face_idx];
+        let centroid = verts.iter().copied().sum::<Vec3>() / (verts.len() as f32);
+        let ref_u = (verts[0] - centroid)
+            .try_normalize()
+            .unwrap_or_else(|| {
+                let axis = if plane.normal.x.abs() < 0.9 { Vec3::X } else { Vec3::Z };
+                plane.normal.cross(axis).normalize()
+            });
+        let ref_v = plane.normal.cross(ref_u).normalize();
+
+        let mut ordered = verts.clone();
+        ordered.sort_by(|a, b| {
+            let da = *a - centroid;
+            let db = *b - centroid;
+            let ang_a = da.dot(ref_v).atan2(da.dot(ref_u));
+            let ang_b = db.dot(ref_v).atan2(db.dot(ref_u));
+            ang_a.total_cmp(&ang_b)
+        });
+
+        let aether_n = quake_normal_to_aether(plane.normal);
+        let base_idx = positions.len() as u32;
+        for qv in &ordered {
+            positions.push(quake_to_aether(*qv, scale_meters));
+            normals.push(aether_n);
+            let (u, v) = if let (Some((ua, uo)), Some((va, vo))) = (plane.u_axis, plane.v_axis) {
+                (
+                    (qv.dot(ua) / plane.scale[0] + uo) / 64.0,
+                    (qv.dot(va) / plane.scale[1] + vo) / 64.0,
+                )
+            } else {
+                (
+                    qv.dot(ref_u) / (64.0 * plane.scale[0]),
+                    qv.dot(ref_v) / (64.0 * plane.scale[1]),
+                )
+            };
+            uvs.push([u, v]);
+        }
+        for k in 1..(ordered.len() - 1) {
+            indices.extend_from_slice(&[base_idx, base_idx + k as u32, base_idx + k as u32 + 1]);
+        }
+    }
+
+    if indices.is_empty() {
+        return Err("TrenchBroom .map brush intersection produced zero faces".to_string());
+    }
+    let tangents = compute_tangents(&positions, &normals, &uvs, &indices);
+    let vertices = positions
+        .into_iter()
+        .zip(normals)
+        .map(|(position, normal)| Vertex { position, normal })
+        .collect();
+    Ok((
+        IndexedMesh {
+            vertices,
+            indices,
+            emission: [0.0; 3],
+        },
+        uvs,
+        tangents,
+    ))
+}
+
+fn append_box_mesh(
+    positions: &mut Vec<[f32; 3]>,
+    normals: &mut Vec<[f32; 3]>,
+    uvs: &mut Vec<[f32; 2]>,
+    indices: &mut Vec<u32>,
+    min: Vec3,
+    max: Vec3,
+) {
+    let faces: [([Vec3; 4], [f32; 3]); 6] = [
+        // +Y top
+        (
+            [
+                Vec3::new(min.x, max.y, max.z),
+                Vec3::new(max.x, max.y, max.z),
+                Vec3::new(max.x, max.y, min.z),
+                Vec3::new(min.x, max.y, min.z),
+            ],
+            [0.0, 1.0, 0.0],
+        ),
+        // -Y bottom
+        (
+            [
+                Vec3::new(min.x, min.y, min.z),
+                Vec3::new(max.x, min.y, min.z),
+                Vec3::new(max.x, min.y, max.z),
+                Vec3::new(min.x, min.y, max.z),
+            ],
+            [0.0, -1.0, 0.0],
+        ),
+        // +Z front
+        (
+            [
+                Vec3::new(min.x, min.y, max.z),
+                Vec3::new(max.x, min.y, max.z),
+                Vec3::new(max.x, max.y, max.z),
+                Vec3::new(min.x, max.y, max.z),
+            ],
+            [0.0, 0.0, 1.0],
+        ),
+        // -Z back
+        (
+            [
+                Vec3::new(max.x, min.y, min.z),
+                Vec3::new(min.x, min.y, min.z),
+                Vec3::new(min.x, max.y, min.z),
+                Vec3::new(max.x, max.y, min.z),
+            ],
+            [0.0, 0.0, -1.0],
+        ),
+        // +X right
+        (
+            [
+                Vec3::new(max.x, min.y, max.z),
+                Vec3::new(max.x, min.y, min.z),
+                Vec3::new(max.x, max.y, min.z),
+                Vec3::new(max.x, max.y, max.z),
+            ],
+            [1.0, 0.0, 0.0],
+        ),
+        // -X left
+        (
+            [
+                Vec3::new(min.x, min.y, min.z),
+                Vec3::new(min.x, min.y, max.z),
+                Vec3::new(min.x, max.y, max.z),
+                Vec3::new(min.x, max.y, min.z),
+            ],
+            [-1.0, 0.0, 0.0],
+        ),
+    ];
+    let quad_uvs = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
+    for (corners, n) in faces {
+        let base = positions.len() as u32;
+        for (idx, c) in corners.iter().enumerate() {
+            positions.push(c.to_array());
+            normals.push(n);
+            uvs.push(quad_uvs[idx]);
+        }
+        indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+    }
+}
+
+fn make_box_part(name: String, center: Vec3, half_extents: Vec3, albedo_idx: usize, mr_idx: usize) -> ImportedPart {
+    let mut positions = Vec::new();
+    let mut normals = Vec::new();
+    let mut uvs = Vec::new();
+    let mut indices = Vec::new();
+    append_box_mesh(
+        &mut positions,
+        &mut normals,
+        &mut uvs,
+        &mut indices,
+        center - half_extents,
+        center + half_extents,
+    );
+    let tangents = compute_tangents(&positions, &normals, &uvs, &indices);
+    let vertices = positions
+        .into_iter()
+        .zip(normals)
+        .map(|(position, normal)| Vertex { position, normal })
+        .collect();
+    ImportedPart {
+        name,
+        mesh: IndexedMesh {
+            vertices,
+            indices,
+            emission: [0.0; 3],
+        },
+        texcoords: uvs,
+        tangents,
+        base_color: Some(albedo_idx),
+        metallic_roughness: Some(mr_idx),
+        emissive: None,
+        normal: None,
+        occlusion: None,
+        normal_scale: 1.0,
+        alpha_cutoff: 0.0,
+        double_sided: false,
+        alpha_blend: false,
+        base_color_factor: [1.0; 3],
+        metallic_factor: 0.0,
+        roughness_factor: 0.8,
+        skin_joints: Vec::new(),
+        skin_weights: Vec::new(),
+        bind_vertices: Vec::new(),
+        node_name: None,
+        mesh_name: None,
+    }
+}
+
+fn default_level_images() -> Vec<DecodedImage> {
+    vec![
+        // 0: neutral stone/greybox albedo
+        DecodedImage {
+            width: 2,
+            height: 2,
+            rgba: [188, 192, 198, 255].repeat(4),
+        },
+        // 1: roughness-metallic (R=255 AO, G=200 roughness, B=0 metallic)
+        DecodedImage {
+            width: 2,
+            height: 2,
+            rgba: [255, 200, 0, 255].repeat(4),
+        },
+        // 2: entity marker accent albedo
+        DecodedImage {
+            width: 2,
+            height: 2,
+            rgba: [64, 210, 145, 255].repeat(4),
+        },
+    ]
+}
+
+fn load_trenchbroom_map(path: &Path, options: &ImportOptions) -> Result<ImportedScene, String> {
+    let text = fs::read_to_string(path)
+        .map_err(|e| format!("read TrenchBroom .map {}: {e}", path.display()))?;
+    let entities = parse_trenchbroom_map_text(&text)?;
+    let scale_meters = 1.0f32 / 32.0;
+
+    let mut images = default_level_images();
+    let mut parts: Vec<ImportedPart> = Vec::new();
+    let mut conversions = Vec::new();
+    let mut brush_count = 0usize;
+    let mut entity_count = 0usize;
+
+    for (ent_idx, ent) in entities.iter().enumerate() {
+        let classname = ent
+            .props
+            .get("classname")
+            .map(String::as_str)
+            .unwrap_or("entity");
+        if ent.brushes.is_empty() {
+            entity_count += 1;
+            let origin_q = ent
+                .props
+                .get("origin")
+                .map(|raw| {
+                    let nums: Vec<f32> = raw
+                        .split_whitespace()
+                        .filter_map(|s| s.parse::<f32>().ok())
+                        .collect();
+                    if nums.len() >= 3 {
+                        Vec3::new(nums[0], nums[1], nums[2])
+                    } else {
+                        Vec3::ZERO
+                    }
+                })
+                .unwrap_or(Vec3::ZERO);
+            let pos = Vec3::from_array(quake_to_aether(origin_q, scale_meters));
+            parts.push(make_box_part(
+                format!("entity_{classname}_{ent_idx}"),
+                pos,
+                Vec3::splat(0.25),
+                2,
+                1,
+            ));
+            conversions.push(format!(
+                "map_entity:{classname}@{:.2},{:.2},{:.2}",
+                pos.x, pos.y, pos.z
+            ));
+        } else {
+            for (b_idx, brush) in ent.brushes.iter().enumerate() {
+                brush_count += 1;
+                let (mesh, uvs, tangents) = build_brush_mesh(brush, scale_meters)?;
+                let tex_hint = brush
+                    .first()
+                    .map(|p| p.texture.as_str())
+                    .unwrap_or("brush");
+                parts.push(ImportedPart {
+                    name: format!("{classname}_brush_{ent_idx}_{b_idx}_{tex_hint}"),
+                    mesh,
+                    texcoords: uvs,
+                    tangents,
+                    base_color: Some(0),
+                    metallic_roughness: Some(1),
+                    emissive: None,
+                    normal: None,
+                    occlusion: None,
+                    normal_scale: 1.0,
+                    alpha_cutoff: 0.0,
+                    double_sided: false,
+                    alpha_blend: false,
+                    base_color_factor: [1.0; 3],
+                    metallic_factor: 0.0,
+                    roughness_factor: 0.85,
+                    skin_joints: Vec::new(),
+                    skin_weights: Vec::new(),
+                    bind_vertices: Vec::new(),
+                    node_name: None,
+                    mesh_name: None,
+                });
+            }
+        }
+    }
+
+    if parts.is_empty() {
+        return Err(format!("TrenchBroom .map '{}' produced no geometry or entities", path.display()));
+    }
+
+    let mut conv_notes = apply_channel_conventions(&mut images, &parts, options);
+    conv_notes.push(format!(
+        "trenchbroom_map:brushes={brush_count}:entities={entity_count}:scale=1_32"
+    ));
+    conv_notes.extend(conversions);
+    let mut part_refs: Vec<&mut ImportedPart> = parts.iter_mut().collect();
+    normalize_or_scale_parts(&mut part_refs, options);
+    let (bounds_min, bounds_max, total_vertices, total_triangles) = compute_scene_stats(&parts);
+
+    Ok(ImportedScene {
+        source_path: path.display().to_string(),
+        format: "trenchbroom_map".into(),
+        convention: options.convention,
+        images,
+        parts,
+        bounds_min,
+        bounds_max,
+        total_vertices,
+        total_triangles,
+        conversions_applied: conv_notes,
+        skeleton_joints: Vec::new(),
+        animations: Vec::new(),
+        morph_target_count: 0,
+        morph_target_names: Vec::new(),
+    })
+}
+
+fn load_ldtk_json(path: &Path, options: &ImportOptions) -> Result<ImportedScene, String> {
+    let raw = fs::read(path).map_err(|e| format!("read LDtk {}: {e}", path.display()))?;
+    let doc: Value = serde_json::from_slice(&raw)
+        .map_err(|e| format!("invalid LDtk JSON {}: {e}", path.display()))?;
+    let Some(root) = doc.as_object() else {
+        return Err(format!("LDtk root must be a JSON object: {}", path.display()));
+    };
+    if !root.get("defs").is_some_and(Value::is_object) {
+        return Err(format!("LDtk schema missing required 'defs' object: {}", path.display()));
+    }
+    let levels = root
+        .get("levels")
+        .and_then(Value::as_array)
+        .filter(|arr| !arr.is_empty())
+        .ok_or_else(|| format!("LDtk schema missing non-empty 'levels' array: {}", path.display()))?;
+
+    let default_grid = root
+        .get("defaultGridSize")
+        .and_then(Value::as_f64)
+        .unwrap_or(16.0)
+        .max(1.0) as f32;
+
+    let mut images = default_level_images();
+    let mut parts: Vec<ImportedPart> = Vec::new();
+    let mut entity_count = 0usize;
+    let mut tile_blocks = 0usize;
+
+    for (lvl_idx, level) in levels.iter().enumerate() {
+        let lvl_name = level["identifier"]
+            .as_str()
+            .unwrap_or("Level")
+            .to_string();
+        let wx = level["worldX"].as_f64().unwrap_or(0.0) as f32 / default_grid;
+        let wz = level["worldY"].as_f64().unwrap_or(0.0) as f32 / default_grid;
+
+        if let Some(layers) = level.get("layerInstances").and_then(Value::as_array) {
+            for (layer_idx, layer) in layers.iter().enumerate() {
+                let l_id = layer["__identifier"].as_str().unwrap_or("Layer");
+                let l_type = layer["__type"].as_str().unwrap_or("");
+                let c_wid = layer["__cWid"].as_u64().unwrap_or(0) as usize;
+                let grid_size = layer["__gridSize"]
+                    .as_f64()
+                    .unwrap_or(default_grid as f64)
+                    .max(1.0) as f32;
+                let cell_m = grid_size / default_grid;
+
+                let mut positions = Vec::new();
+                let mut normals = Vec::new();
+                let mut uvs = Vec::new();
+                let mut indices = Vec::new();
+
+                if let Some(csv) = layer.get("intGridCsv").and_then(Value::as_array) {
+                    if c_wid > 0 {
+                        for (idx, val) in csv.iter().enumerate() {
+                            if val.as_i64().unwrap_or(0) > 0 {
+                                let gx = (idx % c_wid) as f32 * cell_m + wx;
+                                let gz = (idx / c_wid) as f32 * cell_m + wz;
+                                append_box_mesh(
+                                    &mut positions,
+                                    &mut normals,
+                                    &mut uvs,
+                                    &mut indices,
+                                    Vec3::new(gx, 0.0, gz),
+                                    Vec3::new(gx + cell_m, cell_m, gz + cell_m),
+                                );
+                                tile_blocks += 1;
+                            }
+                        }
+                    }
+                }
+
+                for tiles_key in ["gridTiles", "autoLayerTiles"] {
+                    if let Some(tiles) = layer.get(tiles_key).and_then(Value::as_array) {
+                        for tile in tiles {
+                            if let Some(px) = tile.get("px").and_then(Value::as_array) {
+                                if px.len() >= 2 {
+                                    let tx = (px[0].as_f64().unwrap_or(0.0) as f32 / grid_size) * cell_m + wx;
+                                    let tz = (px[1].as_f64().unwrap_or(0.0) as f32 / grid_size) * cell_m + wz;
+                                    append_box_mesh(
+                                        &mut positions,
+                                        &mut normals,
+                                        &mut uvs,
+                                        &mut indices,
+                                        Vec3::new(tx, -0.1, tz),
+                                        Vec3::new(tx + cell_m, 0.0, tz + cell_m),
+                                    );
+                                    tile_blocks += 1;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if !indices.is_empty() {
+                    let tangents = compute_tangents(&positions, &normals, &uvs, &indices);
+                    let vertices = positions
+                        .into_iter()
+                        .zip(normals)
+                        .map(|(position, normal)| Vertex { position, normal })
+                        .collect();
+                    parts.push(ImportedPart {
+                        name: format!("ldtk_{lvl_name}_{l_id}_{lvl_idx}_{layer_idx}"),
+                        mesh: IndexedMesh {
+                            vertices,
+                            indices,
+                            emission: [0.0; 3],
+                        },
+                        texcoords: uvs,
+                        tangents,
+                        base_color: Some(0),
+                        metallic_roughness: Some(1),
+                        emissive: None,
+                        normal: None,
+                        occlusion: None,
+                        normal_scale: 1.0,
+                        alpha_cutoff: 0.0,
+                        double_sided: false,
+                        alpha_blend: false,
+                        base_color_factor: [1.0; 3],
+                        metallic_factor: 0.0,
+                        roughness_factor: 0.85,
+                        skin_joints: Vec::new(),
+                        skin_weights: Vec::new(),
+                        bind_vertices: Vec::new(),
+                        node_name: None,
+                        mesh_name: None,
+                    });
+                }
+
+                if l_type == "Entities" || layer.get("entityInstances").is_some() {
+                    if let Some(ents) = layer.get("entityInstances").and_then(Value::as_array) {
+                        for (e_idx, ent) in ents.iter().enumerate() {
+                            let e_id = ent["__identifier"].as_str().unwrap_or("Entity");
+                            let (ex, ez) = match ent.get("px").and_then(Value::as_array) {
+                                Some(px) if px.len() >= 2 => (
+                                    (px[0].as_f64().unwrap_or(0.0) as f32 / grid_size) * cell_m + wx,
+                                    (px[1].as_f64().unwrap_or(0.0) as f32 / grid_size) * cell_m + wz,
+                                ),
+                                _ => (wx, wz),
+                            };
+                            let ew = (ent["width"].as_f64().unwrap_or(grid_size as f64) as f32 / grid_size * 0.5 * cell_m).max(0.2);
+                            let ed = (ent["height"].as_f64().unwrap_or(grid_size as f64) as f32 / grid_size * 0.5 * cell_m).max(0.2);
+                            parts.push(make_box_part(
+                                format!("ldtk_entity_{e_id}_{lvl_idx}_{e_idx}"),
+                                Vec3::new(ex + ew, 0.5, ez + ed),
+                                Vec3::new(ew, 0.5, ed),
+                                2,
+                                1,
+                            ));
+                            entity_count += 1;
+                        }
+                    }
+                }
+            }
+        }
+
+        if parts.is_empty() {
+            let pw = (level["pxWid"].as_f64().unwrap_or(128.0) as f32 / default_grid).max(1.0);
+            let ph = (level["pxHei"].as_f64().unwrap_or(128.0) as f32 / default_grid).max(1.0);
+            parts.push(make_box_part(
+                format!("ldtk_{lvl_name}_floor_{lvl_idx}"),
+                Vec3::new(wx + pw * 0.5, -0.05, wz + ph * 0.5),
+                Vec3::new(pw * 0.5, 0.05, ph * 0.5),
+                0,
+                1,
+            ));
+        }
+    }
+
+    let mut conv_notes = apply_channel_conventions(&mut images, &parts, options);
+    conv_notes.push(format!(
+        "ldtk:levels={}:blocks={tile_blocks}:entities={entity_count}",
+        levels.len()
+    ));
+    let mut part_refs: Vec<&mut ImportedPart> = parts.iter_mut().collect();
+    normalize_or_scale_parts(&mut part_refs, options);
+    let (bounds_min, bounds_max, total_vertices, total_triangles) = compute_scene_stats(&parts);
+
+    Ok(ImportedScene {
+        source_path: path.display().to_string(),
+        format: "ldtk_json".into(),
+        convention: options.convention,
+        images,
+        parts,
+        bounds_min,
+        bounds_max,
+        total_vertices,
+        total_triangles,
+        conversions_applied: conv_notes,
+        skeleton_joints: Vec::new(),
+        animations: Vec::new(),
+        morph_target_count: 0,
+        morph_target_names: Vec::new(),
+    })
+}
+
+fn decode_b64_bytes(input: &str) -> Result<Vec<u8>, String> {
+    let clean: Vec<u8> = input
+        .bytes()
+        .filter(|b| !b.is_ascii_whitespace())
+        .collect();
+    if !clean.len().is_multiple_of(4) {
+        return Err("invalid base64 length in tile data".to_string());
+    }
+    let val = |c: u8| -> Result<u8, String> {
+        match c {
+            b'A'..=b'Z' => Ok(c - b'A'),
+            b'a'..=b'z' => Ok(c - b'a' + 26),
+            b'0'..=b'9' => Ok(c - b'0' + 52),
+            b'+' => Ok(62),
+            b'/' => Ok(63),
+            _ => Err(format!("invalid base64 byte '{}'", c as char)),
+        }
+    };
+    let mut out = Vec::with_capacity((clean.len() / 4) * 3);
+    for chunk in clean.as_chunks::<4>().0 {
+        let pad = usize::from(chunk[2] == b'=') + usize::from(chunk[3] == b'=');
+        let a = val(chunk[0])?;
+        let b = val(chunk[1])?;
+        let c = if chunk[2] == b'=' { 0 } else { val(chunk[2])? };
+        let d = if chunk[3] == b'=' { 0 } else { val(chunk[3])? };
+        out.push((a << 2) | (b >> 4));
+        if pad < 2 {
+            out.push((b << 4) | (c >> 2));
+        }
+        if pad < 1 {
+            out.push((c << 6) | d);
+        }
+    }
+    Ok(out)
+}
+
+fn build_tiled_tilelayer_part(name: String, lw: usize, gids: &[u32], albedo_idx: usize, mr_idx: usize) -> Option<(ImportedPart, usize)> {
+    if lw == 0 {
+        return None;
+    }
+    let mut positions = Vec::new();
+    let mut normals = Vec::new();
+    let mut uvs = Vec::new();
+    let mut indices = Vec::new();
+    let mut count = 0usize;
+    for (idx, &raw_gid) in gids.iter().enumerate() {
+        let gid = raw_gid & 0x1FFF_FFFF;
+        if gid == 0 {
+            continue;
+        }
+        let col = (idx % lw) as f32;
+        let row = (idx / lw) as f32;
+        append_box_mesh(
+            &mut positions,
+            &mut normals,
+            &mut uvs,
+            &mut indices,
+            Vec3::new(col, 0.0, row),
+            Vec3::new(col + 1.0, 1.0, row + 1.0),
+        );
+        count += 1;
+    }
+    if indices.is_empty() {
+        return None;
+    }
+    let tangents = compute_tangents(&positions, &normals, &uvs, &indices);
+    let vertices = positions
+        .into_iter()
+        .zip(normals)
+        .map(|(position, normal)| Vertex { position, normal })
+        .collect();
+    Some((
+        ImportedPart {
+            name,
+            mesh: IndexedMesh {
+                vertices,
+                indices,
+                emission: [0.0; 3],
+            },
+            texcoords: uvs,
+            tangents,
+            base_color: Some(albedo_idx),
+            metallic_roughness: Some(mr_idx),
+            emissive: None,
+            normal: None,
+            occlusion: None,
+            normal_scale: 1.0,
+            alpha_cutoff: 0.0,
+            double_sided: false,
+            alpha_blend: false,
+            base_color_factor: [1.0; 3],
+            metallic_factor: 0.0,
+            roughness_factor: 0.85,
+            skin_joints: Vec::new(),
+            skin_weights: Vec::new(),
+            bind_vertices: Vec::new(),
+            node_name: None,
+            mesh_name: None,
+        },
+        count,
+    ))
+}
+
+fn load_tiled_tmj(path: &Path, options: &ImportOptions) -> Result<ImportedScene, String> {
+    let raw = fs::read(path).map_err(|e| format!("read Tiled .tmj {}: {e}", path.display()))?;
+    let doc: Value = serde_json::from_slice(&raw)
+        .map_err(|e| format!("invalid Tiled .tmj JSON {}: {e}", path.display()))?;
+    let Some(root) = doc.as_object() else {
+        return Err(format!("Tiled .tmj root must be a JSON object: {}", path.display()));
+    };
+    let map_w = root.get("width").and_then(Value::as_u64).unwrap_or(0) as usize;
+    let map_h = root.get("height").and_then(Value::as_u64).unwrap_or(0) as usize;
+    let tile_w = root.get("tilewidth").and_then(Value::as_f64).unwrap_or(0.0) as f32;
+    let tile_h = root.get("tileheight").and_then(Value::as_f64).unwrap_or(0.0) as f32;
+    if map_w == 0 || map_h == 0 || !tile_w.is_finite() || tile_w <= 0.0 || !tile_h.is_finite() || tile_h <= 0.0 {
+        return Err(format!(
+            "Tiled .tmj missing valid positive width/height/tilewidth/tileheight: {}",
+            path.display()
+        ));
+    }
+    let layers = root
+        .get("layers")
+        .and_then(Value::as_array)
+        .filter(|a| !a.is_empty())
+        .ok_or_else(|| format!("Tiled .tmj missing non-empty 'layers' array: {}", path.display()))?;
+
+    let mut images = default_level_images();
+    let mut parts: Vec<ImportedPart> = Vec::new();
+    let mut tile_blocks = 0usize;
+    let mut obj_count = 0usize;
+
+    for (l_idx, layer) in layers.iter().enumerate() {
+        let l_type = layer["type"].as_str().unwrap_or("");
+        let l_name = layer["name"].as_str().unwrap_or("Layer");
+        match l_type {
+            "tilelayer" => {
+                let lw = layer["width"].as_u64().unwrap_or(map_w as u64) as usize;
+                let gids: Vec<u32> = if let Some(arr) = layer.get("data").and_then(Value::as_array) {
+                    arr.iter().map(|v| v.as_u64().unwrap_or(0) as u32).collect()
+                } else if let Some(b64) = layer.get("data").and_then(Value::as_str) {
+                    if layer.get("compression").and_then(Value::as_str).is_some_and(|c| !c.is_empty()) {
+                        return Err("compressed Tiled base64 layer data is unsupported; use CSV/JSON array or uncompressed base64".into());
+                    }
+                    let bytes = decode_b64_bytes(b64)?;
+                    if !bytes.len().is_multiple_of(4) {
+                        return Err(format!(
+                            "Tiled .tmj '{}' base64 layer '{l_name}' has {} byte(s), expected multiple of 4",
+                            path.display(),
+                            bytes.len()
+                        ));
+                    }
+                    bytes
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .map(|c| u32::from_le_bytes(*c))
+                        .collect()
+                } else {
+                    Vec::new()
+                };
+                if let Some((part, cnt)) = build_tiled_tilelayer_part(
+                    format!("tiled_{l_name}_{l_idx}"),
+                    lw,
+                    &gids,
+                    0,
+                    1,
+                ) {
+                    parts.push(part);
+                    tile_blocks += cnt;
+                }
+            }
+            "objectgroup" => {
+                if let Some(objs) = layer.get("objects").and_then(Value::as_array) {
+                    for (o_idx, obj) in objs.iter().enumerate() {
+                        let o_name = obj["name"]
+                            .as_str()
+                            .filter(|s| !s.is_empty())
+                            .or_else(|| obj["type"].as_str().filter(|s| !s.is_empty()))
+                            .unwrap_or("Object");
+                        let ox = obj["x"].as_f64().unwrap_or(0.0) as f32 / tile_w;
+                        let oz = obj["y"].as_f64().unwrap_or(0.0) as f32 / tile_h;
+                        let ow = (obj["width"].as_f64().unwrap_or(tile_w as f64) as f32 / tile_w * 0.5).max(0.2);
+                        let od = (obj["height"].as_f64().unwrap_or(tile_h as f64) as f32 / tile_h * 0.5).max(0.2);
+                        parts.push(make_box_part(
+                            format!("tiled_obj_{o_name}_{l_idx}_{o_idx}"),
+                            Vec3::new(ox + ow, 0.5, oz + od),
+                            Vec3::new(ow, 0.5, od),
+                            2,
+                            1,
+                        ));
+                        obj_count += 1;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    if parts.is_empty() {
+        parts.push(make_box_part(
+            "tiled_bounds_floor".to_string(),
+            Vec3::new(map_w as f32 * 0.5, -0.05, map_h as f32 * 0.5),
+            Vec3::new(map_w as f32 * 0.5, 0.05, map_h as f32 * 0.5),
+            0,
+            1,
+        ));
+    }
+
+    let mut conv_notes = apply_channel_conventions(&mut images, &parts, options);
+    conv_notes.push(format!(
+        "tiled_tmj:{}x{}:blocks={tile_blocks}:objects={obj_count}",
+        map_w, map_h
+    ));
+    let mut part_refs: Vec<&mut ImportedPart> = parts.iter_mut().collect();
+    normalize_or_scale_parts(&mut part_refs, options);
+    let (bounds_min, bounds_max, total_vertices, total_triangles) = compute_scene_stats(&parts);
+
+    Ok(ImportedScene {
+        source_path: path.display().to_string(),
+        format: "tiled_tmj".into(),
+        convention: options.convention,
+        images,
+        parts,
+        bounds_min,
+        bounds_max,
+        total_vertices,
+        total_triangles,
+        conversions_applied: conv_notes,
+        skeleton_joints: Vec::new(),
+        animations: Vec::new(),
+        morph_target_count: 0,
+        morph_target_names: Vec::new(),
+    })
+}
+
+fn load_tiled_tmx(path: &Path, options: &ImportOptions) -> Result<ImportedScene, String> {
+    use xml::reader::{EventReader, XmlEvent};
+
+    let raw = fs::read(path).map_err(|e| format!("read Tiled .tmx {}: {e}", path.display()))?;
+    let parser = EventReader::new(Cursor::new(&raw));
+
+    let mut map_w = 0usize;
+    let mut map_h = 0usize;
+    let mut tile_w = 0.0f32;
+    let mut tile_h = 0.0f32;
+    let mut saw_map = false;
+    let mut layer_count = 0usize;
+
+    let mut cur_layer_name = String::new();
+    let mut cur_layer_w = 0usize;
+    let mut in_data = false;
+    let mut data_encoding = String::new();
+    let mut data_compression = String::new();
+    let mut data_text = String::new();
+    let mut data_gids: Vec<u32> = Vec::new();
+    let mut in_objectgroup = false;
+
+    let mut images = default_level_images();
+    let mut parts: Vec<ImportedPart> = Vec::new();
+    let mut tile_blocks = 0usize;
+    let mut obj_count = 0usize;
+
+    for ev in parser {
+        let event = ev.map_err(|e| format!("invalid Tiled .tmx XML {}: {e}", path.display()))?;
+        match event {
+            XmlEvent::StartElement { name, attributes, .. } => {
+                let attr = |key: &str| -> Option<String> {
+                    attributes
+                        .iter()
+                        .find(|a| a.name.local_name == key)
+                        .map(|a| a.value.clone())
+                };
+                match name.local_name.as_str() {
+                    "map" => {
+                        saw_map = true;
+                        map_w = attr("width").and_then(|v| v.parse().ok()).unwrap_or(0);
+                        map_h = attr("height").and_then(|v| v.parse().ok()).unwrap_or(0);
+                        tile_w = attr("tilewidth").and_then(|v| v.parse().ok()).unwrap_or(0.0);
+                        tile_h = attr("tileheight").and_then(|v| v.parse().ok()).unwrap_or(0.0);
+                        if map_w == 0
+                            || map_h == 0
+                            || !tile_w.is_finite()
+                            || tile_w <= 0.0
+                            || !tile_h.is_finite()
+                            || tile_h <= 0.0
+                        {
+                            return Err(format!(
+                                "Tiled .tmx <map> missing valid positive width/height/tilewidth/tileheight: {}",
+                                path.display()
+                            ));
+                        }
+                    }
+                    "layer" => {
+                        layer_count += 1;
+                        cur_layer_name = attr("name").unwrap_or_else(|| format!("Layer_{layer_count}"));
+                        cur_layer_w = attr("width").and_then(|v| v.parse().ok()).unwrap_or(map_w);
+                    }
+                    "data" => {
+                        in_data = true;
+                        data_encoding = attr("encoding").unwrap_or_default().to_ascii_lowercase();
+                        data_compression = attr("compression").unwrap_or_default().to_ascii_lowercase();
+                        data_text.clear();
+                        data_gids.clear();
+                    }
+                    "tile" if in_data => {
+                        let gid = attr("gid").and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
+                        data_gids.push(gid);
+                    }
+                    "objectgroup" => {
+                        layer_count += 1;
+                        in_objectgroup = true;
+                    }
+                    "object" if in_objectgroup => {
+                        let tw = if tile_w > 0.0 { tile_w } else { 16.0 };
+                        let th = if tile_h > 0.0 { tile_h } else { 16.0 };
+                        let o_name = attr("name")
+                            .filter(|s| !s.is_empty())
+                            .or_else(|| attr("type").filter(|s| !s.is_empty()))
+                            .unwrap_or_else(|| "Object".to_string());
+                        let ox = attr("x").and_then(|v| v.parse::<f32>().ok()).unwrap_or(0.0) / tw;
+                        let oz = attr("y").and_then(|v| v.parse::<f32>().ok()).unwrap_or(0.0) / th;
+                        let ow = (attr("width").and_then(|v| v.parse::<f32>().ok()).unwrap_or(tw) / tw * 0.5).max(0.2);
+                        let od = (attr("height").and_then(|v| v.parse::<f32>().ok()).unwrap_or(th) / th * 0.5).max(0.2);
+                        parts.push(make_box_part(
+                            format!("tmx_obj_{o_name}_{obj_count}"),
+                            Vec3::new(ox + ow, 0.5, oz + od),
+                            Vec3::new(ow, 0.5, od),
+                            2,
+                            1,
+                        ));
+                        obj_count += 1;
+                    }
+                    _ => {}
+                }
+            }
+            XmlEvent::Characters(chars) | XmlEvent::CData(chars) if in_data => {
+                data_text.push_str(&chars);
+            }
+            XmlEvent::EndElement { name } => match name.local_name.as_str() {
+                "data" if in_data => {
+                    in_data = false;
+                    if data_encoding == "csv" {
+                        data_gids.clear();
+                        for raw_tok in data_text.split(',') {
+                            let tok = raw_tok.trim();
+                            if tok.is_empty() {
+                                continue;
+                            }
+                            let gid = tok.parse::<u32>().map_err(|e| {
+                                format!(
+                                    "Tiled .tmx '{}' has invalid non-integer CSV tile gid '{tok}': {e}",
+                                    path.display()
+                                )
+                            })?;
+                            data_gids.push(gid);
+                        }
+                    } else if data_encoding == "base64" {
+                        if !data_compression.is_empty() {
+                            return Err("compressed Tiled .tmx base64 data is unsupported; use CSV or uncompressed base64".into());
+                        }
+                        let bytes = decode_b64_bytes(&data_text)?;
+                        if !bytes.len().is_multiple_of(4) {
+                            return Err(format!(
+                                "Tiled .tmx '{}' base64 layer '{cur_layer_name}' has {} byte(s), expected multiple of 4",
+                                path.display(),
+                                bytes.len()
+                            ));
+                        }
+                        data_gids = bytes
+                            .as_chunks::<4>()
+                            .0
+                            .iter()
+                            .map(|c| u32::from_le_bytes(*c))
+                            .collect();
+                    }
+                    if let Some((part, cnt)) = build_tiled_tilelayer_part(
+                        format!("tmx_{cur_layer_name}_{layer_count}"),
+                        cur_layer_w,
+                        &data_gids,
+                        0,
+                        1,
+                    ) {
+                        parts.push(part);
+                        tile_blocks += cnt;
+                    }
+                }
+                "objectgroup" => {
+                    in_objectgroup = false;
+                }
+                _ => {}
+            },
+            _ => {}
+        }
+    }
+
+    if !saw_map || layer_count == 0 {
+        return Err(format!(
+            "Tiled .tmx '{}' missing <map> or layers",
+            path.display()
+        ));
+    }
+    if parts.is_empty() {
+        parts.push(make_box_part(
+            "tmx_bounds_floor".to_string(),
+            Vec3::new(map_w as f32 * 0.5, -0.05, map_h as f32 * 0.5),
+            Vec3::new(map_w as f32 * 0.5, 0.05, map_h as f32 * 0.5),
+            0,
+            1,
+        ));
+    }
+
+    let mut conv_notes = apply_channel_conventions(&mut images, &parts, options);
+    conv_notes.push(format!(
+        "tiled_tmx:{}x{}:blocks={tile_blocks}:objects={obj_count}",
+        map_w, map_h
+    ));
+    let mut part_refs: Vec<&mut ImportedPart> = parts.iter_mut().collect();
+    normalize_or_scale_parts(&mut part_refs, options);
+    let (bounds_min, bounds_max, total_vertices, total_triangles) = compute_scene_stats(&parts);
+
+    Ok(ImportedScene {
+        source_path: path.display().to_string(),
+        format: "tiled_tmx".into(),
+        convention: options.convention,
+        images,
+        parts,
+        bounds_min,
+        bounds_max,
+        total_vertices,
+        total_triangles,
+        conversions_applied: conv_notes,
+        skeleton_joints: Vec::new(),
+        animations: Vec::new(),
+        morph_target_count: 0,
+        morph_target_names: Vec::new(),
+    })
 }
 
 #[cfg(test)]
@@ -2801,6 +5775,12 @@ Objects: {
         let ibm1 = Mat4::from_translation(Vec3::new(0.0, -1.5, 0.0)).to_cols_array();
         push_f32s(&mut bin, &ibm0);
         push_f32s(&mut bin, &ibm1);
+        // 236..260: JOINTS_0 (3 * VEC4 of u16)
+        for j in [0u16, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0] {
+            bin.extend_from_slice(&j.to_le_bytes());
+        }
+        // 260..308: WEIGHTS_0 (3 * VEC4 of f32)
+        push_f32s(&mut bin, &[1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]);
 
         let uri = format!("data:application/octet-stream;base64,{}", encode_b64(&bin));
         let gltf_json = json!({
@@ -2820,7 +5800,7 @@ Objects: {
                 "name": "CharacterHead",
                 "extras": { "targetNames": ["Smile", "Blink"] },
                 "primitives": [{
-                    "attributes": { "POSITION": 0 },
+                    "attributes": { "POSITION": 0, "JOINTS_0": 4, "WEIGHTS_0": 5 },
                     "targets": [
                         { "POSITION": 1 },
                         { "POSITION": 2 }
@@ -2832,13 +5812,17 @@ Objects: {
                 { "buffer": 0, "byteOffset": 0, "byteLength": 36 },
                 { "buffer": 0, "byteOffset": 36, "byteLength": 36 },
                 { "buffer": 0, "byteOffset": 72, "byteLength": 36 },
-                { "buffer": 0, "byteOffset": 108, "byteLength": 128 }
+                { "buffer": 0, "byteOffset": 108, "byteLength": 128 },
+                { "buffer": 0, "byteOffset": 236, "byteLength": 24 },
+                { "buffer": 0, "byteOffset": 260, "byteLength": 48 }
             ],
             "accessors": [
                 { "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0,0,0], "max": [1,1,0] },
                 { "bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0,0.1,0], "max": [0,0.2,0] },
                 { "bufferView": 2, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0,0,0.1], "max": [0,0,0.2] },
-                { "bufferView": 3, "componentType": 5126, "count": 2, "type": "MAT4" }
+                { "bufferView": 3, "componentType": 5126, "count": 2, "type": "MAT4" },
+                { "bufferView": 4, "componentType": 5123, "count": 3, "type": "VEC4" },
+                { "bufferView": 5, "componentType": 5126, "count": 3, "type": "VEC4" }
             ]
         });
 
@@ -2861,6 +5845,881 @@ Objects: {
         );
         assert_eq!(scene.morph_target_count, 2);
         assert_eq!(scene.morph_target_names, vec!["Smile".to_string(), "Blink".to_string()]);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn lantern_glb_lods_are_strictly_monotonic_across_075_050_025() {
+        let lantern = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../public/scenes/photoreal-studio/Lantern.glb");
+        let scene = import_asset(&lantern, &ImportOptions::default()).expect("import Lantern.glb");
+        let base = scene.total_triangles;
+        let lod75 = generate_lod_for_scene(&scene, 0.75).total_triangles;
+        let lod50 = generate_lod_for_scene(&scene, 0.50).total_triangles;
+        let lod25 = generate_lod_for_scene(&scene, 0.25).total_triangles;
+        assert!(
+            base >= lod75 && lod75 >= lod50 && lod50 >= lod25 && lod25 < base && lod25 > 0,
+            "non-monotonic Lantern.glb LODs: [{base}, {lod75}, {lod50}, {lod25}]"
+        );
+    }
+
+    #[test]
+    fn decodes_ktx2_uncompressed_and_rejects_truncated_webp_exr_ktx2() {
+        // Minimal valid 2x2 uncompressed R8G8B8A8_UNORM KTX2
+        let w = 2u32;
+        let h = 2u32;
+        let pixels: Vec<u8> = [200u8, 120, 60, 255].repeat((w * h) as usize);
+        let mut dfd_samples = Vec::new();
+        for (ch_idx, bit_off) in [0u16, 8, 16, 24].into_iter().enumerate() {
+            dfd_samples.extend_from_slice(&bit_off.to_le_bytes());
+            dfd_samples.push(7);
+            dfd_samples.push(ch_idx as u8);
+            dfd_samples.extend_from_slice(&0u32.to_le_bytes());
+            dfd_samples.extend_from_slice(&0u32.to_le_bytes());
+            dfd_samples.extend_from_slice(&0u32.to_le_bytes());
+            dfd_samples.extend_from_slice(&255u32.to_le_bytes());
+        }
+        let dfd_total = (4 + 24 + dfd_samples.len()) as u32;
+        let mut dfd = Vec::new();
+        dfd.extend_from_slice(&dfd_total.to_le_bytes());
+        dfd.extend_from_slice(&0u16.to_le_bytes());
+        dfd.extend_from_slice(&2u16.to_le_bytes());
+        dfd.extend_from_slice(&[1, 0, 2, 1, 1, 1, 1, 4]);
+        dfd.extend_from_slice(&dfd_samples);
+
+        let dfd_off = 104u32;
+        let data_off = dfd_off + dfd.len() as u32;
+        let mut ktx2_bytes = Vec::new();
+        ktx2_bytes.extend_from_slice(b"\xABKTX 20\xBB\r\n\x1A\n");
+        for v in [37u32, 1, w, h, 0, 0, 1, 1, 0] {
+            ktx2_bytes.extend_from_slice(&v.to_le_bytes());
+        }
+        for v in [dfd_off, dfd.len() as u32, 0, 0] {
+            ktx2_bytes.extend_from_slice(&v.to_le_bytes());
+        }
+        ktx2_bytes.extend_from_slice(&0u64.to_le_bytes());
+        ktx2_bytes.extend_from_slice(&0u64.to_le_bytes());
+        ktx2_bytes.extend_from_slice(&(data_off as u64).to_le_bytes());
+        ktx2_bytes.extend_from_slice(&(pixels.len() as u64).to_le_bytes());
+        ktx2_bytes.extend_from_slice(&(pixels.len() as u64).to_le_bytes());
+        ktx2_bytes.extend_from_slice(&dfd);
+        ktx2_bytes.extend_from_slice(&pixels);
+
+        let decoded = decode_image_bytes(&ktx2_bytes, Some("image/ktx2")).expect("decode KTX2");
+        assert_eq!((decoded.width, decoded.height), (2, 2));
+        assert_eq!(decoded.rgba, pixels);
+
+        let err_ktx = decode_image_bytes(b"\xABKTX 20\xBB\r\n\x1A\n\x00\x00", Some("image/ktx2"))
+            .unwrap_err()
+            .to_ascii_lowercase();
+        assert!(err_ktx.contains("ktx2"), "{err_ktx}");
+
+        let err_webp = decode_image_bytes(b"RIFF\x10\x00\x00\x00WEBPVP8L", Some("image/webp"))
+            .unwrap_err()
+            .to_ascii_lowercase();
+        assert!(err_webp.contains("webp"), "{err_webp}");
+
+        let err_exr = decode_image_bytes(b"\x76\x2F\x31\x01\x02\x00\x00\x00", Some("image/x-exr"))
+            .unwrap_err()
+            .to_ascii_lowercase();
+        assert!(err_exr.contains("exr"), "{err_exr}");
+    }
+
+    #[test]
+    fn validate_gltf_asset_rejects_empty_and_out_of_bounds_gltf() {
+        assert!(validate_gltf_asset(Path::new("zero.glb"), b"").is_err());
+        let bad_json = serde_json::to_vec(&json!({
+            "asset": { "version": "2.0" },
+            "scene": 99,
+            "scenes": [{ "nodes": [42] }],
+            "nodes": [{ "mesh": 77 }],
+            "meshes": [{ "primitives": [{ "attributes": { "POSITION": 0 } }] }],
+            "buffers": [{ "byteLength": 16 }],
+            "bufferViews": [{ "buffer": 0, "byteOffset": 0, "byteLength": 16 }],
+            "accessors": [{ "bufferView": 9, "componentType": 5126, "count": 3, "type": "VEC3" }]
+        }))
+        .unwrap();
+        let err = validate_gltf_asset(Path::new("bad.gltf"), &bad_json).unwrap_err();
+        assert!(
+            err.to_ascii_lowercase().contains("out of bounds")
+                || err.to_ascii_lowercase().contains("invalid"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn validate_gltf_and_import_reject_oob_position_accessor_without_panic() {
+        let oob_doc = json!({
+            "asset": { "version": "2.0" },
+            "scene": 0,
+            "scenes": [{ "nodes": [0] }],
+            "nodes": [{ "mesh": 0 }],
+            "meshes": [{ "primitives": [{ "attributes": { "POSITION": 99 } }] }],
+            "buffers": [{ "byteLength": 12 }],
+            "bufferViews": [{ "buffer": 0, "byteOffset": 0, "byteLength": 12 }],
+            "accessors": [{ "bufferView": 0, "componentType": 5126, "count": 1, "type": "VEC3" }]
+        });
+        let gltf_bytes = serde_json::to_vec(&oob_doc).unwrap();
+        let gltf_err = validate_gltf_asset(Path::new("oob.gltf"), &gltf_bytes).unwrap_err();
+        assert!(
+            gltf_err.contains("POSITION") && gltf_err.contains("99") && gltf_err.contains("out of bounds"),
+            "{gltf_err}"
+        );
+
+        // Wrap identical OOB JSON in a GLB container and verify both validate_gltf_asset and import_asset return Err cleanly.
+        let mut json_chunk = gltf_bytes.clone();
+        while !json_chunk.len().is_multiple_of(4) {
+            json_chunk.push(b' ');
+        }
+        let bin_chunk = vec![0u8; 12];
+        let total_len = 12 + 8 + json_chunk.len() + 8 + bin_chunk.len();
+        let mut glb_bytes = Vec::with_capacity(total_len);
+        glb_bytes.extend_from_slice(b"glTF");
+        glb_bytes.extend_from_slice(&2u32.to_le_bytes());
+        glb_bytes.extend_from_slice(&(total_len as u32).to_le_bytes());
+        glb_bytes.extend_from_slice(&(json_chunk.len() as u32).to_le_bytes());
+        glb_bytes.extend_from_slice(b"JSON");
+        glb_bytes.extend_from_slice(&json_chunk);
+        glb_bytes.extend_from_slice(&(bin_chunk.len() as u32).to_le_bytes());
+        glb_bytes.extend_from_slice(b"BIN\0");
+        glb_bytes.extend_from_slice(&bin_chunk);
+
+        let glb_err = validate_gltf_asset(Path::new("oob.glb"), &glb_bytes).unwrap_err();
+        assert!(
+            glb_err.contains("POSITION") && glb_err.contains("99") && glb_err.contains("out of bounds"),
+            "{glb_err}"
+        );
+
+        let dir = std::env::temp_dir().join(format!("aether_oob_pos_test_{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let gltf_path = dir.join("oob.gltf");
+        let glb_path = dir.join("oob.glb");
+        fs::write(&gltf_path, &gltf_bytes).unwrap();
+        fs::write(&glb_path, &glb_bytes).unwrap();
+
+        let imp_gltf_err = import_asset(&gltf_path, &ImportOptions::default()).unwrap_err();
+        assert!(imp_gltf_err.contains("out of bounds"), "{imp_gltf_err}");
+        let imp_glb_err = import_asset(&glb_path, &ImportOptions::default()).unwrap_err();
+        assert!(imp_glb_err.contains("out of bounds"), "{imp_glb_err}");
+
+        // Also verify out-of-bounds indices, targets, material, skin, children, textures, images, and animations.
+        for bad_case in [
+            json!({
+                "asset": { "version": "2.0" },
+                "meshes": [{ "primitives": [{ "attributes": { "POSITION": 0 }, "indices": 5 }] }],
+                "buffers": [{ "byteLength": 12 }],
+                "bufferViews": [{ "buffer": 0, "byteOffset": 0, "byteLength": 12 }],
+                "accessors": [{ "bufferView": 0, "componentType": 5126, "count": 1, "type": "VEC3" }]
+            }),
+            json!({
+                "asset": { "version": "2.0" },
+                "meshes": [{ "primitives": [{ "attributes": { "POSITION": 0 }, "targets": [{ "POSITION": 4 }] }] }],
+                "buffers": [{ "byteLength": 12 }],
+                "bufferViews": [{ "buffer": 0, "byteOffset": 0, "byteLength": 12 }],
+                "accessors": [{ "bufferView": 0, "componentType": 5126, "count": 1, "type": "VEC3" }]
+            }),
+            json!({
+                "asset": { "version": "2.0" },
+                "meshes": [{ "primitives": [{ "attributes": { "POSITION": 0 }, "material": 2 }] }],
+                "buffers": [{ "byteLength": 12 }],
+                "bufferViews": [{ "buffer": 0, "byteOffset": 0, "byteLength": 12 }],
+                "accessors": [{ "bufferView": 0, "componentType": 5126, "count": 1, "type": "VEC3" }]
+            }),
+            json!({
+                "asset": { "version": "2.0" },
+                "nodes": [{ "mesh": 0, "skin": 1, "children": [3] }],
+                "meshes": [{ "primitives": [{ "attributes": { "POSITION": 0 } }] }],
+                "buffers": [{ "byteLength": 12 }],
+                "bufferViews": [{ "buffer": 0, "byteOffset": 0, "byteLength": 12 }],
+                "accessors": [{ "bufferView": 0, "componentType": 5126, "count": 1, "type": "VEC3" }]
+            }),
+            json!({
+                "asset": { "version": "2.0" },
+                "meshes": [{ "primitives": [{ "attributes": { "POSITION": 0 } }] }],
+                "textures": [{ "source": 2 }],
+                "buffers": [{ "byteLength": 12 }],
+                "bufferViews": [{ "buffer": 0, "byteOffset": 0, "byteLength": 12 }],
+                "accessors": [{ "bufferView": 0, "componentType": 5126, "count": 1, "type": "VEC3" }]
+            }),
+            json!({
+                "asset": { "version": "2.0" },
+                "meshes": [{ "primitives": [{ "attributes": { "POSITION": 0 } }] }],
+                "animations": [{ "samplers": [{ "input": 3, "output": 0 }], "channels": [] }],
+                "buffers": [{ "byteLength": 12 }],
+                "bufferViews": [{ "buffer": 0, "byteOffset": 0, "byteLength": 12 }],
+                "accessors": [{ "bufferView": 0, "componentType": 5126, "count": 1, "type": "VEC3" }]
+            }),
+        ] {
+            let bytes = serde_json::to_vec(&bad_case).unwrap();
+            let err = validate_gltf_asset(Path::new("oob_case.gltf"), &bytes).unwrap_err();
+            assert!(err.contains("out of bounds"), "{err}");
+        }
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn imports_trenchbroom_map_ldtk_tmj_tmx_and_rejects_malformed() {
+        let dir = std::env::temp_dir().join(format!("aether_level_import_test_{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+
+        // 1. Valid TrenchBroom Valve 220 .map
+        let map_path = dir.join("arena.map");
+        fs::write(
+            &map_path,
+            r#"// Game: Quake
+// Format: Valve
+{
+"classname" "worldspawn"
+"mapversion" "220"
+{
+( -128 -128 0 ) ( -128 128 0 ) ( 128 -128 0 ) __TB_empty [ 1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+( -128 -128 -16 ) ( 128 -128 -16 ) ( -128 128 -16 ) __TB_empty [ 1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+( -128 -128 -16 ) ( -128 128 -16 ) ( -128 -128 0 ) __TB_empty [ 0 1 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 128 128 -16 ) ( 128 -128 -16 ) ( 128 128 0 ) __TB_empty [ 0 1 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( -128 128 -16 ) ( 128 128 -16 ) ( -128 128 0 ) __TB_empty [ 1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 128 -128 -16 ) ( -128 -128 -16 ) ( 128 -128 0 ) __TB_empty [ 1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+}
+}
+{
+"classname" "info_player_start"
+"origin" "0 0 32"
+}
+"#,
+        )
+        .unwrap();
+        let map_scene = import_asset(&map_path, &ImportOptions::default()).expect("import valid .map");
+        assert_eq!(map_scene.format, "trenchbroom_map");
+        assert_eq!(map_scene.parts.len(), 2);
+        assert!(map_scene.total_triangles >= 24);
+        assert!((map_scene.bounds_min[0] - (-4.0)).abs() < 1e-3);
+        assert!((map_scene.bounds_max[0] - 4.0).abs() < 1e-3);
+
+        // Malformed .map rejected cleanly
+        let bad_map = dir.join("bad.map");
+        fs::write(&bad_map, "{\n\"classname\" \"worldspawn\"\n{\n( 0 0 0 ) ( 1 0 0 ) BROKEN_PLANE_SYNTAX\n").unwrap();
+        assert!(import_asset(&bad_map, &ImportOptions::default()).is_err());
+
+        // 2. Valid LDtk + invalid LDtk
+        let ldtk_path = dir.join("world.ldtk");
+        fs::write(
+            &ldtk_path,
+            serde_json::to_string(&json!({
+                "jsonVersion": "1.5.3",
+                "defaultGridSize": 16,
+                "defs": { "layers": [], "entities": [] },
+                "levels": [{
+                    "identifier": "Level_0",
+                    "worldX": 0,
+                    "worldY": 0,
+                    "pxWid": 64,
+                    "pxHei": 64,
+                    "layerInstances": [
+                        {
+                            "__identifier": "Walls",
+                            "__type": "IntGrid",
+                            "__cWid": 2,
+                            "__cHei": 2,
+                            "__gridSize": 16,
+                            "intGridCsv": [1, 0, 1, 1]
+                        },
+                        {
+                            "__identifier": "Entities",
+                            "__type": "Entities",
+                            "__gridSize": 16,
+                            "entityInstances": [{ "__identifier": "PlayerSpawn", "px": [16, 16], "width": 16, "height": 16 }]
+                        }
+                    ]
+                }]
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let ldtk_scene = import_asset(&ldtk_path, &ImportOptions::default()).expect("import valid .ldtk");
+        assert_eq!(ldtk_scene.format, "ldtk_json");
+        assert_eq!(ldtk_scene.parts.len(), 2);
+        assert!(ldtk_scene.total_triangles >= 48);
+
+        let bad_ldtk = dir.join("bad.ldtk");
+        fs::write(&bad_ldtk, r#"{"jsonVersion":"1.5.3"}"#).unwrap();
+        assert!(import_asset(&bad_ldtk, &ImportOptions::default()).is_err());
+
+        // 3. Valid Tiled .tmj + corrupt .tmj
+        let tmj_path = dir.join("map.tmj");
+        fs::write(
+            &tmj_path,
+            serde_json::to_string(&json!({
+                "width": 2,
+                "height": 2,
+                "tilewidth": 16,
+                "tileheight": 16,
+                "layers": [
+                    { "type": "tilelayer", "name": "Ground", "width": 2, "height": 2, "data": [1, 0, 0, 2] },
+                    { "type": "objectgroup", "name": "Spawns", "objects": [{ "name": "Start", "x": 16, "y": 16, "width": 16, "height": 16 }] }
+                ]
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let tmj_scene = import_asset(&tmj_path, &ImportOptions::default()).expect("import valid .tmj");
+        assert_eq!(tmj_scene.format, "tiled_tmj");
+        assert_eq!(tmj_scene.parts.len(), 2);
+
+        let bad_tmj = dir.join("bad.tmj");
+        fs::write(&bad_tmj, "{corrupt tiled json").unwrap();
+        assert!(import_asset(&bad_tmj, &ImportOptions::default()).is_err());
+
+        // 4. Valid Tiled .tmx + malformed .tmx
+        let tmx_path = dir.join("map.tmx");
+        fs::write(
+            &tmx_path,
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<map version="1.10" orientation="orthogonal" width="2" height="2" tilewidth="16" tileheight="16">
+  <layer id="1" name="Ground" width="2" height="2">
+    <data encoding="csv">1,0,2,1</data>
+  </layer>
+  <objectgroup id="2" name="Spawns">
+    <object id="1" name="Hero" x="16" y="16" width="16" height="16"/>
+  </objectgroup>
+</map>"#,
+        )
+        .unwrap();
+        let tmx_scene = import_asset(&tmx_path, &ImportOptions::default()).expect("import valid .tmx");
+        assert_eq!(tmx_scene.format, "tiled_tmx");
+        assert_eq!(tmx_scene.parts.len(), 2);
+
+        let bad_tmx = dir.join("bad.tmx");
+        fs::write(&bad_tmx, "<map width=\"0\" height=\"0\"></map>").unwrap();
+        assert!(import_asset(&bad_tmx, &ImportOptions::default()).is_err());
+
+        // Non-integer CSV token in .tmx must return Err (while whitespace/newlines are tolerated)
+        let bad_csv_tmx = dir.join("bad_csv.tmx");
+        fs::write(
+            &bad_csv_tmx,
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<map version="1.10" orientation="orthogonal" width="2" height="2" tilewidth="16" tileheight="16">
+  <layer id="1" name="Ground" width="2" height="2">
+    <data encoding="csv">1,not_an_int,2,1</data>
+  </layer>
+</map>"#,
+        )
+        .unwrap();
+        assert!(import_asset(&bad_csv_tmx, &ImportOptions::default()).is_err());
+
+        let trailing_nl_tmx = dir.join("trailing_nl.tmx");
+        fs::write(
+            &trailing_nl_tmx,
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<map version="1.10" orientation="orthogonal" width="2" height="2" tilewidth="16" tileheight="16">
+  <layer id="1" name="Ground" width="2" height="2">
+    <data encoding="csv">
+1,0,
+2,1,
+    </data>
+  </layer>
+</map>"#,
+        )
+        .unwrap();
+        assert!(import_asset(&trailing_nl_tmx, &ImportOptions::default()).is_ok());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn imports_gltf_preserving_node_and_mesh_names_across_9_challenger_cases() {
+        let mut bin = Vec::<u8>::new();
+        for f in [0.0f32, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0] {
+            bin.extend_from_slice(&f.to_le_bytes());
+        }
+        // Pad BIN chunk to 4 bytes (36 is already a multiple of 4).
+        let cases: Vec<(Option<&str>, Option<&str>, Option<&str>)> = vec![
+            (Some("Brick-Column"), Some("Brick-Column"), None),
+            (Some("Base-Color"), Some("Base-Color"), Some("Base-Color")),
+            (Some("Pipe-Collar"), Some("Pipe-Collar"), None),
+            (Some("Wall-col"), Some("Wall-col"), None),
+            (Some("Hull-convcolonly"), Some("Hull-convcolonly"), None),
+            (Some("Column-col"), Some("Column-col"), Some("StoneMat")),
+            (Some("MyMesh-col_Extra"), Some("MyMesh-col_Extra"), None),
+            (Some("VisualBox_MatCol"), Some("VisualBox_MatCol"), Some("Metal-col")),
+            (Some("NodeOnly-col"), None, None),
+            (None, None, Some("Metal-col")),
+        ];
+
+        // Node 0 is a non-mesh parent pivot so gltf node index != mesh instance index.
+        let mut nodes = vec![json!({
+            "name": "RootPivot",
+            "children": (1..=cases.len()).collect::<Vec<_>>()
+        })];
+        let mut meshes = Vec::new();
+        let mut materials = Vec::new();
+
+        for (i, (node_n, mesh_n, mat_n)) in cases.iter().enumerate() {
+            let mut node_obj = serde_json::Map::new();
+            if let Some(n) = node_n {
+                node_obj.insert("name".into(), json!(n));
+            }
+            node_obj.insert("mesh".into(), json!(i));
+            nodes.push(Value::Object(node_obj));
+
+            let mut prim = serde_json::Map::new();
+            prim.insert("attributes".into(), json!({ "POSITION": 0 }));
+            if let Some(mat) = mat_n {
+                let mat_idx = materials.len();
+                materials.push(json!({ "name": mat }));
+                prim.insert("material".into(), json!(mat_idx));
+            }
+            let mut mesh_obj = serde_json::Map::new();
+            if let Some(m) = mesh_n {
+                mesh_obj.insert("name".into(), json!(m));
+            }
+            mesh_obj.insert("primitives".into(), json!([Value::Object(prim)]));
+            meshes.push(Value::Object(mesh_obj));
+        }
+
+        let doc = json!({
+            "asset": { "version": "2.0" },
+            "scene": 0,
+            "scenes": [{ "nodes": [0] }],
+            "nodes": nodes,
+            "meshes": meshes,
+            "materials": materials,
+            "buffers": [{ "byteLength": bin.len() }],
+            "bufferViews": [{ "buffer": 0, "byteOffset": 0, "byteLength": bin.len() }],
+            "accessors": [{
+                "bufferView": 0,
+                "componentType": 5126,
+                "count": 3,
+                "type": "VEC3",
+                "min": [0, 0, 0],
+                "max": [1, 1, 0]
+            }]
+        });
+        let mut json_chunk = serde_json::to_vec(&doc).unwrap();
+        while !json_chunk.len().is_multiple_of(4) {
+            json_chunk.push(b' ');
+        }
+        let total_len = 12 + 8 + json_chunk.len() + 8 + bin.len();
+        let mut glb = Vec::with_capacity(total_len);
+        glb.extend_from_slice(b"glTF");
+        glb.extend_from_slice(&2u32.to_le_bytes());
+        glb.extend_from_slice(&(total_len as u32).to_le_bytes());
+        glb.extend_from_slice(&(json_chunk.len() as u32).to_le_bytes());
+        glb.extend_from_slice(b"JSON");
+        glb.extend_from_slice(&json_chunk);
+        glb.extend_from_slice(&(bin.len() as u32).to_le_bytes());
+        glb.extend_from_slice(b"BIN\0");
+        glb.extend_from_slice(&bin);
+
+        let dir = std::env::temp_dir().join(format!("aether_glb_names_test_{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let glb_path = dir.join("challenger_9_cases.glb");
+        fs::write(&glb_path, &glb).unwrap();
+
+        let scene = import_asset(&glb_path, &ImportOptions::default()).expect("import glb");
+        assert_eq!(scene.parts.len(), cases.len());
+        for (i, (exp_node, exp_mesh, _)) in cases.iter().enumerate() {
+            assert_eq!(
+                scene.parts[i].node_name.as_deref(),
+                *exp_node,
+                "part {i} ({}) node_name mismatch",
+                scene.parts[i].name
+            );
+            assert_eq!(
+                scene.parts[i].mesh_name.as_deref(),
+                *exp_mesh,
+                "part {i} ({}) mesh_name mismatch",
+                scene.parts[i].name
+            );
+        }
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ktx2_rejects_integer_overflow_dimensions_and_oversize_t5() {
+        // Crafted KTX2 with w = 0x8000_0000, h = 0x8000_0000, vk_format = 37 (R8G8B8A8_UNORM), 16B payload
+        let payload = [0u8; 16];
+        let err = decode_ktx2_uncompressed_format(
+            ktx2::Format::R8G8B8A8_UNORM,
+            0x8000_0000,
+            0x8000_0000,
+            &payload,
+        )
+        .expect_err("0x8000_0000 x 0x8000_0000 must fail");
+        assert!(
+            err.contains("exceed") || err.contains("overflow"),
+            "unexpected KTX2 err: {err}"
+        );
+
+        // Also test full KTX2 header container (104-byte header + 16-byte level0 payload)
+        let mut ktx = vec![0u8; 120];
+        ktx[..12].copy_from_slice(b"\xABKTX 20\xBB\r\n\x1A\n");
+        ktx[12..16].copy_from_slice(&37u32.to_le_bytes()); // R8G8B8A8_UNORM
+        ktx[16..20].copy_from_slice(&1u32.to_le_bytes());
+        ktx[20..24].copy_from_slice(&0x8000_0000u32.to_le_bytes());
+        ktx[24..28].copy_from_slice(&0x8000_0000u32.to_le_bytes());
+        ktx[36..40].copy_from_slice(&1u32.to_le_bytes()); // levelCount = 1
+        ktx[80..88].copy_from_slice(&104u64.to_le_bytes()); // level0 offset
+        ktx[88..96].copy_from_slice(&16u64.to_le_bytes()); // level0 length
+        assert!(decode_ktx2_bytes(&ktx).is_err());
+    }
+
+    #[test]
+    fn gltf_external_uri_rejects_path_traversal_and_allows_valid_relative_t5() {
+        let dir = std::env::temp_dir().join(format!("aether_uri_trav_test_{}", std::process::id()));
+        let sub = dir.join("asset_dir");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(sub.join("textures")).unwrap();
+        fs::write(dir.join("outside_secret.txt"), "1.0 2.0 3.0").unwrap();
+
+        // Direct resolve_uri_path traversal checks
+        for bad_uri in [
+            "../outside_secret.txt",
+            "%2e%2e/outside_secret.txt",
+            "%2E%2E%5Coutside_secret.txt",
+            "textures/../../outside_secret.txt",
+            "C:\\Windows\\System32\\drivers\\etc\\hosts",
+            "/etc/passwd",
+            "file:///etc/passwd",
+        ] {
+            assert!(
+                resolve_uri_path(&sub, bad_uri).is_err(),
+                "expected Err for traversal URI {bad_uri}"
+            );
+        }
+        assert!(resolve_uri_path(&sub, "textures/albedo.png").is_ok());
+        assert!(resolve_uri_path(&sub, "my%20tex.png").is_ok());
+
+        // End-to-end load_gltf_or_glb rejection on ../outside_secret.txt and %2e%2e/outside_secret.txt
+        for bad_buf_uri in ["../outside_secret.txt", "%2e%2e/outside_secret.txt"] {
+            let gltf_path = sub.join("evil.gltf");
+            let doc = json!({
+                "asset": { "version": "2.0" },
+                "scene": 0,
+                "scenes": [{ "nodes": [0] }],
+                "nodes": [{ "mesh": 0 }],
+                "meshes": [{ "primitives": [{ "attributes": { "POSITION": 0 } }] }],
+                "buffers": [{ "uri": bad_buf_uri, "byteLength": 36 }],
+                "bufferViews": [{ "buffer": 0, "byteOffset": 0, "byteLength": 36 }],
+                "accessors": [{
+                    "bufferView": 0,
+                    "componentType": 5126,
+                    "count": 3,
+                    "type": "VEC3",
+                    "min": [0, 0, 0],
+                    "max": [1, 1, 0]
+                }]
+            });
+            fs::write(&gltf_path, serde_json::to_vec(&doc).unwrap()).unwrap();
+            let err = import_asset(&gltf_path, &ImportOptions::default())
+                .expect_err(&format!("expected traversal error for {bad_buf_uri}"));
+            assert!(
+                err.contains("traversal") || err.contains("URI") || err.contains("outside"),
+                "unexpected err: {err}"
+            );
+        }
+
+        // Valid relative URI + data: URI still succeed
+        let mut bin = Vec::new();
+        for f in [0.0f32, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0] {
+            bin.extend_from_slice(&f.to_le_bytes());
+        }
+        fs::write(sub.join("mesh.bin"), &bin).unwrap();
+        let valid_gltf = sub.join("good.gltf");
+        let good_doc = json!({
+            "asset": { "version": "2.0" },
+            "scene": 0,
+            "scenes": [{ "nodes": [0] }],
+            "nodes": [{ "mesh": 0 }],
+            "meshes": [{ "primitives": [{ "attributes": { "POSITION": 0 } }] }],
+            "buffers": [{ "uri": "mesh.bin", "byteLength": bin.len() }],
+            "bufferViews": [{ "buffer": 0, "byteOffset": 0, "byteLength": bin.len() }],
+            "accessors": [{
+                "bufferView": 0,
+                "componentType": 5126,
+                "count": 3,
+                "type": "VEC3",
+                "min": [0, 0, 0],
+                "max": [1, 1, 0]
+            }]
+        });
+        fs::write(&valid_gltf, serde_json::to_vec(&good_doc).unwrap()).unwrap();
+        assert!(import_asset(&valid_gltf, &ImportOptions::default()).is_ok());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn tiled_tmj_and_tmx_reject_non_multiple_of_4_base64_t5() {
+        let dir = std::env::temp_dir().join(format!("aether_tiled_b64_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        // "AAA=" decodes to 2 bytes (not divisible by 4)
+        let bad_tmx = dir.join("bad_b64.tmx");
+        fs::write(
+            &bad_tmx,
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<map version="1.10" orientation="orthogonal" width="1" height="1" tilewidth="16" tileheight="16">
+  <layer id="1" name="Ground" width="1" height="1">
+    <data encoding="base64">AAA=</data>
+  </layer>
+</map>"#,
+        )
+        .unwrap();
+        let err_tmx = import_asset(&bad_tmx, &ImportOptions::default()).unwrap_err();
+        assert!(err_tmx.contains("multiple of 4"), "{err_tmx}");
+
+        let bad_tmj = dir.join("bad_b64.tmj");
+        fs::write(
+            &bad_tmj,
+            serde_json::to_vec(&json!({
+                "type": "map",
+                "width": 1,
+                "height": 1,
+                "tilewidth": 16,
+                "tileheight": 16,
+                "layers": [{
+                    "type": "tilelayer",
+                    "name": "Ground",
+                    "width": 1,
+                    "height": 1,
+                    "data": "AAA=",
+                    "encoding": "base64"
+                }]
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let err_tmj = import_asset(&bad_tmj, &ImportOptions::default()).unwrap_err();
+        assert!(err_tmj.contains("multiple of 4"), "{err_tmj}");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn bmp_rejects_overflow_and_oversized_dimensions_without_panic_or_oom_t5() {
+        let make_bmp = |w: i32, h: i32, bpp: u16| -> Vec<u8> {
+            let mut bmp = vec![0u8; 54];
+            bmp[0..2].copy_from_slice(b"BM");
+            bmp[10..14].copy_from_slice(&54u32.to_le_bytes());
+            bmp[14..18].copy_from_slice(&40u32.to_le_bytes());
+            bmp[18..22].copy_from_slice(&w.to_le_bytes());
+            bmp[22..26].copy_from_slice(&h.to_le_bytes());
+            bmp[26..28].copy_from_slice(&1u16.to_le_bytes());
+            bmp[28..30].copy_from_slice(&bpp.to_le_bytes());
+            bmp
+        };
+
+        // 0x7FFFFFFF x i32::MIN used to panic with capacity overflow
+        let evil_overflow = make_bmp(i32::MAX, i32::MIN, 32);
+        assert!(decode_bmp_bytes(&evil_overflow).is_err());
+        assert!(decode_image_bytes(&evil_overflow, Some("bmp")).is_err());
+
+        // 100000 x 100000 used to hang allocating 40 GB
+        let evil_huge = make_bmp(100_000, 100_000, 32);
+        assert!(decode_bmp_bytes(&evil_huge).is_err());
+        assert!(decode_image_bytes(&evil_huge, Some("bmp")).is_err());
+
+        // Valid dim but truncated 54B payload must fail before allocating 4096*4096*4
+        let evil_trunc = make_bmp(4096, 4096, 32);
+        let err = decode_bmp_bytes(&evil_trunc).unwrap_err();
+        assert!(err.contains("truncated"), "{err}");
+    }
+
+    #[test]
+    fn sibling_image_decoders_reject_oversized_headers_before_allocation_t5() {
+        // 1) 45B HDR (-Y 100000 +X 100000)
+        let evil_hdr = b"#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 100000 +X 100000\n";
+        assert!(decode_hdr_bytes(evil_hdr).is_err());
+        assert!(decode_image_bytes(evil_hdr, Some("hdr")).is_err());
+
+        // 2) Oversized IHDR PNG (100000 x 100000) with valid CRC32
+        fn png_chunk(tag: &[u8; 4], data: &[u8]) -> Vec<u8> {
+            fn crc32(bytes: &[u8]) -> u32 {
+                let mut crc = 0xFFFF_FFFFu32;
+                for &b in bytes {
+                    crc ^= b as u32;
+                    for _ in 0..8 {
+                        let mask = (crc & 1).wrapping_neg();
+                        crc = (crc >> 1) ^ (0xEDB8_8320 & mask);
+                    }
+                }
+                !crc
+            }
+            let mut out = Vec::with_capacity(12 + data.len());
+            out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+            out.extend_from_slice(tag);
+            out.extend_from_slice(data);
+            let mut crc_in = Vec::with_capacity(4 + data.len());
+            crc_in.extend_from_slice(tag);
+            crc_in.extend_from_slice(data);
+            out.extend_from_slice(&crc32(&crc_in).to_be_bytes());
+            out
+        }
+        let mut ihdr = Vec::new();
+        ihdr.extend_from_slice(&100_000u32.to_be_bytes());
+        ihdr.extend_from_slice(&100_000u32.to_be_bytes());
+        ihdr.extend_from_slice(&[8, 6, 0, 0, 0]);
+        let mut evil_png = b"\x89PNG\r\n\x1a\n".to_vec();
+        evil_png.extend_from_slice(&png_chunk(b"IHDR", &ihdr));
+        evil_png.extend_from_slice(&png_chunk(b"IEND", &[]));
+        assert!(decode_png_bytes(&evil_png).is_err());
+        assert!(decode_image_bytes(&evil_png, Some("png")).is_err());
+
+        // 3) Oversized WebP VP8X (100000 x 100000)
+        let mut evil_webp = Vec::new();
+        evil_webp.extend_from_slice(b"RIFF");
+        evil_webp.extend_from_slice(&22u32.to_le_bytes());
+        evil_webp.extend_from_slice(b"WEBP");
+        evil_webp.extend_from_slice(b"VP8X");
+        evil_webp.extend_from_slice(&10u32.to_le_bytes());
+        evil_webp.extend_from_slice(&[0u8; 4]);
+        let w_m1 = (100_000u32 - 1).to_le_bytes();
+        let h_m1 = (100_000u32 - 1).to_le_bytes();
+        evil_webp.extend_from_slice(&w_m1[..3]);
+        evil_webp.extend_from_slice(&h_m1[..3]);
+        assert!(decode_webp_bytes(&evil_webp).is_err());
+
+        // 4) Minimal truncated/malformed EXR magic must return Err cleanly
+        let evil_exr = b"\x76\x2f\x31\x01\x02\x00\x00\x00";
+        assert!(decode_exr_bytes(evil_exr).is_err());
+
+        // 5) Oversized JPEG SOF0 (65535 x 65535)
+        let evil_jpg: &[u8] = &[
+            0xFF, 0xD8,
+            0xFF, 0xC0, 0x00, 0x0B, 0x08, 0xFF, 0xFF, 0xFF, 0xFF, 0x01, 0x01, 0x11, 0x00,
+            0xFF, 0xDA, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3F, 0x00,
+            0xFF, 0xD9,
+        ];
+        assert!(crate::jpeg::decode_jpeg_rgba(evil_jpg).is_err());
+    }
+
+    #[test]
+    fn ply_rejects_unbounded_vertex_and_face_counts_before_allocation_t5() {
+        let dir = std::env::temp_dir().join(format!("aether_ply_oom_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let bad_v = dir.join("evil_vertex.ply");
+        fs::write(
+            &bad_v,
+            "ply\nformat ascii 1.0\nelement vertex 10000000000\nproperty float x\nproperty float y\nproperty float z\nend_header\n",
+        )
+        .unwrap();
+        assert!(import_asset(&bad_v, &ImportOptions::default()).is_err());
+
+        let bad_f = dir.join("evil_face.ply");
+        fs::write(
+            &bad_f,
+            "ply\nformat ascii 1.0\nelement vertex 3\nproperty float x\nproperty float y\nproperty float z\nelement face 10000000000\nproperty list uchar int vertex_indices\nend_header\n0 0 0\n1 0 0\n0 1 0\n",
+        )
+        .unwrap();
+        assert!(import_asset(&bad_f, &ImportOptions::default()).is_err());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ext_meshopt_compression_rejects_unbounded_count_and_invalid_stride_t5() {
+        let dir = std::env::temp_dir().join(format!("aether_meshopt_oom_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let make_meshopt_glb = |count: u64, byte_stride: u64, byte_length: usize, mode: &str| -> Vec<u8> {
+            let doc = json!({
+                "asset": { "version": "2.0" },
+                "extensionsUsed": ["EXT_meshopt_compression"],
+                "scene": 0,
+                "scenes": [{ "nodes": [0] }],
+                "nodes": [{ "mesh": 0 }],
+                "meshes": [{ "primitives": [{ "attributes": { "POSITION": 0 } }] }],
+                "buffers": [{ "byteLength": 36 }],
+                "bufferViews": [{
+                    "buffer": 0,
+                    "byteOffset": 0,
+                    "byteLength": 36,
+                    "extensions": {
+                        "EXT_meshopt_compression": {
+                            "buffer": 0,
+                            "byteOffset": 0,
+                            "byteLength": byte_length,
+                            "byteStride": byte_stride,
+                            "count": count,
+                            "mode": mode
+                        }
+                    }
+                }],
+                "accessors": [{
+                    "bufferView": 0,
+                    "componentType": 5126,
+                    "count": 3,
+                    "type": "VEC3",
+                    "min": [0, 0, 0],
+                    "max": [0, 0, 0]
+                }]
+            });
+            let mut json_bytes = serde_json::to_vec(&doc).unwrap();
+            while !json_bytes.len().is_multiple_of(4) {
+                json_bytes.push(b' ');
+            }
+            let bin_bytes = vec![0u8; 36];
+            let total_len = 12 + 8 + json_bytes.len() + 8 + bin_bytes.len();
+            let mut glb = Vec::with_capacity(total_len);
+            glb.extend_from_slice(b"glTF");
+            glb.extend_from_slice(&2u32.to_le_bytes());
+            glb.extend_from_slice(&(total_len as u32).to_le_bytes());
+            glb.extend_from_slice(&(json_bytes.len() as u32).to_le_bytes());
+            glb.extend_from_slice(b"JSON");
+            glb.extend_from_slice(&json_bytes);
+            glb.extend_from_slice(&(bin_bytes.len() as u32).to_le_bytes());
+            glb.extend_from_slice(b"BIN\0");
+            glb.extend_from_slice(&bin_bytes);
+            glb
+        };
+
+        // 1) ~500B GLB with count=10_000_000_000, byteStride=12, extensionsUsed only (no extensionsRequired)
+        let evil_glb = make_meshopt_glb(10_000_000_000, 12, 16, "ATTRIBUTES");
+        assert!(evil_glb.len() < 700, "expected ~500B GLB, got {}", evil_glb.len());
+        let evil_path = dir.join("evil_meshopt_oom.glb");
+        fs::write(&evil_path, &evil_glb).unwrap();
+        let err = import_asset(&evil_path, &ImportOptions::default()).unwrap_err();
+        assert!(
+            err.contains("EXT_meshopt_compression") && (err.contains("exceeds") || err.contains("cap") || err.contains("overflow")),
+            "unexpected error for 10B meshopt count: {err}"
+        );
+
+        // 2) Compression-ratio bound: 16 encoded bytes requesting 2.4 MB decoded (> 1 MiB budget)
+        let ratio_path = dir.join("evil_meshopt_ratio.glb");
+        fs::write(&ratio_path, make_meshopt_glb(200_000, 12, 16, "ATTRIBUTES")).unwrap();
+        let ratio_err = import_asset(&ratio_path, &ImportOptions::default()).unwrap_err();
+        assert!(
+            ratio_err.contains("EXT_meshopt_compression") && ratio_err.contains("expansion bound"),
+            "unexpected ratio error: {ratio_err}"
+        );
+
+        // 3) Invalid byteStride, count=0, empty encoded slice
+        for (idx, (cnt, stride, blen, mode)) in [
+            (0u64, 12u64, 16usize, "ATTRIBUTES"),
+            (3, 3, 16, "ATTRIBUTES"),
+            (3, 512, 16, "ATTRIBUTES"),
+            (3, 12, 16, "TRIANGLES"),
+            (2, 2, 16, "TRIANGLES"),
+            (3, 8, 16, "INDICES"),
+            (3, 12, 0, "ATTRIBUTES"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let p = dir.join(format!("evil_meshopt_case_{idx}.glb"));
+            fs::write(&p, make_meshopt_glb(cnt, stride, blen, mode)).unwrap();
+            let case_err = import_asset(&p, &ImportOptions::default()).unwrap_err();
+            assert!(
+                case_err.contains("EXT_meshopt_compression"),
+                "expected EXT_meshopt_compression Err for case {idx}, got: {case_err}"
+            );
+        }
 
         let _ = fs::remove_dir_all(&dir);
     }

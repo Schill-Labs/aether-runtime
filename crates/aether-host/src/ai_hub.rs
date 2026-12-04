@@ -20,12 +20,389 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const DEFAULT_FORGE3D_DIR: &str = r"C:\Users\mikes\Projects\forge3d";
+const DEFAULT_COMFYUI_URL: &str = "http://127.0.0.1:8189";
 const HTTP_STATUS_MARKER: &str = "\n__AETHER_HTTP_STATUS__:";
 const DPAPI_ENTROPY: &[u8] = b"AetherEngine.AiHub.v1";
 
 static NONCE_COUNTER: AtomicU64 = AtomicU64::new(1);
+/// Single-GPU mutual exclusion lock between `forge3d_local` and `comfyui_local` jobs.
+static LOCAL_GPU_JOB_LOCK: Mutex<()> = Mutex::new(());
+
+/// Acquire the global single-GPU local inference lock (RTX 5060 Ti 16 GB mutual exclusion).
+pub fn acquire_local_gpu_job_lock() -> std::sync::MutexGuard<'static, ()> {
+    LOCAL_GPU_JOB_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+}
+
+/// Reject banned local models/workflows (Ubisoft LaForge Chord & TangoFlux) from prompts, models, and workflows.
+pub fn check_banned_local_model(text: &str) -> Result<(), String> {
+    let lower = text.to_ascii_lowercase();
+    for banned in ["ubisoft-laforge-chord", "comfyui-chord", "tangoflux"] {
+        if lower.contains(banned) {
+            return Err(format!(
+                "banned model/workflow '{banned}' is prohibited in Aether local AI pipelines"
+            ));
+        }
+    }
+    if lower
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|tok| tok == "chord")
+    {
+        return Err(
+            "banned model/workflow 'chord' is prohibited in Aether local AI pipelines".to_string(),
+        );
+    }
+    Ok(())
+}
 
 /// High-level provider category inside the AI Studio Hub.
+pub const DEFAULT_VLM_PROVIDER: &str = "local_ollama";
+pub const DEFAULT_OLLAMA_VLM_MODEL: &str = "qwen2.5vl:7b";
+pub const MAX_VLM_IMAGE_BYTES: usize = 16 * 1024 * 1024;
+pub const MAX_VLM_IMAGE_WIDTH: u32 = 1920;
+pub const MAX_VLM_IMAGE_HEIGHT: u32 = 1080;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VlmCritiqueRequest {
+    pub provider: String,
+    pub model: Option<String>,
+    pub fallback_provider: Option<String>,
+    pub prompt: String,
+    pub image_bytes: Vec<u8>,
+    pub mime_type: String,
+    pub width: u32,
+    pub height: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VlmVisualIssue {
+    pub kind: String,
+    pub severity: String,
+    pub description: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VlmCritiqueResult {
+    pub ok: bool,
+    pub provider_used: String,
+    pub model_used: String,
+    pub fallback_used: bool,
+    pub fallback_reason: Option<String>,
+    pub passed: bool,
+    pub visual_issues: Vec<VlmVisualIssue>,
+    pub summary: String,
+    pub raw_response: String,
+}
+
+struct VlmProviderOutcome {
+    provider_used: String,
+    model_used: String,
+    passed: bool,
+    visual_issues: Vec<VlmVisualIssue>,
+    summary: String,
+    raw_response: String,
+}
+
+#[derive(Debug)]
+struct PreparedVlmImage {
+    bytes: Vec<u8>,
+    mime_type: String,
+    width: u32,
+    height: u32,
+    mean_luma: f32,
+    near_black_fraction: f32,
+}
+
+fn prepare_vlm_image(req: &VlmCritiqueRequest) -> Result<PreparedVlmImage, String> {
+    if req.image_bytes.is_empty() {
+        return Err("VLM image payload is empty".to_string());
+    }
+    if req.image_bytes.len() > MAX_VLM_IMAGE_BYTES {
+        return Err(format!(
+            "VLM image payload {} bytes exceeds {} byte limit",
+            req.image_bytes.len(),
+            MAX_VLM_IMAGE_BYTES
+        ));
+    }
+    let is_png = req.image_bytes.starts_with(b"\x89PNG\r\n\x1a\n");
+    let is_jpeg = req.image_bytes.starts_with(&[0xFF, 0xD8, 0xFF]);
+    if !is_png && !is_jpeg {
+        return Err("VLM image validation failed: expected PNG or JPEG magic bytes".to_string());
+    }
+
+    let (orig_w, orig_h, orig_rgba) = if is_png {
+        let mut decoder = png::Decoder::new(std::io::Cursor::new(&req.image_bytes));
+        decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+        let mut reader = decoder
+            .read_info()
+            .map_err(|e| format!("corrupt PNG header: {e}"))?;
+        let (pw, ph) = {
+            let info = reader.info();
+            (info.width, info.height)
+        };
+        let _ = crate::asset_import::validate_image_dimensions("VLM PNG", pw, ph, 4)?;
+        let out_buf_size = reader.output_buffer_size();
+        if out_buf_size > crate::asset_import::MAX_DECODED_IMAGE_BYTES {
+            return Err("VLM PNG buffer exceeds cap".to_string());
+        }
+        let mut buf = vec![0u8; out_buf_size];
+        let info = reader
+            .next_frame(&mut buf)
+            .map_err(|e| format!("corrupt PNG image data: {e}"))?;
+        buf.truncate(info.buffer_size());
+        let rgba = match info.color_type {
+            png::ColorType::Rgba => buf,
+            png::ColorType::Rgb => buf
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .flat_map(|p| [p[0], p[1], p[2], 255])
+                .collect(),
+            png::ColorType::GrayscaleAlpha => buf
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .flat_map(|p| [p[0], p[0], p[0], p[1]])
+                .collect(),
+            png::ColorType::Grayscale => buf.into_iter().flat_map(|g| [g, g, g, 255]).collect(),
+            other => return Err(format!("unsupported PNG color type for VLM: {other:?}")),
+        };
+        (info.width, info.height, rgba)
+    } else {
+        crate::jpeg::decode_jpeg_rgba(&req.image_bytes)
+            .map_err(|e| format!("corrupt JPEG image data: {e}"))?
+    };
+
+    if orig_w == 0 || orig_h == 0 {
+        return Err("VLM image has zero width or height".to_string());
+    }
+    let expected_len = (orig_w as usize)
+        .checked_mul(orig_h as usize)
+        .and_then(|px| px.checked_mul(4))
+        .ok_or_else(|| "VLM image dimensions overflow".to_string())?;
+    if orig_rgba.len() != expected_len {
+        return Err(format!(
+            "VLM decoded RGBA size mismatch: got {}, expected {expected_len}",
+            orig_rgba.len()
+        ));
+    }
+
+    let (final_w, final_h, final_rgba, send_bytes, send_mime) =
+        if orig_w > MAX_VLM_IMAGE_WIDTH || orig_h > MAX_VLM_IMAGE_HEIGHT {
+            let scale = (MAX_VLM_IMAGE_WIDTH as f64 / orig_w as f64)
+                .min(MAX_VLM_IMAGE_HEIGHT as f64 / orig_h as f64);
+            let new_w = ((orig_w as f64 * scale).round() as u32).clamp(1, MAX_VLM_IMAGE_WIDTH);
+            let new_h = ((orig_h as f64 * scale).round() as u32).clamp(1, MAX_VLM_IMAGE_HEIGHT);
+            let img_buf = image::RgbaImage::from_raw(orig_w, orig_h, orig_rgba)
+                .ok_or_else(|| "failed to construct RgbaImage buffer for VLM resize".to_string())?;
+            let resized = image::imageops::resize(
+                &img_buf,
+                new_w,
+                new_h,
+                image::imageops::FilterType::Triangle,
+            );
+            let resized_raw = resized.into_raw();
+            let mut png_out = Vec::new();
+            {
+                let mut encoder = png::Encoder::new(&mut png_out, new_w, new_h);
+                encoder.set_color(png::ColorType::Rgba);
+                encoder.set_depth(png::BitDepth::Eight);
+                let mut writer = encoder
+                    .write_header()
+                    .map_err(|e| format!("PNG re-encode header error: {e}"))?;
+                writer
+                    .write_image_data(&resized_raw)
+                    .map_err(|e| format!("PNG re-encode data error: {e}"))?;
+            }
+            (new_w, new_h, resized_raw, png_out, "image/png".to_string())
+        } else {
+            let mime = if is_png { "image/png" } else { "image/jpeg" }.to_string();
+            (orig_w, orig_h, orig_rgba, req.image_bytes.clone(), mime)
+        };
+
+    let px_count = (final_w as f64 * final_h as f64).max(1.0);
+    let mut luma_sum = 0.0f64;
+    let mut near_black = 0u64;
+    for px in final_rgba.as_chunks::<4>().0 {
+        let luma =
+            (0.2126 * f64::from(px[0]) + 0.7152 * f64::from(px[1]) + 0.0722 * f64::from(px[2]))
+                / 255.0;
+        luma_sum += luma;
+        if luma < 0.04 {
+            near_black += 1;
+        }
+    }
+
+    Ok(PreparedVlmImage {
+        bytes: send_bytes,
+        mime_type: send_mime,
+        width: final_w,
+        height: final_h,
+        mean_luma: (luma_sum / px_count) as f32,
+        near_black_fraction: (near_black as f64 / px_count) as f32,
+    })
+}
+
+fn strip_markdown_json_fence(raw: &str) -> &str {
+    let trimmed = raw.trim();
+    if let Some(rest) = trimmed.strip_prefix("```") {
+        let after_lang = rest
+            .split_once('\n')
+            .map(|(_, b)| b)
+            .unwrap_or(rest);
+        if let Some(end_idx) = after_lang.rfind("```") {
+            return after_lang[..end_idx].trim();
+        }
+        return after_lang.trim();
+    }
+    trimmed
+}
+
+fn parse_vlm_critique_text(raw_text: &str) -> Result<(bool, Vec<VlmVisualIssue>, String), String> {
+    let trimmed = raw_text.trim();
+    if trimmed.is_empty() {
+        return Err("VLM returned empty response text".to_string());
+    }
+    let candidate = strip_markdown_json_fence(trimmed);
+    let json_slice = match (candidate.find('{'), candidate.rfind('}')) {
+        (Some(s), Some(e)) if e > s => Some(&candidate[s..=e]),
+        _ => None,
+    };
+
+    if let Some(slice) = json_slice {
+        if let Ok(v) = serde_json::from_str::<Value>(slice) {
+            if let Some(obj) = v.as_object() {
+                let mut issues = Vec::new();
+                if let Some(arr) = obj
+                    .get("visual_issues")
+                    .or_else(|| obj.get("issues"))
+                    .and_then(Value::as_array)
+                {
+                    for item in arr {
+                        if let Some(m) = item.as_object() {
+                            let kind = m
+                                .get("kind")
+                                .or_else(|| m.get("type"))
+                                .or_else(|| m.get("code"))
+                                .and_then(Value::as_str)
+                                .unwrap_or("visual_defect")
+                                .to_string();
+                            let severity = m
+                                .get("severity")
+                                .and_then(Value::as_str)
+                                .unwrap_or("warning")
+                                .to_ascii_lowercase();
+                            let description = m
+                                .get("description")
+                                .or_else(|| m.get("message"))
+                                .and_then(Value::as_str)
+                                .unwrap_or("Visual anomaly detected")
+                                .to_string();
+                            issues.push(VlmVisualIssue {
+                                kind,
+                                severity,
+                                description,
+                            });
+                        } else if let Some(s) = item.as_str() {
+                            issues.push(VlmVisualIssue {
+                                kind: "visual_defect".to_string(),
+                                severity: "warning".to_string(),
+                                description: s.to_string(),
+                            });
+                        }
+                    }
+                }
+                for (flag_key, kind, desc) in [
+                    (
+                        "hud_overlap",
+                        "hud_overlap",
+                        "HUD elements overlap viewport or each other",
+                    ),
+                    (
+                        "dark_or_black_frame",
+                        "dark_or_black_frame",
+                        "Rendered frame is excessively dark or black",
+                    ),
+                    (
+                        "dark_frame",
+                        "dark_or_black_frame",
+                        "Rendered frame is excessively dark or black",
+                    ),
+                    (
+                        "broken_textures_or_materials",
+                        "broken_textures_or_materials",
+                        "Broken, missing, or magenta placeholder textures/materials detected",
+                    ),
+                    (
+                        "broken_textures",
+                        "broken_textures_or_materials",
+                        "Broken, missing, or magenta placeholder textures/materials detected",
+                    ),
+                ] {
+                    if obj.get(flag_key).and_then(Value::as_bool) == Some(true)
+                        && !issues.iter().any(|i| i.kind == kind)
+                    {
+                        issues.push(VlmVisualIssue {
+                            kind: kind.to_string(),
+                            severity: "error".to_string(),
+                            description: desc.to_string(),
+                        });
+                    }
+                }
+                let has_blocking = issues
+                    .iter()
+                    .any(|i| i.severity == "error" || i.severity == "critical");
+                let passed = obj
+                    .get("passed")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(!has_blocking);
+                let summary = obj
+                    .get("summary")
+                    .or_else(|| obj.get("reply"))
+                    .or_else(|| obj.get("message"))
+                    .or_else(|| obj.get("verdict"))
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("VLM visual inspection completed")
+                    .to_string();
+                return Ok((passed, issues, summary));
+            }
+        }
+    }
+
+    // Plain-text prose fallback when VLM did not emit JSON
+    let lower = trimmed.to_ascii_lowercase();
+    let mut issues = Vec::new();
+    if lower.contains("hud overlap") || lower.contains("hud_overlap") {
+        issues.push(VlmVisualIssue {
+            kind: "hud_overlap".to_string(),
+            severity: "warning".to_string(),
+            description: trimmed.chars().take(240).collect(),
+        });
+    }
+    if lower.contains("black frame") || lower.contains("completely dark") {
+        issues.push(VlmVisualIssue {
+            kind: "dark_or_black_frame".to_string(),
+            severity: "error".to_string(),
+            description: trimmed.chars().take(240).collect(),
+        });
+    }
+    if lower.contains("broken texture") || lower.contains("missing texture") {
+        issues.push(VlmVisualIssue {
+            kind: "broken_textures_or_materials".to_string(),
+            severity: "error".to_string(),
+            description: trimmed.chars().take(240).collect(),
+        });
+    }
+    let passed = !issues
+        .iter()
+        .any(|i| i.severity == "error" || i.severity == "critical");
+    let summary: String = trimmed.chars().take(280).collect();
+    Ok((passed, issues, summary))
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProviderKind {
     CodingAgent,
@@ -182,9 +559,31 @@ pub const PROVIDER_CATALOG: &[ProviderSpec] = &[
     },
 ];
 
+/// Built-in local GPU service catalog kept separate from `PROVIDER_CATALOG` (11 providers)
+/// for legacy provider-count compatibility.
+pub const LOCAL_SERVICE_CATALOG: &[ProviderSpec] = &[ProviderSpec {
+    id: "comfyui_local",
+    name: "Local ComfyUI (SDXL / Flux PBR)",
+    kind: ProviderKind::AssetGen,
+    default_model: "sdxl_tiling_pbr",
+    default_base_url: DEFAULT_COMFYUI_URL,
+    env_var: Some("COMFYUI_URL"),
+    signin_url: "https://github.com/comfyanonymous/ComfyUI",
+    requires_key: false,
+    capabilities: &[
+        "text_to_texture",
+        "pbr_texture",
+        "2d_concept",
+        "zero_cloud_cost",
+    ],
+}];
+
 pub fn find_provider(id: &str) -> Option<&'static ProviderSpec> {
     let needle = id.trim().to_ascii_lowercase();
-    PROVIDER_CATALOG.iter().find(|p| p.id == needle)
+    PROVIDER_CATALOG
+        .iter()
+        .chain(LOCAL_SERVICE_CATALOG.iter())
+        .find(|p| p.id == needle)
 }
 
 /// Normalize a `local_ollama` endpoint so host-only URLs (`http://127.0.0.1:11434`)
@@ -616,11 +1015,27 @@ impl AiHub {
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(ToString::to_string);
+        if let Some(ref m) = clean_model {
+            check_banned_local_model(m)?;
+        }
 
-        let effective_endpoint = clean_endpoint
-            .as_deref()
-            .unwrap_or(spec.default_base_url)
-            .to_string();
+        let effective_endpoint = if let Some(ref ep) = clean_endpoint {
+            ep.clone()
+        } else if spec.id == "comfyui_local" {
+            std::env::var("COMFYUI_URL")
+                .ok()
+                .map(|s| s.trim().trim_end_matches('/').to_string())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| spec.default_base_url.to_string())
+        } else if spec.id == "forge3d_local" {
+            std::env::var("FORGE3D_API_URL")
+                .ok()
+                .map(|s| s.trim().trim_end_matches('/').to_string())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| spec.default_base_url.to_string())
+        } else {
+            spec.default_base_url.to_string()
+        };
 
         let (verified, credit_balance, note) = if self.allow_network {
             self.probe_provider(spec, &clean_key, &effective_endpoint)
@@ -684,6 +1099,11 @@ impl AiHub {
             .filter(|p| p.get("signed_in").and_then(Value::as_bool).unwrap_or(false))
             .count();
 
+        let local_services: Vec<Value> = LOCAL_SERVICE_CATALOG
+            .iter()
+            .map(|spec| self.provider_status_json(spec))
+            .collect();
+
         json!({
             "ok": true,
             "vault_path": self.vault_path.to_string_lossy(),
@@ -692,6 +1112,7 @@ impl AiHub {
             "coding_agents": coding_agents,
             "asset_providers": asset_providers,
             "providers": all,
+            "local_services": local_services,
         })
     }
 
@@ -776,14 +1197,69 @@ impl AiHub {
         if clean_prompt.is_empty() {
             return Err("asset generation prompt must not be empty".to_string());
         }
+        check_banned_local_model(clean_prompt)?;
         let clean_mode = if mode.trim().is_empty() {
             "text_to_3d"
         } else {
             mode.trim()
         };
+        check_banned_local_model(clean_mode)?;
         let provider_lc = provider.trim().to_ascii_lowercase();
+        if let Some(acct_model) = self
+            .accounts
+            .get(&provider_lc)
+            .and_then(|a| a.model.as_deref())
+        {
+            check_banned_local_model(acct_model)?;
+        }
 
-        // Zero-credit local procedural / Forge3D path
+        if provider_lc == "forge3d_local" {
+            if let Some(http_base) = self.resolve_forge3d_http_base() {
+                if !self.allow_network {
+                    return Ok(json!({
+                        "ok": false,
+                        "offline": true,
+                        "provider": "forge3d_local",
+                        "provider_name": "Local Forge3D / TRELLIS.2",
+                        "message": "Offline mode enabled; cannot submit live forge3d_local HTTP job.",
+                    }));
+                }
+                return self.run_forge3d_http_job(
+                    &http_base,
+                    clean_prompt,
+                    clean_mode,
+                    image_url,
+                    cache_dir_override,
+                );
+            }
+        }
+
+        if provider_lc == "comfyui_local" {
+            if !self.allow_network {
+                return Ok(json!({
+                    "ok": false,
+                    "offline": true,
+                    "provider": "comfyui_local",
+                    "provider_name": "Local ComfyUI (SDXL / Flux PBR)",
+                    "message": "Offline mode enabled; cannot submit live comfyui_local job.",
+                }));
+            }
+            let base = self.resolve_comfyui_base();
+            let model = self
+                .accounts
+                .get("comfyui_local")
+                .and_then(|a| a.model.as_deref())
+                .unwrap_or("sdxl_tiling_pbr");
+            return self.run_comfyui_http_job(
+                &base,
+                clean_prompt,
+                clean_mode,
+                model,
+                cache_dir_override,
+            );
+        }
+
+        // Zero-credit local procedural / Forge3D directory fallback path
         if provider_lc == "local_procedural" || provider_lc == "forge3d_local" {
             let forge_dir = detect_forge3d_dir();
             let lower = clean_prompt.to_ascii_lowercase();
@@ -1068,7 +1544,7 @@ impl AiHub {
         timeout_s: u32,
     ) -> Result<Value, String> {
         let provider_lc = provider.trim().to_ascii_lowercase();
-        if provider_lc == "local_procedural" || provider_lc == "forge3d_local" {
+        if provider_lc == "local_procedural" {
             return Ok(json!({
                 "ok": true,
                 "provider": provider_lc,
@@ -1076,6 +1552,58 @@ impl AiHub {
                 "status": "ready_local",
                 "asset_kind": "local_procedural",
             }));
+        }
+        if provider_lc == "forge3d_local" {
+            if let Some(http_base) = self.resolve_forge3d_http_base() {
+                if !task_id.trim().is_empty() && task_id != "local_procedural" {
+                    if !self.allow_network {
+                        return Ok(json!({
+                            "ok": false,
+                            "offline": true,
+                            "provider": "forge3d_local",
+                            "message": "Offline mode enabled; cannot poll forge3d_local job.",
+                        }));
+                    }
+                    let _gpu_guard = LOCAL_GPU_JOB_LOCK
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner());
+                    return self.poll_and_download_forge3d_job(
+                        &http_base,
+                        task_id,
+                        cache_dir_override,
+                        wait,
+                        timeout_s,
+                    );
+                }
+            }
+            return Ok(json!({
+                "ok": true,
+                "provider": provider_lc,
+                "task_id": task_id,
+                "status": "ready_local",
+                "asset_kind": "local_procedural",
+            }));
+        }
+        if provider_lc == "comfyui_local" {
+            if !self.allow_network {
+                return Ok(json!({
+                    "ok": false,
+                    "offline": true,
+                    "provider": "comfyui_local",
+                    "message": "Offline mode enabled; cannot poll comfyui_local prompt.",
+                }));
+            }
+            let _gpu_guard = LOCAL_GPU_JOB_LOCK
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            let base = self.resolve_comfyui_base();
+            return self.poll_and_download_comfyui_prompt(
+                &base,
+                task_id,
+                cache_dir_override,
+                wait,
+                timeout_s,
+            );
         }
 
         let spec = find_provider(&provider_lc)
@@ -1487,6 +2015,245 @@ impl AiHub {
         parse_llm_plan_json(&raw_text)
     }
 
+    /// Multimodal VLM visual playtest inspection (`P13`), supporting `local_ollama` (`qwen2.5vl:7b`),
+    /// `openai_codex`, `anthropic_claude`, and `google_gemini`, with automatic `fallback_provider`
+    /// switching on primary HTTP/transport/JSON errors.
+    pub fn critique_image_with_vlm(
+        &self,
+        req: &VlmCritiqueRequest,
+    ) -> Result<VlmCritiqueResult, String> {
+        check_banned_local_model(&req.prompt)?;
+        if let Some(m) = &req.model {
+            check_banned_local_model(m)?;
+        }
+        let prepared = prepare_vlm_image(req)?;
+
+        let primary_id = {
+            let p = req.provider.trim().to_ascii_lowercase();
+            if p.is_empty() {
+                DEFAULT_VLM_PROVIDER.to_string()
+            } else {
+                p
+            }
+        };
+
+        match self.invoke_vlm_provider(
+            &primary_id,
+            req.model.as_deref(),
+            &req.prompt,
+            &prepared,
+        ) {
+            Ok(out) => Ok(VlmCritiqueResult {
+                ok: true,
+                provider_used: out.provider_used,
+                model_used: out.model_used,
+                fallback_used: false,
+                fallback_reason: None,
+                passed: out.passed,
+                visual_issues: out.visual_issues,
+                summary: out.summary,
+                raw_response: out.raw_response,
+            }),
+            Err(primary_err) => {
+                if let Some(fb_raw) = &req.fallback_provider {
+                    let fb_id = fb_raw.trim().to_ascii_lowercase();
+                    if !fb_id.is_empty() && fb_id != primary_id {
+                        return match self.invoke_vlm_provider(&fb_id, None, &req.prompt, &prepared)
+                        {
+                            Ok(out) => Ok(VlmCritiqueResult {
+                                ok: true,
+                                provider_used: out.provider_used,
+                                model_used: out.model_used,
+                                fallback_used: true,
+                                fallback_reason: Some(primary_err),
+                                passed: out.passed,
+                                visual_issues: out.visual_issues,
+                                summary: out.summary,
+                                raw_response: out.raw_response,
+                            }),
+                            Err(fb_err) => Err(format!(
+                                "primary VLM '{primary_id}' failed ({primary_err}); fallback '{fb_id}' failed ({fb_err})"
+                            )),
+                        };
+                    }
+                }
+                Err(primary_err)
+            }
+        }
+    }
+
+    fn invoke_vlm_provider(
+        &self,
+        provider_id: &str,
+        model_override: Option<&str>,
+        prompt: &str,
+        prepared: &PreparedVlmImage,
+    ) -> Result<VlmProviderOutcome, String> {
+        let spec = find_provider(provider_id)
+            .ok_or_else(|| format!("unknown VLM provider '{provider_id}'"))?;
+        let (api_key, _source) = self.resolve_key(spec);
+        if spec.requires_key && api_key.is_empty() {
+            return Err(format!(
+                "VLM provider '{}' requires sign-in or API key",
+                spec.id
+            ));
+        }
+
+        let acct = self.accounts.get(spec.id);
+        let acct_model = acct
+            .and_then(|a| a.model.as_deref())
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let model = if let Some(m) = model_override.map(str::trim).filter(|s| !s.is_empty()) {
+            m.to_string()
+        } else if spec.id == "local_ollama" {
+            match acct_model {
+                Some(m) if !m.to_ascii_lowercase().contains("coder") => m.to_string(),
+                _ => DEFAULT_OLLAMA_VLM_MODEL.to_string(),
+            }
+        } else {
+            acct_model.unwrap_or(spec.default_model).to_string()
+        };
+        check_banned_local_model(&model)?;
+
+        let base = acct
+            .and_then(|a| a.endpoint.as_deref())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(spec.default_base_url);
+
+        let system_prompt = "You are Aether Engine's multimodal VLM PlaytestCritic. Inspect the rendered game viewport frame for visual defects (hud_overlap, dark_or_black_frame, broken_textures_or_materials, clipping, unreadable UI). Respond ONLY with JSON: {\"passed\": bool, \"summary\": \"...\", \"visual_issues\": [{\"kind\": \"...\", \"severity\": \"info|warning|error|critical\", \"description\": \"...\"}]}.";
+        let user_prompt = format!(
+            "{}\n[Frame telemetry: {}x{}, mean_luma={:.3}, near_black_fraction={:.3}]",
+            if prompt.trim().is_empty() {
+                "Inspect this viewport screenshot for visual defects."
+            } else {
+                prompt.trim()
+            },
+            prepared.width,
+            prepared.height,
+            prepared.mean_luma,
+            prepared.near_black_fraction
+        );
+        let b64 = b64_encode(&prepared.bytes);
+
+        let raw_text = match spec.id {
+            "local_ollama" | "openai_codex" => {
+                let normalized_base = if spec.id == "local_ollama" {
+                    normalize_local_ollama_base(base)
+                } else {
+                    base.trim_end_matches('/').to_string()
+                };
+                let url = format!("{normalized_base}/chat/completions");
+                let mut headers = Vec::new();
+                if !api_key.is_empty() {
+                    headers.push(("Authorization", format!("Bearer {api_key}")));
+                }
+                let data_uri = format!("data:{};base64,{b64}", prepared.mime_type);
+                let body = json!({
+                    "model": model,
+                    "temperature": 0.1,
+                    "messages": [
+                        { "role": "system", "content": system_prompt },
+                        {
+                            "role": "user",
+                            "content": [
+                                { "type": "text", "text": user_prompt },
+                                { "type": "image_url", "image_url": { "url": data_uri } }
+                            ]
+                        }
+                    ]
+                });
+                let resp = curl_json_strict("POST", &url, &headers, Some(&body), 30)?;
+                let content = resp
+                    .pointer("/choices/0/message/content")
+                    .ok_or_else(|| "VLM response missing choices[0].message.content".to_string())?;
+                if let Some(s) = content.as_str() {
+                    s.to_string()
+                } else if let Some(arr) = content.as_array() {
+                    arr.iter()
+                        .filter_map(|p| p.get("text").and_then(Value::as_str))
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                } else {
+                    return Err("VLM choices[0].message.content has unsupported type".to_string());
+                }
+            }
+            "anthropic_claude" => {
+                let url = format!("{}/messages", base.trim_end_matches('/'));
+                let headers = vec![
+                    ("x-api-key", api_key.clone()),
+                    ("anthropic-version", "2023-06-01".to_string()),
+                ];
+                let body = json!({
+                    "model": model,
+                    "max_tokens": 1024,
+                    "system": system_prompt,
+                    "messages": [{
+                        "role": "user",
+                        "content": [
+                            {
+                                "type": "image",
+                                "source": {
+                                    "type": "base64",
+                                    "media_type": prepared.mime_type,
+                                    "data": b64
+                                }
+                            },
+                            { "type": "text", "text": user_prompt }
+                        ]
+                    }]
+                });
+                let resp = curl_json_strict("POST", &url, &headers, Some(&body), 30)?;
+                resp.pointer("/content/0/text")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| "Claude VLM response missing content[0].text".to_string())?
+                    .to_string()
+            }
+            "google_gemini" => {
+                let url = format!(
+                    "{}/models/{model}:generateContent",
+                    base.trim_end_matches('/')
+                );
+                let headers = vec![("x-goog-api-key", api_key.clone())];
+                let body = json!({
+                    "systemInstruction": { "parts": [{ "text": system_prompt }] },
+                    "contents": [{
+                        "role": "user",
+                        "parts": [
+                            { "inline_data": { "mime_type": prepared.mime_type, "data": b64 } },
+                            { "text": user_prompt }
+                        ]
+                    }],
+                    "generationConfig": { "temperature": 0.1 }
+                });
+                let resp = curl_json_strict("POST", &url, &headers, Some(&body), 30)?;
+                resp.pointer("/candidates/0/content/parts/0/text")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| {
+                        "Gemini VLM response missing candidates[0].content.parts[0].text"
+                            .to_string()
+                    })?
+                    .to_string()
+            }
+            other => {
+                return Err(format!(
+                    "provider '{other}' does not support multimodal VLM critique"
+                ));
+            }
+        };
+
+        let (passed, visual_issues, summary) = parse_vlm_critique_text(&raw_text)?;
+        Ok(VlmProviderOutcome {
+            provider_used: spec.id.to_string(),
+            model_used: model,
+            passed,
+            visual_issues,
+            summary,
+            raw_response: raw_text,
+        })
+    }
+
     fn probe_provider(
         &self,
         spec: &ProviderSpec,
@@ -1506,7 +2273,37 @@ impl AiHub {
                 Some("Ready via native stdio MCP (`aether-host --mcp`)".to_string()),
             ),
             "forge3d_local" => {
-                if let Some(dir) = detect_forge3d_dir() {
+                let http_url = if endpoint.to_ascii_lowercase().starts_with("http://")
+                    || endpoint.to_ascii_lowercase().starts_with("https://")
+                {
+                    Some(base.to_string())
+                } else {
+                    std::env::var("FORGE3D_API_URL")
+                        .ok()
+                        .map(|s| s.trim().trim_end_matches('/').to_string())
+                        .filter(|s| {
+                            let lc = s.to_ascii_lowercase();
+                            lc.starts_with("http://") || lc.starts_with("https://")
+                        })
+                };
+                if let Some(api_base) = http_url {
+                    let url = format!("{api_base}/api/health");
+                    match curl_json_strict("GET", &url, &[], None, 5) {
+                        Ok(v) => {
+                            let ok = v.get("ok").and_then(Value::as_bool).unwrap_or(true);
+                            (
+                                ok,
+                                Some(json!({ "credits": "unlimited_local" })),
+                                Some(format!("Connected to Forge3D HTTP API at {api_base}")),
+                            )
+                        }
+                        Err(err) => (
+                            false,
+                            Some(json!({ "credits": "unlimited_local" })),
+                            Some(format!("Forge3D HTTP API unavailable at {api_base} ({err})")),
+                        ),
+                    }
+                } else if let Some(dir) = detect_forge3d_dir() {
                     (
                         true,
                         Some(json!({ "credits": "unlimited_local" })),
@@ -1517,9 +2314,24 @@ impl AiHub {
                         false,
                         Some(json!({ "credits": "unlimited_local" })),
                         Some(format!(
-                            "Local Forge3D not found at {DEFAULT_FORGE3D_DIR} (set FORGE3D_HOME)"
+                            "Local Forge3D not found at {DEFAULT_FORGE3D_DIR} (set FORGE3D_HOME or FORGE3D_API_URL)"
                         )),
                     )
+                }
+            }
+            "comfyui_local" => {
+                let url = format!("{base}/system_stats");
+                match curl_json_strict("GET", &url, &[], None, 5) {
+                    Ok(_) => (
+                        true,
+                        Some(json!({ "credits": "unlimited_local" })),
+                        Some(format!("Connected to local ComfyUI at {base}")),
+                    ),
+                    Err(err) => (
+                        false,
+                        Some(json!({ "credits": "unlimited_local" })),
+                        Some(format!("Saved endpoint; ComfyUI not reachable ({err})")),
+                    ),
                 }
             }
             "tripo" => {
@@ -1717,34 +2529,64 @@ impl AiHub {
         } else {
             None
         };
+        let forge_http = if spec.id == "forge3d_local" {
+            self.resolve_forge3d_http_base()
+        } else {
+            None
+        };
+        let comfy_env = if spec.id == "comfyui_local" {
+            std::env::var("COMFYUI_URL")
+                .ok()
+                .map(|s| s.trim().trim_end_matches('/').to_string())
+                .filter(|s| !s.is_empty())
+        } else {
+            None
+        };
 
         let signed_in = match spec.id {
             "antigravity" => true,
-            "forge3d_local" => forge_dir.is_some() || acct.is_some(),
+            "forge3d_local" => forge_dir.is_some() || acct.is_some() || forge_http.is_some(),
             "local_ollama" => acct.is_some(),
+            "comfyui_local" => acct.is_some() || comfy_env.is_some(),
             _ => !resolved_key.is_empty(),
         };
 
         let source = match spec.id {
             "antigravity" => "native_mcp",
+            "forge3d_local" if forge_http.is_some() => "http_api",
             "forge3d_local" if forge_dir.is_some() => "local_detected",
             "local_ollama" if acct.is_some() => "vault",
+            "comfyui_local" if acct.is_some() => "vault",
+            "comfyui_local" if comfy_env.is_some() => "env",
             _ => key_source,
         };
 
         let model = acct
             .and_then(|a| a.model.as_deref())
             .unwrap_or(spec.default_model);
-        let endpoint = acct
-            .and_then(|a| a.endpoint.as_deref())
-            .unwrap_or(spec.default_base_url);
+        let endpoint_owned: String = if spec.id == "comfyui_local" {
+            self.resolve_comfyui_base()
+        } else if spec.id == "forge3d_local" {
+            forge_http
+                .clone()
+                .or_else(|| acct.and_then(|a| a.endpoint.clone()))
+                .unwrap_or_else(|| spec.default_base_url.to_string())
+        } else {
+            acct.and_then(|a| a.endpoint.as_deref())
+                .unwrap_or(spec.default_base_url)
+                .to_string()
+        };
+        let endpoint = endpoint_owned.as_str();
         let verified = match spec.id {
             "antigravity" => true,
-            "forge3d_local" => forge_dir.is_some(),
+            "forge3d_local" => acct.map(|a| a.verified).unwrap_or(false) || forge_dir.is_some(),
             _ => acct.map(|a| a.verified).unwrap_or(false),
         };
         let credit_balance = acct.and_then(|a| a.credit_balance.clone()).or_else(|| {
-            if spec.id == "forge3d_local" || spec.id == "local_ollama" {
+            if matches!(
+                spec.id,
+                "forge3d_local" | "local_ollama" | "comfyui_local"
+            ) {
                 Some(json!("0 cloud credits (local)"))
             } else {
                 None
@@ -1833,6 +2675,434 @@ impl AiHub {
         fs::write(&self.vault_path, text)
             .map_err(|e| format!("failed to write AI vault: {e}"))?;
         Ok(())
+    }
+
+    fn resolve_forge3d_http_base(&self) -> Option<String> {
+        if let Some(ep) = self
+            .accounts
+            .get("forge3d_local")
+            .and_then(|a| a.endpoint.as_deref())
+        {
+            let clean = ep.trim().trim_end_matches('/');
+            let lc = clean.to_ascii_lowercase();
+            if lc.starts_with("http://") || lc.starts_with("https://") {
+                return Some(clean.to_string());
+            }
+        }
+        if let Ok(env_url) = std::env::var("FORGE3D_API_URL") {
+            let clean = env_url.trim().trim_end_matches('/');
+            let lc = clean.to_ascii_lowercase();
+            if lc.starts_with("http://") || lc.starts_with("https://") {
+                return Some(clean.to_string());
+            }
+        }
+        None
+    }
+
+    fn resolve_comfyui_base(&self) -> String {
+        if let Some(ep) = self
+            .accounts
+            .get("comfyui_local")
+            .and_then(|a| a.endpoint.as_deref())
+        {
+            let clean = ep.trim().trim_end_matches('/');
+            let lc = clean.to_ascii_lowercase();
+            if lc.starts_with("http://") || lc.starts_with("https://") {
+                return clean.to_string();
+            }
+        }
+        if let Ok(env_url) = std::env::var("COMFYUI_URL") {
+            let clean = env_url.trim().trim_end_matches('/');
+            let lc = clean.to_ascii_lowercase();
+            if lc.starts_with("http://") || lc.starts_with("https://") {
+                return clean.to_string();
+            }
+        }
+        DEFAULT_COMFYUI_URL.to_string()
+    }
+
+    fn forge3d_headers(&self) -> Vec<(&'static str, String)> {
+        let mut headers = Vec::new();
+        let vault_key = self
+            .accounts
+            .get("forge3d_local")
+            .map(|a| a.api_key.trim().to_string())
+            .filter(|k| !k.is_empty());
+        let env_key = std::env::var("FORGE3D_API_KEY")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        if let Some(k) = vault_key.or(env_key) {
+            headers.push(("X-API-Key", k));
+        }
+        headers
+    }
+
+    fn run_forge3d_http_job(
+        &self,
+        base: &str,
+        clean_prompt: &str,
+        clean_mode: &str,
+        image_url: Option<&str>,
+        cache_dir_override: Option<&Path>,
+    ) -> Result<Value, String> {
+        let _gpu_guard = LOCAL_GPU_JOB_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+
+        // Best-effort VRAM release from ComfyUI if configured (short 1s timeout, non-fatal)
+        let comfy_configured = self
+            .accounts
+            .get("comfyui_local")
+            .and_then(|a| a.endpoint.as_deref())
+            .map(|s| !s.trim().is_empty())
+            .unwrap_or(false)
+            || std::env::var("COMFYUI_URL")
+                .map(|s| !s.trim().is_empty())
+                .unwrap_or(false);
+        if comfy_configured {
+            let comfy_base = self.resolve_comfyui_base();
+            let free_url = format!("{comfy_base}/free");
+            let free_body = json!({ "unload_models": true, "free_memory": true });
+            let _ = curl_json("POST", &free_url, &[], Some(&free_body), 1);
+        }
+
+        let image_bytes = image_url
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .and_then(|p| fs::read(p).ok())
+            .filter(|b| !b.is_empty())
+            .unwrap_or_else(build_minimal_png_bytes);
+        let asset_name = sanitize_filename(&clean_prompt.chars().take(32).collect::<String>());
+        let (boundary, multipart_body) = build_forge3d_multipart_body(
+            &image_bytes,
+            "game",
+            "1.0",
+            &asset_name,
+        );
+        let headers = self.forge3d_headers();
+        let submit_url = format!("{base}/api/jobs");
+        let resp = curl_multipart_json_strict(
+            &submit_url,
+            &headers,
+            &boundary,
+            &multipart_body,
+            30,
+        )?;
+        let task_id = resp
+            .get("id")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| format!("forge3d_local /api/jobs response missing 'id': {resp}"))?
+            .to_string();
+
+        let mut polled = self.poll_and_download_forge3d_job(
+            base,
+            &task_id,
+            cache_dir_override,
+            true,
+            45,
+        )?;
+        if let Some(obj) = polled.as_object_mut() {
+            let forge_dir = detect_forge3d_dir();
+            obj.insert("mode".into(), json!(clean_mode));
+            obj.insert("prompt".into(), json!(clean_prompt));
+            obj.insert("estimated_credits".into(), json!(0));
+            obj.insert("forge3d_detected".into(), json!(forge_dir.is_some()));
+            if let Some(dir) = forge_dir {
+                obj.insert("forge3d_path".into(), json!(dir.to_string_lossy().to_string()));
+            }
+        }
+        Ok(polled)
+    }
+
+    fn poll_and_download_forge3d_job(
+        &self,
+        base: &str,
+        task_id: &str,
+        cache_dir_override: Option<&Path>,
+        wait: bool,
+        timeout_s: u32,
+    ) -> Result<Value, String> {
+        let safe_id = sanitize_filename(task_id);
+        let poll_url = format!("{base}/api/jobs/{safe_id}");
+        let headers = self.forge3d_headers();
+        let deadline = std::time::Instant::now() + Duration::from_secs(timeout_s.max(1) as u64);
+        let mut attempts: u32 = 0;
+
+        loop {
+            attempts += 1;
+            let job = curl_json_strict("GET", &poll_url, &headers, None, 15)?;
+            let status = job
+                .get("status")
+                .and_then(Value::as_str)
+                .unwrap_or("unknown")
+                .to_string();
+            let status_lc = status.to_ascii_lowercase();
+
+            if matches!(status_lc.as_str(), "failed" | "error" | "cancelled" | "canceled") {
+                return Err(format!("forge3d_local job '{task_id}' failed: {job}"));
+            }
+
+            if matches!(
+                status_lc.as_str(),
+                "done" | "succeeded" | "success" | "complete" | "completed"
+            ) {
+                let files: Vec<String> = job
+                    .get("files")
+                    .and_then(Value::as_array)
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(Value::as_str)
+                            .map(ToString::to_string)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let glb_file = files
+                    .iter()
+                    .find(|f| f.to_ascii_lowercase().ends_with(".glb"))
+                    .cloned()
+                    .ok_or_else(|| {
+                        format!("forge3d_local job '{task_id}' completed with no .glb file in {files:?}")
+                    })?;
+
+                let dl_url = format!("{base}/api/jobs/{safe_id}/files/{glb_file}");
+                let (_code, bytes) = curl_bytes("GET", &dl_url, &headers, None, 45)?;
+                let cache_root = cache_dir_override.unwrap_or(&self.cache_dir);
+                fs::create_dir_all(cache_root)
+                    .map_err(|e| format!("failed to create cache dir: {e}"))?;
+                let file_name = format!(
+                    "forge3d_{}_{}_{}",
+                    safe_id,
+                    NONCE_COUNTER.fetch_add(1, Ordering::Relaxed),
+                    sanitize_filename(&glb_file)
+                );
+                let out_path = cache_root.join(file_name);
+                fs::write(&out_path, &bytes)
+                    .map_err(|e| format!("failed to write forge3d .glb: {e}"))?;
+                let out_str = out_path.to_string_lossy().to_string();
+
+                return Ok(json!({
+                    "ok": true,
+                    "provider": "forge3d_local",
+                    "task_id": task_id,
+                    "status": "done",
+                    "attempts": attempts,
+                    "estimated_credits": 0,
+                    "asset_kind": "glb",
+                    "output_path": out_str,
+                    "path": out_str,
+                    "downloaded_path": out_str,
+                    "bytes_len": bytes.len(),
+                    "files": files,
+                    "poll_url": poll_url,
+                    "poll_response": job,
+                }));
+            }
+
+            if !wait || std::time::Instant::now() >= deadline {
+                return Ok(json!({
+                    "ok": true,
+                    "provider": "forge3d_local",
+                    "task_id": task_id,
+                    "status": status,
+                    "attempts": attempts,
+                    "pending": true,
+                    "poll_url": poll_url,
+                    "poll_response": job,
+                }));
+            }
+            std::thread::sleep(Duration::from_millis(80));
+        }
+    }
+
+    fn run_comfyui_http_job(
+        &self,
+        base: &str,
+        clean_prompt: &str,
+        clean_mode: &str,
+        model: &str,
+        cache_dir_override: Option<&Path>,
+    ) -> Result<Value, String> {
+        let _gpu_guard = LOCAL_GPU_JOB_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+
+        check_banned_local_model(model)?;
+        let workflow = build_comfyui_pbr_workflow_json(clean_prompt, clean_mode, model);
+        let wf_text = serde_json::to_string(&workflow)
+            .map_err(|e| format!("failed to serialize ComfyUI workflow: {e}"))?;
+        check_banned_local_model(&wf_text)?;
+
+        let submit_body = json!({
+            "prompt": workflow,
+            "client_id": "aether_engine",
+        });
+        let submit_url = format!("{base}/prompt");
+        let resp = curl_json_strict("POST", &submit_url, &[], Some(&submit_body), 20)?;
+
+        let prompt_id = resp
+            .get("prompt_id")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| format!("comfyui_local /prompt missing valid 'prompt_id': {resp}"))?
+            .to_string();
+
+        let has_node_errors = match resp.get("node_errors") {
+            None | Some(Value::Null) => false,
+            Some(Value::Object(m)) => !m.is_empty(),
+            Some(Value::Array(a)) => !a.is_empty(),
+            Some(Value::String(s)) => !s.trim().is_empty(),
+            Some(_) => true,
+        };
+        if has_node_errors {
+            return Err(format!(
+                "comfyui_local /prompt returned node_errors: {}",
+                resp["node_errors"]
+            ));
+        }
+
+        let mut polled = self.poll_and_download_comfyui_prompt(
+            base,
+            &prompt_id,
+            cache_dir_override,
+            true,
+            45,
+        )?;
+        if let Some(obj) = polled.as_object_mut() {
+            obj.insert("mode".into(), json!(clean_mode));
+            obj.insert("prompt".into(), json!(clean_prompt));
+            obj.insert("prompt_id".into(), json!(prompt_id));
+            obj.insert("estimated_credits".into(), json!(0));
+        }
+        Ok(polled)
+    }
+
+    fn poll_and_download_comfyui_prompt(
+        &self,
+        base: &str,
+        prompt_id: &str,
+        cache_dir_override: Option<&Path>,
+        wait: bool,
+        timeout_s: u32,
+    ) -> Result<Value, String> {
+        let safe_pid = sanitize_filename(prompt_id);
+        let history_url = format!("{base}/history/{safe_pid}");
+        let deadline = std::time::Instant::now() + Duration::from_secs(timeout_s.max(1) as u64);
+        let mut attempts: u32 = 0;
+
+        loop {
+            attempts += 1;
+            let hist = curl_json_strict("GET", &history_url, &[], None, 15)?;
+            if let Some(entry) = hist.get(prompt_id).or_else(|| hist.get(&safe_pid)) {
+                let status_str = entry
+                    .pointer("/status/status_str")
+                    .and_then(Value::as_str)
+                    .unwrap_or("unknown");
+                if status_str.eq_ignore_ascii_case("error")
+                    || status_str.eq_ignore_ascii_case("failed")
+                {
+                    return Err(format!(
+                        "comfyui_local prompt '{prompt_id}' failed: {entry}"
+                    ));
+                }
+
+                let mut images: Vec<(String, String, String)> = Vec::new();
+                if let Some(outputs) = entry.get("outputs").and_then(Value::as_object) {
+                    for (_node_id, node_out) in outputs {
+                        if let Some(arr) = node_out.get("images").and_then(Value::as_array) {
+                            for img in arr {
+                                if let Some(fname) = img.get("filename").and_then(Value::as_str) {
+                                    let sf = img
+                                        .get("subfolder")
+                                        .and_then(Value::as_str)
+                                        .unwrap_or("");
+                                    let tp = img
+                                        .get("type")
+                                        .and_then(Value::as_str)
+                                        .unwrap_or("output");
+                                    images.push((fname.to_string(), sf.to_string(), tp.to_string()));
+                                }
+                            }
+                        }
+                    }
+                }
+
+                let completed = entry
+                    .pointer("/status/completed")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false)
+                    || status_str.eq_ignore_ascii_case("success");
+
+                if !images.is_empty() || completed {
+                    if images.is_empty() {
+                        return Err(format!(
+                            "comfyui_local prompt '{prompt_id}' completed with zero output images"
+                        ));
+                    }
+                    let cache_root = cache_dir_override.unwrap_or(&self.cache_dir);
+                    fs::create_dir_all(cache_root)
+                        .map_err(|e| format!("failed to create cache dir: {e}"))?;
+                    let mut downloaded_files = Vec::new();
+                    let mut total_bytes = 0usize;
+
+                    for (fname, subfolder, img_type) in &images {
+                        let view_url = format!(
+                            "{base}/view?filename={}&subfolder={}&type={}",
+                            url_encode_component(fname),
+                            url_encode_component(subfolder),
+                            url_encode_component(img_type),
+                        );
+                        let (_code, bytes) = curl_bytes("GET", &view_url, &[], None, 30)?;
+                        total_bytes += bytes.len();
+                        let out_name = format!(
+                            "comfyui_{}_{}_{}",
+                            safe_pid,
+                            NONCE_COUNTER.fetch_add(1, Ordering::Relaxed),
+                            sanitize_filename(fname),
+                        );
+                        let out_path = cache_root.join(out_name);
+                        fs::write(&out_path, &bytes)
+                            .map_err(|e| format!("failed to write ComfyUI output image: {e}"))?;
+                        downloaded_files.push(out_path.to_string_lossy().to_string());
+                    }
+
+                    let first = downloaded_files[0].clone();
+                    return Ok(json!({
+                        "ok": true,
+                        "provider": "comfyui_local",
+                        "prompt_id": prompt_id,
+                        "task_id": prompt_id,
+                        "status": "done",
+                        "attempts": attempts,
+                        "estimated_credits": 0,
+                        "asset_kind": "png",
+                        "output_path": first,
+                        "path": first,
+                        "downloaded_path": first,
+                        "bytes_len": total_bytes,
+                        "files": downloaded_files,
+                        "poll_url": history_url,
+                    }));
+                }
+            }
+
+            if !wait || std::time::Instant::now() >= deadline {
+                return Ok(json!({
+                    "ok": true,
+                    "provider": "comfyui_local",
+                    "prompt_id": prompt_id,
+                    "task_id": prompt_id,
+                    "status": "pending",
+                    "attempts": attempts,
+                    "pending": true,
+                    "poll_url": history_url,
+                }));
+            }
+            std::thread::sleep(Duration::from_millis(80));
+        }
     }
 }
 
@@ -1980,6 +3250,227 @@ pub fn curl_json(
         Ok(v) => Ok(v),
         Err(_) => Ok(json!({ "ok": true, "status": status_code, "raw": resp_body })),
     }
+}
+
+/// Strict HTTPS JSON bridge that fails on empty or non-JSON responses (in addition to HTTP >= 400).
+pub fn curl_json_strict(
+    method: &str,
+    url: &str,
+    headers: &[(&str, String)],
+    body: Option<&Value>,
+    timeout_s: u32,
+) -> Result<Value, String> {
+    let (_status_code, raw_bytes) = curl_bytes(method, url, headers, body, timeout_s)?;
+    let stdout = String::from_utf8_lossy(&raw_bytes);
+    let resp_body = stdout.trim();
+    if resp_body.is_empty() {
+        return Err("empty JSON response body".to_string());
+    }
+    serde_json::from_str::<Value>(resp_body)
+        .map_err(|e| format!("invalid JSON response: {e}"))
+}
+
+/// Strict HTTPS multipart/form-data JSON bridge backed by `curl.exe` / `curl`.
+pub fn curl_multipart_json_strict(
+    url: &str,
+    headers: &[(&str, String)],
+    boundary: &str,
+    multipart_body: &[u8],
+    timeout_s: u32,
+) -> Result<Value, String> {
+    let clean_url = validate_http_url(url)?;
+    let bin = if cfg!(windows) { "curl.exe" } else { "curl" };
+    let mut cmd = Command::new(bin);
+    cmd.arg("--silent")
+        .arg("--show-error")
+        .arg("--location")
+        .arg("--proto")
+        .arg("=http,https")
+        .arg("--proto-redir")
+        .arg("=http,https")
+        .arg("--max-time")
+        .arg(timeout_s.max(1).to_string())
+        .arg("-X")
+        .arg("POST")
+        .arg("--write-out")
+        .arg(format!("{HTTP_STATUS_MARKER}%{{http_code}}"))
+        .arg("-H")
+        .arg(format!("Content-Type: multipart/form-data; boundary={boundary}"))
+        .arg("--data-binary")
+        .arg("@-");
+
+    for (k, v) in headers {
+        cmd.arg("-H").arg(format!("{k}: {v}"));
+    }
+
+    cmd.arg("--")
+        .arg(clean_url)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("failed to invoke {bin}: {e}"))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin
+            .write_all(multipart_body)
+            .map_err(|e| format!("failed to pipe multipart body to {bin}: {e}"))?;
+    }
+    let output = child
+        .wait_with_output()
+        .map_err(|e| format!("{bin} wait error: {e}"))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        let brief: String = stderr.chars().take(200).collect();
+        return Err(if brief.is_empty() {
+            format!("HTTP client exited with status {}", output.status)
+        } else {
+            format!("HTTP request failed: {brief}")
+        });
+    }
+
+    let stdout = &output.stdout;
+    let marker = HTTP_STATUS_MARKER.as_bytes();
+    let (resp_bytes, status_code) = if let Some(pos) = stdout
+        .windows(marker.len())
+        .rposition(|window| window == marker)
+    {
+        let code_slice = &stdout[pos + marker.len()..];
+        let code = String::from_utf8_lossy(code_slice)
+            .trim()
+            .parse::<u16>()
+            .unwrap_or(0);
+        (&stdout[..pos], code)
+    } else {
+        (stdout.as_slice(), 200)
+    };
+    if status_code >= 400 || status_code == 0 {
+        let preview_lossy = String::from_utf8_lossy(resp_bytes);
+        let preview: String = preview_lossy.trim().chars().take(200).collect();
+        return Err(format!("HTTP {status_code}: {preview}"));
+    }
+    let text = String::from_utf8_lossy(resp_bytes);
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return Err("empty JSON response body".to_string());
+    }
+    serde_json::from_str::<Value>(trimmed).map_err(|e| format!("invalid JSON response: {e}"))
+}
+
+fn build_minimal_png_bytes() -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut encoder = png::Encoder::new(&mut out, 1, 1);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    if let Ok(mut writer) = encoder.write_header() {
+        let _ = writer.write_image_data(&[180, 180, 180, 255]);
+    }
+    out
+}
+
+/// Build an RFC 7578 `multipart/form-data` body for Forge3D `/api/jobs`.
+pub fn build_forge3d_multipart_body(
+    image_bytes: &[u8],
+    preset: &str,
+    height: &str,
+    name: &str,
+) -> (String, Vec<u8>) {
+    let seq = NONCE_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let boundary = format!("----AetherForge3dBoundary{seq}");
+    let mut body = Vec::with_capacity(image_bytes.len() + 512);
+
+    let push_field = |dst: &mut Vec<u8>, field: &str, val: &str| {
+        dst.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
+        dst.extend_from_slice(
+            format!("Content-Disposition: form-data; name=\"{field}\"\r\n\r\n").as_bytes(),
+        );
+        dst.extend_from_slice(val.as_bytes());
+        dst.extend_from_slice(b"\r\n");
+    };
+
+    body.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
+    body.extend_from_slice(
+        b"Content-Disposition: form-data; name=\"image\"; filename=\"input.png\"\r\nContent-Type: image/png\r\n\r\n",
+    );
+    body.extend_from_slice(image_bytes);
+    body.extend_from_slice(b"\r\n");
+
+    push_field(&mut body, "preset", preset);
+    push_field(&mut body, "height", height);
+    push_field(&mut body, "name", name);
+    body.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
+    (boundary, body)
+}
+
+/// Build an SDXL / Flux tiling PBR ComfyUI workflow graph JSON.
+pub fn build_comfyui_pbr_workflow_json(prompt: &str, mode: &str, model: &str) -> Value {
+    let ckpt = if model.to_ascii_lowercase().contains("flux") {
+        "flux1-dev-fp8.safetensors"
+    } else {
+        "sd_xl_base_1.0.safetensors"
+    };
+    let tiling_suffix = if mode.eq_ignore_ascii_case("pbr_texture")
+        || mode.eq_ignore_ascii_case("text_to_texture")
+    {
+        ", seamless tileable PBR texture, flat orthographic lighting, diffuse albedo, normal, roughness"
+    } else {
+        ", high detail game concept art"
+    };
+    let full_prompt = format!("{prompt}{tiling_suffix}");
+    json!({
+        "3": {
+            "class_type": "KSampler",
+            "inputs": {
+                "seed": 42,
+                "steps": 20,
+                "cfg": 7.0,
+                "sampler_name": "euler",
+                "scheduler": "normal",
+                "denoise": 1.0,
+                "model": ["4", 0],
+                "positive": ["6", 0],
+                "negative": ["7", 0],
+                "latent_image": ["5", 0]
+            }
+        },
+        "4": {
+            "class_type": "CheckpointLoaderSimple",
+            "inputs": { "ckpt_name": ckpt }
+        },
+        "5": {
+            "class_type": "EmptyLatentImage",
+            "inputs": { "width": 1024, "height": 1024, "batch_size": 1 }
+        },
+        "6": {
+            "class_type": "CLIPTextEncode",
+            "inputs": { "text": full_prompt, "clip": ["4", 1] }
+        },
+        "7": {
+            "class_type": "CLIPTextEncode",
+            "inputs": { "text": "blurry, watermark, seam, perspective distortion", "clip": ["4", 1] }
+        },
+        "8": {
+            "class_type": "VAEDecode",
+            "inputs": { "samples": ["3", 0], "vae": ["4", 2] }
+        },
+        "9": {
+            "class_type": "SaveImage",
+            "inputs": { "filename_prefix": "aether_pbr", "images": ["8", 0] }
+        }
+    })
+}
+
+fn url_encode_component(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for b in raw.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
 }
 
 /// Deterministic offline-capable Aether Agent Planner translating natural-language intents
@@ -2546,7 +4037,7 @@ pub fn sanitize_filename(raw: &str) -> String {
 }
 
 /// Pure-Rust RFC 4648 standard Base64 encoder.
-fn b64_encode(input: &[u8]) -> String {
+pub(crate) fn b64_encode(input: &[u8]) -> String {
     const TABLE: &[u8; 64] =
         b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
@@ -2625,6 +4116,7 @@ pub enum AssetKind {
     MeshGlb,
     AudioWav,
     HdriPanorama,
+    TexturePng,
     LocalProcedural,
 }
 
@@ -2634,6 +4126,7 @@ impl AssetKind {
             Self::MeshGlb => "glb",
             Self::AudioWav => "wav",
             Self::HdriPanorama => "hdr",
+            Self::TexturePng => "png",
             Self::LocalProcedural => "local_procedural",
         }
     }
@@ -2795,6 +4288,19 @@ impl AssetGenManager {
             }
 
             if prov == "local_procedural" || prov == "forge3d_local" {
+                if let Some(dl_path) = submit["downloaded_path"].as_str() {
+                    let bytes_len = submit["bytes_len"].as_u64().unwrap_or(0) as usize;
+                    update_job(&|j| {
+                        j.task_id = submit["task_id"].as_str().map(ToString::to_string);
+                        j.poll_url = submit["poll_url"].as_str().map(ToString::to_string);
+                        j.status = AssetGenJobStatus::ReadyToImport {
+                            local_path: PathBuf::from(dl_path),
+                            kind: AssetKind::MeshGlb,
+                            bytes_len,
+                        };
+                    });
+                    return;
+                }
                 let suggested = submit.get("suggested_tool_call").cloned();
                 update_job(&|j| {
                     j.suggested_tool_call = suggested.clone();
@@ -2805,6 +4311,22 @@ impl AssetGenManager {
                     };
                 });
                 return;
+            }
+
+            if prov == "comfyui_local" {
+                if let Some(dl_path) = submit["downloaded_path"].as_str() {
+                    let bytes_len = submit["bytes_len"].as_u64().unwrap_or(0) as usize;
+                    update_job(&|j| {
+                        j.task_id = submit["task_id"].as_str().map(ToString::to_string);
+                        j.poll_url = submit["poll_url"].as_str().map(ToString::to_string);
+                        j.status = AssetGenJobStatus::ReadyToImport {
+                            local_path: PathBuf::from(dl_path),
+                            kind: AssetKind::TexturePng,
+                            bytes_len,
+                        };
+                    });
+                    return;
+                }
             }
 
             if prov == "elevenlabs" {
@@ -2853,6 +4375,7 @@ impl AssetGenManager {
                         let kind = match polled["asset_kind"].as_str().unwrap_or("glb") {
                             "wav" => AssetKind::AudioWav,
                             "hdr" => AssetKind::HdriPanorama,
+                            "png" => AssetKind::TexturePng,
                             "local_procedural" => AssetKind::LocalProcedural,
                             _ => AssetKind::MeshGlb,
                         };
@@ -3511,5 +5034,475 @@ mod tests {
             normalize_local_ollama_base("http://127.0.0.1:9999/ollama/v1"),
             "http://127.0.0.1:9999/ollama/v1"
         );
+    }
+
+    #[test]
+    fn provider_catalog_remains_11_while_local_service_catalog_exposes_comfyui() {
+        assert_eq!(PROVIDER_CATALOG.len(), 11);
+        assert_eq!(LOCAL_SERVICE_CATALOG.len(), 1);
+        let comfy = find_provider("comfyui_local").expect("comfyui_local must be resolvable");
+        assert_eq!(comfy.default_base_url, "http://127.0.0.1:8189");
+        assert_eq!(comfy.env_var, Some("COMFYUI_URL"));
+        assert!(!comfy.requires_key);
+
+        let path = temp_vault_path("local_services");
+        let hub = AiHub::new_offline(path.clone());
+        let list = hub.list_accounts_json();
+        assert_eq!(list["total_providers"], 11);
+        let local_services = list["local_services"].as_array().unwrap();
+        assert_eq!(local_services.len(), 1);
+        assert_eq!(local_services[0]["id"], "comfyui_local");
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn banned_chord_and_tangoflux_models_are_rejected() {
+        let path = temp_vault_path("banned_models");
+        let mut hub = AiHub::new_offline(path.clone());
+
+        for bad in [
+            "chord",
+            "ubisoft-laforge-chord",
+            "comfyui-chord",
+            "ubisoft_chord",
+            "tangoflux",
+            "Generate PBR using Ubisoft-LaForge-Chord",
+        ] {
+            assert!(check_banned_local_model(bad).is_err(), "expected rejection for {bad}");
+            let err = hub
+                .generate_asset("comfyui_local", bad, "text_to_texture", None)
+                .unwrap_err();
+            assert!(err.contains("banned"), "{err}");
+        }
+
+        for allowed in [
+            "harpsichord",
+            "ornate baroque harpsichord texture",
+            "monochord instrument prop",
+        ] {
+            assert!(
+                check_banned_local_model(allowed).is_ok(),
+                "expected allowed prompt/model for {allowed}"
+            );
+        }
+
+        let err_signin = hub
+            .sign_in("comfyui_local", "", None, Some("ubisoft-laforge-chord"))
+            .unwrap_err();
+        assert!(err_signin.contains("banned"), "{err_signin}");
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn forge3d_multipart_builder_and_comfyui_workflow_are_valid() {
+        let png_bytes = build_minimal_png_bytes();
+        assert!(png_bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
+        let (boundary, body) = build_forge3d_multipart_body(&png_bytes, "game", "1.0", "crate_prop");
+        let body_str = String::from_utf8_lossy(&body);
+        assert!(body_str.contains(&format!("--{boundary}")));
+        assert!(body_str.contains("name=\"image\"; filename=\"input.png\""));
+        assert!(body_str.contains("name=\"preset\"\r\n\r\ngame"));
+        assert!(body_str.contains("name=\"height\"\r\n\r\n1.0"));
+        assert!(body_str.contains("name=\"name\"\r\n\r\ncrate_prop"));
+
+        let wf = build_comfyui_pbr_workflow_json("weathered mossy brick wall", "pbr_texture", "sdxl_tiling_pbr");
+        assert_eq!(wf["4"]["class_type"], "CheckpointLoaderSimple");
+        assert_eq!(wf["9"]["class_type"], "SaveImage");
+        assert!(wf["6"]["inputs"]["text"]
+            .as_str()
+            .unwrap()
+            .contains("weathered mossy brick wall"));
+    }
+
+    fn encode_test_rgba_png(w: u32, h: u32, r: u8, g: u8, b: u8) -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut encoder = png::Encoder::new(&mut out, w, h);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder.write_header().unwrap();
+        let mut data = Vec::with_capacity((w * h * 4) as usize);
+        for _ in 0..(w * h) {
+            data.extend_from_slice(&[r, g, b, 255]);
+        }
+        writer.write_image_data(&data).unwrap();
+        drop(writer);
+        out
+    }
+
+    fn read_http_request(stream: &mut std::net::TcpStream) -> (String, String) {
+        use std::io::Read;
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+        let mut buf = Vec::new();
+        let mut tmp = [0u8; 4096];
+        let mut header_end = None;
+        let mut content_len = 0usize;
+        loop {
+            match stream.read(&mut tmp) {
+                Ok(0) => break,
+                Ok(n) => {
+                    buf.extend_from_slice(&tmp[..n]);
+                    if header_end.is_none() {
+                        if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                            header_end = Some(pos + 4);
+                            let hdr = String::from_utf8_lossy(&buf[..pos]);
+                            for line in hdr.lines() {
+                                if let Some((k, v)) = line.split_once(':') {
+                                    if k.trim().eq_ignore_ascii_case("content-length") {
+                                        content_len = v.trim().parse().unwrap_or(0);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if let Some(he) = header_end {
+                        if buf.len() >= he + content_len {
+                            break;
+                        }
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+        let he = header_end.unwrap_or(buf.len());
+        let hdr = String::from_utf8_lossy(&buf[..he]).to_string();
+        let body_end = (he + content_len).min(buf.len());
+        let body = String::from_utf8_lossy(&buf[he..body_end]).to_string();
+        (hdr, body)
+    }
+
+    #[test]
+    fn vlm_image_validation_and_4k_downscale_to_1080p() {
+        let empty_req = VlmCritiqueRequest {
+            provider: "local_ollama".into(),
+            model: None,
+            fallback_provider: None,
+            prompt: "check".into(),
+            image_bytes: Vec::new(),
+            mime_type: "image/png".into(),
+            width: 0,
+            height: 0,
+        };
+        assert!(prepare_vlm_image(&empty_req).unwrap_err().contains("empty"));
+
+        let bad_magic = VlmCritiqueRequest {
+            image_bytes: b"NOT_AN_IMAGE_AT_ALL".to_vec(),
+            ..empty_req.clone()
+        };
+        assert!(prepare_vlm_image(&bad_magic)
+            .unwrap_err()
+            .contains("magic bytes"));
+
+        let corrupt_png = VlmCritiqueRequest {
+            image_bytes: b"\x89PNG\r\n\x1a\nCORRUPT".to_vec(),
+            ..empty_req.clone()
+        };
+        assert!(prepare_vlm_image(&corrupt_png).is_err());
+
+        let oversized = VlmCritiqueRequest {
+            image_bytes: vec![0u8; MAX_VLM_IMAGE_BYTES + 1],
+            ..empty_req.clone()
+        };
+        assert!(prepare_vlm_image(&oversized)
+            .unwrap_err()
+            .contains("exceeds"));
+
+        // 2560x1440 image should downscale to <= 1920x1080 and measure dark-frame luma accurately
+        let png_1440p = encode_test_rgba_png(2560, 1440, 2, 2, 2);
+        let prepared = prepare_vlm_image(&VlmCritiqueRequest {
+            image_bytes: png_1440p,
+            width: 2560,
+            height: 1440,
+            ..empty_req
+        })
+        .expect("1440p PNG should decode and downscale");
+        assert_eq!(prepared.mime_type, "image/png");
+        assert!(prepared.width <= 1920 && prepared.height <= 1080);
+        assert_eq!(prepared.width, 1920);
+        assert_eq!(prepared.height, 1080);
+        assert!(prepared.near_black_fraction > 0.99);
+        assert!(prepared.mean_luma < 0.02);
+    }
+
+    #[test]
+    fn vlm_response_parser_handles_fenced_json_flags_and_prose() {
+        let fenced = "```json\n{\"passed\": false, \"summary\": \"HUD overlaps\", \"visual_issues\": [{\"kind\": \"hud_overlap\", \"severity\": \"error\", \"description\": \"Minimap clips score\"}], \"dark_or_black_frame\": false}\n```";
+        let (passed, issues, summary) = parse_vlm_critique_text(fenced).unwrap();
+        assert!(!passed);
+        assert_eq!(issues.len(), 1);
+        assert_eq!(issues[0].kind, "hud_overlap");
+        assert_eq!(summary, "HUD overlaps");
+
+        let flag_only = r#"{"broken_textures_or_materials": true, "summary": "Magenta wall"}"#;
+        let (passed2, issues2, _) = parse_vlm_critique_text(flag_only).unwrap();
+        assert!(!passed2);
+        assert!(issues2
+            .iter()
+            .any(|i| i.kind == "broken_textures_or_materials"));
+
+        let prose = "The scene looks clean with clear lighting and no defects.";
+        let (passed3, issues3, summary3) = parse_vlm_critique_text(prose).unwrap();
+        assert!(passed3);
+        assert!(issues3.is_empty());
+        assert!(summary3.contains("clean"));
+    }
+
+    #[test]
+    fn vlm_mock_http_ollama_default_model_and_503_invalid_json_fallbacks() {
+        use std::io::Write;
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        let captured = Arc::new(Mutex::new(Vec::<(String, String)>::new()));
+        let captured_srv = Arc::clone(&captured);
+
+        let srv = std::thread::spawn(move || {
+            for idx in 0..4 {
+                let (mut stream, _) = listener.accept().unwrap();
+                let (hdr, body) = read_http_request(&mut stream);
+                let first_line = hdr.lines().next().unwrap_or("").to_string();
+                captured_srv.lock().unwrap().push((first_line.clone(), body));
+
+                let (status, resp_body) = match idx {
+                    // 0: local_ollama happy path
+                    0 => (
+                        "200 OK",
+                        json!({
+                            "choices": [{
+                                "message": {
+                                    "role": "assistant",
+                                    "content": "{\"passed\": true, \"summary\": \"Frame looks crisp\", \"visual_issues\": []}"
+                                }
+                            }]
+                        })
+                        .to_string(),
+                    ),
+                    // 1: primary local_ollama HTTP 503
+                    1 => ("503 Service Unavailable", r#"{"error":"vlm_busy"}"#.to_string()),
+                    // 2: fallback openai_codex succeeds
+                    2 => (
+                        "200 OK",
+                        json!({
+                            "choices": [{
+                                "message": {
+                                    "role": "assistant",
+                                    "content": "{\"passed\": false, \"summary\": \"Dark frame\", \"dark_or_black_frame\": true}"
+                                }
+                            }]
+                        })
+                        .to_string(),
+                    ),
+                    // 3: invalid JSON response on primary
+                    _ => ("200 OK", "{not_valid_json!!!".to_string()),
+                };
+                let http = format!(
+                    "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{resp_body}",
+                    resp_body.len()
+                );
+                let _ = stream.write_all(http.as_bytes());
+                let _ = stream.flush();
+            }
+        });
+
+        let vault = temp_vault_path("vlm_mock");
+        let mut hub = AiHub::new_offline(vault.clone());
+        let base = format!("http://{addr}");
+        // Deliberately sign in local_ollama with coder model to confirm VLM defaults to qwen2.5vl:7b
+        hub.sign_in(
+            "local_ollama",
+            "",
+            Some(&format!("{base}/ollama/v1")),
+            Some("qwen2.5-coder:14b-instruct-q4_K_M"),
+        )
+        .unwrap();
+        hub.sign_in(
+            "openai_codex",
+            "sk-test-vlm-fallback",
+            Some(&format!("{base}/openai/v1")),
+            Some("gpt-5.2-codex"),
+        )
+        .unwrap();
+
+        let png = encode_test_rgba_png(64, 64, 140, 160, 180);
+
+        // Call 0: primary local_ollama succeeds with qwen2.5vl:7b + multimodal data URI
+        let r0 = hub
+            .critique_image_with_vlm(&VlmCritiqueRequest {
+                provider: "local_ollama".into(),
+                model: None,
+                fallback_provider: Some("openai_codex".into()),
+                prompt: "Verify lighting and HUD".into(),
+                image_bytes: png.clone(),
+                mime_type: "image/png".into(),
+                width: 64,
+                height: 64,
+            })
+            .expect("call 0 should succeed");
+        assert!(r0.ok && r0.passed);
+        assert!(!r0.fallback_used);
+        assert_eq!(r0.provider_used, "local_ollama");
+        assert_eq!(r0.model_used, "qwen2.5vl:7b");
+
+        // Call 1 -> 2: primary returns 503, automatically falls back to openai_codex
+        let r1 = hub
+            .critique_image_with_vlm(&VlmCritiqueRequest {
+                provider: "local_ollama".into(),
+                model: None,
+                fallback_provider: Some("openai_codex".into()),
+                prompt: "Verify lighting".into(),
+                image_bytes: png.clone(),
+                mime_type: "image/png".into(),
+                width: 64,
+                height: 64,
+            })
+            .expect("fallback to openai_codex should succeed");
+        assert!(r1.ok);
+        assert!(!r1.passed);
+        assert!(r1.fallback_used);
+        assert_eq!(r1.provider_used, "openai_codex");
+        assert!(r1
+            .fallback_reason
+            .as_deref()
+            .unwrap_or("")
+            .contains("503"));
+        assert!(r1
+            .visual_issues
+            .iter()
+            .any(|i| i.kind == "dark_or_black_frame"));
+
+        // Call 3: invalid JSON with no fallback returns Err
+        let r_err = hub
+            .critique_image_with_vlm(&VlmCritiqueRequest {
+                provider: "local_ollama".into(),
+                model: None,
+                fallback_provider: None,
+                prompt: "Verify".into(),
+                image_bytes: png,
+                mime_type: "image/png".into(),
+                width: 64,
+                height: 64,
+            })
+            .unwrap_err();
+        assert!(r_err.contains("invalid JSON"), "{r_err}");
+
+        srv.join().unwrap();
+        let reqs = captured.lock().unwrap();
+        assert_eq!(reqs.len(), 4);
+        assert!(reqs[0].0.contains("/ollama/v1/chat/completions"));
+        assert!(reqs[0].1.contains("\"qwen2.5vl:7b\""));
+        assert!(reqs[0].1.contains("data:image/png;base64,"));
+        assert!(reqs[2].0.contains("/openai/v1/chat/completions"));
+
+        let _ = fs::remove_file(&vault);
+    }
+
+    #[test]
+    fn vlm_mock_http_anthropic_and_gemini_formats() {
+        use std::io::Write;
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        let captured = Arc::new(Mutex::new(Vec::<(String, String, String)>::new()));
+        let captured_srv = Arc::clone(&captured);
+
+        let srv = std::thread::spawn(move || {
+            for idx in 0..2 {
+                let (mut stream, _) = listener.accept().unwrap();
+                let (hdr, body) = read_http_request(&mut stream);
+                let first_line = hdr.lines().next().unwrap_or("").to_string();
+                captured_srv.lock().unwrap().push((first_line, hdr, body));
+
+                let resp_body = match idx {
+                    0 => json!({
+                        "id": "msg_vlm_1",
+                        "content": [{
+                            "type": "text",
+                            "text": "{\"passed\": true, \"summary\": \"Claude VLM clean\", \"visual_issues\": []}"
+                        }]
+                    })
+                    .to_string(),
+                    _ => json!({
+                        "candidates": [{
+                            "content": {
+                                "parts": [{
+                                    "text": "{\"passed\": false, \"summary\": \"Gemini saw HUD overlap\", \"hud_overlap\": true}"
+                                }]
+                            }
+                        }]
+                    })
+                    .to_string(),
+                };
+                let http = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{resp_body}",
+                    resp_body.len()
+                );
+                let _ = stream.write_all(http.as_bytes());
+                let _ = stream.flush();
+            }
+        });
+
+        let vault = temp_vault_path("vlm_claude_gemini");
+        let mut hub = AiHub::new_offline(vault.clone());
+        let base = format!("http://{addr}");
+        hub.sign_in(
+            "anthropic_claude",
+            "sk-ant-test-vlm",
+            Some(&format!("{base}/anthropic/v1")),
+            Some("claude-sonnet-4-5"),
+        )
+        .unwrap();
+        hub.sign_in(
+            "google_gemini",
+            "gm-test-vlm",
+            Some(&format!("{base}/gemini/v1beta")),
+            Some("gemini-2.5-pro"),
+        )
+        .unwrap();
+
+        let png = encode_test_rgba_png(32, 32, 120, 130, 140);
+
+        let rc = hub
+            .critique_image_with_vlm(&VlmCritiqueRequest {
+                provider: "anthropic_claude".into(),
+                model: None,
+                fallback_provider: None,
+                prompt: "Check HUD".into(),
+                image_bytes: png.clone(),
+                mime_type: "image/png".into(),
+                width: 32,
+                height: 32,
+            })
+            .unwrap();
+        assert!(rc.ok && rc.passed);
+        assert_eq!(rc.provider_used, "anthropic_claude");
+
+        let rg = hub
+            .critique_image_with_vlm(&VlmCritiqueRequest {
+                provider: "google_gemini".into(),
+                model: None,
+                fallback_provider: None,
+                prompt: "Check HUD".into(),
+                image_bytes: png,
+                mime_type: "image/png".into(),
+                width: 32,
+                height: 32,
+            })
+            .unwrap();
+        assert!(rg.ok && !rg.passed);
+        assert_eq!(rg.provider_used, "google_gemini");
+        assert!(rg.visual_issues.iter().any(|i| i.kind == "hud_overlap"));
+
+        srv.join().unwrap();
+        let reqs = captured.lock().unwrap();
+        assert!(reqs[0].0.contains("/anthropic/v1/messages"));
+        assert!(reqs[0].2.contains("\"type\":\"base64\""));
+        assert!(reqs[0].2.contains("\"media_type\":\"image/png\""));
+        assert!(reqs[1].0.contains("/gemini/v1beta/models/gemini-2.5-pro:generateContent"));
+        assert!(reqs[1].2.contains("\"inline_data\""));
+
+        let _ = fs::remove_file(&vault);
     }
 }

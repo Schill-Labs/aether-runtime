@@ -2000,10 +2000,500 @@ pub fn run_fg_quality(capture_dir: &Path, report_path: &Path) -> Result<Value, S
     Ok(aggregate)
 }
 
+fn run_pipeline_subsystems() -> Result<Value, String> {
+    use aether_core::asset_meta::{AiProvenance, AssetId};
+    use aether_core::audio::{synth_sfx, AudioEngine, AudioSource, SfxPreset};
+    use aether_core::audio_device::{AudioDeviceConfig, AudioOutputDevice};
+    use aether_core::nav::{lane_bake, BakeObstacle, LaneBakeOpts, NavMesh, NavPoint};
+    use aether_core::physics_ext::TriMeshCollider;
+    use aether_host::hot_reload::HotReloadManager;
+    use aether_host::ws_viewport::{
+        build_handshake_response, compute_websocket_accept, read_ws_frame,
+        validate_upgrade_headers, write_ws_frame, MAX_CLIENT_WS_PAYLOAD, OPCODE_BINARY,
+    };
+    use aether_host::UnifiedBridge;
+    use aether_render::asset_cook::{build_provenance_manifest, ProvenanceAssetRecord};
+    use aether_render::{
+        compress_rgba_to_bc7_mode6, cook_audio_bytes, cook_mesh_lods, generate_mip_chain_rgba8,
+        ApakReader, ApakWriter, Renderer,
+    };
+    use glam::Vec3;
+    use std::io::{BufRead, BufReader, Write};
+    use std::net::{TcpListener, TcpStream};
+    use std::sync::{Arc, Mutex};
+    use std::time::{Duration, Instant};
+
+    // 1. Asset Cook + Provenance Manifest
+    let t_cook = Instant::now();
+    let mut pos = Vec::new();
+    let mut nrm = Vec::new();
+    let mut uvs = Vec::new();
+    let mut idx = Vec::new();
+    let (lat, lon) = (10usize, 16usize);
+    for iy in 0..=lat {
+        let v = iy as f32 / lat as f32;
+        let theta = v * std::f32::consts::PI;
+        for ix in 0..=lon {
+            let u = ix as f32 / lon as f32;
+            let phi = u * std::f32::consts::TAU;
+            let p = [theta.sin() * phi.cos(), theta.cos(), theta.sin() * phi.sin()];
+            pos.push(p);
+            nrm.push(p);
+            uvs.push([u, v]);
+        }
+    }
+    let stride = lon + 1;
+    for iy in 0..lat {
+        for ix in 0..lon {
+            let i0 = (iy * stride + ix) as u32;
+            let i1 = i0 + 1;
+            let i2 = i0 + stride as u32;
+            let i3 = i2 + 1;
+            if iy > 0 {
+                idx.extend_from_slice(&[i0, i2, i1]);
+            }
+            if iy + 1 < lat {
+                idx.extend_from_slice(&[i1, i2, i3]);
+            }
+        }
+    }
+    let lods = cook_mesh_lods(&pos, &nrm, &uvs, &idx, &[1.0, 0.75, 0.5, 0.25]);
+    let rgba = vec![180u8; 32 * 32 * 4];
+    let mips = generate_mip_chain_rgba8(32, 32, &rgba, true);
+    let mut writer = ApakWriter::new();
+    for (i, (mw, mh, data)) in mips.iter().enumerate() {
+        let bc7 = compress_rgba_to_bc7_mode6(*mw, *mh, data);
+        writer.add_entry(&format!("textures/m{i}.bc7"), &bc7);
+    }
+    let samples = synth_sfx(SfxPreset::Chime, 48_000);
+    let cooked_audio = cook_audio_bytes("chime", None, "wav", &samples, 48_000, 1)?;
+    writer.add_audio_entry(&cooked_audio.entry_name, &cooked_audio.bytes);
+    let prov = build_provenance_manifest(&[ProvenanceAssetRecord::from_asset_meta(
+        AssetId::new_v4(),
+        "meshes/sphere.glb",
+        "mesh",
+        Some(&AiProvenance {
+            origin: "ai_assisted".to_string(),
+            ai_generated: Some(true),
+            provider: Some("forge3d_local".to_string()),
+            human_authored_ratio: Some(0.65),
+            disclose_steam: Some(true),
+            ..Default::default()
+        }),
+    )?])?;
+    writer.add_entry("provenance_manifest.json", prov.to_json_pretty()?.as_bytes());
+    let apak = writer.finish();
+    let reader = ApakReader::open(&apak)?;
+    reader.verify_all()?;
+    let cook_ms = t_cook.elapsed().as_secs_f64() * 1000.0;
+    let cook_assets_per_sec = 3.0 / (cook_ms / 1000.0).max(1e-6);
+
+    // 2. Audio + Live Hot-Reload
+    let engine = Arc::new(Mutex::new(AudioEngine::new(48_000)));
+    {
+        let mut eng = engine.lock().unwrap();
+        let mut src = AudioSource::new(1, [1.0, 0.0, -1.0], samples, 48_000);
+        src.looping = true;
+        eng.add_source(src);
+    }
+    let engine_cb = Arc::clone(&engine);
+    let mut device = AudioOutputDevice::open_headless(
+        AudioDeviceConfig {
+            sample_rate: 48_000,
+            channels: 2,
+            buffer_frames: 480,
+            prefer_headless: true,
+        },
+        move |out, sr, _ch| {
+            if let Ok(mut eng) = engine_cb.lock() {
+                eng.sample_rate = sr.max(8_000);
+                eng.mix_stereo_into(out);
+            }
+        },
+    );
+    let t_mix = Instant::now();
+    for _ in 0..50 {
+        let _ = device.render_headless_frames(480);
+    }
+    let audio_mix_us = (t_mix.elapsed().as_secs_f64() * 1_000_000.0) / 50.0;
+    device.stop();
+
+    let base = std::env::var_os("CARGO_TARGET_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    let hr_dir = base
+        .join("bench_scratch")
+        .join(format!("aether_bench_hr_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&hr_dir);
+    fs::create_dir_all(&hr_dir).map_err(|e| e.to_string())?;
+    let wgsl_p = hr_dir.join("sub_tint.wgsl");
+    fs::write(
+        &wgsl_p,
+        "@fragment fn fs_main() -> @location(0) vec4<f32> { return vec4<f32>(1.0, 0.0, 0.0, 1.0); }\n",
+    )
+    .map_err(|e| e.to_string())?;
+    let mut mgr = HotReloadManager::with_debounce(Duration::from_millis(20));
+    mgr.watch(&hr_dir)?;
+    let mut bridge = UnifiedBridge::new(Default::default());
+    let mut renderer = Renderer::stub(64, 64);
+    let mut imported_scene = None;
+    let mut imported_audio = HashMap::new();
+    let mut audio_eng = AudioEngine::new(48_000);
+    std::thread::sleep(Duration::from_millis(35));
+    mgr.poll_events(
+        &mut bridge,
+        &mut renderer,
+        &mut imported_scene,
+        &mut imported_audio,
+        &mut audio_eng,
+    );
+    let before_reloads = mgr.shader_reload_count;
+    let t_hr = Instant::now();
+    fs::write(
+        &wgsl_p,
+        "@fragment fn fs_main() -> @location(0) vec4<f32> { return vec4<f32>(0.2, 0.9, 0.4, 1.0); }\n",
+    )
+    .map_err(|e| e.to_string())?;
+    while t_hr.elapsed() < Duration::from_millis(950) {
+        mgr.poll_events(
+            &mut bridge,
+            &mut renderer,
+            &mut imported_scene,
+            &mut imported_audio,
+            &mut audio_eng,
+        );
+        if mgr.shader_reload_count > before_reloads {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(4));
+    }
+    let hot_reload_ms = t_hr.elapsed().as_secs_f64() * 1000.0;
+    let hr_ok = mgr.shader_reload_count > before_reloads && hot_reload_ms < 1000.0;
+    let _ = fs::remove_dir_all(&hr_dir);
+
+    // 3. WebSocket Viewport Loopback Latency
+    let ws_frames = 30usize;
+    let ws_payload = vec![0x5Au8; 8192];
+    let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
+    let addr = listener.local_addr().map_err(|e| e.to_string())?;
+    let srv_payload = ws_payload.clone();
+    let srv = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let _ = stream.set_nodelay(true);
+        let mut rdr = BufReader::new(stream.try_clone().unwrap());
+        let mut req_line = String::new();
+        let _ = rdr.read_line(&mut req_line);
+        let mut hdrs = Vec::new();
+        loop {
+            let mut l = String::new();
+            let _ = rdr.read_line(&mut l);
+            let tr = l.trim_end_matches(&['\r', '\n'][..]);
+            if tr.is_empty() {
+                break;
+            }
+            if let Some((k, v)) = tr.split_once(':') {
+                hdrs.push((k.trim().to_string(), v.trim().to_string()));
+            }
+        }
+        let key = validate_upgrade_headers(&hdrs).unwrap();
+        stream
+            .write_all(build_handshake_response(&key).as_bytes())
+            .unwrap();
+        stream.flush().unwrap();
+        for _ in 0..ws_frames {
+            write_ws_frame(&mut stream, OPCODE_BINARY, &srv_payload).unwrap();
+        }
+    });
+    let mut cli = TcpStream::connect(addr).map_err(|e| e.to_string())?;
+    let _ = cli.set_nodelay(true);
+    let _ = cli.set_read_timeout(Some(Duration::from_secs(5)));
+    let ws_key = "dGhlIHNhbXBsZSBub25jZQ==";
+    cli.write_all(
+        format!(
+            "GET /ws/viewport HTTP/1.1\r\nHost: {addr}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {ws_key}\r\nSec-WebSocket-Version: 13\r\n\r\n"
+        )
+        .as_bytes(),
+    )
+    .map_err(|e| e.to_string())?;
+    cli.flush().map_err(|e| e.to_string())?;
+    let mut cli_rdr = BufReader::new(cli);
+    let mut status = String::new();
+    cli_rdr.read_line(&mut status).map_err(|e| e.to_string())?;
+    let expected_accept = compute_websocket_accept(ws_key);
+    let mut got_accept = false;
+    loop {
+        let mut l = String::new();
+        cli_rdr.read_line(&mut l).map_err(|e| e.to_string())?;
+        let tr = l.trim_end_matches(&['\r', '\n'][..]);
+        if tr.is_empty() {
+            break;
+        }
+        if let Some((k, v)) = tr.split_once(':') {
+            if k.trim().eq_ignore_ascii_case("sec-websocket-accept") && v.trim() == expected_accept
+            {
+                got_accept = true;
+            }
+        }
+    }
+    require(got_accept, "ws_viewport handshake missing Sec-WebSocket-Accept")?;
+    let mut ws_lat = Vec::with_capacity(ws_frames);
+    for _ in 0..ws_frames {
+        let t0 = Instant::now();
+        let f = read_ws_frame(&mut cli_rdr, MAX_CLIENT_WS_PAYLOAD)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| "unexpected ws EOF".to_string())?;
+        require(f.payload.len() == ws_payload.len(), "ws payload size mismatch")?;
+        ws_lat.push(t0.elapsed().as_secs_f64() * 1000.0);
+    }
+    let _ = srv.join();
+    ws_lat.sort_by(|a, b| a.total_cmp(b));
+    let ws_p50_ms = ws_lat[ws_lat.len() / 2];
+    let ws_p95_ms = ws_lat[((ws_lat.len() as f64 * 0.95).ceil() as usize).min(ws_lat.len() - 1)];
+    let ws_mean_ms = ws_lat.iter().sum::<f64>() / ws_lat.len() as f64;
+    let ws_fps = 1000.0 / ws_mean_ms.max(1e-4);
+
+    // 4. Nav & Collision Query Latency
+    let t_nav = Instant::now();
+    let opts = LaneBakeOpts {
+        obstacles: vec![
+            BakeObstacle { x: 0.0, z: 0.0, radius: 1.0 },
+            BakeObstacle { x: 3.0, z: 2.0, radius: 0.8 },
+        ],
+        ..LaneBakeOpts::default()
+    };
+    let mut nav = NavMesh::new();
+    let baked = lane_bake(&mut nav, &opts);
+    let path = nav.path(NavPoint::new(-5.0, -5.0), NavPoint::new(5.0, 5.0));
+    let nav_bake_ms = t_nav.elapsed().as_secs_f64() * 1000.0;
+
+    let collider = TriMeshCollider::new(vec![
+        [Vec3::new(-5.0, 0.0, -5.0), Vec3::new(5.0, 0.0, -5.0), Vec3::new(5.0, 0.0, 5.0)],
+        [Vec3::new(-5.0, 0.0, -5.0), Vec3::new(5.0, 0.0, 5.0), Vec3::new(-5.0, 0.0, 5.0)],
+    ]);
+    let t_col = Instant::now();
+    let mut col_hits = 0usize;
+    for _ in 0..1000 {
+        if collider
+            .raycast(Vec3::new(0.0, 5.0, 0.0), Vec3::new(0.0, -1.0, 0.0), 20.0)
+            .is_some()
+        {
+            col_hits += 1;
+        }
+    }
+    let collision_query_us = (t_col.elapsed().as_secs_f64() * 1_000_000.0) / 1000.0;
+
+    let pass = lods.len() == 4
+        && reader.len() >= 4
+        && hr_ok
+        && audio_mix_us < 10_000.0
+        && ws_p95_ms < 16.0
+        && baked.polys > 0
+        && path.is_some()
+        && col_hits == 1000;
+
+    Ok(json!({
+        "pass": pass,
+        "asset_cook": {
+            "ms": cook_ms,
+            "assets_per_sec": cook_assets_per_sec,
+            "lod_levels": lods.len(),
+            "apak_entries": reader.len(),
+        },
+        "audio_hot_reload": {
+            "audio_mix_us": audio_mix_us,
+            "hot_reload_ms": hot_reload_ms,
+            "ok": hr_ok,
+        },
+        "ws_viewport": {
+            "p50_ms": ws_p50_ms,
+            "p95_ms": ws_p95_ms,
+            "fps": ws_fps,
+        },
+        "nav_collision": {
+            "nav_bake_ms": nav_bake_ms,
+            "nav_polys": baked.polys,
+            "collision_query_us": collision_query_us,
+            "ray_hits": col_hits,
+        }
+    }))
+}
+
+fn run_phase4_bench() -> Result<Value, String> {
+    use aether_core::world_doc::UnifiedScene;
+    use aether_core::{
+        build_greybox_mesh, export_greybox_glb, load_save_slot_verified, merge_greybox_meshes,
+        register_greybox_in_parry, write_save_slot_atomic, DoorwayCut, GreyboxBrush, GreyboxShape,
+        InputProfile, ParryPhysicsWorld, SaveGamePayload, WallSide,
+    };
+    use aether_host::ptex_import::parse_ptex_str;
+    use aether_render::{pack_rgba_atlas, AtlasPackConfig, AtlasSpriteInput};
+    use std::collections::BTreeMap;
+    use std::time::{Instant, SystemTime, UNIX_EPOCH};
+
+    let brushes = [
+        GreyboxBrush {
+            id: "hall".to_string(),
+            shape: GreyboxShape::RoomShell {
+                width: 14.0,
+                height: 4.5,
+                depth: 12.0,
+                wall_thickness: 0.35,
+                doorways: vec![DoorwayCut {
+                    wall: WallSide::South,
+                    offset: 0.0,
+                    width: 2.2,
+                    height: 2.6,
+                }],
+            },
+            position: [0.0, 0.0, 0.0],
+            rotation_deg: [0.0, 0.0, 0.0],
+            snap_grid: 0.25,
+            uv_scale: 0.5,
+            material: "greybox_grid".to_string(),
+        },
+        GreyboxBrush {
+            id: "stairs".to_string(),
+            shape: GreyboxShape::Stairs {
+                steps: 12,
+                width: 2.8,
+                height: 3.2,
+                depth: 4.0,
+            },
+            position: [0.0, 0.0, -3.0],
+            rotation_deg: [0.0, 0.0, 0.0],
+            snap_grid: 0.25,
+            uv_scale: 0.5,
+            material: "greybox_grid".to_string(),
+        },
+        GreyboxBrush {
+            id: "arch".to_string(),
+            shape: GreyboxShape::Arch {
+                span: 3.0,
+                height: 3.8,
+                thickness: 0.45,
+                depth: 0.6,
+                segments: 14,
+            },
+            position: [0.0, 0.0, 6.0],
+            rotation_deg: [0.0, 0.0, 0.0],
+            snap_grid: 0.25,
+            uv_scale: 0.5,
+            material: "greybox_grid".to_string(),
+        },
+    ];
+    let t_gb = Instant::now();
+    let meshes: Vec<_> = brushes
+        .iter()
+        .map(build_greybox_mesh)
+        .collect::<Result<Vec<_>, _>>()?;
+    let merged = merge_greybox_meshes(&meshes);
+    let mesh_gen_ms = t_gb.elapsed().as_secs_f64() * 1000.0;
+
+    let t_glb = Instant::now();
+    let glb = export_greybox_glb("AetherPhase4", &merged)?;
+    let glb_export_ms = t_glb.elapsed().as_secs_f64() * 1000.0;
+
+    let mut parry_world = ParryPhysicsWorld::default();
+    let parry_tris = register_greybox_in_parry(&mut parry_world, &merged)?;
+    let t_ray = Instant::now();
+    let mut hits = 0usize;
+    for _ in 0..1000 {
+        if parry_world.raycast([4.0, 1.5, 0.0], [0.0, 0.0, 1.0], 20.0)?.is_some() {
+            hits += 1;
+        }
+    }
+    let parry_ray_us = (t_ray.elapsed().as_secs_f64() * 1_000_000.0) / 1000.0;
+
+    let sprites: Vec<AtlasSpriteInput> = (0..64u32)
+        .map(|i| {
+            let w = 24 + (i * 11) % 72;
+            let h = 24 + (i * 19) % 72;
+            AtlasSpriteInput {
+                name: format!("hud_{i:02}"),
+                width: w,
+                height: h,
+                rgba: vec![200u8; (w * h * 4) as usize],
+            }
+        })
+        .collect();
+    let t_atlas = Instant::now();
+    let packed = pack_rgba_atlas(&sprites, AtlasPackConfig::default())?;
+    let atlas_ms = t_atlas.elapsed().as_secs_f64() * 1000.0;
+    let sprites_per_sec = 64.0 / (atlas_ms / 1000.0).max(1e-6);
+
+    let ptex = r#"{"name":"steel","nodes":[{"name":"fbm","type":"fbm2","parameters":{"scale_x":4.0}},{"name":"Material","type":"material","parameters":{"metallic":0.9,"roughness":0.3}}],"connections":[{"from":"fbm","from_port":0,"to":"Material","to_port":2}]}"#;
+    let t_ptex = Instant::now();
+    for _ in 0..100 {
+        let _ = parse_ptex_str("steel", ptex)?;
+    }
+    let ptex_us = (t_ptex.elapsed().as_secs_f64() * 1_000_000.0) / 100.0;
+
+    let tmp_dir = std::env::temp_dir().join(format!(
+        "aether_bench_p4_{}_{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    ));
+    let mut scene = UnifiedScene::new("Phase4Bench");
+    for i in 0..32 {
+        scene.spawn(format!("e_{i:02}"));
+    }
+    let payload = SaveGamePayload {
+        scene,
+        input_profile: InputProfile::default(),
+        custom_data: BTreeMap::new(),
+    };
+    let t_sw = Instant::now();
+    let (save_path, _) = write_save_slot_atomic(&tmp_dir, "slot0", "Slot 0", 12.0, "h0", payload)?;
+    let write_ms = t_sw.elapsed().as_secs_f64() * 1000.0;
+    let bytes = fs::metadata(&save_path).map(|m| m.len()).unwrap_or(0);
+    let t_sl = Instant::now();
+    let loaded = load_save_slot_verified(&tmp_dir, "slot0")?;
+    let load_ms = t_sl.elapsed().as_secs_f64() * 1000.0;
+    let _ = fs::remove_dir_all(&tmp_dir);
+
+    let pass = merged.triangle_count() > 100
+        && glb.len() > 1024
+        && parry_tris > 100
+        && hits == 1000
+        && packed.manifest.regions.len() == 64
+        && loaded.payload.scene.entities.len() == 32;
+
+    Ok(json!({
+        "pass": pass,
+        "greybox_csg": {
+            "triangles": merged.triangle_count(),
+            "mesh_gen_ms": mesh_gen_ms,
+            "glb_export_ms": glb_export_ms,
+            "glb_bytes": glb.len(),
+            "parry_triangles": parry_tris,
+            "parry_raycast_us": parry_ray_us,
+        },
+        "atlas_pack": {
+            "sprites": 64,
+            "width": packed.width,
+            "height": packed.height,
+            "ms": atlas_ms,
+            "sprites_per_sec": sprites_per_sec,
+            "occupancy_ratio": packed.manifest.occupancy_ratio,
+        },
+        "ptex_import": {
+            "parse_us": ptex_us,
+        },
+        "save_slot": {
+            "write_ms": write_ms,
+            "load_ms": load_ms,
+            "bytes": bytes,
+        }
+    }))
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.is_empty() {
-        eprintln!("usage: aether-bench <preflight|audit-retained|compare|fg-quality> [args...]");
+        eprintln!("usage: aether-bench <preflight|audit-retained|compare|fg-quality|pipeline-subsystems> [args...]");
         return ExitCode::from(2);
     }
     match args[0].as_str() {
@@ -2065,8 +2555,36 @@ fn main() -> ExitCode {
                 }
             }
         }
+        "pipeline-subsystems" | "subsystems" => match run_pipeline_subsystems() {
+            Ok(v) => {
+                println!("{}", serde_json::to_string_pretty(&v).unwrap());
+                if v["pass"].as_bool() == Some(true) {
+                    ExitCode::SUCCESS
+                } else {
+                    ExitCode::from(1)
+                }
+            }
+            Err(e) => {
+                eprintln!("pipeline-subsystems error: {e}");
+                ExitCode::from(1)
+            }
+        },
+        "phase4" => match run_phase4_bench() {
+            Ok(v) => {
+                println!("{}", serde_json::to_string_pretty(&v).unwrap());
+                if v["pass"].as_bool() == Some(true) {
+                    ExitCode::SUCCESS
+                } else {
+                    ExitCode::from(1)
+                }
+            }
+            Err(e) => {
+                eprintln!("phase4 error: {e}");
+                ExitCode::from(1)
+            }
+        },
         other => {
-            eprintln!("unknown subcommand '{other}'; expected preflight, audit-retained, compare, or fg-quality");
+            eprintln!("unknown subcommand '{other}'; expected preflight, audit-retained, compare, fg-quality, pipeline-subsystems, or phase4");
             ExitCode::from(2)
         }
     }

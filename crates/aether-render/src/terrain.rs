@@ -18,6 +18,7 @@ struct TerrainVertexGpu {
     position: [f32; 3],
     normal: [f32; 3],
     uv: [f32; 2],
+    splat_weights: [f32; 4],
 }
 
 #[repr(C)]
@@ -38,6 +39,7 @@ pub struct TerrainSystem {
     pub world_size: f32,
     pub height_scale: f32,
     pub heights: Vec<f32>,
+    pub splat_weights: Option<Vec<[f32; 4]>>,
 }
 
 fn hash_u32(mut x: u32) -> u32 {
@@ -126,7 +128,69 @@ impl TerrainSystem {
             world_size,
             height_scale,
             heights,
+            splat_weights: None,
         }
+    }
+
+    /// Construct a terrain system from an externally decoded heightfield and optional 4-channel splatmap weights.
+    pub fn from_heightfield(
+        width: u32,
+        depth: u32,
+        world_size: f32,
+        height_scale: f32,
+        heights: Vec<f32>,
+        splat_weights: Option<Vec<[f32; 4]>>,
+    ) -> Result<Self, String> {
+        if width < 2 || depth < 2 {
+            return Err(format!(
+                "terrain heightfield dimensions must be >= 2x2 (got {width}x{depth})"
+            ));
+        }
+        if !world_size.is_finite() || world_size <= 0.0 {
+            return Err(format!("terrain world_size must be finite and > 0 (got {world_size})"));
+        }
+        if !height_scale.is_finite() || height_scale <= 0.0 {
+            return Err(format!(
+                "terrain height_scale must be finite and > 0 (got {height_scale})"
+            ));
+        }
+        let expected_len = (width as usize)
+            .checked_mul(depth as usize)
+            .ok_or_else(|| "terrain heightfield dimensions overflow usize".to_string())?;
+        if heights.len() != expected_len {
+            return Err(format!(
+                "terrain heights length {} does not match {width}x{depth} ({expected_len})",
+                heights.len()
+            ));
+        }
+        if let Some((idx, val)) = heights.iter().enumerate().find(|(_, h)| !h.is_finite()) {
+            return Err(format!(
+                "terrain heightfield contains non-finite height {val} at sample {idx}"
+            ));
+        }
+        if let Some(ref weights) = splat_weights {
+            if weights.len() != expected_len {
+                return Err(format!(
+                    "terrain splat_weights length {} does not match {width}x{depth} ({expected_len})",
+                    weights.len()
+                ));
+            }
+            for (idx, w) in weights.iter().enumerate() {
+                if !w.iter().all(|c| c.is_finite()) {
+                    return Err(format!(
+                        "terrain splat_weights contains non-finite value at sample {idx}"
+                    ));
+                }
+            }
+        }
+        Ok(Self {
+            width,
+            depth,
+            world_size,
+            height_scale,
+            heights,
+            splat_weights,
+        })
     }
 
     fn world_to_grid(&self, x: f32, z: f32) -> (f32, f32) {
@@ -178,8 +242,29 @@ impl TerrainSystem {
 
     /// Raise (or lower if `strength < 0`) terrain heights within `radius` around `(x, z)` with smoothstep falloff.
     pub fn sculpt_raise(&mut self, x: f32, z: f32, radius: f32, strength: f32) {
+        let _ = self.try_sculpt_raise(x, z, radius, strength);
+    }
+
+    /// Validated version of [`Self::sculpt_raise`] rejecting non-finite parameters, negative radius, or height overflow.
+    pub fn try_sculpt_raise(
+        &mut self,
+        x: f32,
+        z: f32,
+        radius: f32,
+        strength: f32,
+    ) -> Result<(), String> {
+        if !x.is_finite() || !z.is_finite() || !radius.is_finite() || !strength.is_finite() {
+            return Err("terrain sculpt_raise requires finite parameters".to_string());
+        }
+        if radius < 0.0 {
+            return Err(format!("terrain sculpt_raise radius ({radius}) must be >= 0.0"));
+        }
         let r = radius.max(0.01);
         let r2 = r * r;
+        if !r2.is_finite() {
+            return Err(format!("terrain sculpt_raise radius ({radius}) overflows"));
+        }
+        let mut next = self.heights.clone();
         for iz in 0..self.depth {
             for ix in 0..self.width {
                 let (wx, wz) = self.grid_to_world(ix, iz);
@@ -189,17 +274,51 @@ impl TerrainSystem {
                 if d2 < r2 {
                     let t = 1.0 - (d2.sqrt() / r);
                     let falloff = t * t * (3.0 - 2.0 * t);
-                    self.heights[(iz * self.width + ix) as usize] += strength * falloff;
+                    let idx = (iz * self.width + ix) as usize;
+                    let updated = next[idx] + strength * falloff;
+                    if !updated.is_finite() {
+                        return Err("terrain sculpt_raise produced non-finite height".to_string());
+                    }
+                    next[idx] = updated;
                 }
             }
         }
+        self.heights = next;
+        Ok(())
     }
 
     /// Flatten terrain heights toward `target_h` within `radius` around `(x, z)`.
     pub fn sculpt_flatten(&mut self, x: f32, z: f32, radius: f32, target_h: f32, strength: f32) {
+        let _ = self.try_sculpt_flatten(x, z, radius, target_h, strength);
+    }
+
+    /// Validated version of [`Self::sculpt_flatten`] rejecting non-finite parameters, negative radius, or height overflow.
+    pub fn try_sculpt_flatten(
+        &mut self,
+        x: f32,
+        z: f32,
+        radius: f32,
+        target_h: f32,
+        strength: f32,
+    ) -> Result<(), String> {
+        if !x.is_finite()
+            || !z.is_finite()
+            || !radius.is_finite()
+            || !target_h.is_finite()
+            || !strength.is_finite()
+        {
+            return Err("terrain sculpt_flatten requires finite parameters".to_string());
+        }
+        if radius < 0.0 {
+            return Err(format!("terrain sculpt_flatten radius ({radius}) must be >= 0.0"));
+        }
         let r = radius.max(0.01);
         let r2 = r * r;
+        if !r2.is_finite() {
+            return Err(format!("terrain sculpt_flatten radius ({radius}) overflows"));
+        }
         let s = strength.clamp(0.0, 1.0);
+        let mut next = self.heights.clone();
         for iz in 0..self.depth {
             for ix in 0..self.width {
                 let (wx, wz) = self.grid_to_world(ix, iz);
@@ -210,18 +329,45 @@ impl TerrainSystem {
                     let t = 1.0 - (d2.sqrt() / r);
                     let falloff = t * t * (3.0 - 2.0 * t) * s;
                     let idx = (iz * self.width + ix) as usize;
-                    self.heights[idx] += (target_h - self.heights[idx]) * falloff;
+                    let updated = next[idx] + (target_h - next[idx]) * falloff;
+                    if !updated.is_finite() {
+                        return Err("terrain sculpt_flatten produced non-finite height".to_string());
+                    }
+                    next[idx] = updated;
                 }
             }
         }
+        self.heights = next;
+        Ok(())
     }
 
     /// Smooth terrain heights within `radius` around `(x, z)` using a 3x3 box filter.
     pub fn sculpt_smooth(&mut self, x: f32, z: f32, radius: f32, strength: f32) {
+        let _ = self.try_sculpt_smooth(x, z, radius, strength);
+    }
+
+    /// Validated version of [`Self::sculpt_smooth`] rejecting non-finite parameters, negative radius, or height overflow.
+    pub fn try_sculpt_smooth(
+        &mut self,
+        x: f32,
+        z: f32,
+        radius: f32,
+        strength: f32,
+    ) -> Result<(), String> {
+        if !x.is_finite() || !z.is_finite() || !radius.is_finite() || !strength.is_finite() {
+            return Err("terrain sculpt_smooth requires finite parameters".to_string());
+        }
+        if radius < 0.0 {
+            return Err(format!("terrain sculpt_smooth radius ({radius}) must be >= 0.0"));
+        }
         let r = radius.max(0.01);
         let r2 = r * r;
+        if !r2.is_finite() {
+            return Err(format!("terrain sculpt_smooth radius ({radius}) overflows"));
+        }
         let s = strength.clamp(0.0, 1.0);
         let orig = self.heights.clone();
+        let mut next = orig.clone();
         for iz in 0..self.depth {
             for ix in 0..self.width {
                 let (wx, wz) = self.grid_to_world(ix, iz);
@@ -243,10 +389,16 @@ impl TerrainSystem {
                     let t = 1.0 - (d2.sqrt() / r);
                     let falloff = t * t * (3.0 - 2.0 * t) * s;
                     let idx = (iz * self.width + ix) as usize;
-                    self.heights[idx] = orig[idx] + (avg - orig[idx]) * falloff;
+                    let updated = orig[idx] + (avg - orig[idx]) * falloff;
+                    if !updated.is_finite() {
+                        return Err("terrain sculpt_smooth produced non-finite height".to_string());
+                    }
+                    next[idx] = updated;
                 }
             }
         }
+        self.heights = next;
+        Ok(())
     }
 
     fn build_mesh(&self) -> (Vec<TerrainVertexGpu>, Vec<u32>) {
@@ -278,10 +430,17 @@ impl TerrainSystem {
                 let nz = (hd - hu) / dz_span;
                 let len = (nx * nx + 1.0 + nz * nz).sqrt();
 
+                let idx = (iz * w + ix) as usize;
+                let splat = self
+                    .splat_weights
+                    .as_ref()
+                    .and_then(|sw| sw.get(idx).copied())
+                    .unwrap_or([0.0; 4]);
                 verts.push(TerrainVertexGpu {
                     position: [x, h, z],
                     normal: [nx / len, 1.0 / len, nz / len],
                     uv: [u, v],
+                    splat_weights: splat,
                 });
             }
         }
@@ -429,6 +588,11 @@ impl TerrainGpu {
                 offset: 24,
                 shader_location: 2,
                 format: wgpu::VertexFormat::Float32x2,
+            },
+            wgpu::VertexAttribute {
+                offset: 32,
+                shader_location: 3,
+                format: wgpu::VertexFormat::Float32x4,
             },
         ];
         let mut targets = vec![
@@ -754,5 +918,67 @@ impl FoliageGpu {
         pass.set_vertex_buffer(0, self.instance_buf.slice(..));
         // 12 vertices = 2 crossed quads per instance
         pass.draw(0..12, 0..self.instance_count);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn from_heightfield_validates_dimensions_finiteness_and_splat_weights() {
+        assert!(TerrainSystem::from_heightfield(1, 4, 64.0, 10.0, vec![0.0; 4], None).is_err());
+        assert!(TerrainSystem::from_heightfield(4, 4, 64.0, 10.0, vec![0.0; 15], None).is_err());
+        assert!(TerrainSystem::from_heightfield(2, 2, 64.0, 10.0, vec![0.0, f32::NAN, 0.0, 0.0], None).is_err());
+        assert!(TerrainSystem::from_heightfield(
+            2,
+            2,
+            64.0,
+            10.0,
+            vec![0.0; 4],
+            Some(vec![[1.0, 0.0, 0.0, 0.0]; 3]),
+        )
+        .is_err());
+
+        let heights = vec![0.0, 4.0, 4.0, 8.0];
+        let splats = vec![
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+            [0.0, 0.0, 0.0, 1.0],
+        ];
+        let terrain = TerrainSystem::from_heightfield(2, 2, 32.0, 10.0, heights, Some(splats))
+            .expect("valid heightfield + splat_weights");
+        assert!((terrain.height_at(0.0, 0.0) - 4.0).abs() < 1e-4);
+        let (verts, indices) = terrain.build_mesh();
+        assert_eq!(verts.len(), 4);
+        assert_eq!(indices.len(), 6);
+        assert_eq!(verts[2].splat_weights, [0.0, 0.0, 1.0, 0.0]);
+    }
+
+    #[test]
+    fn terrain_wgsl_parses_with_naga() {
+        let module = naga::front::wgsl::parse_str(TERRAIN_WGSL).expect("terrain.wgsl must parse");
+        let mut validator = naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::all(),
+        );
+        validator.validate(&module).expect("terrain.wgsl must validate");
+    }
+
+    #[test]
+    fn try_sculpt_rejects_non_finite_and_preserves_heights_t5() {
+        let mut terrain = TerrainSystem::generate_mountain_valley(9, 9, 42);
+        let baseline = terrain.heights.clone();
+
+        for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            assert!(terrain.try_sculpt_raise(0.0, 0.0, 6.0, bad).is_err());
+            assert!(terrain.try_sculpt_raise(bad, 0.0, 6.0, 1.0).is_err());
+            assert!(terrain.try_sculpt_flatten(0.0, 0.0, 6.0, bad, 0.5).is_err());
+            assert!(terrain.try_sculpt_smooth(0.0, 0.0, bad, 0.5).is_err());
+        }
+        assert!(terrain.try_sculpt_raise(0.0, 0.0, -1.0, 1.0).is_err());
+        assert_eq!(terrain.heights, baseline);
+        assert!(terrain.heights.iter().all(|h| h.is_finite()));
     }
 }

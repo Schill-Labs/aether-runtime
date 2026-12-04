@@ -565,7 +565,7 @@ def test_t2_p03_05_corrupt_input_image_and_glb_rejected(ctx: E2EContext) -> None
     id="T2_P04_01",
     tier=2,
     features=["P04"],
-    title="aether-host rejects invalid --http flag, missing --agent-http value, and conflicting modes",
+    title="aether-host rejects invalid --unknown-http-flag, missing --agent-http value, and conflicting modes",
     requires=("has_host",),
     milestone="M0",
 )
@@ -573,7 +573,7 @@ def test_t2_p04_01_invalid_http_cli_flags_rejected(ctx: E2EContext) -> None:
     assert ctx.binaries.aether_host is not None
     with ctx.new_isolated_env("aether_t2_p04_01_") as iso:
         for args, err_substr in (
-            (["--http", "127.0.0.1:0"], "unknown flag"),
+            (["--unknown-http-flag", "127.0.0.1:0"], "unknown flag"),
             (["--agent-http"], "requires a host:port"),
             (["--mcp", "--agent-http", "127.0.0.1:0"], "choose one of"),
         ):
@@ -1172,10 +1172,12 @@ def test_t2_p07_03_extreme_lod_ratio_boundary(ctx: E2EContext) -> None:
     lantern = pub["lantern_glb"]
     assert lantern.is_file()
     with ctx.new_isolated_env("aether_t2_p07_03_") as iso:
+        lantern_copy = iso.path("Lantern.glb")
+        shutil.copy2(lantern, lantern_copy)
         with HostProcess(ctx.binaries.aether_host, iso, request_timeout=ctx.timeout) as host:
             assert host.client is not None
             for bad_ratio in (0.0, -0.5, 2.5):
-                host.client.call("native_import_asset", {"path": str(lantern)})
+                host.client.call("native_import_asset", {"path": str(lantern_copy)})
                 try:
                     res = host.client.call("native_generate_lod", {"target_ratio": bad_ratio})
                     assert _all_numbers_finite(res), res

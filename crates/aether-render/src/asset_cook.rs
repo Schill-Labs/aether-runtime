@@ -2277,6 +2277,17 @@ impl ApakWriter {
         self.add_entry(name, &bundle.encode());
     }
 
+    /// Pack a cooked audio asset under `audio/<name>` (prepending `audio/` if missing).
+    pub fn add_audio_entry(&mut self, name: &str, data: &[u8]) {
+        let trimmed = name.trim_start_matches('/');
+        let entry_name = if trimmed.starts_with("audio/") {
+            trimmed.to_string()
+        } else {
+            format!("audio/{trimmed}")
+        };
+        self.add_entry(&entry_name, data);
+    }
+
     pub fn finish(self) -> Vec<u8> {
         let table_offset = 16u64 + self.payload.len() as u64;
         let mut out = Vec::with_capacity(table_offset as usize + self.entries.len() * 48);
@@ -3637,6 +3648,1830 @@ mod tests {
                 .get("encrypted_pbr_shader", ShaderBytecodeKind::Dxil)
                 .expect("DXIL entry");
             assert_eq!(&dxil_entry.bytecode[0..4], b"DXBC");
+        }
+    }
+}
+
+// ============================================================================
+// Audio Cooking & EBU R128 (-20 LUFS / -1.5 dBTP) Normalization for `.apak`
+// ============================================================================
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct CookedAudioAsset {
+    pub entry_name: String,
+    pub sample_rate: u32,
+    pub channels: u16,
+    pub frame_count: usize,
+    pub duration_secs: f32,
+    pub lufs_estimated: f32,
+    pub peak_dbfs: f32,
+    pub used_ffmpeg: bool,
+    pub bytes: Vec<u8>,
+}
+
+fn sanitize_audio_stem(raw: &str) -> String {
+    let stem = Path::new(raw)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or(raw);
+    let mut out = String::with_capacity(stem.len());
+    for ch in stem.chars() {
+        if ch.is_ascii_alphanumeric() || ch == '_' || ch == '-' {
+            out.push(ch);
+        } else if !out.ends_with('_') {
+            out.push('_');
+        }
+    }
+    let trimmed = out.trim_matches('_');
+    if trimmed.is_empty() {
+        "audio_clip".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+fn encode_pcm16_wav_generic(samples: &[f32], sample_rate: u32, channels: u16) -> Vec<u8> {
+    let ch = channels.max(1);
+    let sr = sample_rate.max(8_000);
+    let bits_per_sample: u16 = 16;
+    let data_bytes = (samples.len() * 2) as u32;
+    let riff_size = 36u32.saturating_add(data_bytes);
+    let byte_rate = sr * u32::from(ch) * u32::from(bits_per_sample / 8);
+    let block_align = ch * (bits_per_sample / 8);
+
+    let mut out = Vec::with_capacity((44 + data_bytes) as usize);
+    out.extend_from_slice(b"RIFF");
+    out.extend_from_slice(&riff_size.to_le_bytes());
+    out.extend_from_slice(b"WAVE");
+    out.extend_from_slice(b"fmt ");
+    out.extend_from_slice(&16u32.to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&ch.to_le_bytes());
+    out.extend_from_slice(&sr.to_le_bytes());
+    out.extend_from_slice(&byte_rate.to_le_bytes());
+    out.extend_from_slice(&block_align.to_le_bytes());
+    out.extend_from_slice(&bits_per_sample.to_le_bytes());
+    out.extend_from_slice(b"data");
+    out.extend_from_slice(&data_bytes.to_le_bytes());
+    for &s in samples {
+        let v = if s.is_finite() { s.clamp(-1.0, 1.0) } else { 0.0 };
+        let q = (v * 32767.0).round() as i16;
+        out.extend_from_slice(&q.to_le_bytes());
+    }
+    out
+}
+
+fn measure_lufs_and_peak(samples: &[f32], channels: u16) -> (f32, f32) {
+    if samples.is_empty() {
+        return (-120.0, -120.0);
+    }
+    let ch = usize::from(channels.max(1));
+    let frames = (samples.len() / ch).max(1);
+    let mut sum_sq = 0.0f64;
+    let mut max_abs = 0.0f32;
+    for &s in samples {
+        let v = if s.is_finite() { s } else { 0.0 };
+        sum_sq += f64::from(v) * f64::from(v);
+        max_abs = max_abs.max(v.abs());
+    }
+    // ITU-R BS.1770 / EBU R128 sums channel mean-square energies (sum_c z_c) across channels.
+    let mean_power = sum_sq / frames as f64;
+    let lufs = if mean_power > 1e-12 {
+        (10.0 * mean_power.log10()) as f32
+    } else {
+        -120.0
+    };
+    let peak_dbfs = if max_abs > 1e-6 {
+        20.0 * max_abs.log10()
+    } else {
+        -120.0
+    };
+    (lufs, peak_dbfs)
+}
+
+fn normalize_lufs_pure_rust(
+    samples: &[f32],
+    channels: u16,
+    target_lufs: f32,
+    max_tp_db: f32,
+) -> Vec<f32> {
+    if samples.is_empty() {
+        return Vec::new();
+    }
+    let (cur_lufs, _) = measure_lufs_and_peak(samples, channels);
+    let max_peak = 10.0f32.powf(max_tp_db / 20.0).min(0.999);
+    let max_abs = samples
+        .iter()
+        .copied()
+        .filter(|v| v.is_finite())
+        .fold(0.0f32, |m, v| m.max(v.abs()));
+
+    let gain = if cur_lufs > -70.0 && max_abs > 1e-6 {
+        let desired = 10.0f32.powf((target_lufs - cur_lufs) / 20.0);
+        let peak_cap = max_peak / max_abs;
+        desired.min(peak_cap).clamp(0.01, 100.0)
+    } else {
+        1.0
+    };
+
+    samples
+        .iter()
+        .map(|&s| {
+            if s.is_finite() {
+                (s * gain).clamp(-max_peak, max_peak)
+            } else {
+                0.0
+            }
+        })
+        .collect()
+}
+
+fn parse_pcm16_wav_chunks(bytes: &[u8]) -> Option<(u32, u16, Vec<f32>)> {
+    if bytes.len() < 12 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
+        return None;
+    }
+    let mut fmt_info: Option<(u16, u16, u32, u16)> = None;
+    let mut data_slice: Option<&[u8]> = None;
+    let mut pos = 12usize;
+    while pos < bytes.len() {
+        if pos + 8 > bytes.len() {
+            if fmt_info.is_some() && data_slice.is_some() && bytes.len() - pos == 1 {
+                break;
+            }
+            return None;
+        }
+        let chunk_id = &bytes[pos..pos + 4];
+        let chunk_size = u32::from_le_bytes([
+            bytes[pos + 4],
+            bytes[pos + 5],
+            bytes[pos + 6],
+            bytes[pos + 7],
+        ]) as usize;
+        let payload_start = pos + 8;
+        let payload_end = payload_start.checked_add(chunk_size)?;
+        if payload_end > bytes.len() {
+            return None;
+        }
+        if chunk_id == b"fmt " {
+            if chunk_size < 16 {
+                return None;
+            }
+            let audio_fmt = u16::from_le_bytes([bytes[payload_start], bytes[payload_start + 1]]);
+            let ch = u16::from_le_bytes([bytes[payload_start + 2], bytes[payload_start + 3]]);
+            let sr = u32::from_le_bytes([
+                bytes[payload_start + 4],
+                bytes[payload_start + 5],
+                bytes[payload_start + 6],
+                bytes[payload_start + 7],
+            ]);
+            let bits = u16::from_le_bytes([bytes[payload_start + 14], bytes[payload_start + 15]]);
+            if audio_fmt != 1 || bits != 16 || ch == 0 || sr == 0 {
+                return None;
+            }
+            fmt_info = Some((audio_fmt, ch, sr, bits));
+        } else if chunk_id == b"data" {
+            data_slice = Some(&bytes[payload_start..payload_end]);
+        }
+        pos = payload_end.saturating_add(chunk_size & 1);
+    }
+
+    let (_, ch, sr, _) = fmt_info?;
+    let data = data_slice?;
+    let mut pcm = Vec::with_capacity(data.len() / 2);
+    for chunk in data.as_chunks::<2>().0 {
+        pcm.push(f32::from(i16::from_le_bytes(*chunk)) / 32767.0);
+    }
+    if pcm.is_empty() || pcm.iter().any(|v| !v.is_finite()) {
+        return None;
+    }
+    Some((sr.max(8_000), ch.max(1), pcm))
+}
+
+fn try_ffmpeg_loudnorm_wav(
+    raw_bytes: &[u8],
+    src_ext: &str,
+) -> Option<(Vec<u8>, u32, u16, Vec<f32>)> {
+    let ext = src_ext.trim().trim_start_matches('.').to_ascii_lowercase();
+    if raw_bytes.is_empty() || ext.is_empty() {
+        return None;
+    }
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let id = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let pid = std::process::id();
+    let dir = std::env::temp_dir().join(format!("aether_cook_aud_{pid}_{id}"));
+    if std::fs::create_dir_all(&dir).is_err() {
+        return None;
+    }
+    let in_path = dir.join(format!("in.{ext}"));
+    let out_path = dir.join("out.wav");
+
+    let cleanup = |d: &Path| {
+        let _ = std::fs::remove_dir_all(d);
+    };
+
+    if std::fs::write(&in_path, raw_bytes).is_err() {
+        cleanup(&dir);
+        return None;
+    }
+
+    let status = std::process::Command::new("ffmpeg")
+        .args([
+            "-y",
+            "-v",
+            "error",
+            "-i",
+        ])
+        .arg(&in_path)
+        .args([
+            "-map_metadata",
+            "-1",
+            "-af",
+            "loudnorm=I=-20:TP=-1.5:LRA=11",
+            "-ar",
+            "48000",
+            "-c:a",
+            "pcm_s16le",
+        ])
+        .arg(&out_path)
+        .output();
+
+    let ok = status.as_ref().is_ok_and(|o| o.status.success());
+    if !ok {
+        cleanup(&dir);
+        return None;
+    }
+    let wav = std::fs::read(&out_path).ok();
+    cleanup(&dir);
+    let wav = wav?;
+    let (sr, ch, pcm) = parse_pcm16_wav_chunks(&wav)?;
+    Some((wav, sr, ch, pcm))
+}
+
+/// Cook decoded audio samples (with optional source bytes for `ffmpeg` `-20 LUFS` EBU R128
+/// loudness normalization) into a `.wav` `.apak` entry under `audio/<stem>.wav`.
+///
+/// Falls back cleanly to pure-Rust RMS/peak `-20 LUFS` / `-1.5 dBTP` normalization when `ffmpeg`
+/// is unavailable or when cooking short synthetic clips (< 0.5s) / 0-sample header-only stubs.
+pub fn cook_audio_bytes(
+    stem: &str,
+    raw_bytes: Option<&[u8]>,
+    src_ext: &str,
+    samples: &[f32],
+    sample_rate: u32,
+    channels: u16,
+) -> Result<CookedAudioAsset, String> {
+    let clean_stem = sanitize_audio_stem(stem);
+    let entry_name = format!("audio/{clean_stem}.wav");
+    let sr = sample_rate.max(8_000);
+    let ch = channels.max(1);
+    let frames = samples.len() / usize::from(ch);
+    let duration_secs = frames as f32 / sr as f32;
+
+    if duration_secs >= 3.0 && !samples.is_empty() {
+        if let Some(raw) = raw_bytes {
+            if let Some((wav_bytes, out_sr, out_ch, pcm)) = try_ffmpeg_loudnorm_wav(raw, src_ext) {
+                let (lufs, peak) = measure_lufs_and_peak(&pcm, out_ch);
+                if (-24.0..=-16.0).contains(&lufs) && peak <= -1.4 {
+                    let out_frames = pcm.len() / usize::from(out_ch.max(1));
+                    return Ok(CookedAudioAsset {
+                        entry_name,
+                        sample_rate: out_sr,
+                        channels: out_ch,
+                        frame_count: out_frames,
+                        duration_secs: out_frames as f32 / out_sr as f32,
+                        lufs_estimated: lufs,
+                        peak_dbfs: peak,
+                        used_ffmpeg: true,
+                        bytes: wav_bytes,
+                    });
+                }
+            }
+        }
+    }
+
+    // Pure-Rust fallback (also handles short fixtures and 0-sample header-only Ogg stubs cleanly).
+    let pcm = if samples.is_empty() {
+        vec![0.0f32; 64 * usize::from(ch)]
+    } else {
+        normalize_lufs_pure_rust(samples, ch, -20.0, -1.5)
+    };
+    let wav_bytes = encode_pcm16_wav_generic(&pcm, sr, ch);
+    let (lufs, peak) = measure_lufs_and_peak(&pcm, ch);
+    let out_frames = pcm.len() / usize::from(ch);
+    Ok(CookedAudioAsset {
+        entry_name,
+        sample_rate: sr,
+        channels: ch,
+        frame_count: out_frames,
+        duration_secs: out_frames as f32 / sr as f32,
+        lufs_estimated: lufs,
+        peak_dbfs: peak,
+        used_ffmpeg: false,
+        bytes: wav_bytes,
+    })
+}
+
+#[cfg(test)]
+mod audio_cook_tests {
+    use super::*;
+
+    #[test]
+    fn audio_cook_normalizes_to_minus_20_lufs_and_packs_into_apak() {
+        let sr = 48_000u32;
+        let len = sr as usize; // 1.0s
+        let sine: Vec<f32> = (0..len)
+            .map(|i| (2.0 * std::f32::consts::PI * 440.0 * (i as f32 / sr as f32)).sin() * 0.8)
+            .collect();
+        let wav_in = encode_pcm16_wav_generic(&sine, sr, 1);
+
+        let cooked = cook_audio_bytes("hero_vo", Some(&wav_in), "wav", &sine, sr, 1)
+            .expect("cook 1s wav");
+        assert_eq!(cooked.entry_name, "audio/hero_vo.wav");
+        assert!(
+            (-24.0..=-16.0).contains(&cooked.lufs_estimated),
+            "expected ~ -20 LUFS, got {}",
+            cooked.lufs_estimated
+        );
+        assert!(
+            cooked.peak_dbfs <= -1.4,
+            "expected peak <= -1.5 dBTP, got {}",
+            cooked.peak_dbfs
+        );
+
+        let long_len = (sr as usize) * 3 + (sr as usize) / 2; // 3.5s for ffmpeg EBU R128 window
+        let long_sine: Vec<f32> = (0..long_len)
+            .map(|i| (2.0 * std::f32::consts::PI * 440.0 * (i as f32 / sr as f32)).sin() * 0.8)
+            .collect();
+        let long_wav = encode_pcm16_wav_generic(&long_sine, sr, 1);
+        let cooked_long = cook_audio_bytes("long_vo", Some(&long_wav), "wav", &long_sine, sr, 1)
+            .expect("cook 3.5s wav");
+        assert!(
+            (-24.0..=-16.0).contains(&cooked_long.lufs_estimated),
+            "expected ~ -20 LUFS for 3.5s clip, got {}",
+            cooked_long.lufs_estimated
+        );
+        assert!(
+            cooked_long.peak_dbfs <= -1.4,
+            "expected peak <= -1.5 dBTP for 3.5s clip, got {}",
+            cooked_long.peak_dbfs
+        );
+
+        let has_ffmpeg = std::process::Command::new("ffmpeg")
+            .arg("-version")
+            .output()
+            .is_ok_and(|o| o.status.success());
+        if has_ffmpeg {
+            assert!(
+                cooked_long.used_ffmpeg,
+                "expected cooked_long.used_ffmpeg == true when ffmpeg is available on PATH"
+            );
+        }
+
+        // Stereo pure-Rust fallback must sum channel powers per ITU-R BS.1770 / EBU R128
+        let mut stereo_sine = Vec::with_capacity(long_len * 2);
+        for &s in &long_sine {
+            stereo_sine.push(s);
+            stereo_sine.push(s);
+        }
+        let cooked_stereo = cook_audio_bytes("stereo_pure", None, "wav", &stereo_sine, sr, 2)
+            .expect("cook stereo pure rust");
+        assert!(!cooked_stereo.used_ffmpeg);
+        assert!(
+            (-21.0..=-19.0).contains(&cooked_stereo.lufs_estimated),
+            "expected stereo pure-Rust LUFS in [-21.0, -19.0], got {}",
+            cooked_stereo.lufs_estimated
+        );
+        if has_ffmpeg {
+            let (integrated, _peak) = measure_ffmpeg_ebur128(&cooked_stereo.bytes, "stereo_pure");
+            assert!(
+                (-21.0..=-19.0).contains(&integrated),
+                "expected stereo pure-Rust ebur128 LUFS in [-21.0, -19.0], got {integrated}"
+            );
+        }
+
+        let stub = cook_audio_bytes("ambience", None, "ogg", &[], 44_100, 1)
+            .expect("cook 0-sample header stub");
+        assert_eq!(stub.entry_name, "audio/ambience.wav");
+        assert!(!stub.bytes.is_empty());
+
+        let mut writer = ApakWriter::new();
+        writer.add_audio_entry(&cooked.entry_name, &cooked.bytes);
+        writer.add_audio_entry(&stub.entry_name, &stub.bytes);
+        let apak = writer.finish();
+
+        let reader = ApakReader::open(&apak).expect("open apak");
+        reader.verify_all().expect("verify checksums");
+        assert!(reader.get("audio/hero_vo.wav").unwrap().is_some());
+        assert!(reader.get("audio/ambience.wav").unwrap().is_some());
+    }
+
+    fn measure_ffmpeg_ebur128(wav_bytes: &[u8], tag: &str) -> (f32, f32) {
+        let tmp_dir = std::env::temp_dir().join(format!(
+            "aether_ebur128_{tag}_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+        std::fs::create_dir_all(&tmp_dir).unwrap();
+        let tmp_wav = tmp_dir.join(format!("{tag}.wav"));
+        std::fs::write(&tmp_wav, wav_bytes).unwrap();
+        let out = std::process::Command::new("ffmpeg")
+            .args(["-nostats", "-i"])
+            .arg(&tmp_wav)
+            .args(["-af", "ebur128=peak=true", "-f", "null", "-"])
+            .output()
+            .expect("run ffmpeg ebur128");
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+        assert!(
+            out.status.success(),
+            "ffmpeg ebur128 failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let integrated = stderr
+            .lines()
+            .rev()
+            .find_map(|line| {
+                let trimmed = line.trim();
+                if let Some(rest) = trimmed.strip_prefix("I:") {
+                    rest.split_whitespace().next()?.parse::<f32>().ok()
+                } else {
+                    None
+                }
+            })
+            .expect("parse ffmpeg ebur128 integrated LUFS");
+        let true_peak = stderr
+            .lines()
+            .rev()
+            .find_map(|line| {
+                let trimmed = line.trim();
+                if let Some(rest) = trimmed.strip_prefix("Peak:") {
+                    rest.split_whitespace().next()?.parse::<f32>().ok()
+                } else {
+                    None
+                }
+            })
+            .expect("parse ffmpeg ebur128 true peak");
+        (integrated, true_peak)
+    }
+
+    #[test]
+    fn audio_cook_preserves_stereo_channels_and_lufs_with_ffmpeg() {
+        let sr = 48_000u32;
+        let frames_4s = (sr as usize) * 4;
+        let mut stereo_4s = Vec::with_capacity(frames_4s * 2);
+        let mut hard_pan_4s = Vec::with_capacity(frames_4s * 2);
+        for i in 0..frames_4s {
+            let s = (2.0 * std::f32::consts::PI * 440.0 * (i as f32 / sr as f32)).sin();
+            stereo_4s.push(s * 0.8);
+            stereo_4s.push(s * 0.8);
+            hard_pan_4s.push(s * 0.5);
+            hard_pan_4s.push(0.0);
+        }
+
+        let stereo_wav = encode_pcm16_wav_generic(&stereo_4s, sr, 2);
+        let hard_pan_wav = encode_pcm16_wav_generic(&hard_pan_4s, sr, 2);
+
+        let cooked_stereo =
+            cook_audio_bytes("stereo_4s", Some(&stereo_wav), "wav", &stereo_4s, sr, 2)
+                .expect("cook 4s stereo wav");
+        assert_eq!(cooked_stereo.channels, 2);
+        assert_eq!(cooked_stereo.frame_count, frames_4s);
+        assert!(
+            (-24.0..=-16.0).contains(&cooked_stereo.lufs_estimated),
+            "expected stereo lufs_estimated in [-24.0, -16.0], got {}",
+            cooked_stereo.lufs_estimated
+        );
+        assert!(
+            cooked_stereo.peak_dbfs <= -1.4,
+            "expected stereo peak_dbfs <= -1.4, got {}",
+            cooked_stereo.peak_dbfs
+        );
+
+        let cooked_hard_pan = cook_audio_bytes(
+            "hard_pan_4s",
+            Some(&hard_pan_wav),
+            "wav",
+            &hard_pan_4s,
+            sr,
+            2,
+        )
+        .expect("cook 4s hard-panned stereo wav");
+        assert_eq!(cooked_hard_pan.channels, 2);
+        assert_eq!(cooked_hard_pan.frame_count, frames_4s);
+        assert!(
+            (-24.0..=-16.0).contains(&cooked_hard_pan.lufs_estimated),
+            "expected hard-pan lufs_estimated in [-24.0, -16.0], got {}",
+            cooked_hard_pan.lufs_estimated
+        );
+        assert!(
+            cooked_hard_pan.peak_dbfs <= -1.4,
+            "expected hard-pan peak_dbfs <= -1.4, got {}",
+            cooked_hard_pan.peak_dbfs
+        );
+
+        let has_ffmpeg = std::process::Command::new("ffmpeg")
+            .arg("-version")
+            .output()
+            .is_ok_and(|o| o.status.success());
+        if has_ffmpeg {
+            assert!(
+                cooked_stereo.used_ffmpeg,
+                "expected 4s stereo clip to use ffmpeg loudnorm when ffmpeg is on PATH"
+            );
+            assert!(
+                cooked_hard_pan.used_ffmpeg,
+                "expected 4s hard-panned stereo clip to use ffmpeg loudnorm when ffmpeg is on PATH"
+            );
+
+            let (stereo_i, stereo_tp) =
+                measure_ffmpeg_ebur128(&cooked_stereo.bytes, "stereo_4s");
+            assert!(
+                (-21.5..=-18.5).contains(&stereo_i),
+                "expected 4s stereo ebur128 LUFS in [-21.5, -18.5], got {stereo_i}"
+            );
+            assert!(
+                stereo_tp <= -1.4,
+                "expected 4s stereo ebur128 true peak <= -1.4 dBTP, got {stereo_tp}"
+            );
+
+            let (pan_i, pan_tp) =
+                measure_ffmpeg_ebur128(&cooked_hard_pan.bytes, "hard_pan_4s");
+            assert!(
+                (-21.5..=-18.5).contains(&pan_i),
+                "expected 4s hard-panned stereo ebur128 LUFS in [-21.5, -18.5], got {pan_i}"
+            );
+            assert!(
+                pan_tp <= -1.4,
+                "expected 4s hard-panned stereo ebur128 true peak <= -1.4 dBTP, got {pan_tp}"
+            );
+        }
+    }
+}
+
+// ============================================================================
+// P07: Meshopt LOD Cooking, ORM Packer, Mip Pre-Filter & sRGB/Linear Validation
+// ============================================================================
+
+/// Cooked mesh LOD level with cache/overdraw/fetch-optimized index & vertex streams.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CookedMeshLod {
+    pub ratio: f32,
+    pub positions: Vec<[f32; 3]>,
+    pub normals: Vec<[f32; 3]>,
+    pub uvs: Vec<[f32; 2]>,
+    pub indices: Vec<u32>,
+    pub vertex_count: usize,
+    pub triangle_count: usize,
+}
+
+#[derive(Clone, Default)]
+struct CookedPackVert {
+    pos: [f32; 3],
+    nrm: [f32; 3],
+    uv: [f32; 2],
+}
+
+fn optimize_and_pack_lod(
+    ratio: f32,
+    positions: &[[f32; 3]],
+    normals: &[[f32; 3]],
+    uvs: &[[f32; 2]],
+    indices: &[u32],
+) -> CookedMeshLod {
+    let valid_indices: Vec<u32> = indices
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .filter(|tri| {
+            let a = tri[0] as usize;
+            let b = tri[1] as usize;
+            let c = tri[2] as usize;
+            a < positions.len()
+                && b < positions.len()
+                && c < positions.len()
+                && a != b
+                && b != c
+                && c != a
+        })
+        .flatten()
+        .copied()
+        .collect();
+
+    if positions.is_empty() || valid_indices.len() < 3 {
+        return CookedMeshLod {
+            ratio,
+            positions: Vec::new(),
+            normals: Vec::new(),
+            uvs: Vec::new(),
+            indices: Vec::new(),
+            vertex_count: 0,
+            triangle_count: 0,
+        };
+    }
+
+    let mut opt_indices = meshopt::optimize_vertex_cache(&valid_indices, positions.len());
+    meshopt::optimize_overdraw_in_place_decoder(&mut opt_indices, positions, 1.05);
+
+    let packed_in: Vec<CookedPackVert> = (0..positions.len())
+        .map(|i| CookedPackVert {
+            pos: positions[i],
+            nrm: normals.get(i).copied().unwrap_or([0.0, 1.0, 0.0]),
+            uv: uvs.get(i).copied().unwrap_or([0.0, 0.0]),
+        })
+        .collect();
+
+    let packed_out = meshopt::optimize_vertex_fetch(&mut opt_indices, &packed_in);
+    let mut out_pos = Vec::with_capacity(packed_out.len());
+    let mut out_nrm = Vec::with_capacity(packed_out.len());
+    let mut out_uv = Vec::with_capacity(packed_out.len());
+    for v in packed_out {
+        out_pos.push(v.pos);
+        out_nrm.push(v.nrm);
+        out_uv.push(v.uv);
+    }
+
+    let vertex_count = out_pos.len();
+    let triangle_count = opt_indices.len() / 3;
+    CookedMeshLod {
+        ratio,
+        positions: out_pos,
+        normals: out_nrm,
+        uvs: out_uv,
+        indices: opt_indices,
+        vertex_count,
+        triangle_count,
+    }
+}
+
+/// Simplify a single mesh LOD level using `meshopt` (`simplify` + `simplify_sloppy` fallback
+/// when attribute/border seams stall collapse, followed by vertex cache/overdraw/fetch optimization).
+pub fn simplify_mesh_lod(
+    positions: &[[f32; 3]],
+    normals: &[[f32; 3]],
+    uvs: &[[f32; 2]],
+    indices: &[u32],
+    ratio: f32,
+) -> CookedMeshLod {
+    let clamped_ratio = if ratio.is_finite() {
+        ratio.clamp(0.05, 1.0)
+    } else {
+        1.0
+    };
+
+    let valid_indices: Vec<u32> = indices
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .filter(|tri| {
+            let a = tri[0] as usize;
+            let b = tri[1] as usize;
+            let c = tri[2] as usize;
+            a < positions.len()
+                && b < positions.len()
+                && c < positions.len()
+                && a != b
+                && b != c
+                && c != a
+        })
+        .flatten()
+        .copied()
+        .collect();
+
+    if positions.is_empty() || valid_indices.len() < 3 {
+        return CookedMeshLod {
+            ratio: clamped_ratio,
+            positions: Vec::new(),
+            normals: Vec::new(),
+            uvs: Vec::new(),
+            indices: Vec::new(),
+            vertex_count: 0,
+            triangle_count: 0,
+        };
+    }
+
+    let orig_tris = valid_indices.len() / 3;
+    if clamped_ratio >= 0.995 || orig_tris <= 1 {
+        return optimize_and_pack_lod(clamped_ratio, positions, normals, uvs, &valid_indices);
+    }
+
+    let target_tris = ((orig_tris as f32) * clamped_ratio)
+        .round()
+        .max(1.0)
+        .min((orig_tris - 1).max(1) as f32) as usize;
+    let target_indices = target_tris * 3;
+
+    // 1. High-quality edge-collapse QEM simplification (Permissive allows collapsing UV seams).
+    let mut simplified = meshopt::simplify_decoder(
+        &valid_indices,
+        positions,
+        target_indices,
+        0.25,
+        meshopt::SimplifyOptions::Permissive,
+        None,
+    );
+
+    // 2. Retry with Prune if disconnected parts or tight error prevented reaching target_indices.
+    if simplified.len() > target_indices || simplified.len() < 3 {
+        let pruned = meshopt::simplify_decoder(
+            &valid_indices,
+            positions,
+            target_indices,
+            1.0,
+            meshopt::SimplifyOptions::Permissive | meshopt::SimplifyOptions::Prune,
+            None,
+        );
+        if pruned.len() >= 3 && (simplified.len() < 3 || pruned.len() < simplified.len()) {
+            simplified = pruned;
+        }
+    }
+
+    // 3. Sloppy fallback guarantees reduction on split-vertex / hard-normal glTF shells.
+    if simplified.len() > target_indices || simplified.len() < 3 {
+        let sloppy = meshopt::simplify_sloppy_decoder(
+            &valid_indices,
+            positions,
+            target_indices,
+            1.0,
+            None,
+        );
+        if sloppy.len() >= 3 && (simplified.len() < 3 || sloppy.len() < simplified.len()) {
+            simplified = sloppy;
+        }
+    }
+
+    if simplified.len() < 3 || simplified.len() > valid_indices.len() {
+        simplified = valid_indices;
+    }
+
+    optimize_and_pack_lod(clamped_ratio, positions, normals, uvs, &simplified)
+}
+
+/// Generate a monotonic chain of optimized mesh LODs for `ratios` (e.g. `&[1.0, 0.75, 0.50, 0.25]`).
+/// Guarantees non-increasing triangle counts across decreasing ratios (`counts[i] <= counts[i-1]`,
+/// and `counts.last() < counts.first()` whenever the source mesh has `> 4` triangles).
+pub fn cook_mesh_lods(
+    positions: &[[f32; 3]],
+    normals: &[[f32; 3]],
+    uvs: &[[f32; 2]],
+    indices: &[u32],
+    ratios: &[f32],
+) -> Vec<CookedMeshLod> {
+    if ratios.is_empty() {
+        return Vec::new();
+    }
+    let mut lods: Vec<CookedMeshLod> = Vec::with_capacity(ratios.len());
+    for &raw_ratio in ratios {
+        let r = if raw_ratio.is_finite() {
+            raw_ratio.clamp(0.05, 1.0)
+        } else {
+            1.0
+        };
+        let mut lod = simplify_mesh_lod(positions, normals, uvs, indices, r);
+        if let Some(prev) = lods.last() {
+            if r < prev.ratio && prev.triangle_count > 4 && lod.triangle_count >= prev.triangle_count
+            {
+                let sub_ratio = (r / prev.ratio.max(0.05)).clamp(0.05, 0.9);
+                let chained = simplify_mesh_lod(
+                    &prev.positions,
+                    &prev.normals,
+                    &prev.uvs,
+                    &prev.indices,
+                    sub_ratio,
+                );
+                if chained.triangle_count > 0 && chained.triangle_count < lod.triangle_count {
+                    lod = CookedMeshLod {
+                        ratio: r,
+                        ..chained
+                    };
+                }
+            }
+            if r <= prev.ratio && lod.triangle_count > prev.triangle_count {
+                lod = CookedMeshLod {
+                    ratio: r,
+                    ..prev.clone()
+                };
+            }
+        }
+        lods.push(lod);
+    }
+    lods
+}
+
+fn extract_channel_sample(buf: &[u8], pixel_idx: usize, pixel_count: usize) -> u8 {
+    if buf.len() == pixel_count {
+        buf[pixel_idx]
+    } else {
+        buf[pixel_idx * 4]
+    }
+}
+
+/// Pack separate Ambient Occlusion (`R`), Roughness (`G`), and Metallic (`B`) channels into
+/// a linear RGBA8 ORM texture (`R = AO`, `G = Roughness`, `B = Metallic`, `A = 255`).
+///
+/// Each input slice may be either single-channel (`width * height` bytes) or RGBA8
+/// (`width * height * 4` bytes, reading the red/first byte per texel).
+pub fn pack_orm_rgba(
+    ao: &[u8],
+    roughness: &[u8],
+    metallic: &[u8],
+    width: u32,
+    height: u32,
+) -> Result<Vec<u8>, String> {
+    if width == 0 || height == 0 {
+        return Err("pack_orm_rgba requires non-zero width and height".to_string());
+    }
+    let pixel_count = (width as usize)
+        .checked_mul(height as usize)
+        .ok_or_else(|| "pack_orm_rgba dimensions overflow".to_string())?;
+    let rgba_count = pixel_count
+        .checked_mul(4)
+        .ok_or_else(|| "pack_orm_rgba RGBA byte count overflow".to_string())?;
+
+    for (name, buf) in [("ao", ao), ("roughness", roughness), ("metallic", metallic)] {
+        if buf.len() != pixel_count && buf.len() != rgba_count {
+            return Err(format!(
+                "pack_orm_rgba '{name}' buffer length {} does not match {}x{} (expected {} or {} bytes)",
+                buf.len(),
+                width,
+                height,
+                pixel_count,
+                rgba_count
+            ));
+        }
+    }
+
+    let mut out = vec![0u8; rgba_count];
+    for i in 0..pixel_count {
+        let base = i * 4;
+        out[base] = extract_channel_sample(ao, i, pixel_count);
+        out[base + 1] = extract_channel_sample(roughness, i, pixel_count);
+        out[base + 2] = extract_channel_sample(metallic, i, pixel_count);
+        out[base + 3] = 255;
+    }
+    Ok(out)
+}
+
+/// Generate a full RGBA8 mipmap chain down to `1x1` using gamma-correct sRGB box filtering
+/// when `is_srgb == true` and direct linear averaging when `is_srgb == false`.
+pub fn generate_mip_chain_rgba8(
+    width: u32,
+    height: u32,
+    rgba: &[u8],
+    is_srgb: bool,
+) -> Vec<(u32, u32, Vec<u8>)> {
+    if width == 0 || height == 0 {
+        return Vec::new();
+    }
+    let expected = (width as usize)
+        .saturating_mul(height as usize)
+        .saturating_mul(4);
+    if rgba.len() != expected {
+        return Vec::new();
+    }
+
+    let mut chain = Vec::new();
+    let mut cur_w = width;
+    let mut cur_h = height;
+    let mut cur_data = rgba.to_vec();
+    chain.push((cur_w, cur_h, cur_data.clone()));
+
+    while cur_w > 1 || cur_h > 1 {
+        let next_w = (cur_w / 2).max(1);
+        let next_h = (cur_h / 2).max(1);
+        let mut next_data = vec![0u8; (next_w as usize) * (next_h as usize) * 4];
+
+        for ny in 0..next_h {
+            let sy0 = (ny * 2).min(cur_h - 1);
+            let sy1 = (ny * 2 + 1).min(cur_h - 1);
+            for nx in 0..next_w {
+                let sx0 = (nx * 2).min(cur_w - 1);
+                let sx1 = (nx * 2 + 1).min(cur_w - 1);
+                let coords = [(sx0, sy0), (sx1, sy0), (sx0, sy1), (sx1, sy1)];
+
+                let mut acc = [0.0f32; 4];
+                for &(sx, sy) in &coords {
+                    let idx = ((sy * cur_w + sx) as usize) * 4;
+                    if is_srgb {
+                        acc[0] += srgb_u8_to_linear(cur_data[idx]);
+                        acc[1] += srgb_u8_to_linear(cur_data[idx + 1]);
+                        acc[2] += srgb_u8_to_linear(cur_data[idx + 2]);
+                    } else {
+                        acc[0] += f32::from(cur_data[idx]);
+                        acc[1] += f32::from(cur_data[idx + 1]);
+                        acc[2] += f32::from(cur_data[idx + 2]);
+                    }
+                    acc[3] += f32::from(cur_data[idx + 3]);
+                }
+
+                let dst = ((ny * next_w + nx) as usize) * 4;
+                if is_srgb {
+                    next_data[dst] = linear_to_srgb_u8(acc[0] * 0.25);
+                    next_data[dst + 1] = linear_to_srgb_u8(acc[1] * 0.25);
+                    next_data[dst + 2] = linear_to_srgb_u8(acc[2] * 0.25);
+                } else {
+                    next_data[dst] = (acc[0] * 0.25).round().clamp(0.0, 255.0) as u8;
+                    next_data[dst + 1] = (acc[1] * 0.25).round().clamp(0.0, 255.0) as u8;
+                    next_data[dst + 2] = (acc[2] * 0.25).round().clamp(0.0, 255.0) as u8;
+                }
+                next_data[dst + 3] = (acc[3] * 0.25).round().clamp(0.0, 255.0) as u8;
+            }
+        }
+
+        chain.push((next_w, next_h, next_data.clone()));
+        cur_w = next_w;
+        cur_h = next_h;
+        cur_data = next_data;
+    }
+
+    chain
+}
+
+fn extract_asset_stem_lower(path_hint: &str) -> String {
+    let file_name = Path::new(path_hint)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or(path_hint);
+    let asset_name = file_name
+        .strip_suffix(aether_core::asset_meta::ASSET_META_EXT)
+        .unwrap_or(file_name);
+    let stem = Path::new(asset_name)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or(asset_name);
+    stem.to_ascii_lowercase()
+}
+
+pub fn is_linear_only_stem(stem: &str) -> bool {
+    let stem_lower = stem.to_ascii_lowercase();
+    if stem_lower == "metallic_roughness"
+        || stem_lower.ends_with("_metallic_roughness")
+        || stem_lower.starts_with("metallic_roughness_")
+        || stem_lower.contains("_metallic_roughness_")
+    {
+        return true;
+    }
+    stem_lower.split(['_', '-', '.']).any(|tok| {
+        matches!(
+            tok,
+            "orm" | "arm" | "mrao" | "roughness" | "metallic" | "normal"
+        )
+    })
+}
+
+/// Validate that ORM/linear-data textures in `.aether.meta` are never marked with `color_space == "srgb"`.
+pub fn validate_orm_meta(
+    meta: &aether_core::asset_meta::AssetMeta,
+    path_hint: &str,
+) -> Result<(), String> {
+    let Some(cs) = meta
+        .import_settings
+        .get("color_space")
+        .and_then(|v| v.as_str())
+    else {
+        return Ok(());
+    };
+    let cs_lower = cs.trim().to_ascii_lowercase();
+    if cs_lower != "srgb" {
+        return Ok(());
+    }
+
+    let role = meta
+        .import_settings
+        .get("channel_role")
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty());
+
+    if let Some(role_lower) = role {
+        let requires_linear = matches!(
+            role_lower.as_str(),
+            "orm" | "arm" | "metallic_roughness" | "normal" | "ao" | "roughness" | "metallic"
+        );
+        if requires_linear {
+            return Err(format!(
+                "ORM/linear color-space error in '{path_hint}': channel_role '{role_lower}' cannot use color_space 'srgb'; must be 'linear'"
+            ));
+        }
+        return Ok(());
+    }
+
+    let stem_lower = extract_asset_stem_lower(path_hint);
+    if is_linear_only_stem(&stem_lower) {
+        return Err(format!(
+            "ORM/linear color-space error in '{path_hint}': linear-only filename stem '{stem_lower}' cannot use color_space 'srgb'; must be 'linear'"
+        ));
+    }
+    Ok(())
+}
+
+/// Recursively scan `root` for `*.aether.meta` files and validate ORM/linear color-space rules.
+/// Returns the number of `.aether.meta` files checked on success, or the first validation error.
+pub fn validate_orm_directory(root: &Path) -> Result<usize, String> {
+    if !root.exists() {
+        return Err(format!(
+            "ORM validation root '{}' does not exist",
+            root.display()
+        ));
+    }
+    let mut meta_files = Vec::new();
+    collect_orm_meta_files_recursive(root, &mut meta_files)?;
+    meta_files.sort();
+    for meta_path in &meta_files {
+        let meta = aether_core::asset_meta::AssetRegistry::validate_meta_file(meta_path)?;
+        validate_orm_meta(&meta, &meta_path.display().to_string())?;
+    }
+    Ok(meta_files.len())
+}
+
+// ============================================================================
+// Steam / USCO Build-Time AI Provenance Manifest (`P16`)
+// ============================================================================
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ProvenanceAiDetails {
+    pub origin: String,
+    pub ai_generated: bool,
+    pub human_authored: bool,
+    pub provider: Option<String>,
+    pub model: Option<String>,
+    pub prompt_hash: Option<String>,
+    pub human_authored_ratio: f32,
+    pub human_edits: Vec<String>,
+    pub disclose_steam: bool,
+}
+
+impl ProvenanceAiDetails {
+    pub fn to_json(&self) -> serde_json::Value {
+        let mut map = serde_json::Map::new();
+        map.insert("origin".to_string(), serde_json::json!(self.origin));
+        map.insert("ai_generated".to_string(), serde_json::json!(self.ai_generated));
+        map.insert("human_authored".to_string(), serde_json::json!(self.human_authored));
+        if let Some(p) = &self.provider {
+            map.insert("provider".to_string(), serde_json::json!(p));
+        }
+        if let Some(m) = &self.model {
+            map.insert("model".to_string(), serde_json::json!(m));
+        }
+        if let Some(h) = &self.prompt_hash {
+            map.insert("prompt_hash".to_string(), serde_json::json!(h));
+        }
+        map.insert(
+            "human_authored_ratio".to_string(),
+            serde_json::json!(self.human_authored_ratio),
+        );
+        if !self.human_edits.is_empty() {
+            map.insert("human_edits".to_string(), serde_json::json!(self.human_edits));
+        }
+        map.insert("disclose_steam".to_string(), serde_json::json!(self.disclose_steam));
+        serde_json::Value::Object(map)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ProvenanceAssetRecord {
+    pub asset_id: String,
+    pub path: String,
+    pub kind: String,
+    pub ai_provenance: ProvenanceAiDetails,
+}
+
+impl ProvenanceAssetRecord {
+    /// Construct a validated [`ProvenanceAssetRecord`] from an asset's ID, path, kind, and
+    /// optional `.aether.meta` [`AiProvenance`]. Synthesizes a `human_only` record when `prov`
+    /// is `None`.
+    pub fn from_asset_meta(
+        asset_id: aether_core::asset_meta::AssetId,
+        rel_path: &str,
+        kind: &str,
+        prov: Option<&aether_core::asset_meta::AiProvenance>,
+    ) -> Result<Self, String> {
+        let norm_path = rel_path.trim().replace('\\', "/");
+        if norm_path.is_empty() {
+            return Err("provenance asset record requires a non-empty path".to_string());
+        }
+        let kind_clean = if kind.trim().is_empty() {
+            "asset".to_string()
+        } else {
+            kind.trim().to_string()
+        };
+
+        let details = match prov {
+            Some(p) => {
+                aether_core::asset_meta::validate_provenance_meta(p, &norm_path)?;
+                let origin_norm = p.origin.trim().to_ascii_lowercase();
+                let is_human_only_origin = matches!(
+                    origin_norm.as_str(),
+                    "human_only" | "human" | "procedural"
+                );
+                let is_ai_origin = !is_human_only_origin
+                    && (origin_norm.contains("ai") || origin_norm == "hybrid");
+                let ai_generated = p.ai_generated.unwrap_or(is_ai_origin);
+                if is_human_only_origin && ai_generated {
+                    return Err(format!(
+                        "contradictory ai_provenance in '{norm_path}': origin '{origin_norm}' cannot have ai_generated=true"
+                    ));
+                }
+                if origin_norm == "ai_generated" && p.ai_generated == Some(false) {
+                    return Err(format!(
+                        "contradictory ai_provenance in '{norm_path}': origin 'ai_generated' cannot have ai_generated=false"
+                    ));
+                }
+                let default_ratio = match origin_norm.as_str() {
+                    "human_only" | "human" | "procedural" => 1.0,
+                    "ai_generated" => 0.0,
+                    _ => 0.5,
+                };
+                let ratio = p.human_authored_ratio.unwrap_or(default_ratio);
+                let human_authored = matches!(
+                    origin_norm.as_str(),
+                    "human_only" | "human" | "procedural"
+                ) || (origin_norm != "ai_generated" && ratio > 0.0);
+                let disclose_steam = p
+                    .disclose_steam
+                    .unwrap_or(ai_generated || is_ai_origin);
+                ProvenanceAiDetails {
+                    origin: origin_norm,
+                    ai_generated,
+                    human_authored,
+                    provider: p.provider.clone().or_else(|| p.generator.clone()),
+                    model: p.model.clone(),
+                    prompt_hash: p.prompt_hash.clone(),
+                    human_authored_ratio: ratio,
+                    human_edits: p.human_edits.clone(),
+                    disclose_steam,
+                }
+            }
+            None => ProvenanceAiDetails {
+                origin: "human_only".to_string(),
+                ai_generated: false,
+                human_authored: true,
+                provider: None,
+                model: None,
+                prompt_hash: None,
+                human_authored_ratio: 1.0,
+                human_edits: Vec::new(),
+                disclose_steam: false,
+            },
+        };
+
+        Ok(Self {
+            asset_id: asset_id.to_string(),
+            path: norm_path,
+            kind: kind_clean,
+            ai_provenance: details,
+        })
+    }
+
+    pub fn to_json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "asset_id": self.asset_id,
+            "path": self.path,
+            "kind": self.kind,
+            "ai_provenance": self.ai_provenance.to_json(),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct SteamDisclosureSummary {
+    pub uses_generative_ai: bool,
+    pub contains_ai_generated: bool,
+    pub disclosure_required: bool,
+    pub ai_asset_count: usize,
+    pub human_only_count: usize,
+    pub summary: String,
+}
+
+impl SteamDisclosureSummary {
+    pub fn to_json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "uses_generative_ai": self.uses_generative_ai,
+            "contains_ai_generated": self.contains_ai_generated,
+            "disclosure_required": self.disclosure_required,
+            "ai_asset_count": self.ai_asset_count,
+            "human_only_count": self.human_only_count,
+            "summary": self.summary,
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct UscoAuthorshipAudit {
+    pub total_assets: usize,
+    pub human_authored_ratio: f32,
+    pub human_only_count: usize,
+    pub ai_assisted_count: usize,
+    pub ai_generated_count: usize,
+    pub requires_copyright_disclaimer: bool,
+}
+
+impl UscoAuthorshipAudit {
+    pub fn to_json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "total_assets": self.total_assets,
+            "human_authored_ratio": self.human_authored_ratio,
+            "human_only_count": self.human_only_count,
+            "ai_assisted_count": self.ai_assisted_count,
+            "ai_generated_count": self.ai_generated_count,
+            "requires_copyright_disclaimer": self.requires_copyright_disclaimer,
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ProvenanceManifest {
+    pub schema_version: u32,
+    pub assets: Vec<ProvenanceAssetRecord>,
+    pub steam_disclosure: SteamDisclosureSummary,
+    pub usco_audit: UscoAuthorshipAudit,
+}
+
+impl ProvenanceManifest {
+    pub fn to_json(&self) -> serde_json::Value {
+        let assets_json: Vec<serde_json::Value> =
+            self.assets.iter().map(ProvenanceAssetRecord::to_json).collect();
+        serde_json::json!({
+            "schema_version": self.schema_version,
+            "assets": assets_json,
+            "steam_disclosure": self.steam_disclosure.to_json(),
+            "usco_audit": self.usco_audit.to_json(),
+        })
+    }
+
+    pub fn to_json_pretty(&self) -> Result<String, String> {
+        serde_json::to_string_pretty(&self.to_json()).map_err(|e| e.to_string())
+    }
+}
+
+/// Build and validate a build-time Steam / USCO [`ProvenanceManifest`] from asset provenance records.
+pub fn build_provenance_manifest(
+    records: &[ProvenanceAssetRecord],
+) -> Result<ProvenanceManifest, String> {
+    if records.is_empty() {
+        return Err("cannot build provenance manifest: asset list is empty".to_string());
+    }
+
+    let mut normalized_records = Vec::with_capacity(records.len());
+    let mut ai_asset_count = 0usize;
+    let mut human_only_count = 0usize;
+    let mut ai_assisted_count = 0usize;
+    let mut ai_generated_count = 0usize;
+    let mut ratio_sum = 0.0f64;
+
+    for rec in records {
+        let parsed_id: aether_core::asset_meta::AssetId = rec.asset_id.parse()?;
+        if rec.path.trim().is_empty() {
+            return Err(format!(
+                "invalid provenance record for asset '{}': path cannot be empty",
+                parsed_id
+            ));
+        }
+        let origin_lower = rec.ai_provenance.origin.trim().to_ascii_lowercase();
+        if !aether_core::asset_meta::is_valid_provenance_origin(&origin_lower) {
+            return Err(format!(
+                "invalid provenance origin '{}' on asset '{}'",
+                rec.ai_provenance.origin, rec.path
+            ));
+        }
+        let ratio = rec.ai_provenance.human_authored_ratio;
+        if !ratio.is_finite() || !(0.0..=1.0).contains(&ratio) {
+            return Err(format!(
+                "invalid human_authored_ratio ({ratio}) on asset '{}'; expected [0.0, 1.0]",
+                rec.path
+            ));
+        }
+
+        let is_human_only_origin = matches!(
+            origin_lower.as_str(),
+            "human_only" | "human" | "procedural"
+        );
+        if is_human_only_origin && rec.ai_provenance.ai_generated {
+            return Err(format!(
+                "contradictory provenance on '{}': origin '{origin_lower}' with ai_generated=true",
+                rec.path
+            ));
+        }
+        if origin_lower == "ai_generated" && !rec.ai_provenance.ai_generated {
+            return Err(format!(
+                "contradictory provenance on '{}': origin 'ai_generated' with ai_generated=false",
+                rec.path
+            ));
+        }
+        let is_ai = rec.ai_provenance.ai_generated
+            || (!is_human_only_origin
+                && (origin_lower.contains("ai") || origin_lower == "hybrid"));
+
+        if is_ai {
+            ai_asset_count += 1;
+            if origin_lower == "ai_generated" {
+                ai_generated_count += 1;
+            } else {
+                ai_assisted_count += 1;
+            }
+        } else {
+            human_only_count += 1;
+        }
+        ratio_sum += f64::from(ratio);
+
+        let mut norm_rec = rec.clone();
+        norm_rec.asset_id = parsed_id.to_string();
+        norm_rec.ai_provenance.origin = origin_lower;
+        normalized_records.push(norm_rec);
+    }
+
+    let any_ai = ai_asset_count > 0;
+    let summary = if any_ai {
+        format!(
+            "Pre-rendered / live-pipeline build contains {ai_asset_count} AI-assisted or AI-generated asset(s) and {human_only_count} human-authored asset(s); Steam AI disclosure required."
+        )
+    } else {
+        format!(
+            "All {human_only_count} asset(s) are strictly human-authored/procedural; no generative AI disclosure required."
+        )
+    };
+    let mean_ratio = (ratio_sum / normalized_records.len() as f64) as f32;
+
+    Ok(ProvenanceManifest {
+        schema_version: 1,
+        assets: normalized_records,
+        steam_disclosure: SteamDisclosureSummary {
+            uses_generative_ai: any_ai,
+            contains_ai_generated: any_ai,
+            disclosure_required: any_ai,
+            ai_asset_count,
+            human_only_count,
+            summary,
+        },
+        usco_audit: UscoAuthorshipAudit {
+            total_assets: records.len(),
+            human_authored_ratio: mean_ratio,
+            human_only_count,
+            ai_assisted_count,
+            ai_generated_count,
+            requires_copyright_disclaimer: any_ai,
+        },
+    })
+}
+
+fn collect_orm_meta_files_recursive(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
+    let rd = std::fs::read_dir(dir)
+        .map_err(|e| format!("failed to read directory '{}': {e}", dir.display()))?;
+    for entry_res in rd {
+        let entry = entry_res
+            .map_err(|e| format!("failed reading directory entry in '{}': {e}", dir.display()))?;
+        let path = entry.path();
+        if path.is_dir() {
+            collect_orm_meta_files_recursive(&path, out)?;
+        } else if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+            if name.ends_with(aether_core::asset_meta::ASSET_META_EXT) {
+                out.push(path);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod p07_cook_tests {
+    use super::*;
+    use aether_core::asset_meta::{AssetId, AssetMeta, AssetRegistry};
+    use serde_json::Value;
+    use std::collections::BTreeMap;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    type SplitMeshData = (Vec<[f32; 3]>, Vec<[f32; 3]>, Vec<[f32; 2]>, Vec<u32>);
+
+    fn make_uv_sphere_split(lat_steps: usize, lon_steps: usize) -> SplitMeshData {
+        // Build a sphere with intentionally split per-face vertices (like hard-normal / UV-seam glTF meshes)
+        let mut base_pos = Vec::new();
+        let mut base_nrm = Vec::new();
+        let mut base_uv = Vec::new();
+        for iy in 0..=lat_steps {
+            let v = iy as f32 / lat_steps as f32;
+            let theta = v * std::f32::consts::PI;
+            for ix in 0..=lon_steps {
+                let u = ix as f32 / lon_steps as f32;
+                let phi = u * std::f32::consts::TAU;
+                let x = theta.sin() * phi.cos();
+                let y = theta.cos();
+                let z = theta.sin() * phi.sin();
+                base_pos.push([x, y, z]);
+                base_nrm.push([x, y, z]);
+                base_uv.push([u, v]);
+            }
+        }
+        let stride = lon_steps + 1;
+        let mut pos = Vec::new();
+        let mut nrm = Vec::new();
+        let mut uv = Vec::new();
+        let mut idx = Vec::new();
+        let mut push_tri = |a: usize, b: usize, c: usize| {
+            let base = pos.len() as u32;
+            for k in [a, b, c] {
+                pos.push(base_pos[k]);
+                nrm.push(base_nrm[k]);
+                uv.push(base_uv[k]);
+            }
+            idx.extend_from_slice(&[base, base + 1, base + 2]);
+        };
+        for iy in 0..lat_steps {
+            for ix in 0..lon_steps {
+                let i0 = iy * stride + ix;
+                let i1 = i0 + 1;
+                let i2 = i0 + stride;
+                let i3 = i2 + 1;
+                if iy > 0 {
+                    push_tri(i0, i2, i1);
+                }
+                if iy + 1 < lat_steps {
+                    push_tri(i1, i2, i3);
+                }
+            }
+        }
+        (pos, nrm, uv, idx)
+    }
+
+    #[test]
+    fn meshopt_lods_are_strictly_non_increasing_even_on_split_vertex_meshes() {
+        let (pos, nrm, uv, idx) = make_uv_sphere_split(16, 24);
+        let orig_tris = idx.len() / 3;
+        assert!(orig_tris > 400);
+
+        let lods = cook_mesh_lods(&pos, &nrm, &uv, &idx, &[1.0, 0.75, 0.50, 0.25]);
+        assert_eq!(lods.len(), 4);
+        let counts: Vec<usize> = lods.iter().map(|l| l.triangle_count).collect();
+        assert_eq!(counts[0], orig_tris);
+        assert!(counts[0] >= counts[1], "counts={counts:?}");
+        assert!(counts[1] >= counts[2], "counts={counts:?}");
+        assert!(counts[2] >= counts[3], "counts={counts:?}");
+        assert!(counts[3] < counts[0], "counts={counts:?}");
+        assert!(counts[3] > 0, "counts={counts:?}");
+
+        // Independent single-ratio calls (matching native_generate_lod) also stay monotonic
+        let r75 = simplify_mesh_lod(&pos, &nrm, &uv, &idx, 0.75).triangle_count;
+        let r50 = simplify_mesh_lod(&pos, &nrm, &uv, &idx, 0.50).triangle_count;
+        let r25 = simplify_mesh_lod(&pos, &nrm, &uv, &idx, 0.25).triangle_count;
+        assert!(orig_tris >= r75 && r75 >= r50 && r50 >= r25 && r25 < orig_tris && r25 > 0);
+    }
+
+    #[test]
+    fn pack_orm_and_mip_chain_srgb_vs_linear() {
+        let ao = [200u8, 100, 50, 25];
+        let rough = [128u8, 64, 32, 16];
+        let metal = [255u8, 0, 128, 64];
+        let orm = pack_orm_rgba(&ao, &rough, &metal, 2, 2).expect("pack ORM");
+        assert_eq!(orm.len(), 16);
+        assert_eq!(&orm[0..4], &[200, 128, 255, 255]);
+        assert_eq!(&orm[4..8], &[100, 64, 0, 255]);
+
+        // Linear mip chain averages byte values directly
+        let lin_mips = generate_mip_chain_rgba8(2, 2, &orm, false);
+        assert_eq!(lin_mips.len(), 2);
+        assert_eq!(lin_mips[1].0, 1);
+        assert_eq!(lin_mips[1].1, 1);
+        let expected_r_lin = ((200 + 100 + 50 + 25) as f32 / 4.0).round() as u8;
+        assert_eq!(lin_mips[1].2[0], expected_r_lin);
+
+        // sRGB mip chain averages in linear light (black + white -> ~188 sRGB, not 128)
+        let checker = [
+            0u8, 0, 0, 255,
+            255, 255, 255, 255,
+            0, 0, 0, 255,
+            255, 255, 255, 255,
+        ];
+        let srgb_mips = generate_mip_chain_rgba8(2, 2, &checker, true);
+        assert_eq!(srgb_mips.len(), 2);
+        assert!(
+            srgb_mips[1].2[0] > 180 && srgb_mips[1].2[0] < 195,
+            "sRGB 50% linear average must be ~188, got {}",
+            srgb_mips[1].2[0]
+        );
+    }
+
+    #[test]
+    fn validate_orm_rejects_srgb_and_accepts_linear() {
+        static SEQ: AtomicU64 = AtomicU64::new(0);
+        let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+        let base = std::env::var_os("CARGO_TARGET_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| {
+                Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("..")
+                    .join("..")
+                    .join("target-test")
+            });
+        let dir = base
+            .join("asset_cook_orm_tests")
+            .join(format!("t_{}_{}", std::process::id(), seq));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let mut bad_settings = BTreeMap::new();
+        bad_settings.insert("channel_role".to_string(), Value::from("orm"));
+        bad_settings.insert("color_space".to_string(), Value::from("srgb"));
+        let bad_meta = AssetMeta {
+            schema_version: 1,
+            asset_id: AssetId::new_v4(),
+            kind: "texture".to_string(),
+            source_hash: "deadbeef12345678".to_string(),
+            import_settings: bad_settings,
+            ai_provenance: None,
+        };
+        let err = validate_orm_meta(&bad_meta, "crate_orm.png").unwrap_err();
+        assert!(err.to_ascii_lowercase().contains("orm"));
+        assert!(err.to_ascii_lowercase().contains("srgb"));
+        assert!(err.to_ascii_lowercase().contains("linear"));
+
+        let bad_meta_path = dir.join("crate_orm.png.aether.meta");
+        AssetRegistry::write_meta_file(&bad_meta_path, &bad_meta).unwrap();
+        assert!(validate_orm_directory(&dir).is_err());
+
+        // Fix color_space -> linear
+        let mut good_meta = bad_meta;
+        good_meta
+            .import_settings
+            .insert("color_space".to_string(), Value::from("linear"));
+        AssetRegistry::write_meta_file(&bad_meta_path, &good_meta).unwrap();
+        assert_eq!(validate_orm_directory(&dir).unwrap(), 1);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn validate_orm_rejects_omitted_channel_role_on_linear_stems_with_srgb() {
+        static SEQ: AtomicU64 = AtomicU64::new(0);
+        let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+        let base = std::env::var_os("CARGO_TARGET_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| {
+                Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("..")
+                    .join("..")
+                    .join("target-test")
+            });
+        let dir = base
+            .join("asset_cook_orm_stem_tests")
+            .join(format!("t_{}_{}", std::process::id(), seq));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let mut srgb_only = BTreeMap::new();
+        srgb_only.insert("color_space".to_string(), Value::from("srgb"));
+        let srgb_meta = AssetMeta {
+            schema_version: 1,
+            asset_id: AssetId::new_v4(),
+            kind: "texture".to_string(),
+            source_hash: "deadbeef12345678".to_string(),
+            import_settings: srgb_only,
+            ai_provenance: None,
+        };
+
+        for bad_name in [
+            "hero_orm.png",
+            "hero_arm.png",
+            "hero_metallic_roughness.png",
+            "hero_roughness.png",
+            "hero_metallic.png",
+            "hero_normal.png",
+        ] {
+            let err = validate_orm_meta(&srgb_meta, bad_name).unwrap_err();
+            let lower = err.to_ascii_lowercase();
+            assert!(lower.contains("orm"), "{err}");
+            assert!(lower.contains("srgb"), "{err}");
+            assert!(lower.contains("linear"), "{err}");
+        }
+
+        // Non-linear-only texture stems with srgb and no channel_role must still pass.
+        assert!(validate_orm_meta(&srgb_meta, "hero_albedo.png").is_ok());
+        assert!(validate_orm_meta(&srgb_meta, "warm_albedo.png").is_ok());
+
+        let meta_path = dir.join("hero_orm.png.aether.meta");
+        AssetRegistry::write_meta_file(&meta_path, &srgb_meta).unwrap();
+        let dir_err = validate_orm_directory(&dir).unwrap_err();
+        let lower = dir_err.to_ascii_lowercase();
+        assert!(lower.contains("orm") && lower.contains("srgb") && lower.contains("linear"), "{dir_err}");
+
+        let mut linear_meta = srgb_meta;
+        linear_meta
+            .import_settings
+            .insert("color_space".to_string(), Value::from("linear"));
+        AssetRegistry::write_meta_file(&meta_path, &linear_meta).unwrap();
+        assert_eq!(validate_orm_directory(&dir).unwrap(), 1);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn provenance_manifest_classifies_human_only_vs_mixed_ai_assets() {
+        use aether_core::asset_meta::AiProvenance;
+
+        let human_id = AssetId::new_v4();
+        let human_rec = ProvenanceAssetRecord::from_asset_meta(
+            human_id,
+            "meshes/hand_crafted.glb",
+            "mesh",
+            Some(&AiProvenance {
+                origin: "human_only".to_string(),
+                ai_generated: Some(false),
+                provider: Some("blender".to_string()),
+                human_authored_ratio: Some(1.0),
+                disclose_steam: Some(false),
+                ..Default::default()
+            }),
+        )
+        .unwrap();
+
+        let human_only_manifest = build_provenance_manifest(std::slice::from_ref(&human_rec)).unwrap();
+        assert!(!human_only_manifest.steam_disclosure.uses_generative_ai);
+        assert!(!human_only_manifest.steam_disclosure.contains_ai_generated);
+        assert!(!human_only_manifest.steam_disclosure.disclosure_required);
+        assert_eq!(human_only_manifest.usco_audit.human_only_count, 1);
+        assert!(!human_only_manifest.usco_audit.requires_copyright_disclaimer);
+
+        let ai_id = AssetId::new_v4();
+        let ai_rec = ProvenanceAssetRecord::from_asset_meta(
+            ai_id,
+            "meshes/ai_scatter.glb",
+            "mesh",
+            Some(&AiProvenance {
+                origin: "ai_assisted".to_string(),
+                ai_generated: Some(true),
+                provider: Some("forge3d_local".to_string()),
+                model: Some("sdxl-pbr-1.0".to_string()),
+                human_authored_ratio: Some(0.6),
+                human_edits: vec!["uv_layout".to_string()],
+                disclose_steam: Some(true),
+                ..Default::default()
+            }),
+        )
+        .unwrap();
+
+        let mixed = build_provenance_manifest(&[human_rec, ai_rec]).unwrap();
+        assert!(mixed.steam_disclosure.uses_generative_ai);
+        assert!(mixed.steam_disclosure.contains_ai_generated);
+        assert!(mixed.steam_disclosure.disclosure_required);
+        assert_eq!(mixed.steam_disclosure.ai_asset_count, 1);
+        assert_eq!(mixed.steam_disclosure.human_only_count, 1);
+        assert_eq!(mixed.usco_audit.total_assets, 2);
+        assert!((mixed.usco_audit.human_authored_ratio - 0.8).abs() < 1e-5);
+        assert!(mixed.usco_audit.requires_copyright_disclaimer);
+    }
+
+    #[test]
+    fn provenance_manifest_rejects_unrecognized_origin_and_bad_ratio() {
+        use aether_core::asset_meta::AiProvenance;
+
+        let err = ProvenanceAssetRecord::from_asset_meta(
+            AssetId::new_v4(),
+            "meshes/mystery.glb",
+            "mesh",
+            Some(&AiProvenance {
+                origin: "alien_unknown_origin_999".to_string(),
+                human_authored_ratio: Some(0.5),
+                ..Default::default()
+            }),
+        )
+        .unwrap_err();
+        assert!(err.contains("alien_unknown_origin_999"), "{err}");
+
+        assert!(build_provenance_manifest(&[]).is_err());
+    }
+
+    #[test]
+    fn build_provenance_manifest_treats_hybrid_origin_as_ai_assisted() {
+        let rec = ProvenanceAssetRecord {
+            asset_id: AssetId::new_v4().to_string(),
+            path: "textures/hybrid_trim.png".to_string(),
+            kind: "texture".to_string(),
+            ai_provenance: ProvenanceAiDetails {
+                origin: "hybrid".to_string(),
+                ai_generated: false,
+                human_authored: true,
+                provider: Some("comfyui_local".to_string()),
+                model: None,
+                prompt_hash: None,
+                human_authored_ratio: 0.5,
+                human_edits: vec!["paintover".to_string()],
+                disclose_steam: true,
+            },
+        };
+        let manifest = build_provenance_manifest(&[rec]).unwrap();
+        assert!(manifest.steam_disclosure.uses_generative_ai);
+        assert_eq!(manifest.steam_disclosure.ai_asset_count, 1);
+        assert_eq!(manifest.usco_audit.ai_assisted_count, 1);
+        assert_eq!(manifest.usco_audit.human_only_count, 0);
+    }
+
+    #[test]
+    fn provenance_rejects_contradictory_origin_and_ai_generated_flag_t5() {
+        use aether_core::asset_meta::AiProvenance;
+
+        for origin in ["human_only", "human", "procedural"] {
+            let err = ProvenanceAssetRecord::from_asset_meta(
+                AssetId::new_v4(),
+                "textures/contradict.png",
+                "texture",
+                Some(&AiProvenance {
+                    origin: origin.to_string(),
+                    ai_generated: Some(true),
+                    human_authored_ratio: Some(0.0),
+                    ..Default::default()
+                }),
+            )
+            .unwrap_err();
+            assert!(err.contains("contradictory"), "{err}");
+
+            let bad_rec = ProvenanceAssetRecord {
+                asset_id: AssetId::new_v4().to_string(),
+                path: "textures/contradict.png".to_string(),
+                kind: "texture".to_string(),
+                ai_provenance: ProvenanceAiDetails {
+                    origin: origin.to_string(),
+                    ai_generated: true,
+                    human_authored: true,
+                    provider: None,
+                    model: None,
+                    prompt_hash: None,
+                    human_authored_ratio: 1.0,
+                    human_edits: Vec::new(),
+                    disclose_steam: false,
+                },
+            };
+            assert!(build_provenance_manifest(&[bad_rec]).is_err());
+        }
+
+        let ai_false_err = ProvenanceAssetRecord::from_asset_meta(
+            AssetId::new_v4(),
+            "textures/ai_false.png",
+            "texture",
+            Some(&AiProvenance {
+                origin: "ai_generated".to_string(),
+                ai_generated: Some(false),
+                human_authored_ratio: Some(0.0),
+                ..Default::default()
+            }),
+        )
+        .unwrap_err();
+        assert!(ai_false_err.contains("contradictory"), "{ai_false_err}");
+
+        let bad_ai_rec = ProvenanceAssetRecord {
+            asset_id: AssetId::new_v4().to_string(),
+            path: "textures/ai_false.png".to_string(),
+            kind: "texture".to_string(),
+            ai_provenance: ProvenanceAiDetails {
+                origin: "ai_generated".to_string(),
+                ai_generated: false,
+                human_authored: false,
+                provider: None,
+                model: None,
+                prompt_hash: None,
+                human_authored_ratio: 0.0,
+                human_edits: Vec::new(),
+                disclose_steam: false,
+            },
+        };
+        assert!(build_provenance_manifest(&[bad_ai_rec]).is_err());
+    }
+
+    #[test]
+    fn validate_orm_rejects_numbered_orm_stems_with_srgb_t5() {
+        let mut srgb_only = BTreeMap::new();
+        srgb_only.insert("color_space".to_string(), Value::from("srgb"));
+        let srgb_meta = AssetMeta {
+            schema_version: 1,
+            asset_id: AssetId::new_v4(),
+            kind: "texture".to_string(),
+            source_hash: "deadbeef12345678".to_string(),
+            import_settings: srgb_only,
+            ai_provenance: None,
+        };
+        for bad_name in [
+            "hero_orm_01.png.aether.meta",
+            "hero_arm_02.png",
+            "prop_mrao_2k.png",
+            "hero_metallic_roughness_01.png",
+        ] {
+            assert!(
+                validate_orm_meta(&srgb_meta, bad_name).is_err(),
+                "expected Err for {bad_name}"
+            );
+        }
+        assert!(validate_orm_meta(&srgb_meta, "storm_albedo_01.png").is_ok());
+        assert!(validate_orm_meta(&srgb_meta, "warm_albedo_01.png").is_ok());
+    }
+
+    #[test]
+    fn cook_mesh_lods_fallback_preserves_requested_ratio_t5() {
+        let (pos, nrm, uv, idx) = make_uv_sphere_split(12, 18);
+        let ratios = [1.0, 0.75, 0.50, 0.25, 0.25];
+        let lods = cook_mesh_lods(&pos, &nrm, &uv, &idx, &ratios);
+        assert_eq!(lods.len(), ratios.len());
+        for (lod, expected_r) in lods.iter().zip(ratios.iter()) {
+            assert!(
+                (lod.ratio - expected_r).abs() < 1e-6,
+                "expected ratio={expected_r}, got {}",
+                lod.ratio
+            );
         }
     }
 }

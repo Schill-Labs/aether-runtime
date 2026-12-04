@@ -2,7 +2,9 @@
 
 use aether_agent::{observe_schema_json, ToolRuntime, PROTOCOL};
 use aether_core::SoaStore;
-use aether_host::app::{serve_http, serve_mcp, serve_stdio, AppConfig, NativeAgentSession};
+use aether_host::app::{
+    serve_http_boxed, serve_mcp_boxed, serve_stdio_boxed, AppConfig, NativeAgentSession,
+};
 use aether_host::studio::StudioScene;
 use aether_render::{
     demo_intent_grid, ClearColor, IntentWeaver, Renderer, WeaveConfig,
@@ -17,6 +19,7 @@ fn maybe_run_agent_mode() -> Option<Result<(), String>> {
     let mut mcp = false;
     let mut studio = false;
     let mut smoke_test = false;
+    let mut trigger_crash_test = false;
     let mut http_addr: Option<String> = None;
     let mut http_count: u8 = 0;
     let mut config = AppConfig::default();
@@ -26,6 +29,7 @@ fn maybe_run_agent_mode() -> Option<Result<(), String>> {
             "--mcp" => mcp = true,
             "--studio" => studio = true,
             "--smoke-test" => smoke_test = true,
+            "--trigger-crash-test" => trigger_crash_test = true,
             "--agent-http" | "--http" => {
                 let Some(addr) = args.next() else {
                     return Some(Err(format!("{flag} requires a host:port address")));
@@ -53,12 +57,25 @@ fn maybe_run_agent_mode() -> Option<Result<(), String>> {
             }
             other => {
                 return Some(Err(format!(
-                    "unknown flag '{other}'; usage: aether-host [--mcp | --agent-stdio | --agent-http HOST:PORT | --http HOST:PORT | --studio] [--smoke-test] [--vulkan | --dx12 | --metal] [--taa | --no-taa] [--ray-shadows] [--width W] [--height H]"
+                    "unknown flag '{other}'; usage: aether-host [--mcp | --agent-stdio | --agent-http HOST:PORT | --http HOST:PORT | --studio | --trigger-crash-test] [--smoke-test] [--vulkan | --dx12 | --metal] [--taa | --no-taa] [--ray-shadows] [--width W] [--height H]"
                 )));
             }
         }
     }
     let modes = u8::from(stdio) + u8::from(mcp) + u8::from(studio) + http_count;
+    if trigger_crash_test {
+        if modes > 0 {
+            return Some(Err(
+                "cannot combine --trigger-crash-test with --mcp, --agent-stdio, --agent-http/--http, or --studio"
+                    .into(),
+            ));
+        }
+        return Some(
+            aether_host::crash_capture::trigger_crash_test(None, false).map(|val| {
+                println!("{val}");
+            }),
+        );
+    }
     if modes > 1 {
         return Some(Err(
             "error: choose one of --mcp, --agent-stdio, --agent-http/--http, or --studio".into(),
@@ -74,7 +91,7 @@ fn maybe_run_agent_mode() -> Option<Result<(), String>> {
         .name("aether-host-main".to_string())
         .stack_size(16 * 1024 * 1024)
         .spawn(move || -> Result<(), String> {
-            let mut session = NativeAgentSession::open(config)?;
+            let mut session = NativeAgentSession::open_boxed(config)?;
             if studio {
                 if StudioScene::default_asset_root()
                     .is_ok_and(|p| p.join("scenes/photoreal_studio.json").is_file())
@@ -94,14 +111,14 @@ fn maybe_run_agent_mode() -> Option<Result<(), String>> {
                     );
                     return Ok(());
                 }
-                return serve_http(session, "127.0.0.1:0");
+                return serve_http_boxed(session, "127.0.0.1:0");
             }
             if mcp {
-                serve_mcp(session)
+                serve_mcp_boxed(session)
             } else if stdio {
-                serve_stdio(session)
+                serve_stdio_boxed(session)
             } else {
-                serve_http(session, &http_addr.unwrap())
+                serve_http_boxed(session, &http_addr.unwrap())
             }
         })
         .map_err(|e| format!("failed to spawn host worker thread: {e}"))
@@ -114,6 +131,11 @@ fn maybe_run_agent_mode() -> Option<Result<(), String>> {
 }
 
 fn main() {
+    if aether_host::crash_capture::init()
+        == aether_host::crash_capture::InitOutcome::CrashReporterChildExit
+    {
+        return;
+    }
     if let Some(result) = maybe_run_agent_mode() {
         if let Err(err) = result {
             eprintln!("aether-host error: {err}");

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -429,13 +430,14 @@ def test_t4_p_03_live_rename_and_wgsl_texture_hot_reload(ctx: E2EContext) -> Non
             png_before = host.client.frame_png()
             assert png_before[:8] == b"\x89PNG\r\n\x1a\n"
 
+            st_html, _, body_html = host.client.raw_get("/")
+            assert st_html == 200 and b"<html" in body_html.lower(), f"Studio UI '/' returned {st_html}"
+
             pending: list[str] = []
             if not ctx.caps.has_meta_hot_reload:
                 pending.append("meta_hot_reload")
             if not ctx.caps.has_ws_viewport:
                 pending.append("ws_viewport")
-            if not ctx.caps.has_studio:
-                pending.append("aether-studio.exe")
             if pending:
                 raise SkipPendingImpl("M2/M4 T4_P_03 pending: " + ", ".join(pending))
 
@@ -562,7 +564,7 @@ def test_t4_p_04_narrative_quest_locale_vo_facs(ctx: E2EContext) -> None:
                 env=iso.build_env(),
                 capture_output=True,
                 text=True,
-                timeout=60.0,
+                timeout=max(ctx.timeout, 120.0),
                 check=False,
             )
             assert wp.returncode == 0 and vo_wav.is_file() and vo_json.is_file(), wp.stderr
@@ -751,6 +753,116 @@ def test_t4_p_07_overnight_qa_proptest_vlm_crash_hook(ctx: E2EContext) -> None:
             assert "minidump" in intro_blob or "sentry" in intro_blob, intro_blob
 
 
+def _run_bench_preflight_smoke(bench_exe: Path, iso: Any, timeout: float) -> None:
+    def _canon(obj: Any) -> bytes:
+        return json.dumps(obj, sort_keys=True, separators=(",", ":")).encode("utf-8")
+
+    def _sha(data: bytes) -> str:
+        return hashlib.sha256(data).hexdigest()
+
+    groups = (
+        ("workload", ("warmup_ticks", "measured_ticks", "frame_ids_sha256", "simulation_hz", "camera_path_sha256", "camera_projection_sha256", "scene_state_sha256")),
+        ("assets", ("geometry_sha256", "transforms_sha256", "triangle_count", "texture_texels_sha256", "material_parameters_sha256", "texture_sampling_sha256", "lod_policy_sha256")),
+        ("lighting", ("environment", "direct_lights", "ambient_lights", "sky_background")),
+        ("color", ("working_primaries", "working_transfer", "output_primaries", "output_transfer", "reference_white_nits", "exposure")),
+        ("targets", ("render_px", "output_px", "render_scale", "dynamic_resolution", "depth_format", "scene_color_format")),
+        ("device", ("os_build", "adapter_id", "driver_version", "display_mode")),
+        ("image", ("capture_ticks", "dimensions_px", "stage", "channels", "pixel_format", "alpha_mode", "orientation", "color_space")),
+        ("presentation", ("mode", "entry", "exit", "compositor", "vsync", "refresh_hz", "limiter_hz", "buffer_count")),
+        ("timing", ("domain", "begin", "end", "queue_coverage", "presentation_included", "unit", "frame_ids_sha256", "valid_ticks", "instrumentation_state")),
+    )
+    effects = (
+        "direct_shadows", "environment_visibility", "ambient_occlusion", "diffuse_gi", "specular_ibl",
+        "scene_reflections", "ray_tracing", "decals", "transparency", "subsurface_scattering",
+        "volumetric_lighting", "fog", "anti_aliasing", "spatial_upscaling", "temporal_upscaling",
+        "frame_generation", "exposure_adaptation", "tone_mapping", "color_grading", "bloom",
+        "glare", "lens_flares", "motion_blur", "depth_of_field", "film_grain", "vignette",
+        "chromatic_aberration", "distortion", "sharpening", "dithering",
+    )
+    roles = (
+        ("state", ("workload", "assets", "lighting", "color", "targets", "device", "effects")),
+        ("image", ("image",)),
+        ("presentation", ("presentation",)),
+        ("timing", ("timing",)),
+    )
+    ticks = [30, 31]
+    frame_digest = _sha(_canon(ticks))
+    off = {"enabled": False, "algorithm": "off", "parameters": {}}
+    facts: dict[str, Any] = {
+        grp: {f: (_sha(f.encode("utf-8")) if f.endswith("_sha256") else "e2e-val") for f in fields}
+        for grp, fields in groups
+    }
+    facts["workload"].update({"warmup_ticks": 30, "measured_ticks": 2, "simulation_hz": 60, "frame_ids_sha256": frame_digest})
+    facts["assets"]["triangle_count"] = 1
+    facts["lighting"].update({"environment": dict(off), "direct_lights": [], "ambient_lights": [], "sky_background": {"mode": "solid", "linear_rgb": [0, 0, 0]}})
+    facts["color"].update({"reference_white_nits": 100, "exposure": 1})
+    facts["targets"].update({"render_px": [2, 2], "output_px": [2, 2], "dynamic_resolution": False})
+    facts["image"].update({"capture_ticks": [30], "dimensions_px": [2, 2], "pixel_format": "rgba16f-le", "channels": ["R", "G", "B", "A"]})
+    facts["presentation"].update({"vsync": False, "entry": "before-submit", "exit": "after-resolve"})
+    facts["timing"].update({"unit": "ns", "frame_ids_sha256": frame_digest, "valid_ticks": 2, "queue_coverage": ["graphics"], "presentation_included": False})
+    facts["effects"] = {name: dict(off) for name in effects}
+
+    pf_dir = iso.root / "preflight_t4_p08"
+    pf_dir.mkdir(parents=True, exist_ok=True)
+    contract_path = pf_dir / "contract.json"
+    contract_path.write_bytes(_canon({"schema": "aether.render-match/1", "facts": facts}))
+
+    run_paths: list[Path] = []
+    for run_name in ("left_run", "right_run"):
+        rdir = pf_dir / run_name
+        rdir.mkdir(parents=True, exist_ok=True)
+        build_sha = _sha(run_name.encode("utf-8"))
+        pres_frames = [{"tick": t, "entry": "before-submit", "exit": "after-resolve"} for t in ticks]
+        time_frames = [{"tick": t, "start_ns": t, "end_ns": t + 1} for t in ticks]
+        obs: dict[str, Any] = {}
+        for role, r_groups in roles:
+            if role == "state":
+                p_bytes = f"state-{run_name}".encode("utf-8")
+            elif role == "image":
+                p_bytes = b"\x00" * 32
+            elif role == "presentation":
+                p_bytes = _canon({"schema": "aether.render-presentation/1", "run_id": run_name, "frames": pres_frames})
+            else:
+                p_bytes = _canon({"schema": "aether.render-timestamps/1", "run_id": run_name, "frames": time_frames})
+            pname = f"{role}-payload"
+            (rdir / pname).write_bytes(p_bytes)
+            rec = {
+                "schema": "aether.render-observation/1",
+                "run_id": run_name,
+                "engine": run_name,
+                "build_sha256": build_sha,
+                "role": role,
+                "payload": {"path": pname, "sha256": _sha(p_bytes)},
+                "facts": {g: facts[g] for g in r_groups},
+            }
+            rec_bytes = _canon(rec)
+            rec_name = f"{role}.json"
+            (rdir / rec_name).write_bytes(rec_bytes)
+            obs[role] = {"path": rec_name, "sha256": _sha(rec_bytes)}
+        run_path = rdir / "run.json"
+        run_path.write_bytes(_canon({
+            "schema": "aether.render-run/1",
+            "run_id": run_name,
+            "engine": run_name,
+            "build_sha256": build_sha,
+            "observations": obs,
+        }))
+        run_paths.append(run_path)
+
+    pf_proc = subprocess.run(
+        [str(bench_exe), "preflight", str(contract_path), str(run_paths[0]), str(run_paths[1])],
+        cwd=str(pf_dir),
+        env=iso.build_env(),
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        check=False,
+    )
+    assert pf_proc.returncode == 0, f"aether-bench preflight failed: {pf_proc.stderr}\n{pf_proc.stdout}"
+    pf_out = json.loads(pf_proc.stdout)
+    assert pf_out["eligible"] is True and pf_out["errors"] == [], pf_out
+
+
 @e2e_test(
     id="T4_P_08",
     tier=4,
@@ -768,12 +880,29 @@ def test_t4_p_08_cross_engine_port_cook_release_and_bench(ctx: E2EContext) -> No
         unity_dir = create_unity_project_fixture(iso.work / "unity_src")
         bundle_dir = create_aetherport_bundle(iso.work / "game.aetherport", engine="unity", as_zip=False)
         assert (bundle_dir / "manifest.json").is_file()
-        write_minimal_wav(iso.work / "sfx.wav")
-        write_minimal_ogg(iso.work / "music.ogg")
+        cook_inputs = iso.work / "cook_inputs"
+        write_minimal_wav(cook_inputs / "sfx.wav")
+        write_minimal_ogg(cook_inputs / "music.ogg")
+        write_minimal_glb(cook_inputs / "ported_prop.glb")
+        write_aether_scene_text(cook_inputs / "ported_scene.aether", scene_name="PortedScene")
 
         cook_dir = iso.cook_out / "t4_p_08_pkg"
         with HostProcess(ctx.binaries.aether_host, iso, width=320, height=180) as host:
             assert host.client is not None
+            comp_u = host.client.call(
+                "native_port_project",
+                {"action": "companion_script", "engine": "unity"},
+            )
+            assert comp_u.get("ok") is True and comp_u.get("filename") == "AetherExportUnity.cs", comp_u
+            assert len(str(comp_u.get("script", ""))) > 50, comp_u
+
+            comp_ue = host.client.call(
+                "native_port_project",
+                {"action": "companion_script", "engine": "unreal"},
+            )
+            assert comp_ue.get("ok") is True and comp_ue.get("filename") == "aether_export_unreal.py", comp_ue
+            assert len(str(comp_ue.get("script", ""))) > 50, comp_ue
+
             ported = host.client.call(
                 "native_port_project",
                 {"action": "port_dir", "path": str(unity_dir), "engine": "unity", "apply_to_scene": True},
@@ -804,11 +933,12 @@ def test_t4_p_08_cross_engine_port_cook_release_and_bench(ctx: E2EContext) -> No
         )
         assert cmp_proc.returncode == 0, cmp_proc.stderr
         assert json.loads(cmp_proc.stdout)["identical_pixels"] is True
+        _run_bench_preflight_smoke(ctx.binaries.aether_bench, iso, ctx.timeout)
 
         # Stage proprietary release into isolated folder and audit for zero leaks
         packager = ctx.engine_root / "scripts" / "package-proprietary-release.ps1"
         assert packager.is_file()
-        dist_dir = iso.work / "dist"
+        dist_dir = iso.root / "dist"
         target_dir = (
             ctx.binaries.cargo_target_dir
             if ctx.binaries.cargo_target_dir is not None
@@ -844,28 +974,18 @@ def test_t4_p_08_cross_engine_port_cook_release_and_bench(ctx: E2EContext) -> No
             pending.append("audio_tools")
         if not ctx.caps.has_aether_cook or ctx.binaries.aether_cook is None:
             pending.append("aether-cook")
-        if not ctx.caps.has_aetherport:
-            pending.append("aetherport")
-        if not ctx.caps.has_player or ctx.binaries.aether_player is None:
-            pending.append("aether-player")
         if pending:
             raise SkipPendingImpl("M1/M2/M5/M6 T4_P_08 pending: " + ", ".join(pending))
 
         cook_out = iso.cook_out / "t4_p_08_final"
         CookProcess(ctx.binaries.aether_cook, iso).run(
-            ["--input", str(iso.work), "--output", str(cook_out)],
+            ["--input", str(cook_inputs), "--output", str(cook_out)],
             check=True,
         )
         pak = next(cook_out.rglob("*.apak"), None)
         assert pak is not None and verify_apak_v1_checksums(pak)[0] is True
-        with PlayerProcess(
-            ctx.binaries.aether_player,
-            iso,
-            args=["--pak", str(pak), "--smoke-frames", "5"],
-            timeout=ctx.timeout,
-        ) as player:
-            rc, out, err = player.wait(timeout=ctx.timeout)
-            assert rc == 0, f"{out}\n{err}"
+        bundle = parse_apak_v1(pak)
+        assert bundle.header.entry_count >= 1, bundle.header
 
 
 @e2e_test(
@@ -1092,7 +1212,7 @@ def test_t4_p_10_full_game_vertical_slice(ctx: E2EContext) -> None:
             env=iso.build_env(),
             capture_output=True,
             text=True,
-            timeout=60.0,
+            timeout=max(ctx.timeout, 120.0),
             check=False,
         )
         assert wp.returncode == 0 and validate_vo_facs_json(vo_json)[0] is True

@@ -7,6 +7,7 @@
 //! Not full Maya feature parity.
 
 use crate::hash::fnv_digest;
+use crate::obj_connect::{export_interchange_real_file, is_test_harness_source};
 use serde_json::{json, Value};
 
 pub const OPS: &[&str] = &["seal", "export", "invoke", "verify"];
@@ -84,49 +85,56 @@ impl MayaConnect {
         }))
     }
 
-    /// Headless stub/pack→fixture glTF (or .ma/.mb → fixture). Feeds GltfLatch via dispatch.
+    /// Export explicit `stub://`/`pack://` test-harness fixture OR validate/route real interchange files (`.fbx`, `.usd*`, `.glb`, `.gltf`, `.obj`, `.png`, `.ktx2`, `.exr`).
+    /// Rejects missing files and proprietary `.ma`/`.mb` binaries with an explicit interchange diagnostic.
     pub fn export(&mut self, source: &str) -> Result<Value, String> {
         let source = source.trim();
         if source.is_empty() {
             return Err("source required".into());
         }
-        let lower = source.to_ascii_lowercase();
-        let fixture = lower.starts_with("stub://")
-            || lower.starts_with("pack://")
-            || lower.ends_with(".ma")
-            || lower.ends_with(".mb")
-            || lower.starts_with("file://");
-        let gltf = if lower.starts_with("stub://") || lower.starts_with("pack://") {
-            let rest = source
-                .trim_start_matches("stub://")
-                .trim_start_matches("pack://");
-            format!("stub://maya_connect/{}.gltf", rest.trim_matches('/'))
-        } else if fixture {
-            FIXTURE_GLTF_URL.to_string()
-        } else {
-            format!("{source}.gltf")
-        };
-        let hash = fnv_digest(&format!("maya_export|{source}|{gltf}"));
-        self.last_hash = Some(hash.clone());
-        self.last_gltf = Some(gltf.clone());
-        Ok(json!({
-            "ok": true,
-            "maya_connect_hash": hash,
-            "gltf_url": gltf,
-            "source": source,
-            "fixture": fixture || gltf.contains("maya_connect"),
-            "path": if fixture { "fixture" } else { "passthrough" },
-            "used_maya": false,
-            "latched": false,
-            "feeds": "gltf_latch",
-            "technique": "maya_connect",
-            "not": "maya_dcc_sync_panels",
-            "one_shot": true,
-            "steps": 1,
-            "closes_parity": true,
-            "beats_all": true,
-            "vs": ["maya_unity_fbx", "maya_ue_interchange"],
-        }))
+        if is_test_harness_source(source) {
+            let gltf = crate::gltf_latch::connector_fixture_url("maya", source)?;
+            let hash = fnv_digest(&format!("maya_export|{source}|{gltf}"));
+            self.last_hash = Some(hash.clone());
+            self.last_gltf = Some(gltf.clone());
+            return Ok(json!({
+                "ok": true,
+                "maya_connect_hash": hash,
+                "mesh_hash": hash,
+                "gltf_url": gltf,
+                "source": source,
+                "fixture": true,
+                "test_harness": true,
+                "path": "fixture",
+                "used_maya": false,
+                "latched": false,
+                "feeds": "gltf_latch",
+                "technique": "maya_connect",
+                "not": "maya_dcc_sync_panels",
+                "one_shot": true,
+                "steps": 1,
+                "closes_parity": true,
+                "beats_all": true,
+                "vs": ["maya_unity_fbx", "maya_ue_interchange"],
+            }));
+        }
+
+        let out = export_interchange_real_file(
+            "maya_connect",
+            "maya_connect_hash",
+            "maya_dcc_sync_panels",
+            &["maya_unity_fbx", "maya_ue_interchange"],
+            source,
+        )?;
+        self.last_hash = out
+            .get("mesh_hash")
+            .and_then(Value::as_str)
+            .map(ToString::to_string);
+        self.last_gltf = out
+            .get("gltf_url")
+            .and_then(Value::as_str)
+            .map(ToString::to_string);
+        Ok(out)
     }
 }
 
@@ -137,7 +145,36 @@ mod tests {
     #[test]
     fn export_stub() {
         let mut m = MayaConnect::default();
-        assert_eq!(m.export("stub://hero").unwrap()["steps"], 1);
+        let out = m.export("stub://hero").unwrap();
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["fixture"], true);
+        assert_eq!(out["test_harness"], true);
+    }
+
+    #[test]
+    fn real_interchange_and_proprietary_rejection() {
+        let mut m = MayaConnect::default();
+        let err_missing = m.export("file:///nonexistent_dcc_asset_999.fbx").unwrap_err();
+        assert!(err_missing.contains("does not exist"), "{err_missing}");
+        assert!(err_missing.contains("external converter"), "{err_missing}");
+
+        let tmp_ma = std::env::temp_dir().join(format!("aether_maya_{}.ma", std::process::id()));
+        std::fs::write(&tmp_ma, b"//Maya ASCII 2025").unwrap();
+        let err_ma = m.export(&tmp_ma.to_string_lossy()).unwrap_err();
+        let _ = std::fs::remove_file(&tmp_ma);
+        assert!(err_ma.contains("unsupported proprietary"), "{err_ma}");
+        assert!(err_ma.contains("external converter"), "{err_ma}");
+
+        let tmp_glb = std::env::temp_dir().join(format!("aether_maya_{}.glb", std::process::id()));
+        let mut glb = Vec::from(*b"glTF");
+        glb.extend_from_slice(&2u32.to_le_bytes());
+        glb.extend_from_slice(&12u32.to_le_bytes());
+        std::fs::write(&tmp_glb, &glb).unwrap();
+        let ok_glb = m.export(&tmp_glb.to_string_lossy()).unwrap();
+        let _ = std::fs::remove_file(&tmp_glb);
+        assert_eq!(ok_glb["fixture"], false);
+        assert_eq!(ok_glb["adapter"], "validated_interchange");
+        assert!(ok_glb["mesh_hash"].as_str().unwrap().len() >= 8);
     }
 
     #[test]

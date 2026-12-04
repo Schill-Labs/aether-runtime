@@ -164,6 +164,73 @@ def _find_ollama() -> Path | None:
     return None
 
 
+def _find_ffmpeg(engine_root: Path | None = None) -> Path | None:
+    hit = _find_first_which(("ffmpeg.exe", "ffmpeg"))
+    if hit is not None:
+        return hit
+    if engine_root is not None:
+        for candidate in (
+            engine_root.parent / ".tools" / "bin" / "ffmpeg.exe",
+            engine_root / ".tools" / "bin" / "ffmpeg.exe",
+        ):
+            if candidate.is_file():
+                return candidate
+    localapp = os.environ.get("LOCALAPPDATA", "").strip()
+    if localapp:
+        winget_root = Path(localapp) / "Microsoft" / "WinGet"
+        link = winget_root / "Links" / "ffmpeg.exe"
+        if link.is_file():
+            return link
+        pkgs = winget_root / "Packages"
+        if pkgs.is_dir():
+            candidates: list[tuple[tuple[int, ...], Path]] = []
+            try:
+                for pkg_dir in pkgs.glob("Gyan.FFmpeg*"):
+                    if not pkg_dir.is_dir():
+                        continue
+                    for exe in (
+                        *pkg_dir.glob("*/bin/ffmpeg.exe"),
+                        *pkg_dir.glob("bin/ffmpeg.exe"),
+                    ):
+                        if exe.is_file():
+                            candidates.append((_parse_version_tuple(exe.parent.parent.name), exe))
+            except OSError:
+                return None
+            if candidates:
+                candidates.sort(key=lambda item: item[0], reverse=True)
+                return candidates[0][1]
+    return None
+
+
+def _find_gltf_validator(engine_root: Path | None = None) -> Path | None:
+    names = (
+        "gltf_validator.exe",
+        "gltf_validator",
+        "glTF-Validator.exe",
+        "glTF-Validator",
+        "gltf-validator.exe",
+        "gltf-validator",
+    )
+    hit = _find_first_which(names)
+    if hit is not None:
+        return hit
+    search_dirs: list[Path] = []
+    if engine_root is not None:
+        search_dirs.append(engine_root.parent / ".tools" / "bin")
+        search_dirs.append(engine_root / ".tools" / "bin")
+    localapp = os.environ.get("LOCALAPPDATA", "").strip()
+    if localapp:
+        search_dirs.append(Path(localapp) / "Microsoft" / "WinGet" / "Links")
+    for base in search_dirs:
+        if not base.is_dir():
+            continue
+        for name in names:
+            candidate = base / name
+            if candidate.is_file():
+                return candidate
+    return None
+
+
 def _find_forge3d_dir(engine_root: Path) -> Path | None:
     env_dir = os.environ.get("FORGE3D_HOME", "").strip()
     if env_dir:
@@ -222,12 +289,13 @@ def discover_binaries(engine_root: Path | None = None) -> BinaryPaths:
     env_target = os.environ.get("CARGO_TARGET_DIR", "").strip()
     if env_target:
         target_roots.append(Path(env_target))
-    parent_target = root.parent / "target"
-    if parent_target not in target_roots:
-        target_roots.append(parent_target)
-    local_target = root / "target"
-    if local_target not in target_roots:
-        target_roots.append(local_target)
+    else:
+        parent_target = root.parent / "target"
+        if parent_target not in target_roots:
+            target_roots.append(parent_target)
+        local_target = root / "target"
+        if local_target not in target_roots:
+            target_roots.append(local_target)
 
     chosen_target = next((p for p in target_roots if p.is_dir()), target_roots[0] if target_roots else None)
 
@@ -255,18 +323,9 @@ def discover_binaries(engine_root: Path | None = None) -> BinaryPaths:
         curl=Path(curl_hit) if curl_hit else None,
         saas_server=saas_path if saas_path.is_file() else None,
         aether_cook=_find_cargo_binary(target_roots, "aether-cook.exe"),
-        ffmpeg=_find_first_which(("ffmpeg.exe", "ffmpeg")),
+        ffmpeg=_find_ffmpeg(root),
         ollama=_find_ollama(),
-        gltf_validator=_find_first_which(
-            (
-                "gltf_validator.exe",
-                "gltf_validator",
-                "glTF-Validator.exe",
-                "glTF-Validator",
-                "gltf-validator.exe",
-                "gltf-validator",
-            )
-        ),
+        gltf_validator=_find_gltf_validator(root),
         blender=_find_blender(),
         forge3d_dir=_find_forge3d_dir(root),
         npm_cmd=_find_first_which(("npm.cmd", "npm")),
@@ -283,11 +342,17 @@ class IsolatedEnv:
     and user BYOK/Stripe environment variables are never touched or leaked.
     """
 
-    def __init__(self, prefix: str = "aether_e2e_", base_dir: Path | None = None) -> None:
+    def __init__(
+        self,
+        prefix: str = "aether_e2e_",
+        base_dir: Path | None = None,
+        binaries: BinaryPaths | None = None,
+    ) -> None:
         parent = str(base_dir) if base_dir is not None else None
         if base_dir is not None:
             Path(base_dir).mkdir(parents=True, exist_ok=True)
         self.root = Path(tempfile.mkdtemp(prefix=prefix, dir=parent)).resolve()
+        self._binaries = binaries
         self.localappdata = self.root / "localappdata"
         self.appdata = self.root / "appdata"
         self.xdg_config = self.root / "xdg_config"
@@ -385,6 +450,34 @@ class IsolatedEnv:
             self.localappdata / "Microsoft" / "Windows" / "PowerShell" / "ModuleAnalysisCache"
         )
 
+        tool_dirs: list[Path] = []
+        if self._binaries is not None:
+            if self._binaries.ffmpeg is not None:
+                tool_dirs.append(self._binaries.ffmpeg.parent)
+            if self._binaries.gltf_validator is not None:
+                tool_dirs.append(self._binaries.gltf_validator.parent)
+        else:
+            root = find_engine_root()
+            ff = _find_ffmpeg(root)
+            gv = _find_gltf_validator(root)
+            if ff is not None:
+                tool_dirs.append(ff.parent)
+            if gv is not None:
+                tool_dirs.append(gv.parent)
+
+        if tool_dirs:
+            cur_path = env.get("PATH", "")
+            parts = [p for p in cur_path.split(os.pathsep) if p] if cur_path else []
+            existing_norm = {os.path.normcase(os.path.normpath(p)) for p in parts}
+            prepend: list[str] = []
+            for d in tool_dirs:
+                d_str = str(d)
+                d_norm = os.path.normcase(os.path.normpath(d_str))
+                if d_norm not in existing_norm:
+                    prepend.append(d_str)
+                    existing_norm.add(d_norm)
+            if prepend:
+                env["PATH"] = os.pathsep.join([*prepend, *parts])
         if extra:
             for k, v in extra.items():
                 if v is None:

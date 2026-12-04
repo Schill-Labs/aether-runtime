@@ -770,6 +770,43 @@ impl BindlessSceneGpu {
         }
     }
 
+    /// Safely rebuild bindless PBR pipelines from validated WGSL source.
+    /// If wgpu reports a validation error, the active shader and pipelines remain unchanged.
+    pub fn reload_wgsl_pipelines(
+        &mut self,
+        device: &wgpu::Device,
+        wgsl_source: &str,
+        temporal: bool,
+    ) -> Result<bool, String> {
+        if !self.hardware_bindless {
+            return Ok(false);
+        }
+        let Some(pl) = &self.pipeline_layout else {
+            return Ok(false);
+        };
+        let had_mrt = self.mrt_pipelines.is_some();
+        let errors = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let new_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("aether-bindless-pbr-reloaded"),
+            source: wgpu::ShaderSource::Wgsl(wgsl_source.into()),
+        });
+        let new_pipes = Self::create_pipelines(device, pl, &new_shader, temporal, false);
+        let new_mrt = if had_mrt {
+            Some(Self::create_pipelines(device, pl, &new_shader, temporal, true))
+        } else {
+            None
+        };
+        if let Some(err) = pollster::block_on(errors.pop()) {
+            return Err(format!("bindless WGSL pipeline validation failed: {err}"));
+        }
+        self.shader = Some(new_shader);
+        self.pipelines = Some(new_pipes);
+        if had_mrt {
+            self.mrt_pipelines = new_mrt;
+        }
+        Ok(true)
+    }
+
     fn create_pipelines(
         device: &wgpu::Device,
         pipeline_layout: &wgpu::PipelineLayout,

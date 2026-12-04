@@ -274,6 +274,8 @@ struct NativePhysicsStepArgs {
     steps: Option<u32>,
     reset: Option<bool>,
     spawn_bodies: Option<Vec<Value>>,
+    #[serde(default)]
+    backend: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -281,6 +283,8 @@ struct NativeRaycastArgs {
     origin: Option<[f32; 3]>,
     direction: Option<[f32; 3]>,
     max_dist: Option<f32>,
+    #[serde(default)]
+    backend: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -289,6 +293,66 @@ struct NativeAudioMixArgs {
     source_pos: Option<[f32; 3]>,
     listener_pos: Option<[f32; 3]>,
     frames: Option<u32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+enum AudioDeviceActionArg {
+    Status,
+    List,
+    Open,
+    Stop,
+    Close,
+    Headless,
+    SetMasterVolume,
+    Enumerate,
+    Devices,
+    TestTone,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativeAudioDeviceArgs {
+    action: Option<AudioDeviceActionArg>,
+    sample_rate: Option<u32>,
+    sample_rate_hz: Option<u32>,
+    channels: Option<u16>,
+    prefer_headless: Option<bool>,
+    volume: Option<f32>,
+    device_name: Option<String>,
+    frequency_hz: Option<f64>,
+    gain: Option<f64>,
+    duration_s: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativeAudioPlayArgs {
+    preset: Option<String>,
+    path: Option<String>,
+    name: Option<String>,
+    source_id: Option<u32>,
+    gain: Option<f32>,
+    volume: Option<f32>,
+    pitch: Option<f32>,
+    looping: Option<bool>,
+    source_pos: Option<[f32; 3]>,
+    listener_pos: Option<[f32; 3]>,
+    bus: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativeAudioStopArgs {
+    source_id: Option<u32>,
+    all: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativeAudioImportArgs {
+    path: String,
+    name: Option<String>,
+    streaming: Option<bool>,
+    source_id: Option<u32>,
+    pos: Option<[f32; 3]>,
+    gain: Option<f32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -449,6 +513,7 @@ enum TerrainActionArg {
     Sculpt,
     ScatterFoliage,
     Clear,
+    ImportHeightfield,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -473,6 +538,17 @@ struct NativeTerrainFoliageArgs {
     radius: Option<f32>,
     strength: Option<f32>,
     target_h: Option<f32>,
+    heightfield_path: Option<String>,
+    splatmap_path: Option<String>,
+    height_scale: Option<f32>,
+    world_size: Option<f32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged)]
+enum Vec2Or3Arg {
+    Vec3([f32; 3]),
+    Vec2([f32; 2]),
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -483,10 +559,10 @@ struct NativeCharacterAiArgs {
     lip_sync_time: Option<f32>,
     phonemes: Option<Vec<Value>>,
     ground_y: Option<f32>,
-    desired_move: Option<Vec<f32>>,
-    move_vec: Option<[f32; 3]>,
+    desired_move: Option<Vec2Or3Arg>,
+    move_vec: Option<Vec2Or3Arg>,
     #[serde(rename = "move")]
-    move_alias: Option<[f32; 3]>,
+    move_alias: Option<Vec2Or3Arg>,
     observer_pos: Option<[f32; 3]>,
     observer_fwd: Option<[f32; 3]>,
     target_pos: Option<[f32; 3]>,
@@ -553,6 +629,7 @@ enum HudFocusDirArg {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 struct NativeUiHudArgs {
     locale: Option<String>,
+    #[schemars(description = "Colorblind mode (none, protanopia, deuteranopia, tritanopia; unknown values fall back to none).")]
     colorblind_mode: Option<String>,
     font_scale: Option<f32>,
     move_focus: Option<HudFocusDirArg>,
@@ -571,6 +648,107 @@ struct NativeCookPackageArgs {
     key_hex: Option<String>,
     encryption_key: Option<String>,
     cook_scene: Option<bool>,
+    validate_orm: Option<bool>,
+    #[serde(default)]
+    provenance: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativeAssetRegistryArgs {
+    action: Option<String>,
+    asset_id: Option<String>,
+    uuid: Option<String>,
+    path: Option<String>,
+    root: Option<String>,
+    kind: Option<String>,
+    import_settings: Option<Value>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativeHotReloadArgs {
+    action: Option<String>,
+    path: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NarrativeLoadStoryArgs {
+    path: String,
+    format: Option<String>,
+    knot: Option<String>,
+    node: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NarrativeChooseArgs {
+    choice_index: Option<i64>,
+    index: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NarrativeGetStateArgs {
+    knot: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativeNarrativeArgs {
+    action: String,
+    path: Option<String>,
+    format: Option<String>,
+    knot: Option<String>,
+    node: Option<String>,
+    choice_index: Option<i64>,
+    index: Option<i64>,
+    quest_id: Option<String>,
+    status: Option<String>,
+    from: Option<String>,
+    to: Option<String>,
+    locale: Option<String>,
+    key: Option<String>,
+    text: Option<String>,
+    value: Option<Value>,
+    title: Option<String>,
+    objectives: Option<Vec<String>>,
+    data: Option<Value>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativeQuestArgs {
+    action: Option<String>,
+    quest_id: Option<String>,
+    title: Option<String>,
+    status: Option<String>,
+    from: Option<String>,
+    to: Option<String>,
+    objectives: Option<Vec<String>>,
+    path: Option<String>,
+    format: Option<String>,
+    knot: Option<String>,
+    node: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativeLocaleArgs {
+    action: Option<String>,
+    format: Option<String>,
+    path: Option<String>,
+    locale: Option<String>,
+    key: Option<String>,
+    text: Option<String>,
+    data: Option<Value>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativeVoGenerateArgs {
+    text: Option<String>,
+    ink_path: Option<String>,
+    input_audio: Option<String>,
+    output_wav: Option<String>,
+    output_json: Option<String>,
+    output_dir: Option<String>,
+    voice: Option<String>,
+    target_lufs: Option<f32>,
+    fps: Option<f32>,
+    load_into_anim_editor: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -775,6 +953,7 @@ enum AnimEditorActionArg {
     SetBlendspace,
     SetIk,
     SetFacs,
+    LoadFacsTrack,
     Retarget,
     Evaluate,
     MotionMatch,
@@ -830,7 +1009,10 @@ struct NativeAnimEditorArgs {
     target: Option<[f32; 3]>,
     weight: Option<f32>,
     weights: Option<BTreeMap<String, f32>>,
+    facs_array: Option<Vec<f32>>,
     channel: Option<String>,
+    path: Option<String>,
+    json: Option<String>,
     source_bones: Option<Vec<String>>,
     desired_velocity: Option<Vec<f64>>,
     sample_dt: Option<f64>,
@@ -991,29 +1173,6 @@ struct NativeNavmeshCarveArgs {
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
-enum AudioDeviceActionArg {
-    Status,
-    Open,
-    Stop,
-    Close,
-    Enumerate,
-    Devices,
-    TestTone,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
-struct NativeAudioDeviceArgs {
-    action: Option<AudioDeviceActionArg>,
-    device_name: Option<String>,
-    sample_rate_hz: Option<u32>,
-    channels: Option<u16>,
-    frequency_hz: Option<f64>,
-    gain: Option<f64>,
-    duration_s: Option<f64>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
 enum PortProjectActionArg {
     PortDir,
     PortBundle,
@@ -1035,17 +1194,10 @@ struct NativePortProjectArgs {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-enum AiAccountsActionArg {
-    List,
-    SignIn,
-    SignOut,
-    CheckBalance,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 struct NativeAiAccountsArgs {
-    action: Option<AiAccountsActionArg>,
+    #[schemars(description = "Account action (list, sign_in, sign_out, check_balance).")]
+    action: Option<String>,
+    #[schemars(description = "Provider id (coding: openai_codex, anthropic_claude, google_gemini, antigravity, local_ollama; asset/local: meshy, tripo, rodin, elevenlabs, skybox, forge3d_local, comfyui_local).")]
     provider: Option<String>,
     api_key: Option<String>,
     endpoint: Option<String>,
@@ -1060,12 +1212,15 @@ enum AiGenModeArg {
     #[serde(rename = "image_to_3d")]
     ImageTo3d,
     TextToTexture,
+    #[serde(rename = "pbr_texture")]
+    PbrTexture,
     Sfx,
     HdriSkybox,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 struct NativeAiGenerateAssetArgs {
+    #[schemars(description = "Asset provider id (meshy, tripo, rodin, elevenlabs, skybox, forge3d_local, comfyui_local, local_procedural).")]
     provider: Option<String>,
     prompt: String,
     mode: Option<AiGenModeArg>,
@@ -1330,6 +1485,13 @@ struct AuditOverlapsArgs {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged)]
+enum GoalArg {
+    Point([f32; 3]),
+    Label(String),
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 struct PlaytestCriticArgs {
     failures: Option<Vec<Value>>,
     check_navmesh: Option<bool>,
@@ -1340,11 +1502,13 @@ struct PlaytestCriticArgs {
     spawn: Option<[f32; 3]>,
     start: Option<[f32; 3]>,
     goal_points: Option<Vec<[f32; 3]>>,
-    goal: Option<Value>,
+    goal: Option<GoalArg>,
     agent_radius: Option<f32>,
     agent_height: Option<f32>,
+    crouch_height: Option<f32>,
     step_height: Option<f32>,
     max_slope_deg: Option<f32>,
+    #[serde(default)]
     slope_deg: Option<f32>,
     check_crouch_clearance: Option<bool>,
     check_overlaps: Option<bool>,
@@ -1352,6 +1516,14 @@ struct PlaytestCriticArgs {
     entity_bounds: Option<Value>,
     scene: Option<String>,
     audit_scene: Option<bool>,
+    image_path: Option<String>,
+    screenshot_path: Option<String>,
+    vlm: Option<bool>,
+    check_visual: Option<bool>,
+    provider: Option<String>,
+    model: Option<String>,
+    fallback_provider: Option<String>,
+    prompt: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -1417,13 +1589,6 @@ struct NativeBehaviorTreeArgs {
     dt: Option<f32>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
-struct NativeAudioLoadArgs {
-    path: String,
-    source_id: Option<u32>,
-    pos: Option<[f32; 3]>,
-}
-
 // --- Typed Core `ToolRuntime` Tool Schemas ---
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -1470,6 +1635,208 @@ struct SetQualityArgs {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 struct LoadSceneArgs {
     name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct RebuildNavArgs {
+    #[serde(default)]
+    backend: Option<String>,
+    #[serde(default)]
+    agent_radius: Option<f32>,
+    #[serde(default)]
+    agent_height: Option<f32>,
+    #[serde(default)]
+    agent_climb: Option<f32>,
+    #[serde(default)]
+    step_height: Option<f32>,
+    #[serde(default)]
+    max_slope_deg: Option<f32>,
+    #[serde(default)]
+    slope_deg: Option<f32>,
+    #[serde(default)]
+    cell_size: Option<f32>,
+    #[serde(default)]
+    cell_height: Option<f32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NavmeshPathArgs {
+    #[serde(default)]
+    fx: Option<f32>,
+    #[serde(default)]
+    fy: Option<f32>,
+    #[serde(default)]
+    fz: Option<f32>,
+    #[serde(default)]
+    tx: Option<f32>,
+    #[serde(default)]
+    ty: Option<f32>,
+    #[serde(default)]
+    tz: Option<f32>,
+    #[serde(default)]
+    backend: Option<String>,
+    #[serde(default)]
+    extents: Option<[f32; 3]>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativeCrashTestArgs {
+    #[serde(default)]
+    dump_dir: Option<String>,
+    #[serde(default)]
+    dir: Option<String>,
+    #[serde(default)]
+    dry_run: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct DoorwayCutArg {
+    wall: String,
+    #[serde(default)]
+    offset: Option<f32>,
+    width: f32,
+    height: f32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativeGreyboxArgs {
+    action: String,
+    #[serde(default)]
+    id: Option<String>,
+    #[serde(default)]
+    kind: Option<String>,
+    #[serde(default)]
+    size: Option<[f32; 3]>,
+    #[serde(default)]
+    width: Option<f32>,
+    #[serde(default)]
+    height: Option<f32>,
+    #[serde(default)]
+    depth: Option<f32>,
+    #[serde(default)]
+    steps: Option<u32>,
+    #[serde(default)]
+    span: Option<f32>,
+    #[serde(default)]
+    thickness: Option<f32>,
+    #[serde(default)]
+    radius: Option<f32>,
+    #[serde(default)]
+    segments: Option<u32>,
+    #[serde(default)]
+    wall_thickness: Option<f32>,
+    #[serde(default)]
+    doorways: Option<Vec<DoorwayCutArg>>,
+    #[serde(default)]
+    points: Option<Vec<[f32; 3]>>,
+    #[serde(default)]
+    position: Option<[f32; 3]>,
+    #[serde(default)]
+    rotation_deg: Option<[f32; 3]>,
+    #[serde(default)]
+    snap_grid: Option<f32>,
+    #[serde(default)]
+    uv_scale: Option<f32>,
+    #[serde(default)]
+    material: Option<String>,
+    #[serde(default)]
+    out_path: Option<String>,
+    #[serde(default)]
+    register_parry: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativePackAtlasArgs {
+    #[serde(default)]
+    input_dir: Option<String>,
+    #[serde(default)]
+    files: Option<Vec<String>>,
+    output_png: String,
+    #[serde(default)]
+    output_manifest: Option<String>,
+    #[serde(default)]
+    max_dim: Option<u32>,
+    #[serde(default)]
+    padding: Option<u32>,
+    #[serde(default)]
+    extrude_px: Option<u32>,
+    #[serde(default)]
+    power_of_two: Option<bool>,
+    #[serde(default)]
+    register_meta: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativeImportPtexArgs {
+    path: String,
+    #[serde(default)]
+    assign_entity: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativeSaveSlotArgs {
+    action: String,
+    save_dir: String,
+    #[serde(default)]
+    slot_id: Option<String>,
+    #[serde(default)]
+    display_name: Option<String>,
+    #[serde(default)]
+    playtime_secs: Option<f64>,
+    #[serde(default)]
+    custom_data: Option<BTreeMap<String, Value>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativeInputProfileArgs {
+    action: String,
+    #[serde(default)]
+    context: Option<String>,
+    #[serde(default)]
+    action_name: Option<String>,
+    #[serde(default)]
+    source_kind: Option<String>,
+    #[serde(default)]
+    source_value: Option<String>,
+    #[serde(default)]
+    deadzone: Option<f32>,
+    #[serde(default)]
+    response_power: Option<f32>,
+    #[serde(default)]
+    gamepad_kind: Option<String>,
+    #[serde(default)]
+    path: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativeAiOrchestrateAssetArgs {
+    source_kind: String,
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    source_path: Option<String>,
+    #[serde(default)]
+    prompt: Option<String>,
+    #[serde(default)]
+    greybox_shape: Option<Value>,
+    #[serde(default)]
+    blender_normalize: Option<bool>,
+    #[serde(default)]
+    validate_gltf: Option<bool>,
+    #[serde(default)]
+    generate_lods: Option<bool>,
+    #[serde(default)]
+    register_parry_collider: Option<bool>,
+    #[serde(default)]
+    place_on_ground: Option<bool>,
+    #[serde(default)]
+    ai_provenance_origin: Option<String>,
+    #[serde(default)]
+    ai_tool: Option<String>,
+    #[serde(default)]
+    output_dir: Option<String>,
+    #[serde(default)]
+    simulate_stage_error: Option<String>,
 }
 
 // ============================================================================
@@ -1645,7 +2012,7 @@ impl McpDispatcher {
         );
         push(
             "native_import_asset",
-            "Import glTF/GLB/OBJ assets (with Unity/Unreal PBR conversions) into UnifiedScene & GPU.",
+            "Import glTF/GLB/OBJ/FBX/STL/PLY meshes, TrenchBroom (.map), LDtk (.ldtk), Tiled (.tmj/.tmx) levels, or .wav, .flac, .ogg, .opus audio assets into UnifiedScene, AudioEngine, & GPU.",
             strict_schema_for::<NativeImportAssetArgs>(false),
         );
         push(
@@ -1694,6 +2061,41 @@ impl McpDispatcher {
             strict_schema_for::<NativeAudioMixArgs>(false),
         );
         push(
+            "native_audio_device",
+            "Inspect, open, stop, or configure live OS WASAPI/cpal audio output device (with HeadlessNull fallback).",
+            strict_schema_for::<NativeAudioDeviceArgs>(false),
+        );
+        push(
+            "native_audio_play",
+            "Play a procedural SfxPreset or imported .wav/.flac/.ogg/.opus clip through the live OS audio mixer.",
+            strict_schema_for::<NativeAudioPlayArgs>(false),
+        );
+        push(
+            "native_play_audio",
+            "Alias for native_audio_play: play an SfxPreset or imported audio clip live.",
+            strict_schema_for::<NativeAudioPlayArgs>(false),
+        );
+        push(
+            "native_audio_stop",
+            "Stop one or all active live audio playback sources.",
+            strict_schema_for::<NativeAudioStopArgs>(false),
+        );
+        push(
+            "native_audio_import",
+            "Decode and import a .wav, .flac, .ogg, or .opus audio file into AudioEngine & cooking registry.",
+            strict_schema_for::<NativeAudioImportArgs>(false),
+        );
+        push(
+            "native_import_audio",
+            "Alias for native_audio_import: decode and import .wav/.flac/.ogg/.opus audio.",
+            strict_schema_for::<NativeAudioImportArgs>(false),
+        );
+        push(
+            "native_audio_load",
+            "Alias for native_audio_import: load and validate a .wav/.flac/.ogg/.opus audio asset.",
+            strict_schema_for::<NativeAudioImportArgs>(false),
+        );
+        push(
             "native_spawn_particles",
             "Spawn and step GPU instanced emissive billboard particles.",
             strict_schema_for::<NativeSpawnParticlesArgs>(false),
@@ -1740,7 +2142,7 @@ impl McpDispatcher {
         );
         push(
             "native_terrain_foliage",
-            "Generate procedural heightmap terrain, sculpt brushes, and scatter instanced foliage.",
+            "Generate procedural heightmap terrain, import 16-bit PNG/EXR/RAW heightfield + RGBA splatmap, sculpt brushes, and scatter instanced foliage.",
             strict_schema_for::<NativeTerrainFoliageArgs>(false),
         );
         push(
@@ -1963,11 +2365,6 @@ impl McpDispatcher {
             strict_schema_for::<NativeBehaviorTreeArgs>(false),
         );
         push(
-            "native_audio_load",
-            "Load and validate a RIFF/WAVE audio file header, sample rate, and PCM payload into the spatial audio engine.",
-            strict_schema_for::<NativeAudioLoadArgs>(false),
-        );
-        push(
             "upload_skinning_frame",
             "Upload bone palette and 52 ARKit blendshape morph weights for GPU compute skinning and dynamic BLAS refit.",
             strict_schema_for::<UploadSkinningFrameArgs>(false),
@@ -1998,9 +2395,104 @@ impl McpDispatcher {
             strict_schema_for::<NativeNavmeshCarveArgs>(false),
         );
         push(
-            "native_audio_device",
-            "Inspect, enumerate, open, or stop the live OS audio output device (WASAPI/CoreAudio/ALSA).",
-            strict_schema_for::<NativeAudioDeviceArgs>(false),
+            "native_asset_registry",
+            "Resolve, inspect, validate, register, or rebuild index for persistent 128-bit UUID .aether.meta sidecars.",
+            strict_schema_for::<NativeAssetRegistryArgs>(false),
+        );
+        push(
+            "native_asset_meta",
+            "Alias for native_asset_registry: inspect, validate, or resolve .aether.meta UUID sidecars.",
+            strict_schema_for::<NativeAssetRegistryArgs>(false),
+        );
+        push(
+            "native_hot_reload",
+            "Watch asset/shader directories via notify and inspect live debounced asset/WGSL hot-reload status.",
+            strict_schema_for::<NativeHotReloadArgs>(false),
+        );
+        push(
+            "hot_reload_status",
+            "Alias for native_hot_reload: watch directories or poll hot-reload status.",
+            strict_schema_for::<NativeHotReloadArgs>(false),
+        );
+        push(
+            "narrative_load_story",
+            "Load a compiled .ink.json or .yarn story into UnifiedScene.narrative and start the DialogueRunner.",
+            strict_schema_for::<NarrativeLoadStoryArgs>(false),
+        );
+        push(
+            "narrative_choose",
+            "Select a dialogue choice by zero-based index in the active DialogueRunner.",
+            strict_schema_for::<NarrativeChooseArgs>(false),
+        );
+        push(
+            "narrative_get_state",
+            "Return the current DialogueRunner node, speaker, text, choices, variables, and QuestGraph statuses.",
+            strict_schema_for::<NarrativeGetStateArgs>(false),
+        );
+        push(
+            "native_narrative",
+            "Unified narrative authoring & runtime tool for .ink.json/.yarn stories, DialogueRunner stepping, QuestGraph, and LocaleTable.",
+            strict_schema_for::<NativeNarrativeArgs>(false),
+        );
+        push(
+            "native_quest",
+            "Inspect, add, link (DAG cycle-checked), or advance quests in UnifiedScene.narrative.quests.",
+            strict_schema_for::<NativeQuestArgs>(false),
+        );
+        push(
+            "native_locale",
+            "Inspect, switch, insert, import, or export LocaleTable entries as CSV or JSON.",
+            strict_schema_for::<NativeLocaleArgs>(false),
+        );
+        push(
+            "native_vo_generate",
+            "Generate -20 LUFS local Kokoro-82M + faster-whisper VO WAV and 52-FACS lip-sync JSON via scripts/vo_facs_worker.py.",
+            strict_schema_for::<NativeVoGenerateArgs>(false),
+        );
+        push(
+            "native_crash_test",
+            "Write deterministic sentry-minidump crash artifacts (.json with WorldHash/TxId/seed + .dmp) for crash-capture verification.",
+            strict_schema_for::<NativeCrashTestArgs>(false),
+        );
+        push(
+            "rebuild_nav",
+            "Rebuild the navigation mesh using LaneBake or rerecast + polyanya.",
+            strict_schema_for::<RebuildNavArgs>(false),
+        );
+        push(
+            "navmesh_path",
+            "Find a navigation mesh path from (fx, fy, fz) to (tx, ty, tz).",
+            strict_schema_for::<NavmeshPathArgs>(false),
+        );
+        push(
+            "native_greybox",
+            "Build native Rust greybox/CSG brushes (box, ramp, stairs, arch, cylinder, room with doorways, spline), export GLB, and register parry3d colliders.",
+            strict_schema_for::<NativeGreyboxArgs>(false),
+        );
+        push(
+            "native_pack_atlas",
+            "Pack PNG/WebP/TGA/JPEG UI icons or sprites into a MaxRects BSSF texture atlas PNG with border extrusion and UV JSON manifest.",
+            strict_schema_for::<NativePackAtlasArgs>(false),
+        );
+        push(
+            "native_import_ptex",
+            "Import a Material Maker .ptex procedural PBR material graph into UnifiedScene.materials with .aether.meta UUID.",
+            strict_schema_for::<NativeImportPtexArgs>(false),
+        );
+        push(
+            "native_save_slot",
+            "Atomically save, load, list, verify (SHA-256), or delete versioned game save slots bundling UnifiedScene, NarrativeState, and InputProfile.",
+            strict_schema_for::<NativeSaveSlotArgs>(false),
+        );
+        push(
+            "native_input_profile",
+            "Inspect, rebind keyboard/mouse/gamepad actions, tune deadzone/response curve, or persist InputProfile JSON.",
+            strict_schema_for::<NativeInputProfileArgs>(false),
+        );
+        push(
+            "native_ai_orchestrate_asset",
+            "1-click AI asset-to-scene orchestrator with 16 GB VRAM RT guard, glTF-Validator, meshopt LODs, .aether.meta provenance, parry3d collider, and atomic rollback.",
+            strict_schema_for::<NativeAiOrchestrateAssetArgs>(false),
         );
 
         // 2. M3.2 Transactional, `.aether`, Undo/Redo, & Multi-Mode Diagnostic Capture Tools

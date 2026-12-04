@@ -2222,6 +2222,8 @@
               <button class="drawer-tab active" data-drawer="content" onclick="switchDrawer('content')">Content Browser</button>
               <button class="drawer-tab" data-drawer="sequencer" onclick="switchDrawer('sequencer')">Sequencer</button>
               <button class="drawer-tab" data-drawer="profiler" onclick="switchDrawer('profiler')">GPU Profiler</button>
+              <button class="drawer-tab" data-drawer="audio" onclick="switchDrawer('audio')">Audio</button>
+              <button class="drawer-tab" data-drawer="narrative" onclick="switchDrawer('narrative')">Narrative &amp; Quests</button>
               <button class="drawer-tab" data-drawer="mcp" onclick="switchDrawer('mcp')">Output &amp; MCP</button>
               <div class="spacer"></div>
               <button class="flat xs" id="drawer-toggle-btn" onclick="toggleBottomDrawer()" title="Hide drawer (Ctrl+Space)">&#9662;</button>
@@ -2311,9 +2313,9 @@
               </div>
             </div>
 
-            <!-- Drawer 3: GPU Profiler -->
+            <!-- Drawer 3: GPU Profiler & Hierarchical Flamegraph -->
             <div class="drawer-pane" id="drawer-profiler">
-              <div class="drawer-grid" style="grid-template-columns: repeat(3, minmax(0, 1fr));">
+              <div class="drawer-grid" style="grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(320px, 1.45fr);">
                 <div class="prof-col">
                   <div class="row" style="justify-content:space-between"><strong>Frame Timing</strong><button class="xs" onclick="refreshProfiler()">Refresh</button></div>
                   <div class="bar-row">
@@ -2347,23 +2349,149 @@
                     <div class="bar-track"><div class="bar-fill warn" id="bar-particles" style="width:12%"></div></div>
                   </div>
                 </div>
+                <div class="prof-col" style="gap:4px">
+                  <div class="row" style="justify-content:space-between;gap:6px">
+                    <strong>Frame Flamegraph</strong>
+                    <span class="mono dim" id="prof-flame-meta" style="font-size:10px">frame #0</span>
+                    <div class="row" style="gap:4px">
+                      <button class="xs" id="btn-prof-autopoll" onclick="toggleProfilerPoll()">Auto-Poll</button>
+                      <button class="xs" onclick="resetFlamegraphZoom()">Reset Zoom</button>
+                    </div>
+                  </div>
+                  <canvas id="profiler-flamegraph" width="480" height="96" style="width:100%;height:96px;background:#101319;border:1px solid #262c38;border-radius:4px;cursor:pointer" title="Click a scope to zoom; double-click to reset"></canvas>
+                  <div class="mono dim" id="prof-flame-tip" style="font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Hover a scope bar for self/total ms; click to zoom.</div>
+                </div>
               </div>
             </div>
 
-            <!-- Drawer 4: Output & MCP Console -->
-            <div class="drawer-pane" id="drawer-mcp">
-              <div class="drawer-grid" style="grid-template-columns: 296px minmax(0, 1fr);">
+            <!-- Drawer 4: Live OS Audio Mixer & Import -->
+            <div class="drawer-pane" id="drawer-audio">
+              <div class="drawer-grid" style="grid-template-columns: repeat(3, minmax(0, 1fr));">
                 <div class="prof-col" style="gap:6px">
+                  <div class="row" style="justify-content:space-between">
+                    <strong>OS Audio Device</strong>
+                    <span class="mono dim" id="audio-dev-lbl">Ready</span>
+                  </div>
+                  <div class="row" style="gap:4px">
+                    <button class="xs primary" onclick="refreshAudioDevice()">Status</button>
+                    <button class="xs" onclick="openLiveAudioDevice()">Open Live</button>
+                    <button class="xs" onclick="stopLiveAudioDevice()">Stop Device</button>
+                  </div>
+                  <div class="row" style="gap:4px;flex-wrap:wrap;margin-top:4px">
+                    <button class="xs" onclick="spawnGreyboxPreset('spawn_room')">+ Room</button>
+                    <button class="xs" onclick="spawnGreyboxPreset('spawn_stairs')">+ Stairs</button>
+                    <button class="xs" onclick="spawnGreyboxPreset('spawn_arch')">+ Arch</button>
+                    <button class="xs" onclick="quickSaveSlot('save')">QuickSave</button>
+                    <button class="xs" onclick="quickSaveSlot('load')">QuickLoad</button>
+                    <button class="xs" onclick="quickOrchestrateAiAsset()">1-Click Asset</button>
+                  </div>
+                  <div class="row" style="gap:6px">
+                    <span class="dim" style="font-size:11px">Master</span>
+                    <input id="audio-master-vol" type="range" min="0" max="2" step="0.05" value="1" oninput="setAudioMasterVolume(this.value)">
+                  </div>
+                </div>
+                <div class="prof-col" style="gap:6px">
+                  <div class="row" style="justify-content:space-between">
+                    <strong>SFX Presets &amp; Transport</strong>
+                    <button class="xs" onclick="stopAllAudio()">Stop All</button>
+                  </div>
+                  <div class="row" style="gap:4px;flex-wrap:wrap">
+                    <button class="xs" onclick="playSfxPreset('impact')">Impact</button>
+                    <button class="xs" onclick="playSfxPreset('fire_crackle')">Fire</button>
+                    <button class="xs" onclick="playSfxPreset('chime')">Chime</button>
+                    <button class="xs" onclick="playSfxPreset('whoosh')">Whoosh</button>
+                    <button class="xs" onclick="playSfxPreset('footstep')">Footstep</button>
+                  </div>
+                </div>
+                <div class="prof-col" style="gap:6px">
+                  <strong>Import Audio (.wav / .flac / .ogg / .opus)</strong>
+                  <div class="row" style="gap:4px">
+                    <input id="audio-import-path" class="mono-input" type="text" placeholder="assets/audio/clip.ogg" style="flex:1;min-width:0">
+                    <button class="xs primary" onclick="importAudioFile()">Import</button>
+                  </div>
+                  <div id="audio-import-lbl" class="mono dim" style="font-size:10.5px">Supports WAV, FLAC, Ogg Vorbis, Ogg Opus</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Drawer 5: Narrative DialogueTree, QuestGraph, LocaleTable & Local VO/52-FACS -->
+            <div class="drawer-pane" id="drawer-narrative">
+              <div class="drawer-grid" style="grid-template-columns: repeat(3, minmax(0, 1fr));">
+                <div class="prof-col" style="gap:5px">
+                  <div class="row" style="justify-content:space-between">
+                    <strong>Dialogue Story (.ink.json / .yarn)</strong>
+                    <button class="xs" onclick="refreshNarrativePanel()">Refresh</button>
+                  </div>
+                  <div class="row" style="gap:4px">
+                    <input id="nar-story-path" class="mono-input" type="text" placeholder="story.ink.json or outpost.yarn" style="flex:1;min-width:0">
+                    <button class="xs primary" onclick="loadNarrativeStory()">Load</button>
+                  </div>
+                  <div id="nar-dialogue-box" class="log-box" style="min-height:66px;max-height:92px;overflow:auto">No story loaded.</div>
+                  <div id="nar-choices-list" class="row" style="gap:4px;flex-wrap:wrap"></div>
+                </div>
+                <div class="prof-col" style="gap:5px">
+                  <div class="row" style="justify-content:space-between">
+                    <strong>QuestGraph Progression</strong>
+                    <span class="mono dim" id="nar-quest-count" style="font-size:10.5px">0 quests</span>
+                  </div>
+                  <div class="row" style="gap:4px">
+                    <input id="quest-id-input" class="mono-input" type="text" placeholder="quest_id (e.g. q_intro)" style="flex:1;min-width:0">
+                    <select id="quest-status-sel" style="width:94px">
+                      <option value="active">Active</option>
+                      <option value="completed">Completed</option>
+                      <option value="failed">Failed</option>
+                      <option value="locked">Locked</option>
+                    </select>
+                    <button class="xs primary" onclick="advanceQuestStatus()">Set</button>
+                  </div>
+                  <div id="quest-list-box" class="log-box" style="min-height:66px;max-height:92px;overflow:auto">No quests registered.</div>
+                </div>
+                <div class="prof-col" style="gap:5px">
+                  <strong>LocaleTable Export &amp; VO / 52-FACS</strong>
+                  <div class="row" style="gap:4px">
+                    <input id="locale-export-path" class="mono-input" type="text" value="locale_export.csv" style="flex:1;min-width:0">
+                    <button class="xs" onclick="exportLocaleTable('csv')">CSV</button>
+                    <button class="xs" onclick="exportLocaleTable('json')">JSON</button>
+                  </div>
+                  <div class="row" style="gap:4px">
+                    <input id="vo-line-text" type="text" placeholder="Speak line -> -20 LUFS WAV + 52 FACS" style="flex:1;min-width:0">
+                    <button class="xs primary" onclick="generateVoFacsLine()">Gen VO</button>
+                  </div>
+                  <div id="nar-vo-status" class="mono dim" style="font-size:10.5px">Kokoro-82M + faster-whisper + ffmpeg (-20 LUFS)</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Drawer 6: Output & MCP Console -->
+            <div class="drawer-pane" id="drawer-mcp">
+              <div class="drawer-grid" style="grid-template-columns: 296px 250px minmax(0, 1fr);">
+                <div class="prof-col" style="gap:5px">
                   <div class="row" style="justify-content:space-between">
                     <strong>MCP Command Runner</strong>
                     <button class="xs primary" onclick="inspectEngineGodView()">Introspect</button>
                   </div>
                   <input id="mcp-tool-name" class="mono-input" type="text" value="native_engine_introspect">
-                  <textarea id="mcp-tool-args" class="mono-input" style="height:46px">{}</textarea>
-                  <div class="row">
+                  <textarea id="mcp-tool-args" class="mono-input" style="height:40px">{}</textarea>
+                  <div class="row" style="gap:4px">
                     <button class="xs primary" style="flex:1" onclick="runCustomMcpTool()">Execute Tool</button>
                     <button class="xs" onclick="callTool('native_render_status', {})">Render Status</button>
                   </div>
+                  <div class="row" style="gap:3px;flex-wrap:wrap">
+                    <button class="xs" onclick="selectMcpCatalogTool('native_asset_registry', {action:'list'})">Registry</button>
+                    <button class="xs" onclick="selectMcpCatalogTool('native_hot_reload', {action:'status'})">HotReload</button>
+                    <button class="xs" onclick="selectMcpCatalogTool('native_capture_png', {frames:1})">PNG</button>
+                    <button class="xs" onclick="selectMcpCatalogTool('native_narrative', {action:'state'})">Narrative</button>
+                    <button class="xs" onclick="selectMcpCatalogTool('playtest_critic', {check_navmesh:true,check_physics:true,check_visual:false})">Critic</button>
+                  </div>
+                </div>
+                <div class="prof-col" style="gap:4px">
+                  <div class="row" style="justify-content:space-between">
+                    <strong>MCP Tool Catalog</strong>
+                    <span class="mono dim" id="mcp-tool-count" style="font-size:10px">0 tools</span>
+                    <button class="xs" onclick="loadMcpToolCatalog(true)">Reload</button>
+                  </div>
+                  <input id="mcp-tool-filter" type="text" placeholder="Filter /agent/tools.json..." style="height:20px" oninput="renderMcpToolCatalog()">
+                  <div id="mcp-tool-catalog" class="log-box" style="height:92px;overflow:auto;padding:3px"></div>
                 </div>
                 <pre class="log-box" id="console-out" style="height:100%">Aether Engine Studio ready. Click "Introspect" to inspect live engine state.</pre>
               </div>
@@ -2764,12 +2892,14 @@
                     <option value="elevenlabs">ElevenLabs SFX</option>
                     <option value="skybox">Skybox HDRI</option>
                     <option value="forge3d_local">Local Forge3D</option>
+                    <option value="comfyui_local">Local ComfyUI (PBR)</option>
                     <option value="local_procedural" selected>Local Procedural</option>
                   </select>
                   <select id="asset-gen-mode">
                     <option value="text_to_3d">Text to 3D</option>
                     <option value="image_to_3d">Image to 3D</option>
                     <option value="text_to_texture">Text to Texture</option>
+                    <option value="pbr_texture">PBR Texture (ComfyUI)</option>
                     <option value="sfx">Audio SFX</option>
                   </select>
                 </div>
@@ -2893,6 +3023,7 @@
       </button>
       <button class="sb-btn" onclick="switchDrawer('sequencer')">Sequencer</button>
       <button class="sb-btn" onclick="switchDrawer('profiler')">GPU Profiler</button>
+      <button class="sb-btn" onclick="switchDrawer('narrative')">Narrative</button>
       <button class="sb-btn" onclick="switchDrawer('mcp')">Output Log</button>
       <div class="sb-sep"></div>
       <span id="sb-status-text" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Ready</span>
@@ -2923,8 +3054,8 @@
       <div class="pop-head"><span>Import 3D Asset &amp; Project File</span><button class="flat xs" onclick="closeImportModal()">&#10005;</button></div>
       <div class="pop-body">
         <div class="col">
-          <span class="muted">3D Mesh Path (.glb, .gltf, .fbx, .obj)</span>
-          <input id="import-path" type="text" placeholder="C:\Assets\character.glb">
+          <span class="muted">3D Mesh or Level Path (.glb, .gltf, .fbx, .obj, .map, .ldtk, .tmj, .tmx)</span>
+          <input id="import-path" type="text" placeholder="C:\Assets\character.glb or level.map">
           <div class="row">
             <select id="import-conv">
               <option value="gltf">glTF PBR</option>
@@ -2932,7 +3063,18 @@
               <option value="unreal">Unreal</option>
               <option value="blender">Blender</option>
             </select>
-            <button class="primary" onclick="importAsset(); closeImportModal();">Import Mesh</button>
+            <button class="primary" onclick="importAsset(); closeImportModal();">Import Asset</button>
+          </div>
+        </div>
+        <div class="menu-sep"></div>
+        <div class="col">
+          <span class="muted">16-bit Heightfield &amp; RGBA Splatmap Terrain</span>
+          <input id="hf-path" class="mono-input" type="text" placeholder="terrain_height16.png (.png / .exr / .raw)">
+          <input id="hf-splat-path" class="mono-input" type="text" placeholder="optional terrain_splat.png (RGBA)">
+          <div class="row">
+            <input id="hf-world-size" type="number" step="1" value="128" style="width:78px" title="World size (m)">
+            <input id="hf-height-scale" type="number" step="1" value="18" style="width:78px" title="Height scale (m)">
+            <button style="flex:1" onclick="importTerrainHeightfield(); closeImportModal();">Import Heightfield</button>
           </div>
         </div>
         <div class="menu-sep"></div>
@@ -3259,6 +3401,9 @@
       const layout = document.getElementById('level-layout');
       if (layout.classList.contains('drawer-collapsed')) toggleBottomDrawer();
       if (name === 'profiler') refreshProfiler();
+      if (name === 'audio') refreshAudioDevice();
+      if (name === 'narrative') refreshNarrativePanel();
+      if (name === 'mcp') loadMcpToolCatalog(false);
     }
 
     function toggleBottomDrawer() {
@@ -3542,6 +3687,64 @@
       showToast('Captured lossless PNG frame', 'ok');
     }
 
+    let vpWs = null;
+    let vpWsConnected = false;
+    let vpWsLastFrameAt = 0;
+
+    function disconnectViewportWs() {
+      if (vpWs) {
+        try { vpWs.close(1000, 'client_stop'); } catch (_) {}
+        vpWs = null;
+      }
+      vpWsConnected = false;
+    }
+
+    function connectViewportWs() {
+      if (typeof WebSocket !== 'function') return false;
+      disconnectViewportWs();
+      const proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
+      const url = proto + location.host + '/ws/viewport';
+      try {
+        const ws = new WebSocket(url);
+        ws.binaryType = 'blob';
+        vpWs = ws;
+        ws.onopen = () => {
+          vpWsConnected = true;
+          vpWsLastFrameAt = performance.now();
+        };
+        ws.onmessage = async (evt) => {
+          if (!(evt.data instanceof Blob)) return;
+          const now = performance.now();
+          const dt = Math.max(0.5, now - (vpWsLastFrameAt || now));
+          vpWsLastFrameAt = now;
+          await blitBlobToViewport(evt.data);
+          const hudMs = document.getElementById('hud-ms');
+          const hudFps = document.getElementById('hud-fps');
+          const sbFps = document.getElementById('sb-fps-readout');
+          const fps = Math.min(999, 1000 / dt);
+          if (hudMs) hudMs.textContent = dt.toFixed(2) + ' ms';
+          if (hudFps) hudFps.textContent = fps.toFixed(0);
+          if (sbFps) sbFps.textContent = fps.toFixed(0) + ' FPS (WS)';
+        };
+        ws.onerror = () => {
+          vpWsConnected = false;
+        };
+        ws.onclose = () => {
+          vpWsConnected = false;
+          if (vpWs === ws) vpWs = null;
+          if (liveStreamActive && !vpLiveTimer) {
+            vpLiveTimer = setInterval(() => {
+              if (liveStreamActive && !vpInFlight && activeWorkspace === 'level') requestViewportFrame(true);
+            }, 120);
+          }
+        };
+        return true;
+      } catch (_) {
+        vpWsConnected = false;
+        return false;
+      }
+    }
+
     function toggleLiveStream(forceState) {
       const next = typeof forceState === 'boolean' ? forceState : !liveStreamActive;
       liveStreamActive = next;
@@ -3549,10 +3752,13 @@
       if (btn) btn.classList.toggle('live-on', liveStreamActive);
       if (vpLiveTimer) { clearInterval(vpLiveTimer); vpLiveTimer = null; }
       if (liveStreamActive) {
-        vpLiveTimer = setInterval(() => {
-          if (liveStreamActive && !vpInFlight && activeWorkspace === 'level') requestViewportFrame(true);
-        }, 120);
+        if (!connectViewportWs()) {
+          vpLiveTimer = setInterval(() => {
+            if (liveStreamActive && !vpInFlight && activeWorkspace === 'level') requestViewportFrame(true);
+          }, 120);
+        }
       } else {
+        disconnectViewportWs();
         requestViewportFrame(false);
       }
     }
@@ -4028,6 +4234,18 @@
       requestViewportFrame(false);
       showToast('Imported asset', 'ok');
     }
+    async function importTerrainHeightfield() {
+      const heightfield_path = (document.getElementById('hf-path') || {}).value.trim();
+      if (!heightfield_path) { showToast('Enter a 16-bit heightfield path', 'warn'); return; }
+      const splatmap_path = (document.getElementById('hf-splat-path') || {}).value.trim();
+      const world_size = parseFloat((document.getElementById('hf-world-size') || {}).value || '128') || 128;
+      const height_scale = parseFloat((document.getElementById('hf-height-scale') || {}).value || '18') || 18;
+      const payload = { action: 'import_heightfield', heightfield_path, world_size, height_scale };
+      if (splatmap_path) payload.splatmap_path = splatmap_path;
+      await callTool('native_terrain_foliage', payload);
+      requestViewportFrame(false);
+      showToast('Imported heightfield terrain', 'ok');
+    }
     async function saveProject() {
       const pEl = document.getElementById('project-path');
       await callTool('native_save_project', { path: (pEl && pEl.value.trim()) || 'scene.aether.json' });
@@ -4147,11 +4365,188 @@
       }, 160);
     }
 
+    let profilerPollTimer = null;
+    let profilerLastSnapshot = null;
+    let profilerZoomNode = null;
+    let profilerHitRects = [];
+
+    function profilerCategoryColor(cat, depth) {
+      const c = (cat || '').toLowerCase();
+      if (c.includes('render') || c.includes('gpu')) return '#3b82f6';
+      if (c.includes('sim') || c.includes('physics')) return '#10b981';
+      if (c.includes('narrative') || c.includes('quest')) return '#a855f7';
+      if (c.includes('host')) return '#f59e0b';
+      return depth === 0 ? '#334155' : '#6366f1';
+    }
+
+    function drawProfilerFlamegraph(snap) {
+      const canvas = document.getElementById('profiler-flamegraph');
+      if (!canvas || !canvas.getContext) return;
+      const ctx = canvas.getContext('2d');
+      const W = canvas.width;
+      const H = canvas.height;
+      ctx.clearRect(0, 0, W, H);
+      ctx.fillStyle = '#101319';
+      ctx.fillRect(0, 0, W, H);
+      profilerHitRects = [];
+
+      const root = (profilerZoomNode && profilerZoomNode.name) ? profilerZoomNode : (snap && snap.root);
+      if (!root) {
+        ctx.fillStyle = '#7b8499';
+        ctx.font = '11px monospace';
+        ctx.fillText('No profiler frame scopes recorded yet.', 10, 24);
+        return;
+      }
+
+      const baseStart = typeof root.start_ms === 'number' ? root.start_ms : 0;
+      const totalMs = Math.max(0.001, typeof root.total_ms === 'number' ? root.total_ms : (snap.cpu_ms || 1.0));
+      const rowH = 16;
+      const maxRows = Math.floor((H - 6) / (rowH + 2));
+
+      function drawNode(node, row) {
+        if (!node || row >= maxRows) return;
+        const start = (typeof node.start_ms === 'number' ? node.start_ms : baseStart) - baseStart;
+        const dur = Math.max(0.0, typeof node.total_ms === 'number' ? node.total_ms : (node.duration_ms || 0));
+        const x = Math.max(0, Math.min(W, (start / totalMs) * W));
+        const w = Math.max(2, Math.min(W - x, (dur / totalMs) * W));
+        const y = 4 + row * (rowH + 2);
+
+        ctx.fillStyle = profilerCategoryColor(node.category, row);
+        ctx.fillRect(x, y, w, rowH);
+        ctx.strokeStyle = '#0b0d12';
+        ctx.strokeRect(x + 0.5, y + 0.5, Math.max(1, w - 1), rowH - 1);
+
+        if (w > 28) {
+          ctx.fillStyle = '#eef2ff';
+          ctx.font = '10px monospace';
+          const label = `${node.name} (${dur.toFixed(2)}ms)`;
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(x + 2, y, w - 4, rowH);
+          ctx.clip();
+          ctx.fillText(label, x + 4, y + 11.5);
+          ctx.restore();
+        }
+        profilerHitRects.push({ x, y, w, h: rowH, node });
+        const children = Array.isArray(node.children) ? node.children : [];
+        for (const ch of children) drawNode(ch, row + 1);
+      }
+
+      drawNode(root, 0);
+      const meta = document.getElementById('prof-flame-meta');
+      if (meta && snap) {
+        const be = snap.tracy_enabled ? 'tracy' : (snap.puffin_enabled ? 'puffin' : 'host');
+        meta.textContent = `frame #${snap.frame_index ?? 0} (${be})`;
+      }
+    }
+
+    function resetFlamegraphZoom() {
+      profilerZoomNode = null;
+      if (profilerLastSnapshot) drawProfilerFlamegraph(profilerLastSnapshot);
+    }
+
+    function toggleProfilerPoll() {
+      const btn = document.getElementById('btn-prof-autopoll');
+      if (profilerPollTimer) {
+        clearInterval(profilerPollTimer);
+        profilerPollTimer = null;
+        if (btn) btn.classList.remove('active');
+        return;
+      }
+      if (btn) btn.classList.add('active');
+      profilerPollTimer = setInterval(() => { refreshProfiler(); }, 500);
+      refreshProfiler();
+    }
+
+    (function setupFlamegraphCanvasEvents() {
+      const canvas = document.getElementById('profiler-flamegraph');
+      if (!canvas) return;
+      canvas.addEventListener('mousemove', (e) => {
+        const rect = canvas.getBoundingClientRect();
+        const cx = (e.clientX - rect.left) * (canvas.width / Math.max(1, rect.width));
+        const cy = (e.clientY - rect.top) * (canvas.height / Math.max(1, rect.height));
+        const hit = profilerHitRects.find((r) => cx >= r.x && cx <= r.x + r.w && cy >= r.y && cy <= r.y + r.h);
+        const tip = document.getElementById('prof-flame-tip');
+        if (tip && hit && hit.node) {
+          const n = hit.node;
+          tip.textContent = `${n.name} [${n.category}] total=${(n.total_ms || 0).toFixed(3)}ms self=${(n.self_ms || 0).toFixed(3)}ms depth=${n.depth ?? 0}`;
+        }
+      });
+      canvas.addEventListener('click', (e) => {
+        const rect = canvas.getBoundingClientRect();
+        const cx = (e.clientX - rect.left) * (canvas.width / Math.max(1, rect.width));
+        const cy = (e.clientY - rect.top) * (canvas.height / Math.max(1, rect.height));
+        const hit = profilerHitRects.find((r) => cx >= r.x && cx <= r.x + r.w && cy >= r.y && cy <= r.y + r.h);
+        if (hit && hit.node) {
+          profilerZoomNode = hit.node;
+          if (profilerLastSnapshot) drawProfilerFlamegraph(profilerLastSnapshot);
+        }
+      });
+      canvas.addEventListener('dblclick', () => resetFlamegraphZoom());
+    })();
+
+    let mcpToolCatalogCache = null;
+
+    function selectMcpCatalogTool(name, defaultArgs) {
+      const nEl = document.getElementById('mcp-tool-name');
+      const aEl = document.getElementById('mcp-tool-args');
+      if (nEl) nEl.value = name;
+      if (aEl && defaultArgs !== undefined) aEl.value = JSON.stringify(defaultArgs);
+    }
+
+    function renderMcpToolCatalog() {
+      const box = document.getElementById('mcp-tool-catalog');
+      const cnt = document.getElementById('mcp-tool-count');
+      const filter = ((document.getElementById('mcp-tool-filter') || {}).value || '').trim().toLowerCase();
+      if (!box) return;
+      const list = Array.isArray(mcpToolCatalogCache) ? mcpToolCatalogCache : [];
+      const filtered = filter ? list.filter((t) => (t.name || '').toLowerCase().includes(filter)) : list;
+      if (cnt) cnt.textContent = `${filtered.length}/${list.length} tools`;
+      box.innerHTML = '';
+      for (const tool of filtered.slice(0, 120)) {
+        const row = document.createElement('div');
+        row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:4px;padding:2px 4px;border-bottom:1px solid #1d222c;cursor:pointer';
+        const nm = document.createElement('span');
+        nm.className = 'mono';
+        nm.style.fontSize = '10.5px';
+        nm.textContent = tool.name || '';
+        const btn = document.createElement('button');
+        btn.className = 'xs';
+        btn.textContent = 'Select';
+        btn.onclick = (ev) => {
+          ev.stopPropagation();
+          selectMcpCatalogTool(tool.name, {});
+        };
+        row.onclick = () => selectMcpCatalogTool(tool.name, {});
+        row.appendChild(nm);
+        row.appendChild(btn);
+        box.appendChild(row);
+      }
+    }
+
+    async function loadMcpToolCatalog(forceRefresh) {
+      if (mcpToolCatalogCache && !forceRefresh) {
+        renderMcpToolCatalog();
+        return;
+      }
+      try {
+        const res = await fetch('/agent/tools.json');
+        if (res.ok) {
+          const doc = await res.json();
+          mcpToolCatalogCache = Array.isArray(doc.tools) ? doc.tools : [];
+          renderMcpToolCatalog();
+        }
+      } catch (_) {}
+    }
+
     async function refreshProfiler() {
-      const res = await callTool('native_live_profiler', {}, { silent: true });
+      const [res, frameRes] = await Promise.all([
+        callTool('native_live_profiler', {}, { silent: true }),
+        fetch('/api/profiler/frame').then((r) => (r.ok ? r.json() : null)).catch(() => null),
+      ]);
       const r = (res && res.result) || {};
-      const gpuMs = typeof r.gpu_ms === 'number' ? r.gpu_ms : (statusState.last_gpu_ms ? statusState.last_gpu_ms.total_ms : 4.2);
-      const cpuMs = typeof r.cpu_ms === 'number' ? r.cpu_ms : gpuMs * 0.42;
+      const gpuMs = typeof r.gpu_ms === 'number' ? r.gpu_ms : (frameRes && typeof frameRes.gpu_ms === 'number' ? frameRes.gpu_ms : (statusState.last_gpu_ms ? statusState.last_gpu_ms.total_ms : 4.2));
+      const cpuMs = typeof r.cpu_ms === 'number' ? r.cpu_ms : (frameRes && typeof frameRes.cpu_ms === 'number' ? frameRes.cpu_ms : gpuMs * 0.42);
       const vramMb = typeof r.vram_mb === 'number' ? r.vram_mb : 142;
       const bc7 = typeof r.bc7_savings_pct === 'number' ? r.bc7_savings_pct : 75;
       const meshlets = typeof r.meshlet_count === 'number' ? r.meshlet_count : 1280;
@@ -4168,6 +4563,148 @@
       document.getElementById('bar-bc7').style.width = Math.min(100, bc7) + '%';
       document.getElementById('bar-meshlets').style.width = Math.min(100, (meshlets / 8192) * 100) + '%';
       document.getElementById('bar-particles').style.width = Math.min(100, (particles / 2048) * 100) + '%';
+      if (frameRes) {
+        profilerLastSnapshot = frameRes;
+        drawProfilerFlamegraph(frameRes);
+      }
+    }
+
+    async function refreshAudioDevice() {
+      const res = await callTool('native_audio_device', { action: 'status' }, { silent: true });
+      const r = (res && res.result) || {};
+      const lbl = document.getElementById('audio-dev-lbl');
+      if (lbl) lbl.textContent = (r.backend || 'Stopped') + ' @ ' + (r.sample_rate || 48000) + 'Hz';
+    }
+    async function openLiveAudioDevice() {
+      await callTool('native_audio_device', { action: 'open', sample_rate: 48000, channels: 2 });
+      await refreshAudioDevice();
+      showToast('Opened live audio device', 'ok');
+    }
+    async function stopLiveAudioDevice() {
+      await callTool('native_audio_device', { action: 'stop' });
+      await refreshAudioDevice();
+      showToast('Stopped live audio device', 'ok');
+    }
+    async function setAudioMasterVolume(val) {
+      await callTool('native_audio_device', { action: 'set_master_volume', volume: parseFloat(val) }, { silent: true });
+    }
+    async function playSfxPreset(preset) {
+      const gain = parseFloat((document.getElementById('audio-master-vol') || {}).value || '1');
+      await callTool('native_audio_play', { preset, gain });
+      showToast('Playing SFX: ' + preset, 'ok');
+    }
+    async function stopAllAudio() {
+      await callTool('native_audio_stop', { all: true });
+      showToast('Stopped active audio sources', 'ok');
+    }
+    async function importAudioFile() {
+      const p = (document.getElementById('audio-import-path') || {}).value || '';
+      if (!p.trim()) { showToast('Enter an audio file path', 'warn'); return; }
+      const res = await callTool('native_audio_import', { path: p.trim() });
+      const r = (res && res.result) || {};
+      const lbl = document.getElementById('audio-import-lbl');
+      if (lbl && r.format) lbl.textContent = 'Loaded ' + r.name + ' (' + r.format + ', ' + r.sample_rate + 'Hz, ' + r.channels + 'ch)';
+      showToast('Imported audio asset', 'ok');
+    }
+
+    function renderNarrativeSnapshot(r) {
+      const box = document.getElementById('nar-dialogue-box');
+      const choicesEl = document.getElementById('nar-choices-list');
+      const qBox = document.getElementById('quest-list-box');
+      const qCount = document.getElementById('nar-quest-count');
+      if (!r) return;
+      if (box) {
+        if (r.current_node) {
+          box.textContent = `[${r.current_node}] ${r.speaker || 'Narrator'}: ${r.text || ''}` + (r.completed ? '\n(Story completed)' : '');
+        } else {
+          box.textContent = 'No story loaded.';
+        }
+      }
+      if (choicesEl) {
+        choicesEl.innerHTML = '';
+        (r.choices || []).forEach((ch, idx) => {
+          const btn = document.createElement('button');
+          btn.className = 'xs primary';
+          btn.textContent = `${idx + 1}. ${ch.text || ch.id}`;
+          btn.onclick = () => chooseNarrativeOption(idx);
+          choicesEl.appendChild(btn);
+        });
+      }
+      const qMap = r.quests || {};
+      const qEntries = Object.entries(qMap);
+      if (qCount) qCount.textContent = qEntries.length + ' quests';
+      if (qBox) {
+        qBox.textContent = qEntries.length
+          ? qEntries.map(([id, st]) => `${id}: ${st}`).join('\n')
+          : 'No quests registered.';
+      }
+    }
+    async function refreshNarrativePanel() {
+      const res = await callTool('narrative_get_state', {}, { silent: true });
+      renderNarrativeSnapshot(res && res.result);
+    }
+    async function loadNarrativeStory() {
+      const path = (document.getElementById('nar-story-path') || {}).value.trim();
+      if (!path) { showToast('Enter a .ink.json or .yarn path', 'warn'); return; }
+      const res = await callTool('narrative_load_story', { path });
+      renderNarrativeSnapshot(res && res.result);
+      showToast('Loaded narrative story', 'ok');
+    }
+    async function chooseNarrativeOption(idx) {
+      const res = await callTool('narrative_choose', { choice_index: idx });
+      renderNarrativeSnapshot(res && res.result);
+    }
+    async function advanceQuestStatus() {
+      const quest_id = (document.getElementById('quest-id-input') || {}).value.trim();
+      const status = (document.getElementById('quest-status-sel') || {}).value || 'active';
+      if (!quest_id) { showToast('Enter a quest_id', 'warn'); return; }
+      await callTool('native_quest', { action: 'advance', quest_id, status });
+      await refreshNarrativePanel();
+      showToast(`Quest ${quest_id} -> ${status}`, 'ok');
+    }
+    async function exportLocaleTable(format) {
+      const path = (document.getElementById('locale-export-path') || {}).value.trim();
+      const res = await callTool('native_locale', { action: 'export', format, path: path || undefined });
+      const r = (res && res.result) || {};
+      showToast(`Exported ${format.toUpperCase()} (${r.bytes || 0} bytes)`, 'ok');
+    }
+    async function generateVoFacsLine() {
+      const text = (document.getElementById('vo-line-text') || {}).value.trim();
+      if (!text) { showToast('Enter dialogue text for VO synthesis', 'warn'); return; }
+      const st = document.getElementById('nar-vo-status');
+      if (st) st.textContent = 'Synthesizing -20 LUFS WAV + 52 FACS...';
+      const res = await callTool('native_vo_generate', { text, target_lufs: -20.0, load_into_anim_editor: true });
+      const r = (res && res.result) || {};
+      if (st) st.textContent = `LUFS: ${r.integrated_lufs ?? '--'} | Words: ${r.word_count ?? 0} | FACS frames: ${r.facs_frame_count ?? 0}`;
+      showToast('Generated VO + 52 FACS track', 'ok');
+    }
+
+    async function spawnGreyboxPreset(action) {
+      const res = await callTool('native_greybox', { action, register_parry: true });
+      const r = (res && res.result) || {};
+      await refreshOutliner(); requestViewportFrame(false);
+      showToast(`Greybox ${r.kind || action} (${r.triangles || 0} tris)`, 'ok');
+    }
+    async function quickSaveSlot(action) {
+      const res = await callTool('native_save_slot', { action, save_dir: '.aether_saves', slot_id: 'quicksave', display_name: 'Quick Save' });
+      if (action === 'load') { await refreshOutliner(); requestViewportFrame(false); }
+      showToast(`Save slot ${action}: ${res && res.ok ? 'OK' : (res && res.error) || 'error'}`, res && res.ok ? 'ok' : 'warn');
+    }
+    async function quickOrchestrateAiAsset() {
+      const promptEl = document.getElementById('asset-gen-prompt');
+      const prompt = promptEl ? promptEl.value.trim() : '';
+      const source_kind = prompt ? 'forge3d_local' : 'greybox';
+      const res = await callTool('native_ai_orchestrate_asset', {
+        source_kind,
+        name: prompt ? 'ai_prop' : 'greybox_prop',
+        prompt: prompt || undefined,
+        validate_gltf: true,
+        generate_lods: true,
+        register_parry_collider: true,
+        place_on_ground: true
+      });
+      await refreshOutliner(); requestViewportFrame(false);
+      showToast(res && res.ok ? 'Orchestrated asset into scene' : ('Orchestrator: ' + ((res && res.error) || 'failed')), res && res.ok ? 'ok' : 'warn');
     }
 
     /* Unreal-Exact Viewport Camera Controls (Zero Drift, Single-In-Flight Pump) */
@@ -5218,7 +5755,8 @@
       { id: 'rodin', name: 'Hyper3D Rodin', desc: 'High-detail sculpted assets' },
       { id: 'elevenlabs', name: 'ElevenLabs', desc: 'Spatial SFX & voice' },
       { id: 'skybox', name: 'Skybox HDRI', desc: '360° IBL environments' },
-      { id: 'forge3d_local', name: 'Local Forge3D', desc: 'On-device zero-cost 3D gen' }
+      { id: 'forge3d_local', name: 'Local Forge3D', desc: 'On-device zero-cost 3D gen' },
+      { id: 'comfyui_local', name: 'Local ComfyUI', desc: 'On-device SDXL / Flux PBR textures' }
     ];
     const AGENT_PROVIDERS = [
       { id: 'openai_codex', name: 'OpenAI / Codex', desc: 'Code, blueprints & world planning' },
@@ -5245,7 +5783,7 @@
         const acc = accountsMap[p.id] || {};
         const connected = !!(acc.signed_in || acc.connected || acc.masked_key || acc.api_key_masked);
         const masked = acc.masked_key || acc.api_key_masked || (connected ? '••••-configured' : 'Not signed in');
-        const credits = acc.balance ?? acc.credits ?? (p.id === 'forge3d_local' || p.id === 'local_ollama' ? 'Local' : '--');
+        const credits = acc.balance ?? acc.credits ?? (p.id === 'forge3d_local' || p.id === 'comfyui_local' || p.id === 'local_ollama' ? 'Local' : '--');
         const card = document.createElement('div');
         card.className = 'provider-row' + (connected ? ' connected' : '');
         card.innerHTML = `
@@ -5265,7 +5803,7 @@
       document.getElementById('signin-provider-id').value = providerId;
       document.getElementById('signin-title').textContent = 'Sign In — ' + providerName;
       document.getElementById('signin-api-key').value = '';
-      document.getElementById('signin-endpoint').value = providerId === 'local_ollama' ? 'http://127.0.0.1:11434/v1' : (providerId === 'forge3d_local' ? 'http://127.0.0.1:8000' : '');
+      document.getElementById('signin-endpoint').value = providerId === 'local_ollama' ? 'http://127.0.0.1:11434/v1' : (providerId === 'forge3d_local' ? 'http://127.0.0.1:8000' : (providerId === 'comfyui_local' ? 'http://127.0.0.1:8189' : ''));
       document.getElementById('signin-model').value = '';
       document.getElementById('signin-modal').classList.add('open');
       setTimeout(() => document.getElementById('signin-api-key').focus(), 40);
@@ -5445,6 +5983,7 @@
       { title: 'Open Photoreal Studio', cat: 'Level', run: () => { switchWorkspace('level'); loadStudio(); } },
       { title: 'Toggle Maximize Viewport (F11)', cat: 'View', run: () => toggleMaximizeViewport() },
       { title: 'Toggle Content Drawer (Ctrl+Space)', cat: 'View', run: () => toggleBottomDrawer() },
+      { title: 'Open Narrative & Quests Drawer', cat: 'Narrative', run: () => switchDrawer('narrative') },
       { title: 'Toggle Live Viewport Stream', cat: 'Viewport', run: () => { switchWorkspace('level'); toggleLiveStream(); } },
       { title: 'Open Ultra RT & Cinema Post', cat: 'Ultra RT', run: () => { switchWorkspace('level'); toggleUltraPopover(); } },
       { title: 'Toggle Path Tracer', cat: 'Ultra RT', run: () => togglePathTracerQuick() },

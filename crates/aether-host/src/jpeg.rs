@@ -141,6 +141,8 @@ impl<'a> BitReader<'a> {
 
     #[inline(always)]
     fn ensure_bits(&mut self, n: u8) {
+        debug_assert!(n <= 16);
+        let n = n.min(16);
         while self.bits_left < n {
             let byte = self.next_entropy_byte() as u32;
             self.bit_buf = (self.bit_buf << 8) | byte;
@@ -151,6 +153,10 @@ impl<'a> BitReader<'a> {
     #[inline(always)]
     fn read_bits(&mut self, n: u8) -> u16 {
         if n == 0 {
+            return 0;
+        }
+        debug_assert!(n <= 16);
+        if n > 16 {
             return 0;
         }
         self.ensure_bits(n);
@@ -221,6 +227,10 @@ impl<'a> BitReader<'a> {
 #[inline(always)]
 fn receive_extend(bits: u16, cat: u8) -> i32 {
     if cat == 0 {
+        return 0;
+    }
+    debug_assert!(cat <= 15);
+    if cat > 15 {
         return 0;
     }
     let thresh = 1i32 << (cat - 1);
@@ -409,14 +419,25 @@ pub fn decode_jpeg_rgba(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
                 if !matches!(ncomp, 1 | 3) || payload.len() < 6 + ncomp * 3 || width == 0 || height == 0 {
                     return Err("unsupported JPEG SOF component count or dimensions".into());
                 }
+                let _ = crate::asset_import::validate_image_dimensions(
+                    "JPEG",
+                    width as u32,
+                    height as u32,
+                    4,
+                )?;
                 components.clear();
                 for c in 0..ncomp {
                     let off = 6 + c * 3;
                     let id = payload[off];
                     let hv = payload[off + 1];
                     let tq = payload[off + 2] as usize;
-                    let h = ((hv >> 4) as usize).max(1);
-                    let v = ((hv & 0x0F) as usize).max(1);
+                    let h = (hv >> 4) as usize;
+                    let v = (hv & 0x0F) as usize;
+                    if !(1..=4).contains(&h) || !(1..=4).contains(&v) {
+                        return Err(format!(
+                            "invalid JPEG component sampling factor h={h}, v={v} (expected 1..=4)"
+                        ));
+                    }
                     if tq >= 4 {
                         return Err("invalid component Q-table index".into());
                     }
@@ -453,24 +474,83 @@ pub fn decode_jpeg_rgba(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
                     comp.ac_table = ((td_ta & 0x0F) as usize).min(3);
                 }
 
+                if pos >= bytes.len() {
+                    return Err("empty SOS entropy scan in JPEG".into());
+                }
+
                 // Decode entropy scan cleanly into component planes.
-                let max_h = components.iter().map(|c| c.h_samp).max().unwrap_or(1);
-                let max_v = components.iter().map(|c| c.v_samp).max().unwrap_or(1);
-                let mcu_w = 8 * max_h;
-                let mcu_h = 8 * max_v;
+                let max_h = components.iter().map(|c| c.h_samp).max().unwrap_or(0);
+                let max_v = components.iter().map(|c| c.v_samp).max().unwrap_or(0);
+                if max_h == 0 || max_v == 0 {
+                    return Err("invalid JPEG sampling factors (max_h or max_v is 0)".into());
+                }
+                let mcu_w = 8usize
+                    .checked_mul(max_h)
+                    .ok_or("JPEG MCU width overflow")?;
+                let mcu_h = 8usize
+                    .checked_mul(max_v)
+                    .ok_or("JPEG MCU height overflow")?;
                 let mcus_x = width.div_ceil(mcu_w);
                 let mcus_y = height.div_ceil(mcu_h);
+                let total_mcus = mcus_x
+                    .checked_mul(mcus_y)
+                    .ok_or("JPEG total MCU count overflow")?;
 
-                let mut planes: Vec<Vec<f32>> = components
-                    .iter()
-                    .map(|c| vec![128.0f32; (mcus_x * c.h_samp * 8) * (mcus_y * c.v_samp * 8)])
+                let mut total_plane_bytes = 0usize;
+                let mut plane_samples = Vec::with_capacity(components.len());
+                let mut blocks_per_mcu = 0usize;
+                for c in &components {
+                    let pw = mcus_x
+                        .checked_mul(c.h_samp)
+                        .and_then(|v| v.checked_mul(8))
+                        .ok_or("JPEG plane width overflow")?;
+                    let ph = mcus_y
+                        .checked_mul(c.v_samp)
+                        .and_then(|v| v.checked_mul(8))
+                        .ok_or("JPEG plane height overflow")?;
+                    let samples = pw
+                        .checked_mul(ph)
+                        .ok_or("JPEG plane sample count overflow")?;
+                    let plane_bytes = samples
+                        .checked_mul(std::mem::size_of::<f32>())
+                        .ok_or("JPEG plane byte size overflow")?;
+                    total_plane_bytes = total_plane_bytes
+                        .checked_add(plane_bytes)
+                        .ok_or("JPEG total plane byte size overflow")?;
+                    plane_samples.push(samples);
+                    let comp_blocks = c
+                        .h_samp
+                        .checked_mul(c.v_samp)
+                        .ok_or("JPEG component block count overflow")?;
+                    blocks_per_mcu = blocks_per_mcu
+                        .checked_add(comp_blocks)
+                        .ok_or("JPEG MCU block count overflow")?;
+                }
+                if total_plane_bytes > crate::asset_import::MAX_DECODED_IMAGE_BYTES {
+                    return Err(format!(
+                        "JPEG decode error: component planes require {total_plane_bytes} bytes, exceeding cap {}",
+                        crate::asset_import::MAX_DECODED_IMAGE_BYTES
+                    ));
+                }
+                // Every 8x8 block in baseline/sequential JPEG requires at least 2 bits (DC + AC EOB),
+                // so a scan with far fewer than total_blocks / 8 bytes is truncated/malformed.
+                let total_blocks = total_mcus.saturating_mul(blocks_per_mcu);
+                let remaining_scan_bytes = bytes.len() - pos;
+                if remaining_scan_bytes < total_blocks / 8 {
+                    return Err(format!(
+                        "truncated JPEG entropy scan ({remaining_scan_bytes} bytes for {total_blocks} blocks)"
+                    ));
+                }
+
+                let mut planes: Vec<Vec<f32>> = plane_samples
+                    .into_iter()
+                    .map(|samples| vec![128.0f32; samples])
                     .collect();
 
                 let idct_table = build_idct_table();
                 let mut reader = BitReader::new(bytes, pos);
                 let mut dc_pred = vec![0i32; components.len()];
                 let mut mcus_done = 0usize;
-                let total_mcus = mcus_x * mcus_y;
 
                 for my in 0..mcus_y {
                     for mx in 0..mcus_x {
@@ -491,9 +571,13 @@ pub fn decode_jpeg_rgba(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
                                 for h in 0..comp.h_samp {
                                     let mut dequant = [0.0f32; 64];
                                     let dc_cat = reader.decode_huff(dc_tab)?;
+                                    if dc_cat > 15 {
+                                        return Err(format!("invalid JPEG DC category {dc_cat}"));
+                                    }
                                     let dc_bits = reader.read_bits(dc_cat);
-                                    dc_pred[ci] += receive_extend(dc_bits, dc_cat);
-                                    dequant[0] = (dc_pred[ci] * qt[0] as i32) as f32;
+                                    dc_pred[ci] = dc_pred[ci]
+                                        .wrapping_add(receive_extend(dc_bits, dc_cat));
+                                    dequant[0] = (dc_pred[ci].wrapping_mul(qt[0] as i32)) as f32;
 
                                     let mut k = 1usize;
                                     while k < 64 {
@@ -507,13 +591,18 @@ pub fn decode_jpeg_rgba(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
                                         }
                                         let run = (rs >> 4) as usize;
                                         let cat = rs & 0x0F;
+                                        debug_assert!(cat <= 15);
+                                        if cat > 15 {
+                                            return Err(format!("invalid JPEG AC category {cat}"));
+                                        }
                                         k += run;
                                         if k >= 64 {
                                             return Err("JPEG AC coefficient overflow".into());
                                         }
                                         let ac_bits = reader.read_bits(cat);
                                         let ac_val = receive_extend(ac_bits, cat);
-                                        dequant[ZIGZAG[k]] = (ac_val * qt[k] as i32) as f32;
+                                        dequant[ZIGZAG[k]] =
+                                            (ac_val.wrapping_mul(qt[k] as i32)) as f32;
                                         k += 1;
                                     }
 
@@ -1074,7 +1163,7 @@ mod tests {
         let (w, h, rgba) = decode_jpeg_rgba(&jpg).unwrap();
         assert_eq!((w, h), (8, 8));
         assert_eq!(rgba.len(), 256);
-        assert!(rgba.as_chunks::<4>().0.iter().all(|&px| px == [132, 132, 132, 255]));
+        assert!(rgba.as_chunks::<4>().0.iter().all(|px| *px == [132, 132, 132, 255]));
     }
 
     #[test]
@@ -1099,5 +1188,112 @@ mod tests {
             return;
         }
         assert_eq!(count, 65);
+    }
+
+    #[test]
+    fn rejects_crafted_sampling_factors_and_multi_gb_planes_without_oom_t5() {
+        // 1) 37B JPEG: SOF0 16384x16384 ncomp=3 h_samp=15, v_samp=15 + SOS + EOI
+        let evil_samp15: &[u8] = &[
+            0xFF, 0xD8,
+            0xFF, 0xC0, 0x00, 0x11, 0x08, 0x40, 0x00, 0x40, 0x00, 0x03,
+            0x01, 0xFF, 0x00,
+            0x02, 0xFF, 0x00,
+            0x03, 0xFF, 0x00,
+            0xFF, 0xDA, 0x00, 0x0C, 0x03, 0x01, 0x00, 0x02, 0x11, 0x03, 0x11, 0x00, 0x3F, 0x00,
+            0xFF, 0xD9,
+        ];
+        assert_eq!(evil_samp15.len(), 37);
+        let err15 = decode_jpeg_rgba(evil_samp15).unwrap_err();
+        assert!(
+            err15.contains("sampling factor"),
+            "expected sampling factor error, got: {err15}"
+        );
+
+        // 2) 37B JPEG: SOF0 16384x16384 ncomp=3 h_samp=1, v_samp=1 (3 GiB total f32 planes > 1 GiB cap)
+        let evil_3gb_planes: &[u8] = &[
+            0xFF, 0xD8,
+            0xFF, 0xC0, 0x00, 0x11, 0x08, 0x40, 0x00, 0x40, 0x00, 0x03,
+            0x01, 0x11, 0x00,
+            0x02, 0x11, 0x00,
+            0x03, 0x11, 0x00,
+            0xFF, 0xDA, 0x00, 0x0C, 0x03, 0x01, 0x00, 0x02, 0x11, 0x03, 0x11, 0x00, 0x3F, 0x00,
+            0xFF, 0xD9,
+        ];
+        let err3gb = decode_jpeg_rgba(evil_3gb_planes).unwrap_err();
+        assert!(
+            err3gb.contains("exceeding cap"),
+            "expected plane cap error, got: {err3gb}"
+        );
+
+        // 3) h_samp=0 / v_samp=0 rejected
+        let evil_samp0: &[u8] = &[
+            0xFF, 0xD8,
+            0xFF, 0xC0, 0x00, 0x0B, 0x08, 0x00, 0x08, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00,
+            0xFF, 0xDA, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3F, 0x00,
+            0xFF, 0xD9,
+        ];
+        assert!(decode_jpeg_rgba(evil_samp0).is_err());
+
+        // 4) Empty SOS scan (no trailing entropy bytes or EOI after SOS header)
+        let evil_empty_sos: &[u8] = &[
+            0xFF, 0xD8,
+            0xFF, 0xC0, 0x00, 0x0B, 0x08, 0x00, 0x08, 0x00, 0x08, 0x01, 0x01, 0x11, 0x00,
+            0xFF, 0xDA, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3F, 0x00,
+        ];
+        let err_empty = decode_jpeg_rgba(evil_empty_sos).unwrap_err();
+        assert!(err_empty.contains("empty SOS"), "{err_empty}");
+    }
+
+    #[test]
+    fn rejects_crafted_dc_category_without_hang_t5() {
+        let build_142b = |dc_counts: [u8; 16], dc_cat: u8| -> Vec<u8> {
+            let mut jpg = vec![0xFF, 0xD8, 0xFF, 0xDB, 0x00, 0x43, 0x00];
+            jpg.extend_from_slice(&[16u8; 64]);
+            jpg.extend_from_slice(&[
+                0xFF, 0xC0, 0x00, 0x0B, 0x08, 0x00, 0x08, 0x00, 0x08, 0x01, 0x01, 0x11, 0x00,
+                0xFF, 0xC4, 0x00, 0x14, 0x00,
+            ]);
+            jpg.extend_from_slice(&dc_counts);
+            jpg.push(dc_cat);
+            jpg.extend_from_slice(&[0xFF, 0xC4, 0x00, 0x14, 0x10]);
+            let mut ac_counts = [0u8; 16];
+            ac_counts[0] = 1;
+            jpg.extend_from_slice(&ac_counts);
+            jpg.push(0x00);
+            jpg.extend_from_slice(&[
+                0xFF, 0xDA, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3F, 0x00,
+                0x00, 0x00,
+                0xFF, 0xD9,
+            ]);
+            assert_eq!(jpg.len(), 142);
+            jpg
+        };
+
+        let mut c2 = [0u8; 16];
+        c2[1] = 1;
+        let mut c8 = [0u8; 16];
+        c8[7] = 1;
+        let mut c1 = [0u8; 16];
+        c1[0] = 1;
+
+        for (label, counts, cat) in [
+            ("dc_cat=255 (2-bit code)", c2, 255u8),
+            ("dc_cat=249 (8-bit code)", c8, 249u8),
+            ("dc_cat=32 (1-bit code)", c1, 32u8),
+        ] {
+            let jpg = build_142b(counts, cat);
+            let t0 = std::time::Instant::now();
+            let err = decode_jpeg_rgba(&jpg)
+                .unwrap_err();
+            assert!(
+                err.contains(&format!("invalid JPEG DC category {cat}")),
+                "{label}: unexpected error {err}"
+            );
+            assert!(
+                t0.elapsed().as_secs_f32() < 1.0,
+                "{label}: took too long ({:?})",
+                t0.elapsed()
+            );
+        }
     }
 }

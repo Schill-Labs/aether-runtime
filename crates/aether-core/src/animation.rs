@@ -165,6 +165,7 @@ impl GpuPoseOutput {
         clip_time: f32,
     ) -> SkeletonPoseRef {
         SkeletonPoseRef {
+            asset_id: None,
             skeleton_asset: skeleton_asset.into(),
             bone_matrices: self.bone_matrices.clone(),
             morph_weights: self.morph_weights,

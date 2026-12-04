@@ -676,8 +676,10 @@ pub use net::{DeltaCodec, InterpBuffer, Lockstep, NetState, PredictionClock, Rep
 pub use plan::plan_goal;
 pub use probe::{budget_observe, estimate_tokens, ProbeArgs, ProbeBranch, SealArgs};
 pub use playtest_critic::{
-    playtest_critic, run_unified_playtest_critic, PlaytestCriticReport, PlaytestCriticRequest,
-    PlaytestIssue, PlaytestRepairStep, PlaytestSeverity, PLAYTEST_LIT_STEPS,
+    merge_vlm_inspection_into_report, playtest_critic, run_unified_playtest_critic,
+    run_unified_playtest_critic_with_options, PlaytestCriticOptions, PlaytestCriticReport,
+    PlaytestCriticRequest, PlaytestIssue, PlaytestRepairStep, PlaytestSeverity, VisualIssueFlag,
+    VlmInspectionSummary, PLAYTEST_LIT_STEPS,
 };
 pub use spatial::*;
 pub use stability::{ci_soak, lockstep_soak, SoakReport, FIXED_DT};

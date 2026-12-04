@@ -409,7 +409,16 @@ fn decode_texture(texture: gltf::Texture<'_>, blob: &[u8]) -> Result<(Vec<u8>, [
     let mut decoder = png::Decoder::new(Cursor::new(bytes));
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
     let mut image = decoder.read_info()?;
-    let mut decoded = vec![0; image.output_buffer_size()];
+    let (lw, lh) = {
+        let info = image.info();
+        (info.width, info.height)
+    };
+    crate::asset_import::validate_image_dimensions("Lantern PNG", lw, lh, 4)?;
+    let out_buf_size = image.output_buffer_size();
+    if out_buf_size > crate::asset_import::MAX_DECODED_IMAGE_BYTES {
+        return Err("Lantern PNG exceeds decoded buffer cap".into());
+    }
+    let mut decoded = vec![0; out_buf_size];
     let info = image.next_frame(&mut decoded)?;
     decoded.truncate(info.buffer_size());
     let rgba = match info.color_type {

@@ -231,6 +231,8 @@ impl ConvexHullCollider {
             || !dir.is_finite()
             || !max_dist.is_finite()
             || max_dist < 0.0
+            || origin.abs().max_element() > 1.0e12
+            || max_dist > 1.0e12
         {
             return None;
         }
@@ -673,6 +675,15 @@ pub struct TriMeshCollider {
 
 impl TriMeshCollider {
     pub fn new(triangles: Vec<[Vec3; 3]>) -> Self {
+        let triangles: Vec<[Vec3; 3]> = triangles
+            .into_iter()
+            .filter(|t| {
+                t[0].is_finite()
+                    && t[1].is_finite()
+                    && t[2].is_finite()
+                    && (t[1] - t[0]).cross(t[2] - t[0]).length_squared() > 1.0e-12
+            })
+            .collect();
         let mut nodes = Vec::new();
         if !triangles.is_empty() {
             let indices: Vec<usize> = (0..triangles.len()).collect();
@@ -729,6 +740,8 @@ impl TriMeshCollider {
             || !dir.is_finite()
             || !max_dist.is_finite()
             || max_dist <= 0.0
+            || origin.abs().max_element() > 1.0e12
+            || max_dist > 1.0e12
         {
             return None;
         }

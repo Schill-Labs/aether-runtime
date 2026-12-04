@@ -12,17 +12,23 @@
 pub mod acoustics;
 pub mod anim_editor;
 pub mod animation;
+pub mod asset_meta;
 pub mod audio;
 pub mod audio_device;
 pub mod character_ai;
+pub mod greybox;
 pub mod human_ai;
 pub mod motion;
+pub mod narrative;
 pub mod nav;
 pub mod net_transport;
 pub mod netcode;
 pub mod physics;
 pub mod physics_ext;
+pub mod physics_parry;
 pub mod plugin_abi;
+pub mod profiler;
+pub mod save_game;
 pub mod scene;
 pub mod scripting;
 pub mod shooter;
@@ -46,8 +52,12 @@ pub use animation::{
     AnimationClip, AnimationPlayer, ChannelValues, GpuPoseOutput, Interpolation, Joint, JointPose,
     RootMotionDelta, Skeleton, SkinnedVertex,
 };
+pub use asset_meta::{
+    AiProvenance, AssetId, AssetMeta, AssetRegistry, ASSET_META_EXT, ASSET_META_SCHEMA_VERSION,
+};
 pub use audio::{
-    decode_wav, encode_wav, synth_sfx, AudioEngine, AudioListener, AudioSource, SfxPreset,
+    decode_audio_bytes, decode_wav, encode_wav, synth_sfx, AudioAsset, AudioEngine, AudioFormat,
+    AudioListener, AudioSource, SfxPreset,
 };
 pub use audio_device::{
     enumerate_output_devices, AudioBackendKind, AudioDeviceConfig, AudioEndpointInfo,
@@ -59,6 +69,10 @@ pub use character_ai::{
     MorphTargetRig, PerceivedTarget, ResponseCurve, SensorConfig, UnifiedAiAgent,
     UnifiedAiController, UtilityAction, UtilitySelector, FACS_CHANNELS,
 };
+pub use greybox::{
+    build_greybox_mesh, export_greybox_glb, merge_greybox_meshes, register_greybox_in_parry,
+    snap_vec3, subtract_aabb_cutout, DoorwayCut, GreyboxBrush, GreyboxMesh, GreyboxShape, WallSide,
+};
 pub use human_ai::{
     apply_human_pose_overrides, HumanAgent, HumanAttention, HumanAutonomySystem,
     HumanBehaviorState, HumanPhysiology, HumanPoseDriver, SocialCallout, SocialCalloutKind,
@@ -69,11 +83,17 @@ pub use motion::{
     FootIkRigConfig, HandWeaponIkTarget, Inertializer, MotionDatabase, MotionFeature, MotionMatch,
     MotionMatcher, PhysicalHitReaction, TwoBoneIkResult, VerletChain,
 };
+pub use narrative::{
+    DialogueChoiceSnapshot, DialogueRunner, DialogueStepSnapshot, ImportedStory, InkImporter,
+    NarrativeEffect, NarrativeState, NarrativeValue, QuestGraph, QuestNode, QuestStatus,
+    YarnImporter,
+};
 pub use nav::{
     lane_bake, path_stretch, simulate_follow, BakeObstacle, CompactCell, CompactHeightfield,
     CompactSpan, DirtyAabb, DynamicObstacle3D, FlowField, GridNav, Heightfield, LaneBakeOpts,
     LaneBakeResult, NavLink3D, NavMesh, NavMesh3D, NavPath3D, NavPoint, NavPoly3D, NavTile3D,
-    ObstacleShape3D, OffMeshLink, PathFollower, PathFollower3D, RecastConfig, SolidSpan,
+    ObstacleShape3D, OffMeshLink, PathFollower, PathFollower3D, RecastConfig, RerecastNavConfig,
+    RerecastNavMesh, SolidSpan,
 };
 pub use net_transport::{
     crc32_ieee, Channel, NetTransportConfig, PeerStats, ReceivedPacket, TransportError,
@@ -98,6 +118,15 @@ pub use physics_ext::{
     FractureShard, JointBody, JointConstraint, JointKind, JointSolver, ObstacleAabb,
     ParkourAction, RagdollBoneBinding, RagdollMode, RagdollRig, TriMeshCollider, TriRayHit,
     VehicleRig, WheelState,
+};
+pub use physics_parry::{
+    decompose_convex_hulls_vhacd, filter_valid_triangles, ParryBodyState, ParryConvexHull,
+    ParryPhysicsWorld, ParryRayHit, ParryStepStats, ParryVhacdParams,
+};
+pub use save_game::{
+    compute_payload_sha256, delete_save_slot, list_save_slots, load_save_slot_verified,
+    migrate_save_schema, save_slot_path, validate_slot_id, write_save_slot_atomic, InputProfile,
+    SaveGameFile, SaveGamePayload, SaveSlotHeader, SAVE_FILE_EXT, SAVE_SCHEMA_VERSION,
 };
 pub use scene::{
     apply_colorblind_filter, Anchor, ColorblindMode, CompareOp, DialogueChoiceSpec,
@@ -410,6 +439,7 @@ impl SoaStore {
         damping: f32,
         cell: f32,
     ) -> u32 {
+        crate::profile_scope!("SoaStore::step", "physics");
         let n = self.count;
         if n == 0 {
             return 0;
@@ -435,6 +465,7 @@ impl SoaStore {
         damping: f32,
         inv_cell: f32,
     ) -> u32 {
+        crate::profile_scope!("SoaStore::integrate", "physics");
         let num_chunks = n.div_ceil(SOA_CHUNK_LEN).min(NUM_CHUNKS);
         if self.last_inv_cell != inv_cell {
             for ci in 0..num_chunks {
@@ -521,6 +552,7 @@ impl SoaStore {
     }
 
     fn build_grid(&mut self, n: usize) {
+        crate::profile_scope!("SoaStore::build_grid", "physics");
         self.cell_counts.fill(0);
         let num_chunks = n.div_ceil(SOA_CHUNK_LEN).min(NUM_CHUNKS);
         for ci in 0..num_chunks {
@@ -557,6 +589,7 @@ impl SoaStore {
     }
 
     fn solve_contacts(&mut self, _n: usize) -> u32 {
+        crate::profile_scope!("SoaStore::solve_contacts", "physics");
         let mut checks = 0u32;
         let awake_n = self.awake_list.len();
         for ai in 0..awake_n {

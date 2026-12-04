@@ -779,7 +779,7 @@ fn spatial_audio_physics_raycast_acoustics_and_output_device() {
     )
     .expect("open live/fallback");
     match live_dev.backend() {
-        AudioBackendKind::Wasapi | AudioBackendKind::WinMm => {
+        AudioBackendKind::Wasapi | AudioBackendKind::WinMm | AudioBackendKind::Cpal => {
             std::thread::sleep(Duration::from_millis(40));
         }
         AudioBackendKind::HeadlessNull => {

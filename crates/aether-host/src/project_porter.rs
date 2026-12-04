@@ -5898,6 +5898,7 @@ pub fn apply_transpiled_outputs_to_unified_scene(
                     ent.script = Some(ScriptComponentRef {
                         script_id: ts.class_name.clone(),
                         source_path: Some(ts.source_path.clone()),
+                        asset_id: None,
                         enabled: true,
                         vars: vars.clone(),
                     });
@@ -5916,6 +5917,7 @@ pub fn apply_transpiled_outputs_to_unified_scene(
                     ent.script = Some(ScriptComponentRef {
                         script_id: first_ts.class_name.clone(),
                         source_path: Some(first_ts.source_path.clone()),
+                        asset_id: None,
                         enabled: true,
                         vars,
                     });
@@ -6353,6 +6355,7 @@ pub fn build_unified_scene_from_migration_report(
             ue.script = Some(ScriptComponentRef {
                 script_id: sc.clone(),
                 source_path: None,
+                asset_id: None,
                 enabled: true,
                 vars: BTreeMap::new(),
             });

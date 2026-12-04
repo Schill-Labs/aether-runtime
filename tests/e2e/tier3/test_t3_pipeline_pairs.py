@@ -259,7 +259,12 @@ def test_t3_p_01_disk_cleanup_and_toolchain_devshell(ctx: E2EContext) -> None:
     assert "CARGO_TARGET_DIR" in ps1_text and "CARGO_TARGET_DIR" in cmd_text, (
         "DevShell.ps1 and DevShell.cmd must configure CARGO_TARGET_DIR"
     )
-    expected_target = (ctx.engine_root.parent / "target").resolve()
+    env_override = os.environ.get("CARGO_TARGET_DIR", "").strip()
+    expected_target = (
+        Path(env_override).resolve()
+        if env_override
+        else (ctx.engine_root.parent / "target").resolve()
+    )
     if ctx.binaries.cargo_target_dir is not None:
         assert ctx.binaries.cargo_target_dir.resolve() == expected_target, (
             f"Expected target dir {expected_target}, got {ctx.binaries.cargo_target_dir}"

@@ -6,10 +6,29 @@ license.workspace = true
 rust-version.workspace = true
 description = "Custom SoA sim core for Aether (agent-owned layouts)"
 
+[features]
+default = []
+profile-tracy = ["dep:tracy-client"]
+profile-puffin = ["dep:puffin"]
+
 [dependencies]
 glam.workspace = true
 rayon.workspace = true
 serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+sha2.workspace = true
+cpal.workspace = true
+symphonia.workspace = true
+symphonia-opus.workspace = true
+rerecast.workspace = true
+polyanya.workspace = true
+parry3d.workspace = true
+tracy-client = { version = "0.19.1", optional = true }
+puffin = { version = "0.19.1", optional = true }
+
+[dev-dependencies]
+proptest = "1.12"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61.2", features = [
@@ -30,4 +49,8 @@ harness = false
 
 [[bench]]
 name = "lane_bake"
+harness = false
+
+[[bench]]
+name = "rerecast_parry3d"
 harness = false

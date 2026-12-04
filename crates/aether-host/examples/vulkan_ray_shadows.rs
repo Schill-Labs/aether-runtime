@@ -122,8 +122,8 @@ async fn run(output: PathBuf, timing: bool, soft: bool) -> Result<(), Box<dyn Er
     assert_eq!(scene.goal().unwrap()["won"], true);
     if timing {
         let mut measurements = Vec::new();
-        for repeat in 0..4 {
-            let order = if repeat % 2 == 0 {
+        for repeat in 0..4u32 {
+            let order = if repeat.is_multiple_of(2) {
                 [false, true]
             } else {
                 [true, false]

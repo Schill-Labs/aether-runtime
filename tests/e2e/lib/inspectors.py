@@ -512,10 +512,7 @@ def audit_release_dir_no_leaks(
 
         present_files[name.lower()] = entry
         ext = entry.suffix.lower()
-        is_allowlisted_updater = (
-            name.lower() == "aether-updater.ps1" and "aether-updater.ps1" in allowed_lower
-        )
-        if ext in FORBIDDEN_RELEASE_EXTENSIONS and not is_allowlisted_updater:
+        if ext in FORBIDDEN_RELEASE_EXTENSIONS:
             findings.append(f"Forbidden source/build extension '{ext}' on file '{name}'")
         for pat in FORBIDDEN_RELEASE_NAME_PATTERNS:
             if pat.match(name):

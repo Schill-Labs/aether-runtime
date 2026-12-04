@@ -1384,16 +1384,18 @@ def test_t1_p07_04_lod0_to_lod3_generation(ctx: E2EContext) -> None:
     lantern = pub["lantern_glb"]
     assert lantern.is_file(), f"Missing {lantern}"
     with ctx.new_isolated_env("aether_t1_p07_04_") as iso:
+        lantern_copy = iso.path("Lantern.glb")
+        shutil.copy2(lantern, lantern_copy)
         with HostProcess(ctx.binaries.aether_host, iso, request_timeout=ctx.timeout) as host:
             assert host.client is not None
-            imp = host.client.call("native_import_asset", {"path": str(lantern)})
+            imp = host.client.call("native_import_asset", {"path": str(lantern_copy)})
             base_tris = int(imp["imported"]["triangles"])
             assert base_tris > 100, imp
 
             counts: list[int] = [base_tris]
             for ratio in (0.75, 0.5, 0.25):
                 # Re-import before each LOD ratio so target_ratio applies from full detail
-                host.client.call("native_import_asset", {"path": str(lantern)})
+                host.client.call("native_import_asset", {"path": str(lantern_copy)})
                 lod = host.client.call("native_generate_lod", {"target_ratio": ratio})
                 after_tris = int(lod["after_triangles"])
                 assert 0 < after_tris <= base_tris, (ratio, lod)

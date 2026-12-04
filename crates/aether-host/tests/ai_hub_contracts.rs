@@ -22,6 +22,25 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+fn wait_for_http_ready(addr: &str) {
+    let parsed: std::net::SocketAddr = addr.parse().expect("valid socket addr");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < deadline {
+        if let Ok(mut sock) = TcpStream::connect_timeout(&parsed, Duration::from_millis(100)) {
+            let _ = sock.set_read_timeout(Some(Duration::from_millis(250)));
+            let req = format!("GET /health HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n");
+            if sock.write_all(req.as_bytes()).is_ok() {
+                let mut resp = String::new();
+                if sock.read_to_string(&mut resp).is_ok() && resp.contains("200 OK") {
+                    return;
+                }
+            }
+        }
+        thread::sleep(Duration::from_millis(5));
+    }
+    panic!("HTTP server on {addr} did not become ready within 5s");
+}
+
 struct TempDirGuard(PathBuf);
 
 impl TempDirGuard {
@@ -1269,7 +1288,7 @@ fn http_ai_routes_mcp_schemas_and_host_core_facade() {
 
     let addr_srv = addr.clone();
     let srv_handle = thread::spawn(move || serve_http(session, &addr_srv));
-    thread::sleep(Duration::from_millis(60));
+    wait_for_http_ready(&addr);
 
     let (st, accts) = http_request(&addr, "GET", "/api/ai/accounts", None);
     assert_eq!(st, 200);
@@ -1459,7 +1478,7 @@ fn deterministic_planner_single_round_and_aux_only_chat_rollback() {
 
     let addr_srv = addr.clone();
     let srv_handle = thread::spawn(move || serve_http(session, &addr_srv));
-    thread::sleep(Duration::from_millis(60));
+    wait_for_http_ready(&addr);
 
     let (st, _) = http_request(
         &addr,
@@ -1957,7 +1976,7 @@ fn premature_asset_import_409_poll_timeout_error_and_safe_chat_rollback() {
 
     let addr_srv = addr.clone();
     let srv_handle = thread::spawn(move || serve_http(session, &addr_srv));
-    thread::sleep(Duration::from_millis(60));
+    wait_for_http_ready(&addr);
 
     let (st, _) = http_request(
         &addr,

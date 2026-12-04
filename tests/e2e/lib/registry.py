@@ -42,7 +42,7 @@ class E2EContext:
     mode: RunMode = "progressive"
 
     def new_isolated_env(self, prefix: str = "aether_e2e_") -> IsolatedEnv:
-        return IsolatedEnv(prefix=prefix)
+        return IsolatedEnv(prefix=prefix, binaries=self.binaries)
 
 
 @dataclass(frozen=True)

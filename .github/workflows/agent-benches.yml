@@ -59,3 +59,21 @@ jobs:
           node -e 'const j=JSON.parse(process.argv[1]); if(!j.gpu_measured){console.error("gpu_measured required");process.exit(2)} if(!j.beats_all_density){console.error("beats_all_density required");process.exit(3)} if(!(j.fps>=240)||!j.decent_margin_2x){console.error("decent margin ≥2× Unreal 120 requires fps≥240 (PulseLatch); got fps="+j.fps);process.exit(4)}' "$out"
           # bench script may exit 1 before node gates; surface that only if JSON missing
           if [ -z "$out" ]; then exit ${code:-1}; fi
+
+  pipeline-subsystem-benches:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.99.1'
+      - name: Install Linux ALSA headers for cpal
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y libasound2-dev pkg-config
+      - run: cargo test -p aether-core -p aether-agent -p aether-host
+      - run: cargo bench -p aether-core --bench rerecast_parry3d
+      - run: cargo bench -p aether-host --bench asset_cook
+      - run: cargo bench -p aether-host --bench audio_hot_reload
+      - run: cargo bench -p aether-host --bench ws_viewport
+      - run: cargo run -p aether-host --bin aether-bench -- pipeline-subsystems

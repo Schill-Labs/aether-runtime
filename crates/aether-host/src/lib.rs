@@ -1,16 +1,22 @@
 pub mod ai_hub;
 pub mod app;
 pub mod asset_import;
+pub mod asset_orchestrator;
+pub mod crash_capture;
 pub mod editor;
 pub mod game_port;
 pub mod host_core;
+pub mod hot_reload;
 pub mod jpeg;
 pub mod license;
 pub mod mcp_schemas;
 pub mod orb_rush;
+pub mod profiler;
 pub mod project_porter;
+pub mod ptex_import;
 pub mod studio;
 pub mod unified_bridge;
+pub mod ws_viewport;
 
 pub use aether_core::world_doc::{
     EntityId, MaterialId, SceneTransaction, Transform, TxId, UnifiedEntity, UnifiedScene,
