@@ -1,0 +1,144 @@
+{
+  "schema": "aether.refcompare/1",
+  "date_utc": "2026-12-04T22:44:15Z",
+  "commit": "b9eaab91325369481b7fb063ab4b873675d7228b",
+  "command": "python tools/refcompare/refcompare.py run --scene public/scenes/photoreal_studio.json --camera hero --width 1280 --height 720 --spp 256 --max-bounces 8 --seed 1 --out-dir evidence/realism/2026-12-04-photoreal_studio --second-ref-seed 2",
+  "resolution": [
+    1280,
+    720
+  ],
+  "files": {
+    "candidate": {
+      "file": "realtime.png",
+      "sha256": "115079f204f2cf3bdf461743b46154c2316d146ff3e2703118d5f23faa86531a"
+    },
+    "reference": {
+      "file": "reference.png",
+      "sha256": "7b19ef6e9a9be2e5350f126dcfe77f78acaa634d8c6fd622da2eeecc25dabc7e"
+    },
+    "error_heatmap": {
+      "file": "error_heatmap.png",
+      "sha256": "a47265e493083dee0d73b3fba5915f535d758d56a8ad9d106b31e7af43586410"
+    },
+    "comparison_strip": {
+      "file": "comparison_strip.png",
+      "sha256": "818387e32f9b5e6cbcd12fbf5791d1d0fe95f6b76cfb1e181627822b3f4ff2d6"
+    }
+  },
+  "metrics": {
+    "flip": {
+      "mean": 0.4219962954521179,
+      "weighted_median": 0.5967479646205902,
+      "q1": 0.0,
+      "q3": 0.6222962439060211,
+      "p95": 0.6748976141214369,
+      "p99": 0.8227769929170609,
+      "min": 0.0,
+      "max": 0.8787690997123718,
+      "ppd": 67.0
+    },
+    "ssim_luma": 0.7070647769381059,
+    "ssim_rgb": 0.7060003280639648,
+    "psnr_srgb_db": 14.251402438096367,
+    "psnr_linear_db": 19.25008455651073,
+    "srgb_rmse": 0.19383396431623892,
+    "linear_rmse": 0.10901738795691841,
+    "linear_mae": 0.08257199686088824,
+    "linear_luma_ratio": 0.281061291786854,
+    "identical_pixels": false
+  },
+  "temporal_stability": {
+    "static_frame_count": 12,
+    "static_mean_abs_diff_8bit": 0.3316098223556831,
+    "static_max_pair_mean_abs_diff_8bit": 0.41666775966835856,
+    "static_p99_abs_diff_8bit": 6.818182361735539,
+    "static_flicker_pct_gt1": 4.499575836489899,
+    "static_flicker_pct_gt2": 3.185635653409091,
+    "static_consecutive_psnr_db": 37.40004856132812,
+    "static_consecutive_flip_mean": 0.0073881857097148895,
+    "settle_frame_count": 16,
+    "post_move_settle_curve_mean_abs_diff_8bit": [
+      0.3309,
+      0.4167,
+      0.3539,
+      0.2307,
+      0.3655,
+      0.3524,
+      0.3332,
+      0.3142,
+      0.3309,
+      0.4167,
+      0.3539,
+      0.2307,
+      0.3655,
+      0.3524,
+      0.3332
+    ],
+    "post_move_settled_mean_abs_diff_8bit": 0.33719474067866406,
+    "post_move_settled_p99_abs_diff_8bit": 7.00000035460107,
+    "post_move_settled_flicker_pct_gt1": 4.540608723958334,
+    "post_move_settled_flicker_pct_gt2": 3.2353515625,
+    "post_move_settled_flip_mean": 0.006542500574141741,
+    "post_move_vs_static_flip_mean": 0.006661420222371817,
+    "post_move_vs_static_mean_abs_diff_8bit": 0.2998882436884464,
+    "post_move_vs_static_psnr_db": 38.58090893774582,
+    "frames_to_settle": 1
+  },
+  "reference_noise_two_runs": {
+    "run2_file": "reference_run2.png",
+    "run2_sha256": "e6e1ee352f45a6032667cbc78f9221621e8620331fd5f92827f9f005ed55d751",
+    "flip_mean": 0.0265155341476202,
+    "flip_p95": 0.06959774941205978,
+    "ssim_luma": 0.8089733792069688,
+    "psnr_srgb_db": 35.227897045956865,
+    "srgb_rmse": 0.01732228372448582,
+    "linear_rmse": 0.013575355135778285
+  },
+  "scene": "photoreal_studio",
+  "camera_name": "hero",
+  "camera": {
+    "eye": [
+      2.4000000953674316,
+      2.1600000858306885,
+      4.070000171661377
+    ],
+    "fovy_deg": 40.0,
+    "target": [
+      0.11999999731779099,
+      1.5199999809265137,
+      0.0
+    ],
+    "up": [
+      0.0,
+      1.0,
+      0.0
+    ],
+    "zfar": 400.0,
+    "znear": 0.10000000149011612
+  },
+  "gpu": "NVIDIA GeForce RTX 5060 Ti",
+  "backend": "Vulkan",
+  "tone_map": "AcesFilmic",
+  "exposure": 1.0,
+  "triangles": 5682,
+  "realtime": {
+    "frame_time_mean_ms": 6.665125,
+    "frame_time_p50_ms": 7.2559000000000005,
+    "frame_time_p95_ms": 11.4802,
+    "measured_frames": 16,
+    "rt_shadows": true,
+    "taa": true,
+    "warmup_frames": 24
+  },
+  "reference": {
+    "denoiser": false,
+    "emissive_triangles": 5391,
+    "firefly_clamp": false,
+    "max_bounces": 8,
+    "render_ms": 3402.0733,
+    "seed": 1,
+    "spp": 256,
+    "temporal_reuse": false,
+    "triangles": 5682
+  }
+}

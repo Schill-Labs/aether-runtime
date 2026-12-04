@@ -1,0 +1,135 @@
+{
+  "schema": "aether.refcompare/1",
+  "date_utc": "2026-12-04T22:40:24Z",
+  "commit": "b9eaab91325369481b7fb063ab4b873675d7228b",
+  "command": "python tools/refcompare/refcompare.py run --scene public/scenes/photoreal_studio.json --camera closeup --width 1280 --height 720 --spp 256 --max-bounces 8 --seed 1 --out-dir evidence/realism/2026-12-04-photoreal_studio-closeup",
+  "resolution": [
+    1280,
+    720
+  ],
+  "files": {
+    "candidate": {
+      "file": "realtime.png",
+      "sha256": "2d99f43330746a1ef4bd71ea2dd81d9e957882cca1e38dab24145b688b647536"
+    },
+    "reference": {
+      "file": "reference.png",
+      "sha256": "498220ea1c335bae0868cb7064bf16d829fb7b5dc9d8721a9298e7206783caaf"
+    },
+    "error_heatmap": {
+      "file": "error_heatmap.png",
+      "sha256": "ef08723840c29b5b140601fb44c4018007a5761e2547a2cbf5f77654f4dde07b"
+    },
+    "comparison_strip": {
+      "file": "comparison_strip.png",
+      "sha256": "123f98c1319ee845158d9c1134ba191dde4017b688971aaed6b81d11e0337660"
+    }
+  },
+  "metrics": {
+    "flip": {
+      "mean": 0.4253726005554199,
+      "weighted_median": 0.6082384586334229,
+      "q1": 0.0,
+      "q3": 0.6387960016727448,
+      "p95": 0.7812986999750138,
+      "p99": 0.8272926527261735,
+      "min": 0.0,
+      "max": 0.977536141872406,
+      "ppd": 67.0
+    },
+    "ssim_luma": 0.702262458559108,
+    "ssim_rgb": 0.7015785574913025,
+    "psnr_srgb_db": 13.835598220306615,
+    "psnr_linear_db": 18.226676246680476,
+    "srgb_rmse": 0.20333872168646383,
+    "linear_rmse": 0.12264961454303966,
+    "linear_mae": 0.09016361726929151,
+    "linear_luma_ratio": 0.2921931998893297,
+    "identical_pixels": false
+  },
+  "temporal_stability": {
+    "static_frame_count": 12,
+    "static_mean_abs_diff_8bit": 0.43436816866055106,
+    "static_max_pair_mean_abs_diff_8bit": 0.5773788449519316,
+    "static_p99_abs_diff_8bit": 7.81818143940446,
+    "static_flicker_pct_gt1": 6.569760101010101,
+    "static_flicker_pct_gt2": 4.623786695075757,
+    "static_consecutive_psnr_db": 35.628977600656,
+    "static_consecutive_flip_mean": 0.009231749922037125,
+    "settle_frame_count": 16,
+    "post_move_settle_curve_mean_abs_diff_8bit": [
+      0.4315,
+      0.5774,
+      0.454,
+      0.2942,
+      0.4837,
+      0.4911,
+      0.4399,
+      0.3742,
+      0.4315,
+      0.5774,
+      0.454,
+      0.2942,
+      0.4837,
+      0.4911,
+      0.4399
+    ],
+    "post_move_settled_mean_abs_diff_8bit": 0.4432591950216154,
+    "post_move_settled_p99_abs_diff_8bit": 7.999999643093906,
+    "post_move_settled_flicker_pct_gt1": 6.655965169270833,
+    "post_move_settled_flicker_pct_gt2": 4.732340494791666,
+    "post_move_settled_flip_mean": 0.008397662080824375,
+    "post_move_vs_static_flip_mean": 0.007437724620103836,
+    "post_move_vs_static_mean_abs_diff_8bit": 0.3548694359214071,
+    "post_move_vs_static_psnr_db": 36.92970267335524,
+    "frames_to_settle": 1
+  },
+  "reference_noise_two_runs": null,
+  "scene": "photoreal_studio",
+  "camera_name": "closeup",
+  "camera": {
+    "eye": [
+      -1.75,
+      1.850000023841858,
+      2.549999952316284
+    ],
+    "fovy_deg": 38.0,
+    "target": [
+      0.0,
+      1.5199999809265137,
+      0.0
+    ],
+    "up": [
+      0.0,
+      1.0,
+      0.0
+    ],
+    "zfar": 200.0,
+    "znear": 0.05000000074505806
+  },
+  "gpu": "NVIDIA GeForce RTX 5060 Ti",
+  "backend": "Vulkan",
+  "tone_map": "AcesFilmic",
+  "exposure": 1.0,
+  "triangles": 5682,
+  "realtime": {
+    "frame_time_mean_ms": 6.5780875,
+    "frame_time_p50_ms": 3.1042,
+    "frame_time_p95_ms": 24.884900000000002,
+    "measured_frames": 16,
+    "rt_shadows": true,
+    "taa": true,
+    "warmup_frames": 24
+  },
+  "reference": {
+    "denoiser": false,
+    "emissive_triangles": 5391,
+    "firefly_clamp": false,
+    "max_bounces": 8,
+    "render_ms": 3158.1795,
+    "seed": 1,
+    "spp": 256,
+    "temporal_reuse": false,
+    "triangles": 5682
+  }
+}

@@ -1,0 +1,135 @@
+{
+  "schema": "aether.refcompare/1",
+  "date_utc": "2026-12-04T22:43:18Z",
+  "commit": "b9eaab91325369481b7fb063ab4b873675d7228b",
+  "command": "python tools/refcompare/refcompare.py run --scene public/scenes/arena.json --camera close_emissive --width 1280 --height 720 --spp 256 --max-bounces 8 --seed 1 --out-dir evidence/realism/2026-12-04-arena-close_emissive",
+  "resolution": [
+    1280,
+    720
+  ],
+  "files": {
+    "candidate": {
+      "file": "realtime.png",
+      "sha256": "13a436a66cfa63c8b55a6f15f89c1bcf07d10bb7de5f4eb643f0c7b7a6607f6c"
+    },
+    "reference": {
+      "file": "reference.png",
+      "sha256": "3013b36190b9f21f4160c341a4214ec40120a8a62f1d58762dbaa85f07e1b470"
+    },
+    "error_heatmap": {
+      "file": "error_heatmap.png",
+      "sha256": "f49d05978646e21afccd37a480ac2d186c3c1119211db279b433091cb4ef371c"
+    },
+    "comparison_strip": {
+      "file": "comparison_strip.png",
+      "sha256": "880290594851a5acf58b903d2958f288de7a7cfe99630c6224e475fe2c372868"
+    }
+  },
+  "metrics": {
+    "flip": {
+      "mean": 0.15252000093460083,
+      "weighted_median": 0.10776378214359283,
+      "q1": 0.012563281692564487,
+      "q3": 0.210330281406641,
+      "p95": 0.5565774172544478,
+      "p99": 0.956897160410881,
+      "min": 0.0,
+      "max": 0.9827468991279602,
+      "ppd": 67.0
+    },
+    "ssim_luma": 0.8942838976163187,
+    "ssim_rgb": 0.9009494185447693,
+    "psnr_srgb_db": 22.68237885968018,
+    "psnr_linear_db": 22.379614906004246,
+    "srgb_rmse": 0.07343127297306179,
+    "linear_rmse": 0.07603599871975103,
+    "linear_mae": 0.026950667382462698,
+    "linear_luma_ratio": 0.9219792942732489,
+    "identical_pixels": false
+  },
+  "temporal_stability": {
+    "static_frame_count": 12,
+    "static_mean_abs_diff_8bit": 0.48595308935580744,
+    "static_max_pair_mean_abs_diff_8bit": 0.6399334518275281,
+    "static_p99_abs_diff_8bit": 2.4545453082431448,
+    "static_flicker_pct_gt1": 1.3486328124999998,
+    "static_flicker_pct_gt2": 0.9765624999999999,
+    "static_consecutive_psnr_db": 31.301664319292378,
+    "static_consecutive_flip_mean": 0.012096254155039787,
+    "settle_frame_count": 16,
+    "post_move_settle_curve_mean_abs_diff_8bit": [
+      0.4938,
+      0.6397,
+      0.4939,
+      0.3675,
+      0.5283,
+      0.55,
+      0.4872,
+      0.3994,
+      0.4935,
+      0.6376,
+      0.4936,
+      0.3685,
+      0.5327,
+      0.5495,
+      0.4852
+    ],
+    "post_move_settled_mean_abs_diff_8bit": 0.4949906450153625,
+    "post_move_settled_p99_abs_diff_8bit": 2.499999850988388,
+    "post_move_settled_flicker_pct_gt1": 1.3804796006944444,
+    "post_move_settled_flicker_pct_gt2": 0.9931640625,
+    "post_move_settled_flip_mean": 0.010818238370120525,
+    "post_move_vs_static_flip_mean": 0.008428993634879589,
+    "post_move_vs_static_mean_abs_diff_8bit": 0.37572374625552685,
+    "post_move_vs_static_psnr_db": 33.47647687437788,
+    "frames_to_settle": 1
+  },
+  "reference_noise_two_runs": null,
+  "scene": "arena",
+  "camera_name": "close_emissive",
+  "camera": {
+    "eye": [
+      4.199999809265137,
+      3.200000047683716,
+      11.5
+    ],
+    "fovy_deg": 45.0,
+    "target": [
+      0.0,
+      2.0,
+      2.0
+    ],
+    "up": [
+      0.0,
+      1.0,
+      0.0
+    ],
+    "zfar": 200.0,
+    "znear": 0.10000000149011612
+  },
+  "gpu": "NVIDIA GeForce RTX 5060 Ti",
+  "backend": "Vulkan",
+  "tone_map": "AcesFilmic",
+  "exposure": 1.0,
+  "triangles": 2374,
+  "realtime": {
+    "frame_time_mean_ms": 4.402937500000001,
+    "frame_time_p50_ms": 3.4759,
+    "frame_time_p95_ms": 4.878900000000001,
+    "measured_frames": 16,
+    "rt_shadows": true,
+    "taa": true,
+    "warmup_frames": 24
+  },
+  "reference": {
+    "denoiser": false,
+    "emissive_triangles": 36,
+    "firefly_clamp": false,
+    "max_bounces": 8,
+    "render_ms": 1712.3637,
+    "seed": 1,
+    "spp": 256,
+    "temporal_reuse": false,
+    "triangles": 2374
+  }
+}

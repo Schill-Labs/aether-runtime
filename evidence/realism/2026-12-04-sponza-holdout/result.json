@@ -1,0 +1,135 @@
+{
+  "schema": "aether.refcompare/1",
+  "date_utc": "2026-12-04T22:42:17Z",
+  "commit": "b9eaab91325369481b7fb063ab4b873675d7228b",
+  "command": "python tools/refcompare/refcompare.py run --scene scripts/sponza-preview-scene.json --camera holdout --width 1280 --height 720 --spp 256 --max-bounces 8 --seed 1 --out-dir evidence/realism/2026-12-04-sponza-holdout",
+  "resolution": [
+    1280,
+    720
+  ],
+  "files": {
+    "candidate": {
+      "file": "realtime.png",
+      "sha256": "def3084b23ea7fd46638a27cbf07f83f1125699e0995572b680196d8e3b9d8d2"
+    },
+    "reference": {
+      "file": "reference.png",
+      "sha256": "0e1e9b267ec933216cdcfeafc32a9f2fcfea8c8b5df22db02ad29ac63bc8b4ee"
+    },
+    "error_heatmap": {
+      "file": "error_heatmap.png",
+      "sha256": "5e9215bddd19983d28ff2fdee5a86a1240f3a437104ac51c07e6745428806c99"
+    },
+    "comparison_strip": {
+      "file": "comparison_strip.png",
+      "sha256": "e963dc98e89b2666812850febc530ea1244d16d0897876573c1efb5322a7562c"
+    }
+  },
+  "metrics": {
+    "flip": {
+      "mean": 0.5882489085197449,
+      "weighted_median": 0.589466392993927,
+      "q1": 0.5100040137767792,
+      "q3": 0.6950565576553345,
+      "p95": 0.9317319303750992,
+      "p99": 0.960426453948021,
+      "min": 0.017318466678261757,
+      "max": 0.9877233505249023,
+      "ppd": 67.0
+    },
+    "ssim_luma": 0.09731653263335392,
+    "ssim_rgb": 0.11388707906007767,
+    "psnr_srgb_db": 12.001991739697813,
+    "psnr_linear_db": 21.415348241436774,
+    "srgb_rmse": 0.25113105031293154,
+    "linear_rmse": 0.0849635378410293,
+    "linear_mae": 0.05854415049513772,
+    "linear_luma_ratio": 9.24902014271624,
+    "identical_pixels": false
+  },
+  "temporal_stability": {
+    "static_frame_count": 12,
+    "static_mean_abs_diff_8bit": 2.871705580084382,
+    "static_max_pair_mean_abs_diff_8bit": 3.499353439620518,
+    "static_p99_abs_diff_8bit": 33.181818967515774,
+    "static_flicker_pct_gt1": 66.5202907986111,
+    "static_flicker_pct_gt2": 46.503432765151516,
+    "static_consecutive_psnr_db": 31.66551094677692,
+    "static_consecutive_flip_mean": 0.048633307218551636,
+    "settle_frame_count": 16,
+    "post_move_settle_curve_mean_abs_diff_8bit": [
+      2.7691,
+      3.4995,
+      3.1176,
+      1.9815,
+      3.25,
+      2.976,
+      2.7586,
+      2.8874,
+      2.7686,
+      3.5011,
+      3.1189,
+      1.9829,
+      3.2493,
+      2.976,
+      2.7588
+    ],
+    "post_move_settled_mean_abs_diff_8bit": 2.9053940855661184,
+    "post_move_settled_p99_abs_diff_8bit": 33.87500106822699,
+    "post_move_settled_flicker_pct_gt1": 67.02103678385417,
+    "post_move_settled_flicker_pct_gt2": 46.98426649305556,
+    "post_move_settled_flip_mean": 0.04181592911481857,
+    "post_move_vs_static_flip_mean": 0.04554521664977074,
+    "post_move_vs_static_mean_abs_diff_8bit": 3.0925308677603627,
+    "post_move_vs_static_psnr_db": 31.488217879056847,
+    "frames_to_settle": 1
+  },
+  "reference_noise_two_runs": null,
+  "scene": "sponza",
+  "camera_name": "holdout",
+  "camera": {
+    "eye": [
+      4.5,
+      2.200000047683716,
+      -3.200000047683716
+    ],
+    "fovy_deg": 55.0,
+    "target": [
+      -5.5,
+      2.4000000953674316,
+      2.5
+    ],
+    "up": [
+      0.0,
+      1.0,
+      0.0
+    ],
+    "zfar": 200.0,
+    "znear": 0.10000000149011612
+  },
+  "gpu": "NVIDIA GeForce RTX 5060 Ti",
+  "backend": "Vulkan",
+  "tone_map": "AcesFilmic",
+  "exposure": 1.0,
+  "triangles": 262267,
+  "realtime": {
+    "frame_time_mean_ms": 6.199906249999999,
+    "frame_time_p50_ms": 6.1370000000000005,
+    "frame_time_p95_ms": 7.0148,
+    "measured_frames": 16,
+    "rt_shadows": true,
+    "taa": true,
+    "warmup_frames": 24
+  },
+  "reference": {
+    "denoiser": false,
+    "emissive_triangles": 0,
+    "firefly_clamp": false,
+    "max_bounces": 8,
+    "render_ms": 7243.216600000001,
+    "seed": 1,
+    "spp": 256,
+    "temporal_reuse": false,
+    "triangles": 262267
+  }
+}
