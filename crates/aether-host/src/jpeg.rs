@@ -141,6 +141,8 @@ impl<'a> BitReader<'a> {
 
     #[inline(always)]
     fn ensure_bits(&mut self, n: u8) {
+        debug_assert!(n <= 16);
+        let n = n.min(16);
         while self.bits_left < n {
             let byte = self.next_entropy_byte() as u32;
             self.bit_buf = (self.bit_buf << 8) | byte;
@@ -151,6 +153,10 @@ impl<'a> BitReader<'a> {
     #[inline(always)]
     fn read_bits(&mut self, n: u8) -> u16 {
         if n == 0 {
+            return 0;
+        }
+        debug_assert!(n <= 16);
+        if n > 16 {
             return 0;
         }
         self.ensure_bits(n);
@@ -221,6 +227,10 @@ impl<'a> BitReader<'a> {
 #[inline(always)]
 fn receive_extend(bits: u16, cat: u8) -> i32 {
     if cat == 0 {
+        return 0;
+    }
+    debug_assert!(cat <= 15);
+    if cat > 15 {
         return 0;
     }
     let thresh = 1i32 << (cat - 1);
@@ -561,9 +571,13 @@ pub fn decode_jpeg_rgba(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
                                 for h in 0..comp.h_samp {
                                     let mut dequant = [0.0f32; 64];
                                     let dc_cat = reader.decode_huff(dc_tab)?;
+                                    if dc_cat > 15 {
+                                        return Err(format!("invalid JPEG DC category {dc_cat}"));
+                                    }
                                     let dc_bits = reader.read_bits(dc_cat);
-                                    dc_pred[ci] += receive_extend(dc_bits, dc_cat);
-                                    dequant[0] = (dc_pred[ci] * qt[0] as i32) as f32;
+                                    dc_pred[ci] = dc_pred[ci]
+                                        .wrapping_add(receive_extend(dc_bits, dc_cat));
+                                    dequant[0] = (dc_pred[ci].wrapping_mul(qt[0] as i32)) as f32;
 
                                     let mut k = 1usize;
                                     while k < 64 {
@@ -577,13 +591,18 @@ pub fn decode_jpeg_rgba(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
                                         }
                                         let run = (rs >> 4) as usize;
                                         let cat = rs & 0x0F;
+                                        debug_assert!(cat <= 15);
+                                        if cat > 15 {
+                                            return Err(format!("invalid JPEG AC category {cat}"));
+                                        }
                                         k += run;
                                         if k >= 64 {
                                             return Err("JPEG AC coefficient overflow".into());
                                         }
                                         let ac_bits = reader.read_bits(cat);
                                         let ac_val = receive_extend(ac_bits, cat);
-                                        dequant[ZIGZAG[k]] = (ac_val * qt[k] as i32) as f32;
+                                        dequant[ZIGZAG[k]] =
+                                            (ac_val.wrapping_mul(qt[k] as i32)) as f32;
                                         k += 1;
                                     }
 
@@ -1223,5 +1242,58 @@ mod tests {
         ];
         let err_empty = decode_jpeg_rgba(evil_empty_sos).unwrap_err();
         assert!(err_empty.contains("empty SOS"), "{err_empty}");
+    }
+
+    #[test]
+    fn rejects_crafted_dc_category_without_hang_t5() {
+        let build_142b = |dc_counts: [u8; 16], dc_cat: u8| -> Vec<u8> {
+            let mut jpg = vec![0xFF, 0xD8, 0xFF, 0xDB, 0x00, 0x43, 0x00];
+            jpg.extend_from_slice(&[16u8; 64]);
+            jpg.extend_from_slice(&[
+                0xFF, 0xC0, 0x00, 0x0B, 0x08, 0x00, 0x08, 0x00, 0x08, 0x01, 0x01, 0x11, 0x00,
+                0xFF, 0xC4, 0x00, 0x14, 0x00,
+            ]);
+            jpg.extend_from_slice(&dc_counts);
+            jpg.push(dc_cat);
+            jpg.extend_from_slice(&[0xFF, 0xC4, 0x00, 0x14, 0x10]);
+            let mut ac_counts = [0u8; 16];
+            ac_counts[0] = 1;
+            jpg.extend_from_slice(&ac_counts);
+            jpg.push(0x00);
+            jpg.extend_from_slice(&[
+                0xFF, 0xDA, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3F, 0x00,
+                0x00, 0x00,
+                0xFF, 0xD9,
+            ]);
+            assert_eq!(jpg.len(), 142);
+            jpg
+        };
+
+        let mut c2 = [0u8; 16];
+        c2[1] = 1;
+        let mut c8 = [0u8; 16];
+        c8[7] = 1;
+        let mut c1 = [0u8; 16];
+        c1[0] = 1;
+
+        for (label, counts, cat) in [
+            ("dc_cat=255 (2-bit code)", c2, 255u8),
+            ("dc_cat=249 (8-bit code)", c8, 249u8),
+            ("dc_cat=32 (1-bit code)", c1, 32u8),
+        ] {
+            let jpg = build_142b(counts, cat);
+            let t0 = std::time::Instant::now();
+            let err = decode_jpeg_rgba(&jpg)
+                .unwrap_err();
+            assert!(
+                err.contains(&format!("invalid JPEG DC category {cat}")),
+                "{label}: unexpected error {err}"
+            );
+            assert!(
+                t0.elapsed().as_secs_f32() < 1.0,
+                "{label}: took too long ({:?})",
+                t0.elapsed()
+            );
+        }
     }
 }

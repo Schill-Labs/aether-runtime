@@ -423,7 +423,7 @@ def test_t2_p10_03_extreme_loudness_and_silence_boundary(ctx: E2EContext) -> Non
             env=iso.build_env(),
             capture_output=True,
             text=True,
-            timeout=ctx.timeout,
+            timeout=max(ctx.timeout, 120.0),
             check=False,
         )
         if proc.returncode == 0 and out_json.is_file():

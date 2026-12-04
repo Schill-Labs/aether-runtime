@@ -681,3 +681,69 @@ def test_t2_t5_11_jpeg_sampling_and_plane_cap_rejected_promptly(ctx: E2EContext)
                 f"{label}: expected clean rc=1 error, got rc={res.returncode}\n"
                 f"STDOUT: {res.stdout}\nSTDERR: {res.stderr}"
             )
+
+
+def _build_crafted_dc_cat_jpeg(dc_counts: list[int], dc_cat: int) -> bytes:
+    assert len(dc_counts) == 16
+    jpg = bytearray()
+    jpg.extend(b"\xFF\xD8")
+    jpg.extend(b"\xFF\xDB\x00\x43\x00")
+    jpg.extend(bytes([16] * 64))
+    jpg.extend(b"\xFF\xC0\x00\x0B\x08\x00\x08\x00\x08\x01\x01\x11\x00")
+    jpg.extend(b"\xFF\xC4\x00\x14\x00")
+    jpg.extend(bytes(dc_counts))
+    jpg.append(dc_cat & 0xFF)
+    jpg.extend(b"\xFF\xC4\x00\x14\x10")
+    jpg.extend(bytes([1] + [0] * 15))
+    jpg.append(0x00)
+    jpg.extend(b"\xFF\xDA\x00\x08\x01\x01\x00\x00\x3F\x00")
+    jpg.extend(b"\x00\x00")
+    jpg.extend(b"\xFF\xD9")
+    assert len(jpg) == 142, len(jpg)
+    return bytes(jpg)
+
+
+@e2e_test(
+    id="T2_T5_12",
+    tier=2,
+    features=("P07",),
+    title="NEW-GAP-06: 142B crafted JPEGs with dc_cat=255/249/32 rejected promptly by cook and host without hang",
+    requires=("has_host", "has_aether_cook"),
+    milestone="M6",
+)
+def test_t2_t5_12_jpeg_crafted_dc_category_no_hang(ctx: E2EContext) -> None:
+    with ctx.new_isolated_env("aether_t5_12_") as iso:
+        cases = (
+            ("dc_cat_255", _build_crafted_dc_cat_jpeg([0, 1] + [0] * 14, 255)),
+            ("dc_cat_249", _build_crafted_dc_cat_jpeg([0] * 7 + [1] + [0] * 8, 249)),
+            ("dc_cat_32", _build_crafted_dc_cat_jpeg([1] + [0] * 15, 32)),
+        )
+        jpg_paths: list[tuple[str, Path]] = []
+        pack_dirs: list[tuple[str, Path]] = []
+        for label, payload in cases:
+            jpg_p = iso.path(f"{label}.jpg")
+            jpg_p.write_bytes(payload)
+            jpg_paths.append((label, jpg_p))
+
+            pack_dir = iso.path(f"pack_{label}")
+            pack_dir.mkdir(parents=True, exist_ok=True)
+            (pack_dir / "albedo.jpg").write_bytes(payload)
+            pack_dirs.append((label, pack_dir))
+
+        cook = CookProcess(ctx.binaries.aether_cook, iso, timeout=min(ctx.timeout, 10.0))
+        for idx, (label, jpg_p) in enumerate(jpg_paths):
+            res = cook.run(["--input", str(jpg_p), "--output", str(iso.path(f"out_{idx}")), "--strict"])
+            assert res.returncode == 1, (
+                f"{label}: expected rc=1 rejection, got rc={res.returncode}\n"
+                f"STDOUT: {res.stdout}\nSTDERR: {res.stderr}"
+            )
+            assert "dc category" in (res.stdout + res.stderr).lower(), (label, res.stdout, res.stderr)
+
+        with HostProcess(ctx.binaries.aether_host, iso, request_timeout=min(ctx.timeout, 5.0)) as host:
+            assert host.client is not None
+            for label, pack_dir in pack_dirs:
+                try:
+                    res = host.client.call("native_import_asset", {"path": str(pack_dir)})
+                    raise AssertionError(f"{label}: expected HostRpcError, got {res}")
+                except HostRpcError as exc:
+                    assert "dc category" in str(exc).lower(), (label, exc)

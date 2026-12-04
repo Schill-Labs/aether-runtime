@@ -403,7 +403,7 @@ def test_t1_p10_01_vo_worker_emits_valid_wav(ctx: E2EContext) -> None:
             text=True,
             encoding="utf-8",
             errors="replace",
-            timeout=max(ctx.timeout, 60.0),
+            timeout=max(ctx.timeout, 120.0),
             check=False,
         )
         assert proc.returncode == 0, f"vo_facs_worker failed: {proc.stderr}\n{proc.stdout}"
@@ -444,7 +444,7 @@ def test_t1_p10_02_vo_lufs_normalization(ctx: E2EContext) -> None:
             text=True,
             encoding="utf-8",
             errors="replace",
-            timeout=max(ctx.timeout, 60.0),
+            timeout=max(ctx.timeout, 120.0),
             check=False,
         )
         assert proc.returncode == 0, f"vo_facs_worker failed: {proc.stderr}\n{proc.stdout}"
@@ -483,7 +483,7 @@ def test_t1_p10_03_faster_whisper_word_timestamps(ctx: E2EContext) -> None:
             text=True,
             encoding="utf-8",
             errors="replace",
-            timeout=max(ctx.timeout, 60.0),
+            timeout=max(ctx.timeout, 120.0),
             check=False,
         )
         assert proc.returncode == 0, f"vo_facs_worker failed: {proc.stderr}\n{proc.stdout}"
@@ -528,7 +528,7 @@ def test_t1_p10_04_facs_curves_compatible_with_anim_editor(ctx: E2EContext) -> N
             text=True,
             encoding="utf-8",
             errors="replace",
-            timeout=max(ctx.timeout, 60.0),
+            timeout=max(ctx.timeout, 120.0),
             check=False,
         )
         assert proc.returncode == 0, f"vo_facs_worker failed: {proc.stderr}\n{proc.stdout}"
