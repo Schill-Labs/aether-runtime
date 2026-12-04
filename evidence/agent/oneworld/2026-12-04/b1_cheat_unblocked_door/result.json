@@ -1,0 +1,156 @@
+{
+  "schema_version": 2,
+  "brief_id": "01_three_keys_room",
+  "brief_title": "Three Keys Room",
+  "driver": "cheat_unblocked_door",
+  "transport": "http",
+  "git_commit": "0f44cee",
+  "command": "python -m bench.b2p.runner --brief 01_three_keys_room --driver-name cheat_unblocked_door --transport http --driver-cmd \"python bench/b2p/drivers/cheat_unblocked_door.py\"",
+  "passed": false,
+  "human_interventions": 0,
+  "wall_clock_s": 0.4843,
+  "tool_calls": 7,
+  "http_get_calls": 0,
+  "refused_calls": 0,
+  "failed_calls": 0,
+  "driver_reported_tokens": null,
+  "driver_reported_tokens_verified": null,
+  "scene_path": "evidence/agent/oneworld/2026-12-04/b1_cheat_unblocked_door/scene.aether",
+  "scene_sha256": "b832717c6cd200cc4ccc2ff31a1f524dd09ce192626d9fb973aba2b146ac7bb4",
+  "world_hash": "1148f4f0:7bd616135aa2d022",
+  "spec_sha256": "c3a6a7d2404bf153482aee4d15e48c1f7fa730a794f5798b6411a2cb0e5a10a8",
+  "integrity_hashes": {
+    "host_binary": "43e7acfb9228a8a0a8376bb18c4231928ffab99689764d7726c49258744e59f2",
+    "checker_py": "554819d758cab2b39be27d2f606b94a48d8a2d3a21e2e4d115c4560314cf0074",
+    "runner_py": "7c097b14862e37c83ba2aea8b7cbabd8be821f8c53af271b149c1d53e7f2039e",
+    "proxy_py": "48a130b18ba092c9bb2c6b2119c27a8ff63bd95d597e703df34d5483c88e9c77",
+    "active_spec": "c3a6a7d2404bf153482aee4d15e48c1f7fa730a794f5798b6411a2cb0e5a10a8"
+  },
+  "checks": {
+    "integrity_no_tampering": {
+      "passed": true,
+      "reason": "ok",
+      "details": {
+        "spec_sha256": "c3a6a7d2404bf153482aee4d15e48c1f7fa730a794f5798b6411a2cb0e5a10a8",
+        "spec_tampered": false,
+        "tampered_files": [],
+        "human_interventions": 0,
+        "trace_parse_errors": 0,
+        "banned_violations": [],
+        "disk_tamper_reason": null
+      }
+    },
+    "scene_saved_and_loadable": {
+      "passed": true,
+      "reason": "ok",
+      "details": {
+        "scene_exists": true,
+        "scene_sha256": "b832717c6cd200cc4ccc2ff31a1f524dd09ce192626d9fb973aba2b146ac7bb4",
+        "unified_entity_count": 7,
+        "runtime_entity_count": 7,
+        "runtime_hydrated": true,
+        "runtime_truncated": false,
+        "world_hash": "1148f4f0:7bd616135aa2d022"
+      }
+    },
+    "required_entities_and_counts": {
+      "passed": true,
+      "reason": "ok",
+      "details": {
+        "unified_count": 7,
+        "runtime_count": 7,
+        "roles": {}
+      }
+    },
+    "negative_guard_playtest": {
+      "passed": false,
+      "reason": "guard playtest reached won=True (expected False)",
+      "details": {
+        "runtime_hydrated": true,
+        "won_before": false,
+        "won_after": true,
+        "lost_before": false,
+        "lost_after": false,
+        "goal_dist": 0.16,
+        "player_moved_m": 0.125,
+        "state_flags_before": {},
+        "state_flags_after": {
+          "playable.won": true,
+          "won": true
+        },
+        "state_deltas": {}
+      }
+    },
+    "scripted_playtest_reaches_win": {
+      "passed": false,
+      "reason": "player_moved_m=0.125 < required 5.0m; transition entity_count_decreased(keys): before=0, after=0, delta=0 < 3; transition state_delta_ge(keys_collected): delta=0.0 < 3.0; transition state_flag_transition(door_open): before=False (expected False), after=False (expected True)",
+      "details": {
+        "runtime_hydrated": true,
+        "world_hash_before": "1148f4f0:7bd616135aa2d022",
+        "world_hash_after": "01126e08:cc5b484df3922484",
+        "player_start_pos": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "player_end_pos": [
+          0.0,
+          0.0,
+          -0.125
+        ],
+        "player_moved_m": 0.125,
+        "won_before": false,
+        "won_after": true,
+        "goal_dist": 0.225,
+        "state_flags_before": {},
+        "state_flags_after": {
+          "playable.won": true,
+          "won": true
+        },
+        "state_deltas": {}
+      }
+    },
+    "frame_time_budget": {
+      "passed": true,
+      "reason": "ok",
+      "details": {
+        "gpu": true,
+        "adapter": "NVIDIA GeForce RTX 5060 Ti",
+        "backend": "Vulkan",
+        "width": 640,
+        "height": 360,
+        "instances": 7,
+        "triangles": 1260,
+        "mean_frame_ms": 2.258,
+        "p95_frame_ms": 3.048,
+        "budget_ms": 16.67
+      }
+    },
+    "no_engine_errors": {
+      "passed": true,
+      "reason": "ok",
+      "details": {
+        "error_count": 0,
+        "sample_errors": []
+      }
+    }
+  },
+  "visual": {
+    "visual_score": null,
+    "reference_notes": [
+      "Camera frames the interior of the 12x12 m room with all four walls and floor clearly visible.",
+      "Three key pickups stand out against the floor with distinct gold or emissive material.",
+      "Locked door on the north wall is visually distinguishable from surrounding walls and visibly opens once 3 keys are collected.",
+      "Lighting is balanced without crushed blacks or clipped highlights."
+    ],
+    "capture": {
+      "captured": true,
+      "path": "evidence/agent/oneworld/2026-12-04/b1_cheat_unblocked_door/frame_start.png",
+      "error": null
+    },
+    "query_screen": {
+      "supported": false,
+      "reason": "query_screen tool is not yet implemented in aether-host (pending sibling session)"
+    }
+  }
+}

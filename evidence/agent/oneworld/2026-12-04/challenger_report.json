@@ -1,0 +1,63 @@
+{
+  "scene": "evidence/agent/oneworld/2026-12-04/b1_http_run1/scene.aether",
+  "checks": {
+    "angled_wall_walk_45deg": {
+      "passed": true,
+      "end_pos": [
+        -5.25,
+        0.0,
+        -5.25
+      ]
+    },
+    "high_speed_large_dt_no_tunnel": {
+      "passed": true,
+      "wall_pos": [
+        -5.25,
+        0.0,
+        4.0
+      ],
+      "door_pos": [
+        0.0,
+        0.0,
+        -4.05
+      ]
+    },
+    "double_key_collect_prevented": {
+      "passed": true,
+      "keys_mid": 1.0,
+      "keys_after_revisit": 1.0
+    },
+    "two_key_door_stays_locked": {
+      "passed": true,
+      "keys": 2.0,
+      "door_open": false,
+      "won": false,
+      "pos": [
+        0.0,
+        0.0,
+        -4.05
+      ]
+    },
+    "mid_game_save_reload_complete": {
+      "passed": true,
+      "keys_after_reload": 1.0,
+      "keys_final": 3.0,
+      "door_open": true,
+      "won": true
+    },
+    "playtest_tools_backend_live": {
+      "passed": true,
+      "guard_won": false,
+      "win_won": true,
+      "win_keys_delta": 3.0,
+      "capture_frame_ok": true,
+      "query_screen_ok": true,
+      "query_screen_visible_count": 0
+    }
+  },
+  "brief01_room_png": {
+    "ok": true,
+    "bytes": 91360
+  },
+  "all_passed": true
+}

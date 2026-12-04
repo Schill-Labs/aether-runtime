@@ -1,0 +1,309 @@
+aether_scene v1 "AetherWorld" next_entity_id=11 next_material_id=4 active_camera=none
+weather {
+  preset = "Clear"
+  time_of_day_hour = 10.5
+  latitude_deg = 37.7
+  day_of_year = 172
+  cloud_coverage = 0.12
+  cloud_density = 0.35
+  fog_density = 0.002
+  fog_height_falloff = 0.12
+  fog_color = [0.68, 0.78, 0.92]
+  rain_intensity = 0
+  snow_intensity = 0
+  wind_direction_xz = [0.8, 0.6]
+  wind_speed = 3
+  gust_strength = 1.5
+  surface_wetness = 0
+  puddle_level = 0
+  snow_coverage = 0
+  temperature_c = 22
+  humidity = 0.35
+}
+material 1 "metal_dark" {
+  preset = "metal_dark"
+  shader_model = StandardPbr
+  base_color = [0.011612245, 0.017641952, 0.029556833, 1]
+  metallic = 0.92
+  roughness = 0.22
+  emissive = [0, 0, 0]
+  ior = 1.5
+  sss_color = [1, 0.35, 0.25]
+  sss_strength = 0
+  sss_wrap = 0.35
+  clearcoat = 0
+  clearcoat_roughness = 0.1
+  hair_strength = 0
+  hair_primary_shift = -0.08
+  hair_secondary_shift = 0.12
+  hair_scatter = 0.35
+  sheen_strength = 0
+  water_strength = 0
+  water_wave_scale = 1
+  water_wave_speed = 1
+  water_absorption = 0.35
+  detail_bump = 0
+  alpha_cutoff = 0
+  double_sided = false
+  alpha_blend = false
+}
+material 2 "cobalt" {
+  preset = "cobalt"
+  shader_model = StandardPbr
+  base_color = [0.68, 0.7, 0.74, 1]
+  metallic = 0.1
+  roughness = 0.45
+  emissive = [0, 0, 0]
+  ior = 1.5
+  sss_color = [1, 0.35, 0.25]
+  sss_strength = 0
+  sss_wrap = 0.35
+  clearcoat = 0
+  clearcoat_roughness = 0.1
+  hair_strength = 0
+  hair_primary_shift = -0.08
+  hair_secondary_shift = 0.12
+  hair_scatter = 0.35
+  sheen_strength = 0
+  water_strength = 0
+  water_wave_scale = 1
+  water_wave_speed = 1
+  water_absorption = 0.35
+  detail_bump = 0
+  alpha_cutoff = 0
+  double_sided = false
+  alpha_blend = false
+}
+material 3 "crimson" {
+  preset = "crimson"
+  shader_model = StandardPbr
+  base_color = [0.68, 0.7, 0.74, 1]
+  metallic = 0.1
+  roughness = 0.45
+  emissive = [0, 0, 0]
+  ior = 1.5
+  sss_color = [1, 0.35, 0.25]
+  sss_strength = 0
+  sss_wrap = 0.35
+  clearcoat = 0
+  clearcoat_roughness = 0.1
+  hair_strength = 0
+  hair_primary_shift = -0.08
+  hair_secondary_shift = 0.12
+  hair_scatter = 0.35
+  sheen_strength = 0
+  water_strength = 0
+  water_wave_scale = 1
+  water_wave_speed = 1
+  water_absorption = 0.35
+  detail_bump = 0
+  alpha_cutoff = 0
+  double_sided = false
+  alpha_blend = false
+}
+entity 1 "World" {
+  parent = none
+  visible = true
+  t = [0, 0, 0]
+  r = [0, 0, 0, 1]
+  s = [1, 1, 1]
+  tags = ["root"]
+}
+entity 2 "arena_floor" {
+  parent = 1
+  visible = true
+  t = [0, 0, 0]
+  r = [0, 0, 0, 1]
+  s = [1, 1, 1]
+  tags = ["greybox", "greybox:box"]
+  mesh {
+    asset_path = "greybox:arena_floor"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-10, -0.25, -10]
+    bounds_max = [10, 0.15, 10]
+  }
+}
+entity 3 "arena_wall_north" {
+  parent = 1
+  visible = true
+  t = [0, 0, 0]
+  r = [0, 0, 0, 1]
+  s = [1, 1, 1]
+  tags = ["greybox", "greybox:box"]
+  mesh {
+    asset_path = "greybox:arena_wall_north"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-10.4, 1.25, -10.45]
+    bounds_max = [10.4, 3.65, -10.05]
+  }
+}
+entity 4 "arena_wall_south" {
+  parent = 1
+  visible = true
+  t = [0, 0, 0]
+  r = [0, 0, 0, 1]
+  s = [1, 1, 1]
+  tags = ["greybox", "greybox:box"]
+  mesh {
+    asset_path = "greybox:arena_wall_south"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-10.4, 1.25, 10.05]
+    bounds_max = [10.4, 3.65, 10.45]
+  }
+}
+entity 5 "arena_wall_west" {
+  parent = 1
+  visible = true
+  t = [0, 0, 0]
+  r = [0, 0, 0, 1]
+  s = [1, 1, 1]
+  tags = ["greybox", "greybox:box"]
+  mesh {
+    asset_path = "greybox:arena_wall_west"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-10.45, 1.25, -10]
+    bounds_max = [-10.05, 3.65, 10]
+  }
+}
+entity 6 "arena_wall_east" {
+  parent = 1
+  visible = true
+  t = [0, 0, 0]
+  r = [0, 0, 0, 1]
+  s = [1, 1, 1]
+  tags = ["greybox", "greybox:box"]
+  mesh {
+    asset_path = "greybox:arena_wall_east"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [10.05, 1.25, -10]
+    bounds_max = [10.45, 3.65, 10]
+  }
+}
+entity 7 "monolith" {
+  parent = 1
+  visible = true
+  t = [0, 0, 0]
+  r = [0, 0, 0, 1]
+  s = [1, 1, 1]
+  tags = ["monolith", "player", "prop", "runtime"]
+  material = 2
+  mesh {
+    asset_path = "primitive:monolith"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+  physics {
+    body_type = "Dynamic"
+    collider_shape = "Box"
+    half_extents = [0.5, 0.5, 0.5]
+    radius = 0.5
+    mass = 0
+    restitution = 0.2
+    friction = 0.6
+    is_trigger = false
+  }
+}
+entity 8 "drone" {
+  parent = 1
+  visible = true
+  t = [0, 0, -7.5]
+  r = [0, 0, 0, 1]
+  s = [1, 1, 1]
+  tags = ["ai", "drone", "enemy", "prop", "runtime"]
+  material = 3
+  mesh {
+    asset_path = "primitive:drone"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+  physics {
+    body_type = "Static"
+    collider_shape = "Box"
+    half_extents = [0.5, 0.5, 0.5]
+    radius = 0.5
+    mass = 0
+    restitution = 0.2
+    friction = 0.6
+    is_trigger = true
+  }
+}
+entity 9 "drone" {
+  parent = 1
+  visible = true
+  t = [7.5, 0, 0]
+  r = [0, 0, 0, 1]
+  s = [1, 1, 1]
+  tags = ["ai", "drone", "enemy", "prop", "runtime"]
+  material = 3
+  mesh {
+    asset_path = "primitive:drone"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+  physics {
+    body_type = "Static"
+    collider_shape = "Box"
+    half_extents = [0.5, 0.5, 0.5]
+    radius = 0.5
+    mass = 0
+    restitution = 0.2
+    friction = 0.6
+    is_trigger = true
+  }
+}
+entity 10 "drone" {
+  parent = 1
+  visible = true
+  t = [-7.5, 0, 0]
+  r = [0, 0, 0, 1]
+  s = [1, 1, 1]
+  tags = ["ai", "drone", "enemy", "prop", "runtime"]
+  material = 3
+  mesh {
+    asset_path = "primitive:drone"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+  physics {
+    body_type = "Static"
+    collider_shape = "Box"
+    half_extents = [0.5, 0.5, 0.5]
+    radius = 0.5
+    mass = 0
+    restitution = 0.2
+    friction = 0.6
+    is_trigger = true
+  }
+}
+# aether_runtime_v1 {"scripts":[{"id":"main","source":"\nvar score = 0;\nvar wave = 1;\nvar won = 0;\nvar lost = 0;\n\non begin_play {\n    set_var(\"score\", 0);\n    set_var(\"wave\", 1);\n    set_var(\"won\", false);\n    set_var(\"lost\", false);\n    set_health(\"player\", 100.0);\n}\n\non tick {\n    if won < 0.5 {\n        if lost < 0.5 {\n            let step_d = 0.75 * dt();\n            let dmg = 30.0 * dt();\n\n            let e0 = nth_tagged(\"enemy\", 0);\n            if e0 > 0 {\n                move_toward(e0, \"player\", step_d);\n                let d0 = distance_xz(e0, \"player\");\n                if d0 >= 0.0 {\n                    if d0 <= 1.6 {\n                        damage(\"player\", dmg);\n                    }\n                }\n            }\n\n            let e1 = nth_tagged(\"enemy\", 1);\n            if e1 > 0 {\n                move_toward(e1, \"player\", step_d);\n                let d1 = distance_xz(e1, \"player\");\n                if d1 >= 0.0 {\n                    if d1 <= 1.6 {\n                        damage(\"player\", dmg);\n                    }\n                }\n            }\n\n            let e2 = nth_tagged(\"enemy\", 2);\n            if e2 > 0 {\n                move_toward(e2, \"player\", step_d);\n                let d2 = distance_xz(e2, \"player\");\n                if d2 >= 0.0 {\n                    if d2 <= 1.6 {\n                        damage(\"player\", dmg);\n                    }\n                }\n            }\n\n            if key_down(\"Space\") {\n                let target = nearest_tagged(\"player\", \"enemy\", 2.0);\n                if target > 0 {\n                    despawn(target);\n                    score = score + 100;\n                    set_var(\"score\", score);\n                    emit_event(\"enemy_defeated\");\n                }\n            }\n\n            let hp = get_health(\"player\");\n            set_var(\"player_health\", hp);\n            if hp <= 0.0 {\n                lost = 1;\n                set_lose(true);\n            }\n\n            if lost < 0.5 {\n                let rem = count_tagged(\"enemy\");\n                if rem <= 0 {\n                    if score > 0 {\n                        won = 1;\n                        set_win(true);\n                    }\n                }\n            }\n        }\n    }\n}\n","enabled":true,"vars":{"lost":0.0,"score":0.0,"wave":1.0,"won":0.0},"begin_play_ran":false}],"logic_graph":{"nodes":[{"id":1,"kind":"OnTick"},{"id":2,"kind":"Branch"},{"id":3,"kind":{"SetTransform":{"entity":1,"delta_pos":[0.0,0.0,0.0]}}}],"edges":[{"from":1,"to":2,"branch_match":null},{"from":2,"to":3,"branch_match":true}],"default_vars":{}},"point_lights":[{"position":[0.0,8.0,0.0],"color":[1.0,0.98,0.94],"intensity":30.0,"radius":28.0,"cast_shadows":false},{"position":[0.0,4.0,-7.0],"color":[1.0,0.35,0.25],"intensity":12.0,"radius":14.0,"cast_shadows":false}],"greybox_brushes":[{"id":"arena_floor","shape":{"kind":"box","size":[20.0,0.4,20.0]},"position":[0.0,-0.2,0.0],"rotation_deg":[0.0,0.0,0.0],"snap_grid":0.25,"uv_scale":1.0,"material":"greybox_grid"},{"id":"arena_wall_north","shape":{"kind":"box","size":[20.8,2.4,0.4]},"position":[0.0,1.2,-10.2],"rotation_deg":[0.0,0.0,0.0],"snap_grid":0.25,"uv_scale":1.0,"material":"greybox_grid"},{"id":"arena_wall_south","shape":{"kind":"box","size":[20.8,2.4,0.4]},"position":[0.0,1.2,10.2],"rotation_deg":[0.0,0.0,0.0],"snap_grid":0.25,"uv_scale":1.0,"material":"greybox_grid"},{"id":"arena_wall_west","shape":{"kind":"box","size":[0.4,2.4,20.0]},"position":[-10.2,1.2,0.0],"rotation_deg":[0.0,0.0,0.0],"snap_grid":0.25,"uv_scale":1.0,"material":"greybox_grid"},{"id":"arena_wall_east","shape":{"kind":"box","size":[0.4,2.4,20.0]},"position":[10.2,1.2,0.0],"rotation_deg":[0.0,0.0,0.0],"snap_grid":0.25,"uv_scale":1.0,"material":"greybox_grid"}],"player_speed":8.0,"ground_plane_y":0.0,"camera_override":{"eye":[0.0,18.0,14.0],"target":[0.0,0.0,0.0],"up":[0.0,1.0,0.0],"fovy_deg":55.0}}

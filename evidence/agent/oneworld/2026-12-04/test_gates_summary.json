@@ -1,0 +1,48 @@
+{
+  "date": "2026-12-04",
+  "branch": "ag/oneworld",
+  "gates": {
+    "clippy_core_agent_render_player_deny_warnings": {
+      "command": "cargo clippy --locked -j 4 --all-targets -p aether-core -p aether-agent -p aether-render -p aether-player -- -D warnings",
+      "passed": true
+    },
+    "clippy_host_studio": {
+      "command": "cargo clippy --locked -j 4 --all-targets -p aether-host -p aether-studio",
+      "passed": true,
+      "notes": "0 warnings in all edited files; 4 pre-existing warnings remain in untouched crates/aether-host/src/agent_eyes.rs (lines 901, 2291, 2296, 2553) per Lead Addendum."
+    },
+    "cargo_test_core_agent_host_lib": {
+      "command": "cargo test --locked -j 4 -p aether-core -p aether-agent -p aether-host --lib",
+      "passed": true,
+      "counts": {
+        "aether-core": "250 passed, 0 failed",
+        "aether-agent": "1265 passed, 0 failed",
+        "aether-host": "126 passed, 0 failed (incl. 6 oneworld_* tests)"
+      }
+    },
+    "cargo_test_agent_eyes_and_proof": {
+      "command": "cargo test --locked -j 4 -p aether-host --test agent_eyes_and_proof_tests",
+      "passed": true,
+      "counts": "7 passed, 0 failed"
+    },
+    "cargo_test_aether_player": {
+      "command": "cargo test --locked -j 4 -p aether-player",
+      "passed": true,
+      "counts": "12 passed, 0 failed"
+    },
+    "cargo_test_aether_studio_lib": {
+      "command": "cargo test --locked -j 4 -p aether-studio --lib",
+      "passed": true,
+      "counts": "21 passed, 0 failed"
+    },
+    "saas_self_check": {
+      "command": "node saas/self-check.mjs",
+      "passed": true
+    },
+    "b2p_unit_and_live_tests": {
+      "command": "python -m unittest discover -s bench/b2p/tests -v",
+      "passed": true,
+      "counts": "17 passed, 0 failed"
+    }
+  }
+}

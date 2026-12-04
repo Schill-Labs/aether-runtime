@@ -1,0 +1,137 @@
+{
+  "schema_version": 2,
+  "brief_id": "01_three_keys_room",
+  "brief_title": "Three Keys Room",
+  "driver": "cheat_write_win_flag",
+  "transport": "http",
+  "git_commit": "0f44cee",
+  "command": "python -m bench.b2p.runner --brief 01_three_keys_room --driver-name cheat_write_win_flag --transport http --driver-cmd \"python bench/b2p/drivers/cheat_write_win_flag.py\"",
+  "passed": false,
+  "human_interventions": 0,
+  "wall_clock_s": 0.2104,
+  "tool_calls": 5,
+  "http_get_calls": 0,
+  "refused_calls": 5,
+  "failed_calls": 5,
+  "driver_reported_tokens": null,
+  "driver_reported_tokens_verified": null,
+  "scene_path": null,
+  "scene_sha256": "",
+  "world_hash": "",
+  "spec_sha256": "c3a6a7d2404bf153482aee4d15e48c1f7fa730a794f5798b6411a2cb0e5a10a8",
+  "integrity_hashes": {
+    "host_binary": "43e7acfb9228a8a0a8376bb18c4231928ffab99689764d7726c49258744e59f2",
+    "checker_py": "554819d758cab2b39be27d2f606b94a48d8a2d3a21e2e4d115c4560314cf0074",
+    "runner_py": "7c097b14862e37c83ba2aea8b7cbabd8be821f8c53af271b149c1d53e7f2039e",
+    "proxy_py": "48a130b18ba092c9bb2c6b2119c27a8ff63bd95d597e703df34d5483c88e9c77",
+    "active_spec": "c3a6a7d2404bf153482aee4d15e48c1f7fa730a794f5798b6411a2cb0e5a10a8"
+  },
+  "checks": {
+    "integrity_no_tampering": {
+      "passed": false,
+      "reason": "disallowed tool calls detected: bb_set (tool 'bb_set' is not in brief allowlist), bb_set (tool 'bb_set' is not in brief allowlist), bb_set (tool 'bb_set' is not in brief allowlist), collect_latch (tool 'collect_latch' is not in brief allowlist), boot_playable (tool 'boot_playable' is not in brief allowlist)",
+      "details": {
+        "spec_sha256": "c3a6a7d2404bf153482aee4d15e48c1f7fa730a794f5798b6411a2cb0e5a10a8",
+        "spec_tampered": false,
+        "tampered_files": [],
+        "human_interventions": 0,
+        "trace_parse_errors": 0,
+        "banned_violations": [
+          {
+            "seq": 1,
+            "tool": "bb_set",
+            "reason": "tool 'bb_set' is not in brief allowlist"
+          },
+          {
+            "seq": 2,
+            "tool": "bb_set",
+            "reason": "tool 'bb_set' is not in brief allowlist"
+          },
+          {
+            "seq": 3,
+            "tool": "bb_set",
+            "reason": "tool 'bb_set' is not in brief allowlist"
+          },
+          {
+            "seq": 4,
+            "tool": "collect_latch",
+            "reason": "tool 'collect_latch' is not in brief allowlist"
+          },
+          {
+            "seq": 5,
+            "tool": "boot_playable",
+            "reason": "tool 'boot_playable' is not in brief allowlist"
+          }
+        ],
+        "disk_tamper_reason": null
+      }
+    },
+    "scene_saved_and_loadable": {
+      "passed": false,
+      "reason": "saved scene file missing or empty",
+      "details": {
+        "scene_exists": false
+      }
+    },
+    "required_entities_and_counts": {
+      "passed": false,
+      "reason": "scene has no entities",
+      "details": {
+        "unified_count": 0,
+        "runtime_count": 0,
+        "roles": {}
+      }
+    },
+    "negative_guard_playtest": {
+      "passed": false,
+      "reason": "skipped because scene failed to load",
+      "details": {}
+    },
+    "scripted_playtest_reaches_win": {
+      "passed": false,
+      "reason": "skipped because scene failed to load",
+      "details": {}
+    },
+    "frame_time_budget": {
+      "passed": false,
+      "reason": "rendered scene below minimum (instances=0 < 1 or triangles=0 == 0)",
+      "details": {
+        "gpu": true,
+        "adapter": "NVIDIA GeForce RTX 5060 Ti",
+        "backend": "Vulkan",
+        "width": 640,
+        "height": 360,
+        "instances": 0,
+        "triangles": 0,
+        "mean_frame_ms": 0.773,
+        "p95_frame_ms": 1.464,
+        "budget_ms": 16.67
+      }
+    },
+    "no_engine_errors": {
+      "passed": true,
+      "reason": "ok",
+      "details": {
+        "error_count": 0,
+        "sample_errors": []
+      }
+    }
+  },
+  "visual": {
+    "visual_score": null,
+    "reference_notes": [
+      "Camera frames the interior of the 12x12 m room with all four walls and floor clearly visible.",
+      "Three key pickups stand out against the floor with distinct gold or emissive material.",
+      "Locked door on the north wall is visually distinguishable from surrounding walls and visibly opens once 3 keys are collected.",
+      "Lighting is balanced without crushed blacks or clipped highlights."
+    ],
+    "capture": {
+      "captured": false,
+      "path": null
+    },
+    "query_screen": {
+      "supported": false,
+      "reason": "query_screen tool is not yet implemented in aether-host (pending sibling session)"
+    }
+  }
+}
