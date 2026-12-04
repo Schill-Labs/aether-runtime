@@ -1,14 +1,16 @@
-//! Honest Offline Reference Path Tracer (`OfflineReferencePathTracer`).
+//! Offline Reference Path Tracer (`OfflineReferencePathTracer`).
 //!
-//! Brute-force progressive Monte Carlo path tracing on hardware ray tracing
-//! (`wgpu_ray_query` compute shader) with:
+//! Progressive Monte Carlo path tracing on hardware ray tracing (`wgpu_ray_query`
+//! compute shader) with:
 //! - Full 32-bit float accumulation (`array<vec4<f32>>`, zero f16 drift)
 //! - No denoiser, no temporal reuse, no bilateral filter, no firefly clamping
-//! - Exact Kulla-Conty (2017) energy-conserving multiscattering GGX + dielectric-diffuse coupling
-//!   (plus exact pure Lambertian mode when `ior <= 1.0` and `metallic == 0.0`)
+//! - Kulla-Conty (2017) energy-conserving multiscattering GGX + dielectric-diffuse coupling
+//!   (plus pure Lambertian mode when `ior <= 1.0` and `metallic == 0.0`)
 //! - Power-heuristic Multiple Importance Sampling (MIS) for full-resolution HDRI panoramas
 //!   and emissive area triangles
-//! - Exact matching of Aether's directional sun (with angular disk), point/spot lights,
+//! - Box-filtered, 1 px wrapped-gutter texture atlases (returns an error on overflow)
+//! - Bounded path depth (`max_bounces`, default 8) and 64-hit alpha-cutout traversal cap
+//! - Matching of Aether's directional sun (with angular disk), point/spot lights,
 //!   tangent-space normal maps, alpha-cutout masks, and display tone mapping.
 
 use crate::bindless::RenderSceneSnapshot;
@@ -22,7 +24,29 @@ use wgpu::util::DeviceExt;
 const LUT_SIZE: u32 = 64;
 const ATLAS_MAX_DIM: u32 = 4096;
 
-/// Configuration for the unbiased offline reference path tracer.
+/// Snapshot of live `Renderer` settings recorded by reference-compare captures (no `serde`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ReferenceRendererSettings {
+    pub ssr: bool,
+    pub bounce_field: bool,
+    pub taa: bool,
+    pub rt_shadows: bool,
+    pub rt_gi: bool,
+    pub half_res_rt_gi: bool,
+    pub rt_skylight_samples: u32,
+    pub rt_reflection_samples: u32,
+    pub ibl_intensity: f32,
+    pub tone_map: ToneMap,
+    pub exposure: f32,
+    pub atmosphere_enabled: bool,
+    pub fog_density: f32,
+    pub bloom_intensity: f32,
+    pub cloud_coverage: f32,
+    pub vignette_intensity: f32,
+    pub render_scale: f32,
+}
+
+/// Configuration for the offline reference path tracer.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ReferencePtConfig {
     pub width: u32,
@@ -285,7 +309,7 @@ impl ReferencePtScene {
             });
         }
         let flip_winding = det < 0.0;
-        for tri in indices.chunks_exact(3) {
+        for tri in indices.as_chunks::<3>().0 {
             if flip_winding {
                 self.indices.push(base_vertex + tri[0]);
                 self.indices.push(base_vertex + tri[2]);
@@ -393,19 +417,18 @@ impl ReferencePtScene {
                 .copied()
                 .unwrap_or(default_mat_idx);
             // If the mesh carries mesh-level emission while the material does not, clone material with emission.
-            let final_mat_idx = if (mesh.emission[0] > 0.0
-                || mesh.emission[1] > 0.0
-                || mesh.emission[2] > 0.0)
-                && scene.materials[mat_idx as usize].emissive == [0.0; 3]
-            {
-                let mut m = scene.materials[mat_idx as usize].clone();
-                m.emissive = mesh.emission;
-                let new_idx = scene.materials.len() as u32;
-                scene.materials.push(m);
-                new_idx
-            } else {
-                mat_idx
-            };
+            let final_mat_idx =
+                if (mesh.emission[0] > 0.0 || mesh.emission[1] > 0.0 || mesh.emission[2] > 0.0)
+                    && scene.materials[mat_idx as usize].emissive == [0.0; 3]
+                {
+                    let mut m = scene.materials[mat_idx as usize].clone();
+                    m.emissive = mesh.emission;
+                    let new_idx = scene.materials.len() as u32;
+                    scene.materials.push(m);
+                    new_idx
+                } else {
+                    mat_idx
+                };
             let world = Mat4::from_cols_array_2d(&ent.transform);
             scene.push_mesh(
                 &mesh.vertices,
@@ -441,7 +464,7 @@ pub struct ReferencePtStats {
 pub struct ReferencePtOutput {
     pub width: u32,
     pub height: u32,
-    /// Unbiased converged linear Rec.709 RGB radiance (`alpha = 1.0`).
+    /// Converged linear Rec.709 RGB radiance (`alpha = 1.0`).
     pub linear_rgba32f: Vec<[f32; 4]>,
     /// Display-referred sRGB RGBA8 matching Aether's tone mapper + sRGB OETF.
     pub srgb_rgba8: Vec<u8>,
@@ -549,40 +572,87 @@ struct PackedAtlas {
     rects: Vec<[f32; 4]>,
 }
 
-fn downsample_rgba(src: &[u8], sw: u32, sh: u32, dw: u32, dh: u32) -> Vec<u8> {
+fn srgb_u8_to_linear(v: u8) -> f32 {
+    let s = f32::from(v) / 255.0;
+    if s <= 0.04045 {
+        s / 12.92
+    } else {
+        ((s + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+fn downsample_rgba_box(src: &[u8], sw: u32, sh: u32, dw: u32, dh: u32, srgb: bool) -> Vec<u8> {
     let mut dst = vec![0u8; (dw * dh * 4) as usize];
     for y in 0..dh {
-        let sy = ((y as u64 * sh as u64) / dh as u64).min(sh.saturating_sub(1) as u64) as u32;
+        let y0 = ((y as u64 * sh as u64) / dh as u64) as u32;
+        let y1 = ((((y + 1) as u64 * sh as u64) / dh as u64) as u32)
+            .max(y0 + 1)
+            .min(sh);
         for x in 0..dw {
-            let sx = ((x as u64 * sw as u64) / dw as u64).min(sw.saturating_sub(1) as u64) as u32;
-            let si = ((sy * sw + sx) * 4) as usize;
+            let x0 = ((x as u64 * sw as u64) / dw as u64) as u32;
+            let x1 = ((((x + 1) as u64 * sw as u64) / dw as u64) as u32)
+                .max(x0 + 1)
+                .min(sw);
+            let mut acc = [0.0_f32; 4];
+            let mut count = 0.0_f32;
+            for sy in y0..y1 {
+                for sx in x0..x1 {
+                    let si = ((sy * sw + sx) * 4) as usize;
+                    if srgb {
+                        acc[0] += srgb_u8_to_linear(src[si]);
+                        acc[1] += srgb_u8_to_linear(src[si + 1]);
+                        acc[2] += srgb_u8_to_linear(src[si + 2]);
+                    } else {
+                        acc[0] += f32::from(src[si]) / 255.0;
+                        acc[1] += f32::from(src[si + 1]) / 255.0;
+                        acc[2] += f32::from(src[si + 2]) / 255.0;
+                    }
+                    acc[3] += f32::from(src[si + 3]) / 255.0;
+                    count += 1.0;
+                }
+            }
+            let inv = 1.0 / count.max(1.0);
             let di = ((y * dw + x) * 4) as usize;
-            dst[di..di + 4].copy_from_slice(&src[si..si + 4]);
+            if srgb {
+                dst[di] = linear_to_srgb_u8(acc[0] * inv);
+                dst[di + 1] = linear_to_srgb_u8(acc[1] * inv);
+                dst[di + 2] = linear_to_srgb_u8(acc[2] * inv);
+            } else {
+                dst[di] = (acc[0] * inv * 255.0).round().clamp(0.0, 255.0) as u8;
+                dst[di + 1] = (acc[1] * inv * 255.0).round().clamp(0.0, 255.0) as u8;
+                dst[di + 2] = (acc[2] * inv * 255.0).round().clamp(0.0, 255.0) as u8;
+            }
+            dst[di + 3] = (acc[3] * inv * 255.0).round().clamp(0.0, 255.0) as u8;
         }
     }
     dst
 }
 
-fn pack_atlas(textures: &[&ReferenceTexture], default_pixel: [u8; 4]) -> PackedAtlas {
+fn pack_atlas(
+    textures: &[&ReferenceTexture],
+    default_pixel: [u8; 4],
+    srgb: bool,
+) -> Result<PackedAtlas, RenderError> {
     if textures.is_empty() {
-        return PackedAtlas {
+        return Ok(PackedAtlas {
             width: 1,
             height: 1,
             rgba: default_pixel.to_vec(),
             rects: Vec::new(),
-        };
+        });
     }
 
-    // Limit per-tile max dim so many textures (e.g. Sponza) always fit cleanly in 4096x4096.
+    // Reserve a 1 px wrapped gutter on all 4 sides of each tile so linear filtering
+    // across fract(uv) never bleeds into adjacent atlas tiles.
     let n = textures.len();
     let max_tile = if n <= 4 {
-        2048
+        2046
     } else if n <= 16 {
-        1024
+        1022
     } else if n <= 64 {
-        512
+        510
     } else {
-        256
+        254
     };
 
     let resized: Vec<(u32, u32, Vec<u8>)> = textures
@@ -596,27 +666,34 @@ fn pack_atlas(textures: &[&ReferenceTexture], default_pixel: [u8; 4]) -> PackedA
                 let scale = (max_tile as f32 / tw.max(th) as f32).min(1.0);
                 let nw = ((tw as f32 * scale).round() as u32).max(1);
                 let nh = ((th as f32 * scale).round() as u32).max(1);
-                (nw, nh, downsample_rgba(&t.rgba, tw, th, nw, nh))
+                (nw, nh, downsample_rgba_box(&t.rgba, tw, th, nw, nh, srgb))
             }
         })
         .collect();
 
-    // Shelf packing into ATLAS_MAX_DIM width
+    // Shelf packing into ATLAS_MAX_DIM x ATLAS_MAX_DIM with 1 px border on every side
     let mut atlas_w = 1u32;
     let mut cur_x = 0u32;
     let mut cur_y = 0u32;
     let mut row_h = 0u32;
     let mut placements = Vec::with_capacity(n);
     for (tw, th, _) in &resized {
-        if cur_x + tw > ATLAS_MAX_DIM {
+        let cell_w = tw + 2;
+        let cell_h = th + 2;
+        if cur_x + cell_w > ATLAS_MAX_DIM {
             cur_x = 0;
             cur_y += row_h;
             row_h = 0;
         }
+        if cur_y + cell_h > ATLAS_MAX_DIM || cur_x + cell_w > ATLAS_MAX_DIM {
+            return Err(RenderError::Geometry(
+                "reference path tracer texture atlas exceeded 4096x4096 capacity",
+            ));
+        }
         placements.push((cur_x, cur_y, *tw, *th));
-        cur_x += tw;
+        cur_x += cell_w;
         atlas_w = atlas_w.max(cur_x);
-        row_h = row_h.max(*th);
+        row_h = row_h.max(cell_h);
     }
     let atlas_h = (cur_y + row_h).clamp(1, ATLAS_MAX_DIM);
     let atlas_w = atlas_w.clamp(1, ATLAS_MAX_DIM);
@@ -625,30 +702,31 @@ fn pack_atlas(textures: &[&ReferenceTexture], default_pixel: [u8; 4]) -> PackedA
 
     for (i, (px, py, tw, th)) in placements.into_iter().enumerate() {
         let (_, _, ref src) = resized[i];
-        if py + th <= atlas_h && px + tw <= atlas_w {
-            for y in 0..th {
-                let src_off = (y * tw * 4) as usize;
-                let dst_off = (((py + y) * atlas_w + px) * 4) as usize;
-                rgba[dst_off..dst_off + (tw * 4) as usize]
-                    .copy_from_slice(&src[src_off..src_off + (tw * 4) as usize]);
+        let cell_w = tw + 2;
+        let cell_h = th + 2;
+        for by in 0..cell_h {
+            let sy = (by + th - 1) % th;
+            for bx in 0..cell_w {
+                let sx = (bx + tw - 1) % tw;
+                let si = ((sy * tw + sx) * 4) as usize;
+                let di = (((py + by) * atlas_w + (px + bx)) * 4) as usize;
+                rgba[di..di + 4].copy_from_slice(&src[si..si + 4]);
             }
-            rects.push([
-                px as f32 / atlas_w as f32,
-                py as f32 / atlas_h as f32,
-                tw as f32 / atlas_w as f32,
-                th as f32 / atlas_h as f32,
-            ]);
-        } else {
-            rects.push([0.0; 4]);
         }
+        rects.push([
+            (px + 1) as f32 / atlas_w as f32,
+            (py + 1) as f32 / atlas_h as f32,
+            tw as f32 / atlas_w as f32,
+            th as f32 / atlas_h as f32,
+        ]);
     }
 
-    PackedAtlas {
+    Ok(PackedAtlas {
         width: atlas_w,
         height: atlas_h,
         rgba,
         rects,
-    }
+    })
 }
 
 fn upload_atlas_texture(
@@ -1212,7 +1290,7 @@ fn trace_closest(origin: vec3<f32>, dir: vec3<f32>, t_min: f32) -> RayIntersecti
     if (u.params.z & 1u) != 0u {
         rayQueryInitialize(&ray, tlas, RayDesc(0u, 0xffu, t_min, 1.0e6, origin, dir));
         var iter = 0u;
-        while (rayQueryProceed(&ray) && iter < 32u) {
+        while (rayQueryProceed(&ray) && iter < 64u) {
             iter += 1u;
             let cand = rayQueryGetCandidateIntersection(&ray);
             if candidate_passes_alpha(cand) {
@@ -1231,7 +1309,7 @@ fn trace_occluded(origin: vec3<f32>, dir: vec3<f32>, t_min: f32, t_max: f32) -> 
     if (u.params.z & 1u) != 0u {
         rayQueryInitialize(&ray, tlas, RayDesc(4u, 0xffu, t_min, t_max, origin, dir));
         var iter = 0u;
-        while (rayQueryProceed(&ray) && iter < 32u) {
+        while (rayQueryProceed(&ray) && iter < 64u) {
             iter += 1u;
             let cand = rayQueryGetCandidateIntersection(&ray);
             if candidate_passes_alpha(cand) {
@@ -1614,7 +1692,7 @@ fn cs_reference_pt(@builtin(global_invocation_id) gid: vec3<u32>) {
             throughput *= (bsdf.f * nol) / bsdf.pdf;
             prev_bsdf_pdf = bsdf.pdf;
 
-            // Unbiased Russian roulette starting after bounce 3
+            // Russian roulette starting after bounce 3 (path depth capped at max_bounces)
             if bounce >= 3u {
                 let p_rr = clamp(max(throughput.r, max(throughput.g, throughput.b)), 0.05, 0.99);
                 if rand01(&rng) > p_rr {
@@ -1648,7 +1726,11 @@ fn apply_tone_map(hdr: [f32; 3], mode: ToneMap, exposure: f32) -> [f32; 3] {
         hdr[2].max(0.0) * e,
     ];
     match mode {
-        ToneMap::Reinhard => [c[0] / (c[0] + 1.0), c[1] / (c[1] + 1.0), c[2] / (c[2] + 1.0)],
+        ToneMap::Reinhard => [
+            c[0] / (c[0] + 1.0),
+            c[1] / (c[1] + 1.0),
+            c[2] / (c[2] + 1.0),
+        ],
         ToneMap::AcesFilmic | ToneMap::AgX => {
             // Exact ACES Filmic curve used in pbr.rs & taa.wgsl
             let map_ch = |x: f32| -> f32 {
@@ -1810,10 +1892,10 @@ pub fn render_reference_scene_on_device(
         }
     }
 
-    let base_atlas = pack_atlas(&base_tex_list, [255, 255, 255, 255]);
-    let mr_atlas = pack_atlas(&mr_tex_list, [255, 255, 255, 255]);
-    let em_atlas = pack_atlas(&em_tex_list, [255, 255, 255, 255]);
-    let norm_atlas = pack_atlas(&norm_tex_list, [128, 128, 255, 255]);
+    let base_atlas = pack_atlas(&base_tex_list, [255, 255, 255, 255], true)?;
+    let mr_atlas = pack_atlas(&mr_tex_list, [255, 255, 255, 255], false)?;
+    let em_atlas = pack_atlas(&em_tex_list, [255, 255, 255, 255], true)?;
+    let norm_atlas = pack_atlas(&norm_tex_list, [128, 128, 255, 255], false)?;
 
     let (_base_tex, base_view) = upload_atlas_texture(
         device,
@@ -1870,7 +1952,12 @@ pub fn render_reference_scene_on_device(
             .materials
             .iter()
             .map(|m| RefMaterialGpu {
-                albedo_metallic: [m.base_color[0], m.base_color[1], m.base_color[2], m.metallic],
+                albedo_metallic: [
+                    m.base_color[0],
+                    m.base_color[1],
+                    m.base_color[2],
+                    m.metallic,
+                ],
                 emissive_roughness: [m.emissive[0], m.emissive[1], m.emissive[2], m.roughness],
                 ior_cutoff_nscale_flags: [
                     m.ior,
@@ -1911,7 +1998,7 @@ pub fn render_reference_scene_on_device(
             .collect();
         let bp: Vec<[f32; 3]> = scene.vertices.iter().map(|v| v.position).collect();
         let mut tris = Vec::with_capacity(scene.indices.len() / 3);
-        for (ti, idx) in scene.indices.chunks_exact(3).enumerate() {
+        for (ti, idx) in scene.indices.as_chunks::<3>().0.iter().enumerate() {
             let p0 = Vec3::from_array(scene.vertices[idx[0] as usize].position);
             let p1 = Vec3::from_array(scene.vertices[idx[1] as usize].position);
             let p2 = Vec3::from_array(scene.vertices[idx[2] as usize].position);
@@ -2183,7 +2270,12 @@ pub fn render_reference_scene_on_device(
         .zip(scene.point_lights.iter().take(MAX_REF_POINT_LIGHTS))
     {
         *dst = RefPointLightGpu {
-            position_radius: [p.position[0], p.position[1], p.position[2], p.radius.max(0.05)],
+            position_radius: [
+                p.position[0],
+                p.position[1],
+                p.position[2],
+                p.radius.max(0.05),
+            ],
             color_intensity: [
                 p.color[0].max(0.0),
                 p.color[1].max(0.0),
@@ -2532,7 +2624,11 @@ pub fn render_reference_scene_on_device(
             let scene_hits = (total - bg_misses).max(0.0);
             let bg_frac = bg_misses / total;
             let scene_lin = if scene_hits > 0.5 {
-                [sum[0] / scene_hits, sum[1] / scene_hits, sum[2] / scene_hits]
+                [
+                    sum[0] / scene_hits,
+                    sum[1] / scene_hits,
+                    sum[2] / scene_hits,
+                ]
             } else {
                 [0.0; 3]
             };
@@ -2604,7 +2700,10 @@ pub fn open_rt_device_for_reference(
     }
     let info = adapter.get_info();
     let limits = wgpu::Limits {
-        max_storage_buffer_binding_size: adapter.limits().max_storage_buffer_binding_size.min(512 * 1024 * 1024),
+        max_storage_buffer_binding_size: adapter
+            .limits()
+            .max_storage_buffer_binding_size
+            .min(512 * 1024 * 1024),
         max_buffer_size: adapter.limits().max_buffer_size.min(512 * 1024 * 1024),
         ..wgpu::Limits::default().using_minimum_supported_acceleration_structure_values()
     };

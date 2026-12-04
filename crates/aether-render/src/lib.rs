@@ -219,7 +219,7 @@ pub use reference_pt::{
     open_rt_device_for_reference, render_reference_scene_on_device,
     render_reference_scene_standalone, ReferenceBackground, ReferenceEnv, ReferenceMaterial,
     ReferencePointLight, ReferencePtConfig, ReferencePtOutput, ReferencePtScene, ReferencePtStats,
-    ReferenceSunLight, ReferenceTexture, ReferenceVertex,
+    ReferenceRendererSettings, ReferenceSunLight, ReferenceTexture, ReferenceVertex,
 };
 pub use rt_reflections::RtReflectionsConfig;
 pub use rtao::RtaoConfig;
@@ -564,6 +564,7 @@ pub struct Renderer {
     world_decals: Vec<WorldDecalDesc>,
     water_volumes: Vec<RenderWaterVolumeDesc>,
     last_snapshot: Option<RenderSceneSnapshot>,
+    retain_hdr_panorama_cpu: bool,
     hdr_panorama_cpu: Option<(u32, u32, Vec<[f32; 3]>)>,
     environment_yaw_deg: f32,
     snapshot_mm_sig: u64,
@@ -693,6 +694,7 @@ impl Renderer {
             world_decals: Vec::new(),
             water_volumes: Vec::new(),
             last_snapshot: None,
+            retain_hdr_panorama_cpu: false,
             hdr_panorama_cpu: None,
             environment_yaw_deg: 0.0,
             snapshot_mm_sig: 0,
@@ -1754,6 +1756,7 @@ impl Renderer {
             world_decals: Vec::new(),
             water_volumes: Vec::new(),
             last_snapshot: None,
+            retain_hdr_panorama_cpu: false,
             hdr_panorama_cpu: None,
             environment_yaw_deg: 0.0,
             snapshot_mm_sig: 0,
@@ -4742,11 +4745,47 @@ impl Renderer {
         self.bounce_enabled = enabled;
     }
 
+    /// Enable or disable retaining a CPU copy of the linear HDR panorama for `render_reference_pt`.
+    /// Disabled by default so normal games do not allocate extra CPU memory for panoramas.
+    pub fn set_retain_hdr_panorama_cpu(&mut self, retain: bool) {
+        self.retain_hdr_panorama_cpu = retain;
+        if !retain {
+            self.hdr_panorama_cpu = None;
+        }
+    }
+
+    /// Snapshot of live renderer settings for reference-compare metadata.
+    pub fn reference_renderer_settings(&self) -> ReferenceRendererSettings {
+        ReferenceRendererSettings {
+            ssr: self.ssr_enabled,
+            bounce_field: self.bounce_enabled,
+            taa: self.taa_enabled,
+            rt_shadows: self.has_hardware_ray_tracing(),
+            rt_gi: self.ray_traced_gi,
+            half_res_rt_gi: self.half_res_rt_gi,
+            rt_skylight_samples: self.ray_traced_skylight_samples,
+            rt_reflection_samples: self.ray_traced_reflection_samples,
+            ibl_intensity: self.ibl_intensity,
+            tone_map: self.tone_map,
+            exposure: self.exposure,
+            atmosphere_enabled: self.atmosphere_config.enabled,
+            fog_density: self.fog_density,
+            bloom_intensity: self.bloom_intensity,
+            cloud_coverage: self.clouds.coverage,
+            vignette_intensity: self.vignette_intensity,
+            render_scale: self.render_scale,
+        }
+    }
+
     /// Install a linear HDR panorama or restore analytic environment lighting.
     pub fn set_hdr_environment(&mut self, map: Option<HdrEnvironment<'_>>) -> Result<(), RenderError> {
         let gpu = self.gpu.as_mut().ok_or(RenderError::NoAdapter)?;
         gpu.pbr.environment.set_map(&gpu.device, &gpu.queue, map)?;
-        self.hdr_panorama_cpu = map.map(|m| (m.width, m.height, m.rgb.to_vec()));
+        self.hdr_panorama_cpu = if self.retain_hdr_panorama_cpu {
+            map.map(|m| (m.width, m.height, m.rgb.to_vec()))
+        } else {
+            None
+        };
         Ok(())
     }
 
@@ -4766,7 +4805,7 @@ impl Renderer {
         })
     }
 
-    /// Render the currently loaded scene with the unbiased `OfflineReferencePathTracer`.
+    /// Render the currently loaded scene with `OfflineReferencePathTracer`.
     /// Uses full 32-bit float accumulation, Kulla-Conty multiscattering BSDF, and MIS
     /// with no denoiser, no temporal reuse, and no firefly clamping.
     pub fn render_reference_pt(
