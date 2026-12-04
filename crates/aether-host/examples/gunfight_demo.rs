@@ -1130,7 +1130,10 @@ fn setup_gunfight_scene(renderer: &mut Renderer) -> Result<LoadedGunfightWorld, 
     let us_kneel_path = soldier_dir.join("RealSoldier_US_Kneel.glb");
     let opfor_stand_path = soldier_dir.join("RealSoldier_Opfor_Stand.glb");
     let barrel_path = human_dir.join("ExplodingBarrel_png.glb");
-    let akm_path = Path::new(r"C:\Users\mikes\Documents\ChatGPT\Gun building harness\Examples\AKM\Builds\Default\AKM.glb");
+    let akm_path_buf = std::env::var_os("AETHER_AKM_GLB")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("assets/AKM.glb"));
+    let akm_path = akm_path_buf.as_path();
 
     let opts = ImportOptions {
         convention: ChannelConvention::Gltf,
@@ -2083,12 +2086,22 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     if capture_4k_weather {
         let dir = out_dir.unwrap_or_else(|| {
-            PathBuf::from(r"C:\Users\mikes\Projects\AetherEngine\evidence\gunfight-4k-weather")
+            std::env::var_os("AETHER_EVIDENCE_DIR")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| {
+                    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/evidence")
+                })
+                .join("gunfight-4k-weather")
         });
         run_capture_4k_weather(&dir)
     } else if capture_showcase {
         let dir = out_dir.unwrap_or_else(|| {
-            PathBuf::from(r"C:\Users\mikes\Projects\AetherEngine\evidence\gunfight-showcase")
+            std::env::var_os("AETHER_EVIDENCE_DIR")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| {
+                    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/evidence")
+                })
+                .join("gunfight-showcase")
         });
         run_capture_showcase(&dir)
     } else {

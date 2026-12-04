@@ -10032,8 +10032,15 @@ impl NativeAgentSession {
         }
 
         let manifest_root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let exe_dir = std::env::current_exe()
+            .ok()
+            .and_then(|e| e.parent().map(std::path::Path::to_path_buf));
         let worker_path = [
             std::path::PathBuf::from("scripts/vo_facs_worker.py"),
+            exe_dir
+                .as_ref()
+                .map(|d| d.join("scripts/vo_facs_worker.py"))
+                .unwrap_or_default(),
             manifest_root.join("../../scripts/vo_facs_worker.py"),
         ]
         .into_iter()
@@ -10045,17 +10052,17 @@ impl NativeAgentSession {
             .map(std::path::PathBuf::from)
             .filter(|p| p.is_file())
             .or_else(|| {
+                exe_dir
+                    .as_ref()
+                    .map(|d| d.join(".venv312/Scripts/python.exe"))
+                    .filter(|p| p.is_file())
+            })
+            .or_else(|| {
                 let p = manifest_root.join("../../.venv312/Scripts/python.exe");
                 p.is_file().then_some(p)
             })
             .or_else(|| {
                 let p = manifest_root.join("../../../.venv312/Scripts/python.exe");
-                p.is_file().then_some(p)
-            })
-            .or_else(|| {
-                let p = std::path::PathBuf::from(
-                    r"C:\Users\mikes\Projects\AetherEngine\.venv312\Scripts\python.exe",
-                );
                 p.is_file().then_some(p)
             })
             .unwrap_or_else(|| std::path::PathBuf::from("python"));

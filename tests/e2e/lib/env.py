@@ -240,7 +240,6 @@ def _find_forge3d_dir(engine_root: Path) -> Path | None:
     for candidate in (
         engine_root.parent.parent / "forge3d",
         engine_root.parent / "forge3d",
-        Path(r"C:\Users\mikes\Projects\forge3d"),
     ):
         if candidate.is_dir():
             return candidate

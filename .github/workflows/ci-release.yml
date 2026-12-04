@@ -51,33 +51,80 @@ jobs:
         shell: pwsh
         run: |
           $stage = "dist-release/AetherEngine-windows-x64"
-          New-Item -ItemType Directory -Force -Path "$stage/examples/plugins" | Out-Null
+          New-Item -ItemType Directory -Force -Path "$stage/examples/plugins", "$stage/scripts" | Out-Null
           foreach ($exe in @("aether-studio.exe", "aether-host.exe", "aether-player.exe", "aether-cook.exe", "aether-bench.exe")) {
             Copy-Item "target/release/$exe" "$stage/$exe"
           }
           Copy-Item "pipeline" "$stage/pipeline" -Recurse -Force
           Remove-Item "$stage/pipeline/tool_manifest.json" -Force -ErrorAction SilentlyContinue
+          Get-ChildItem "$stage/pipeline" -Recurse -Directory -Filter "__pycache__" -ErrorAction SilentlyContinue |
+            Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+          foreach ($sc in @("blender_export_headless.py", "mcp_blender_bridge.py", "vo_facs_worker.py")) {
+            if (Test-Path "scripts/$sc") { Copy-Item "scripts/$sc" "$stage/scripts/$sc" -Force }
+          }
+          if (Test-Path "public/scenes") {
+            Copy-Item "public/scenes" "$stage/assets/scenes" -Recurse -Force
+          }
           Copy-Item "README.md", "LICENSE-MIT", "LICENSE-APACHE" $stage
           Copy-Item "examples/plugins/hello_aether_plugin.rs" "$stage/examples/plugins/"
-          Set-Content -Path "$stage/Launch Aether Studio.cmd" -Value "@echo off`r`ncd /d `"%~dp0`"`r`nstart `"`" `"%~dp0aether-studio.exe`" --dx12 --ray-shadows --ultra %*`r`n"
-          Set-Content -Path "$stage/Start Local Agent Host.cmd" -Value "@echo off`r`ncd /d `"%~dp0`"`r`n`"%~dp0aether-host.exe`" --http 127.0.0.1:8088 --dx12 --ray-shadows --taa %*`r`n"
-          Set-Content -Path "$stage/Aether Pipeline Doctor.cmd" -Value "@echo off`r`ncd /d `"%~dp0`"`r`ncall `"%~dp0pipeline\aether-pipeline.cmd`" doctor`r`npause`r`n"
-          Set-Content -Path "$stage/New Aether Game Project.cmd" -Value "@echo off`r`nset /p PNAME=New Aether game project name: `r`nif `"%PNAME%`"=="" exit /b 0`r`ncall `"%~dp0pipeline\aether-pipeline.cmd`" new-project `"%PNAME%`" --dir `"%USERPROFILE%\Documents\AetherProjects`"`r`npause`r`n"
-          Compress-Archive -Path "$stage/*" -DestinationPath "dist-release/AetherEngine-windows-x64.zip" -Force
-          $hash = (Get-FileHash "dist-release/AetherEngine-windows-x64.zip" -Algorithm SHA256).Hash
-          Set-Content -Path "dist-release/SHA256SUMS.txt" -Value "$hash  AetherEngine-windows-x64.zip"
+
+          $launchStudio = (@'
+          @echo off
+          cd /d "%~dp0"
+          start "" "%~dp0aether-studio.exe" --dx12 --ray-shadows --ultra %*
+          '@ -replace '(?m)^          ', '' -replace "`r?`n", "`r`n") + "`r`n"
+          $launchHost = (@'
+          @echo off
+          cd /d "%~dp0"
+          "%~dp0aether-host.exe" --http 127.0.0.1:8088 --dx12 --ray-shadows --taa %*
+          '@ -replace '(?m)^          ', '' -replace "`r?`n", "`r`n") + "`r`n"
+          $launchDoctor = (@'
+          @echo off
+          cd /d "%~dp0"
+          call "%~dp0pipeline\aether-pipeline.cmd" doctor
+          pause
+          '@ -replace '(?m)^          ', '' -replace "`r?`n", "`r`n") + "`r`n"
+          $launchNew = (@'
+          @echo off
+          set /p PNAME=New Aether game project name: 
+          if "%PNAME%"=="" exit /b 0
+          call "%~dp0pipeline\aether-pipeline.cmd" new-project "%PNAME%" --dir "%USERPROFILE%\Documents\AetherProjects"
+          pause
+          '@ -replace '(?m)^          ', '' -replace "`r?`n", "`r`n") + "`r`n"
+
+          [System.IO.File]::WriteAllText("$stage/Launch Aether Studio.cmd", $launchStudio)
+          [System.IO.File]::WriteAllText("$stage/Start Local Agent Host.cmd", $launchHost)
+          [System.IO.File]::WriteAllText("$stage/Aether Pipeline Doctor.cmd", $launchDoctor)
+          [System.IO.File]::WriteAllText("$stage/New Aether Game Project.cmd", $launchNew)
+
+          $zipName = if ("${{ github.ref }}".StartsWith("refs/tags/v")) {
+            "AetherEngine-${{ github.ref_name }}-windows-x64.zip"
+          } else {
+            "AetherEngine-windows-x64.zip"
+          }
+          $zipPath = "dist-release/$zipName"
+          Compress-Archive -Path "$stage/*" -DestinationPath $zipPath -Force
+          $hash = (Get-FileHash $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          Set-Content -Path "dist-release/SHA256SUMS.txt" -Value "$hash  $zipName"
 
       - uses: actions/upload-artifact@v4
         with:
           name: AetherEngine-windows-x64
           path: |
-            dist-release/AetherEngine-windows-x64.zip
+            dist-release/AetherEngine*.zip
             dist-release/SHA256SUMS.txt
 
       - name: Attach Assets to GitHub Release on Tag
         if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $tag = "${{ github.ref_name }}"
-          gh release upload $tag dist-release/AetherEngine-windows-x64.zip dist-release/SHA256SUMS.txt --clobber
+          $zipName = "AetherEngine-$tag-windows-x64.zip"
+          $existing = gh release view $tag --json assets --jq '.assets[].name' 2>$null
+          if ($existing -and ($existing -contains $zipName)) {
+            Write-Host "Release $tag already has $zipName; skipping upload to preserve full multi-artifact SHA256SUMS.txt."
+            exit 0
+          }
+          gh release upload $tag "dist-release/$zipName" dist-release/SHA256SUMS.txt --clobber

@@ -3505,6 +3505,7 @@ impl Renderer {
         });
         let mut bridge = RuntimeUpscalerBridge::new(vendor_id, is_dx12);
         bridge.set_config(self.upscaler_cfg);
+        #[cfg_attr(not(windows), allow(unused_mut))]
         let mut tel = bridge.telemetry([self.render_width, self.render_height], [self.width, self.height]);
         #[cfg(windows)]
         if let Some(native) = self.gpu.as_ref().and_then(|g| g.native_upscaler.as_ref()) {

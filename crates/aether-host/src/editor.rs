@@ -2502,7 +2502,12 @@ fn resolve_package_dir(args: &Value) -> PathBuf {
             };
         }
     }
-    PathBuf::from(r"C:\Users\mikes\Projects\AetherEngine\evidence\packaged-game")
+    std::env::var_os("LOCALAPPDATA")
+        .or_else(|| std::env::var_os("HOME"))
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir)
+        .join("AetherEngine")
+        .join("packaged-game")
 }
 
 fn parse_u32_id(val: Option<&Value>) -> Option<u32> {

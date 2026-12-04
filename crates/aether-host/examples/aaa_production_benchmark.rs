@@ -573,7 +573,10 @@ fn bench_survival_gpu(
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().collect();
     let mut backend_str = "dx12".to_string();
-    let mut out_dir = PathBuf::from(r"C:\Users\mikes\Projects\AetherEngine\evidence\aaa-production-showcase");
+    let mut out_dir = std::env::var_os("AETHER_EVIDENCE_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/evidence"))
+        .join("aaa-production-showcase");
     let mut i = 1;
     while i < args.len() {
         match args[i].as_str() {

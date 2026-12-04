@@ -57,6 +57,7 @@ fn candidate_loader_paths() -> Vec<PathBuf> {
 
 /// Probe the host system for an active OpenXR 1.1 runtime and loader library.
 pub fn probe_openxr_runtime() -> OpenXrRuntimeStatus {
+    #[cfg_attr(not(windows), allow(unused_mut))]
     let mut active_runtime_json = std::env::var("XR_RUNTIME_JSON").ok().filter(|s| !s.is_empty());
 
     #[cfg(windows)]
@@ -1852,7 +1853,10 @@ impl OpenXrLiveRuntime {
                 .any(|p| read_cstr_buf(&p.extension_name) == target)
         };
 
+        #[cfg(windows)]
         let is_dx12 = unsafe { device.as_hal::<wgpu::hal::api::Dx12>().is_some() };
+        #[cfg(not(windows))]
+        let is_dx12 = false;
         let is_vulkan = unsafe { device.as_hal::<wgpu::hal::api::Vulkan>().is_some() };
         let (graphics_api, gfx_ext) = if is_dx12 && has_ext("XR_KHR_D3D12_enable") {
             (OpenXrGraphicsApi::D3D12, c"XR_KHR_D3D12_enable".as_ptr())

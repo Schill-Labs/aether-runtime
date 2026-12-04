@@ -1,9 +1,16 @@
 param(
     [string]$UERoot = 'C:\Program Files\Epic Games\UE_5.8',
-    [string]$SrcSponzaDir = 'C:\Users\mikes\Projects\AetherEngine\evidence\unreal-sponza-traversal',
-    [string]$OutDir = 'C:\Users\mikes\Projects\AetherEngine\evidence\unreal-sponza-1to1',
+    [string]$SrcSponzaDir = '',
+    [string]$OutDir = '',
     [int]$ViewportSeconds = 12
 )
+
+if (-not $SrcSponzaDir) {
+    $SrcSponzaDir = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\..\evidence\unreal-sponza-traversal'))
+}
+if (-not $OutDir) {
+    $OutDir = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\..\evidence\unreal-sponza-1to1'))
+}
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'

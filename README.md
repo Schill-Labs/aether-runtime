@@ -9,10 +9,10 @@
 ## Quick Start
 
 ### Option 1 — Download Prebuilt Release (Windows x64, Zero Build Required)
-1. Download from [Releases (`v1.0.1`)](https://github.com/daschill/aether-runtime/releases/latest):
-   - **`AetherEngine-v1.0.1-windows-x64.zip`** — Full Portable Suite (Engine + Native Studio + Host + Player + Pipeline + Harness v1.2).
-   - **`AetherStudio-Setup-1.0.1-x64.exe`** — Windows x64 Inno Setup Installer (Start Menu, Desktop shortcut, `.aether`/`.apak` file associations).
-   - **`AetherStudio-1.0.1-x64.msix`** — Windows 11 MSIX Package.
+1. Download from [Releases (`v1.0.2`)](https://github.com/daschill/aether-runtime/releases/latest):
+   - **`AetherEngine-v1.0.2-windows-x64.zip`** — Full Portable Suite (Engine + Native Studio + Host + Player + Pipeline + Harness v1.2).
+   - **`AetherStudio-Setup-1.0.2-x64.exe`** — Windows x64 Inno Setup Installer (Start Menu, Desktop shortcut, `.aether`/`.apak` file associations).
+   - **`AetherStudio-1.0.2-x64.msix`** — Windows 11 MSIX Package.
 2. Unzip the portable suite (or run the installer) and double-click:
    - **`Launch Aether Studio.cmd`** — Native Win32 + DX12 Studio IDE (`--dx12 --ray-shadows --ultra`).
    - **`Start Local Agent Host.cmd`** — Starts `aether-host.exe` on `http://127.0.0.1:8088` (Browser Studio + MCP API).

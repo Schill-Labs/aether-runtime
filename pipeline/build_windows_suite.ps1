@@ -9,7 +9,7 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$Version = "1.0.1",
+    [string]$Version = "1.0.2",
     [string]$EngineDir = "",
     [string]$ReleaseDir = "",
     [string]$OutRoot = "",
@@ -99,15 +99,18 @@ foreach ($exe in $OptionalExes) {
 
 $GltfVal = Join-Path $AetherRoot ".tools\bin\gltf_validator.exe"
 if (Test-Path $GltfVal) {
-    New-Item -ItemType Directory -Force -Path (Join-Path $PortableDir "tools"), (Join-Path $InnoStageDir "tools") | Out-Null
-    Copy-Item $GltfVal (Join-Path $PortableDir "tools\gltf_validator.exe") -Force
-    Copy-Item $GltfVal (Join-Path $InnoStageDir "tools\gltf_validator.exe") -Force
+    foreach ($dest in @($PortableDir, $InnoStageDir, $MsixStageDir)) {
+        New-Item -ItemType Directory -Force -Path (Join-Path $dest "tools") | Out-Null
+        Copy-Item $GltfVal (Join-Path $dest "tools\gltf_validator.exe") -Force
+    }
 }
 
 # Copy pipeline + scripts + studio assets + plugin sample + docs/licenses
-foreach ($dest in @($PortableDir, $InnoStageDir)) {
+foreach ($dest in @($PortableDir, $InnoStageDir, $MsixStageDir)) {
     Copy-Item $PipelineDir (Join-Path $dest "pipeline") -Recurse -Force
     Remove-Item (Join-Path $dest "pipeline\tool_manifest.json") -Force -ErrorAction SilentlyContinue
+    Get-ChildItem (Join-Path $dest "pipeline") -Recurse -Directory -Filter "__pycache__" -ErrorAction SilentlyContinue |
+        Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
     New-Item -ItemType Directory -Force -Path (Join-Path $dest "scripts"), (Join-Path $dest "examples\plugins") | Out-Null
     foreach ($sc in @("blender_export_headless.py", "mcp_blender_bridge.py", "vo_facs_worker.py")) {
         $sp = Join-Path $EngineDir "scripts\$sc"
@@ -125,11 +128,33 @@ foreach ($dest in @($PortableDir, $InnoStageDir)) {
     }
 }
 
-# Double-click Windows launchers in portable & Inno stage
-$LaunchStudio = "@echo off`r`ncd /d `"%~dp0`"`r`nstart `"`" `"%~dp0aether-studio.exe`" --dx12 --ray-shadows --ultra %*`r`n"
-$LaunchHost   = "@echo off`r`ncd /d `"%~dp0`"`r`n`"%~dp0aether-host.exe`" --http 127.0.0.1:8088 --dx12 --ray-shadows --taa %*`r`n"
-$LaunchDoctor = "@echo off`r`ncd /d `"%~dp0`"`r`ncall `"%~dp0pipeline\aether-pipeline.cmd`" doctor`r`npause`r`n"
-$LaunchNew    = "@echo off`r`nset /p PNAME=New Aether game project name: `r`nif `"%PNAME%`"=="" exit /b 0`r`ncall `"%~dp0pipeline\aether-pipeline.cmd`" new-project `"%PNAME%`" --dir `"%USERPROFILE%\Documents\AetherProjects`"`r`npause`r`n"
+# Double-click Windows launchers in portable & Inno stage (single-quoted here-strings prevent quote loss)
+$LaunchStudio = (@'
+@echo off
+cd /d "%~dp0"
+start "" "%~dp0aether-studio.exe" --dx12 --ray-shadows --ultra %*
+'@ -replace "`r?`n", "`r`n") + "`r`n"
+
+$LaunchHost = (@'
+@echo off
+cd /d "%~dp0"
+"%~dp0aether-host.exe" --http 127.0.0.1:8088 --dx12 --ray-shadows --taa %*
+'@ -replace "`r?`n", "`r`n") + "`r`n"
+
+$LaunchDoctor = (@'
+@echo off
+cd /d "%~dp0"
+call "%~dp0pipeline\aether-pipeline.cmd" doctor
+pause
+'@ -replace "`r?`n", "`r`n") + "`r`n"
+
+$LaunchNew = (@'
+@echo off
+set /p PNAME=New Aether game project name: 
+if "%PNAME%"=="" exit /b 0
+call "%~dp0pipeline\aether-pipeline.cmd" new-project "%PNAME%" --dir "%USERPROFILE%\Documents\AetherProjects"
+pause
+'@ -replace "`r?`n", "`r`n") + "`r`n"
 
 foreach ($dest in @($PortableDir, $InnoStageDir)) {
     [System.IO.File]::WriteAllText((Join-Path $dest "Launch Aether Studio.cmd"), $LaunchStudio)
@@ -137,6 +162,11 @@ foreach ($dest in @($PortableDir, $InnoStageDir)) {
     [System.IO.File]::WriteAllText((Join-Path $dest "Aether Pipeline Doctor.cmd"), $LaunchDoctor)
     [System.IO.File]::WriteAllText((Join-Path $dest "New Aether Game Project.cmd"), $LaunchNew)
 }
+
+# 2b. Package Portable Zip archive
+$ZipPath = Join-Path $OutRoot "AetherEngine-v$Version-windows-x64.zip"
+if (Test-Path $ZipPath) { Remove-Item -Force $ZipPath }
+Compress-Archive -Path (Join-Path $PortableDir "*") -DestinationPath $ZipPath -CompressionLevel Optimal
 
 # 3. Build real Windows .msix package via Windows 11 SDK makeappx.exe
 $MsixAssetsDir = Join-Path $MsixStageDir "Assets"
@@ -263,7 +293,7 @@ if ($Iscc) {
 # 5. Generate SHA256SUMS.txt & SUITE_MANIFEST.json
 $Artifacts = @()
 $HashLines = @()
-foreach ($f in @($SetupExe, $MsixPath)) {
+foreach ($f in @($ZipPath, $SetupExe, $MsixPath)) {
     if (Test-Path $f) {
         $h = (Get-FileHash -Path $f -Algorithm SHA256).Hash.ToLowerInvariant()
         $item = Get-Item $f

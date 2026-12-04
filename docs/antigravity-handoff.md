@@ -4,7 +4,7 @@ Start from `codex/browser-boot` in `daschill/aether-runtime`. The integrated cod
 
 ## Continue on MikeTest
 
-The reference Windows checkout is `C:/Users/mikes/Projects/AetherEngine/engine`. Local SDKs, recordings, GPU captures, and release archives are under the sibling `sdks` and `evidence` directories. The RTX 5060 Ti runs the hardware tests. Run desktop graphics and vendor swapchain tests in the interactive desktop session. Keep one GPU workload active at a time. The tracked Graphify index is in `graphify-out`.
+The reference Windows checkout is `<workspace>/engine`. Local SDKs, recordings, GPU captures, and release archives are under the sibling `sdks` and `evidence` directories. The RTX 5060 Ti runs the hardware tests. Run desktop graphics and vendor swapchain tests in the interactive desktop session. Keep one GPU workload active at a time. The tracked Graphify index is in `graphify-out`.
 
 The user requires strict **1:1 comparisons**. Match the observed geometry and material inputs, camera path, lights and decoded sky, dynamic lighting and shadows, every active effect, color and exposure, render/output resolution, history and warmup, presentation, and start/end timer scope. The older Studio measurements diagnose individual paths. They used different workloads and cannot support a speed ranking. Use the gate from the Sponza checkpoint before reporting a comparison. Native temporal AA and dynamic indirect lighting remain gaps against the observed Unreal profile.
 

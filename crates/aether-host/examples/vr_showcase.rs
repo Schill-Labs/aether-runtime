@@ -271,9 +271,10 @@ fn setup_vr_world(renderer: &mut Renderer) -> Result<VrWorld, Box<dyn Error>> {
     let hdr_path = root.join("../evidence/unreal-sponza-traversal/Input/Courtyard.hdr");
     let human_dir = root.join("../evidence/human-assets");
     let soldier_dir = root.join("../evidence/real-soldiers");
-    let akm_path = Path::new(
-        r"C:\Users\mikes\Documents\ChatGPT\Gun building harness\Examples\AKM\Builds\Default\AKM.glb",
-    );
+    let akm_path_buf = std::env::var_os("AETHER_AKM_GLB")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("assets/AKM.glb"));
+    let akm_path = akm_path_buf.as_path();
 
     let opts = ImportOptions {
         convention: ChannelConvention::Gltf,
@@ -979,7 +980,12 @@ mod win_vr_mirror {
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<String> = std::env::args().collect();
     if args.iter().any(|a| a == "--capture-vr") {
-        let dir = PathBuf::from(r"C:\Users\mikes\Projects\AetherEngine\evidence\vr-showcase");
+        let dir = std::env::var_os("AETHER_EVIDENCE_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| {
+                PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/evidence")
+            })
+            .join("vr-showcase");
         run_capture_vr(&dir)
     } else {
         #[cfg(windows)]

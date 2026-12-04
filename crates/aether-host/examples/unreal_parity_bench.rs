@@ -8,11 +8,11 @@ use aether_host::studio::{StudioScene, STUDIO_EXTENT};
 use aether_render::{Camera, Light, Renderer, ToneMap};
 use serde_json::json;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
 
 const SCORE_PY: &str = r#"
-import json, sys
+import json, os, sys
 from pathlib import Path
 import numpy as np
 import OpenEXR
@@ -23,11 +23,12 @@ aether_orig_vig_path = Path(sys.argv[2])
 aether_hold_path = Path(sys.argv[3])
 aether_hold_vig_path = Path(sys.argv[4])
 out_dir = Path(sys.argv[5])
-evidence = Path(r"C:\Users\mikes\Projects\AetherEngine\evidence")
+evidence = Path(os.environ.get("AETHER_EVIDENCE_DIR", str(out_dir.parent)))
 ue = evidence / "unreal-photoreal-oriented"
 studio = evidence / "photoreal-studio"
 hold_ue = studio / "holdout-azimuth-plus60" / "Unreal"
-sys.path.insert(0, str(evidence.parent / "engine" / "scripts" / "bench-photoreal-reference"))
+bench_ref_dir = os.environ.get("AETHER_BENCH_REF_DIR") or str(Path.cwd() / "scripts" / "bench-photoreal-reference")
+sys.path.insert(0, bench_ref_dir)
 from compare import read_hdr, read_png, read_mask, score, score_hdr
 
 aces_input = np.array([
@@ -186,10 +187,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     let out_dir = out_dir_arg.unwrap_or_else(|| {
+        let base = std::env::var_os("AETHER_EVIDENCE_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| {
+                PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/evidence")
+            });
         if backend == wgpu::Backends::DX12 {
-            PathBuf::from(r"C:\Users\mikes\Projects\AetherEngine\evidence\aether-vs-unreal-rt-dx12")
+            base.join("aether-vs-unreal-rt-dx12")
         } else {
-            PathBuf::from(r"C:\Users\mikes\Projects\AetherEngine\evidence\aether-vs-unreal-rt")
+            base.join("aether-vs-unreal-rt")
         }
     });
     fs::create_dir_all(&out_dir)?;
@@ -281,7 +287,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let hold_hdr_vig_path = out_dir.join("aether-holdout-plus60.rgba16f");
     fs::write(&hold_hdr_vig_path, &hold_hdr_vig_bytes)?;
 
-    let py_exe = Path::new(r"C:\Users\mikes\Projects\AetherEngine\.tools\image-reference\Scripts\python.exe");
+    let py_exe_buf = std::env::var_os("AETHER_IMAGE_REF_PYTHON")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../../../.tools/image-reference/Scripts/python.exe")
+        });
+    let py_exe = py_exe_buf.as_path();
     let score_json: serde_json::Value = if py_exe.exists() {
         let script_path = out_dir.join("score_vs_unreal.py");
         fs::write(&script_path, SCORE_PY)?;

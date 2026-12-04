@@ -13,7 +13,7 @@
 //!   4. Real-Life Motion, IK, Inertialization, Motion Matching, Verlet Hair/Cloth & Thunderstorm Weather
 //!   5. Cross-Platform 12-Target Hardware Budget & Dynamic Resolution Governor Validation
 //!
-//! Exports 1920x1080 showcase PNGs to `C:\Users\mikes\Projects\AetherEngine\evidence\aaaa-showcase\`.
+//! Exports 1920x1080 showcase PNGs to `target/evidence/aaaa-showcase/` (or `$AETHER_EVIDENCE_DIR/aaaa-showcase/`).
 
 use aether_core::{
     solve_fabrik, solve_two_bone_ik, ClothGrid, Inertializer, JointPose, MotionDatabase,
@@ -811,7 +811,10 @@ fn bench_cpu_motion_and_weather() -> serde_json::Value {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let showcase_dir = PathBuf::from(r"C:\Users\mikes\Projects\AetherEngine\evidence\aaaa-showcase");
+    let showcase_dir = std::env::var_os("AETHER_EVIDENCE_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/evidence"))
+        .join("aaaa-showcase");
     let dx12 = bench_backend(wgpu::Backends::DX12, "Dx12", Some(&showcase_dir))?;
     let vulkan = bench_backend(wgpu::Backends::VULKAN, "Vulkan", None)?;
     let cpu = bench_cpu_motion_and_weather();

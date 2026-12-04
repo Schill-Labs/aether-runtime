@@ -559,8 +559,10 @@ fn main() -> Result<(), String> {
     let mut backend_str = "dx12".to_string();
     let mut scene = "sponza4k".to_string();
     let mut frames = 90u32;
-    let mut out_dir =
-        PathBuf::from(r"C:\Users\mikes\Projects\AetherEngine\evidence\vram-4k-rt-stress");
+    let mut out_dir = std::env::var_os("AETHER_EVIDENCE_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/evidence"))
+        .join("vram-4k-rt-stress");
 
     let mut i = 1;
     while i < args.len() {

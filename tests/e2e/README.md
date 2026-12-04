@@ -16,7 +16,7 @@ The `tests/e2e/` suite provides opaque-box, requirement-driven end-to-end verifi
 `tests/e2e/lib/env.py` (`discover_binaries`) resolves engine binaries and toolchain utilities automatically without modifying user config:
 - **Cargo target roots** (searched in order, `release/` then `debug/`, falling back to `PATH`):
   1. `$env:CARGO_TARGET_DIR`
-  2. `<engine_parent>/target` (e.g., `C:\Users\mikes\Projects\AetherEngine\target`)
+  2. `<engine_parent>/target` (e.g., `<AetherEngine>\target`)
   3. `<engine_root>/target`
 - **Engine binaries**: `aether-host.exe`, `aether-studio.exe`, `aether-player.exe`, `aether-bench.exe`, `aether-cook.exe`.
 - **Pipeline & SDK tools**:
@@ -72,7 +72,7 @@ engine/tests/e2e/
 
 ## CLI Usage (`run_e2e.py`)
 
-Run from `C:\Users\mikes\Projects\AetherEngine\engine`:
+Run from the repository root (`<repo-root>`):
 
 | Flag | Default | Description |
 |---|---|---|

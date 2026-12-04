@@ -121,6 +121,7 @@ def discover_tools() -> dict[str, str | None]:
         "aether_bench": TARGET_RELEASE / "aether-bench.exe",
         "gltf_validator": _find_first_file(
             [
+                PARENT_DIR / "tools" / "gltf_validator.exe",
                 AETHER_ROOT / ".tools" / "bin" / "gltf_validator.exe",
                 winget_links / "gltf_validator.exe",
             ]
@@ -139,7 +140,12 @@ def discover_tools() -> dict[str, str | None]:
             + ([p] if (p := _which_any("blender.exe")) else []),
             [(pf / "Blender Foundation", "*/blender.exe")],
         ),
-        "blender_addon": appdata / "Blender Foundation" / "Blender" / "5.2" / "scripts" / "addons" / "aether_blender_addon.py",
+        "blender_addon": _find_first_file(
+            [
+                appdata / "Blender Foundation" / "Blender" / "5.2" / "scripts" / "addons" / "aether_blender_addon.py",
+            ],
+            [(appdata / "Blender Foundation" / "Blender", "*/scripts/addons/aether_blender_addon.py")],
+        ),
         "ollama": _find_first_file(
             ([p] if (p := _which_any("ollama.exe")) else [])
             + [localapp / "Programs" / "Ollama" / "ollama.exe"]

@@ -19,7 +19,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-const DEFAULT_FORGE3D_DIR: &str = r"C:\Users\mikes\Projects\forge3d";
+const DEFAULT_FORGE3D_URL: &str = "http://127.0.0.1:8000";
 const DEFAULT_COMFYUI_URL: &str = "http://127.0.0.1:8189";
 const HTTP_STATUS_MARKER: &str = "\n__AETHER_HTTP_STATUS__:";
 const DPAPI_ENTROPY: &[u8] = b"AetherEngine.AiHub.v1";
@@ -551,7 +551,7 @@ pub const PROVIDER_CATALOG: &[ProviderSpec] = &[
         name: "Local Forge3D / TRELLIS.2",
         kind: ProviderKind::AssetGen,
         default_model: "trellis-2-local",
-        default_base_url: DEFAULT_FORGE3D_DIR,
+        default_base_url: DEFAULT_FORGE3D_URL,
         env_var: Some("FORGE3D_HOME"),
         signin_url: "https://github.com/microsoft/TRELLIS",
         requires_key: false,
@@ -2313,9 +2313,10 @@ impl AiHub {
                     (
                         false,
                         Some(json!({ "credits": "unlimited_local" })),
-                        Some(format!(
-                            "Local Forge3D not found at {DEFAULT_FORGE3D_DIR} (set FORGE3D_HOME or FORGE3D_API_URL)"
-                        )),
+                        Some(
+                            "Local Forge3D not found (set FORGE3D_HOME or FORGE3D_API_URL)"
+                                .to_string(),
+                        ),
                     )
                 }
             }
@@ -4743,11 +4744,34 @@ fn detect_forge3d_dir() -> Option<PathBuf> {
             return Some(p);
         }
     }
-    let default_p = PathBuf::from(DEFAULT_FORGE3D_DIR);
-    if default_p.exists() {
-        return Some(default_p);
+    let mut candidates = Vec::new();
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            candidates.push(dir.join("forge3d"));
+            if let Some(p1) = dir.parent() {
+                candidates.push(p1.join("forge3d"));
+                if let Some(p2) = p1.parent() {
+                    candidates.push(p2.join("forge3d"));
+                    if let Some(p3) = p2.parent() {
+                        candidates.push(p3.join("forge3d"));
+                    }
+                }
+            }
+        }
     }
-    None
+    if let Ok(cwd) = std::env::current_dir() {
+        candidates.push(cwd.join("forge3d"));
+        if let Some(p1) = cwd.parent() {
+            candidates.push(p1.join("forge3d"));
+            if let Some(p2) = p1.parent() {
+                candidates.push(p2.join("forge3d"));
+            }
+        }
+    }
+    if let Some(home) = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")) {
+        candidates.push(PathBuf::from(home).join("Projects").join("forge3d"));
+    }
+    candidates.into_iter().find(|p| p.exists())
 }
 
 fn unix_now() -> u64 {

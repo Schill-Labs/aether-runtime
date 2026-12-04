@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const SCORE_SPONZA_PY: &str = r#"
-import json, sys
+import json, os, sys
 from pathlib import Path
 import numpy as np
 import OpenEXR
@@ -30,7 +30,8 @@ from PIL import Image
 out_dir = Path(sys.argv[1])
 ue_dir = Path(sys.argv[2])
 backend = sys.argv[3]
-sys.path.insert(0, r"C:\Users\mikes\Projects\AetherEngine\engine\scripts\bench-photoreal-reference")
+bench_ref_dir = os.environ.get("AETHER_BENCH_REF_DIR") or str(Path.cwd() / "scripts" / "bench-photoreal-reference")
+sys.path.insert(0, bench_ref_dir)
 from compare import read_hdr, read_png, score, score_hdr
 
 aces_input = np.array([
@@ -160,7 +161,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut backend = wgpu::Backends::DX12;
     let mut backend_name = "dx12".to_string();
     let mut mode = "parity".to_string();
-    let mut out_dir = PathBuf::from(r"C:\Users\mikes\Projects\AetherEngine\evidence\sponza-1to1-results");
+    let mut out_dir = std::env::var_os("AETHER_EVIDENCE_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/evidence"))
+        .join("sponza-1to1-results");
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--backend" => {
@@ -351,7 +355,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
 
         // Score against UE 5.8.4 Path Tracer EXR & HW Lumen EXR.
-        let py = Path::new(r"C:\Users\mikes\Projects\AetherEngine\.tools\image-reference\Scripts\python.exe");
+        let py_buf = std::env::var_os("AETHER_IMAGE_REF_PYTHON")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| {
+                PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                    .join("../../../.tools/image-reference/Scripts/python.exe")
+            });
+        let py = py_buf.as_path();
         let score_json: Value = if py.exists() {
             let script = out_dir.join("score_sponza_1to1.py");
             fs::write(&script, SCORE_SPONZA_PY)?;

@@ -2,7 +2,7 @@
 //!
 //! Benchmarks all full-engine GPU & CPU systems on DX12 and Vulkan and exports
 //! 5 1920x1080 showcase PNGs to `--out-dir` (default:
-//! `C:\Users\mikes\Projects\AetherEngine\evidence\full-engine-showcase\`):
+//! `target/evidence/full-engine-showcase/` or `$AETHER_EVIDENCE_DIR/full-engine-showcase/`):
 //!
 //!   1. Terrain Clipmap + 65,536 GPU-Instanced Wind Foliage (`1080p` & `4K` median/p95 GPU ms)
 //!      -> `01_terrain_foliage_world.png`
@@ -19,7 +19,7 @@
 //!
 //! CLI flags:
 //!   `--backend dx12|vulkan|both` (default: `both`)
-//!   `--out-dir <path>` (default: `C:\Users\mikes\Projects\AetherEngine\evidence\full-engine-showcase`)
+//!   `--out-dir <path>` (default: `target/evidence/full-engine-showcase`)
 
 use aether_core::{
     ccd_sweep_sphere, encode_ima_adpcm, AcousticWorld, AiPerception, Anchor, AudioCue, AudioMixer,
@@ -1281,8 +1281,10 @@ fn bench_cpu_gameplay_tick() -> serde_json::Value {
 fn parse_args() -> (String, PathBuf) {
     let args: Vec<String> = std::env::args().collect();
     let mut backend = "both".to_string();
-    let mut out_dir =
-        PathBuf::from(r"C:\Users\mikes\Projects\AetherEngine\evidence\full-engine-showcase");
+    let mut out_dir = std::env::var_os("AETHER_EVIDENCE_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/evidence"))
+        .join("full-engine-showcase");
     let mut i = 1;
     while i < args.len() {
         match args[i].as_str() {

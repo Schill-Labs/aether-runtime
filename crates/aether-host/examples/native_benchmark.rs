@@ -500,12 +500,15 @@ fn main() -> Result<(), String> {
         }
     }
     let out_dir = out_dir_arg.unwrap_or_else(|| {
+        let base = std::env::var_os("AETHER_EVIDENCE_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| {
+                PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/evidence")
+            });
         if only_4k {
-            PathBuf::from(format!(
-                r"C:\Users\mikes\Projects\AetherEngine\evidence\benchmarks-4k-{backend_label}"
-            ))
+            base.join(format!("benchmarks-4k-{backend_label}"))
         } else {
-            PathBuf::from(r"C:\Users\mikes\Projects\AetherEngine\evidence\native-benchmarks")
+            base.join("native-benchmarks")
         }
     });
     fs::create_dir_all(&out_dir).map_err(|e| format!("create out dir: {e}"))?;
