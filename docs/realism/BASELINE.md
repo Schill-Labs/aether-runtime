@@ -1,6 +1,6 @@
 # Aether Realism Baseline (Pillar A)
 
-Measured on **NVIDIA GeForce RTX 5060 Ti** (Vulkan backend), commit `b9eaab91325369481b7fb063ab4b873675d7228b`, resolution `1280x720`, ACES Filmic tone mapping (`exposure = 1.0`), 24 real-time warm-up frames, 16 timed real-time frames, 12 static + 10 move + 16 settle temporal frames, and `OfflineReferencePathTracer` at `256 SPP` (`max_bounces = 8`, no denoiser, no temporal reuse, no firefly clamping).
+Measured on **NVIDIA GeForce RTX 5060 Ti** (Vulkan backend), commit `b9eaab91325369481b7fb063ab4b873675d7228b`, resolution `1280x720`, ACES Filmic tone mapping (`exposure = 1.0`), 24 real-time warm-up frames, 16 timed real-time frames (wall-clock per frame including `capture_rgba()` GPU->CPU readback sync), 12 static + 10 move + 16 settle temporal frames, and `OfflineReferencePathTracer` at `256 SPP` (`max_bounces = 8`, no denoiser, no temporal reuse, no firefly clamping). Two-seed reference noise was measured on the primary (`hero`) camera of each scene; secondary cameras (`closeup`, `holdout`, `close_emissive`) ran single-seed `256 SPP`.
 
 ## Per-Scene, Per-Camera Baseline Table
 
@@ -48,3 +48,25 @@ Ordered by observed perceptual error across the 6 baseline captures (`comparison
 6. **Coarse stippled shadow edges on glossy floors (`arena` `hero` and `close_emissive`)**
    - **Observed**: Shadow boundaries cast by the monoliths and arch onto `ground_glossy` show visible stippled noise along penumbra edges in `realtime.png`, whereas `reference.png` resolves smooth area-light and sun-disk penumbras.
    - **Action**: Improve shadow-ray sampling stratification and spatial-temporal shadow denoising on low-roughness surfaces (`roughness < 0.3`).
+
+---
+
+## Challenger Verification (Visibly Wrong Image Detection)
+
+Full report: `evidence/realism/2026-12-04-challenger/result.json` (`12/12` attacks caught, `all_caught: true`).
+
+| Attack | Comparison | FLIP Mean (p95) | SSIM (luma / RGB) | PSNR (sRGB dB) | Linear Luma Ratio | Caught |
+|---|---|---:|---:|---:|---:|---|
+| Exposure `1.5x` (live GPU, `photoreal_studio`) | vs `realtime.png` | 0.1935 (0.3216) | 0.9595 / 0.9594 | 24.32 | 1.5884 | YES |
+| Exposure `0.5x` (live GPU, `photoreal_studio`) | vs `realtime.png` | 0.2230 (0.3657) | 0.8685 / 0.8693 | 22.62 | 0.5438 | YES |
+| Missing RT shadows (live GPU, `sponza`) | vs `realtime.png` | 0.1764 (0.5810) | 0.8764 / 0.8764 | 21.15 | 1.3385 | YES |
+| Missing RT shadows (live GPU, `sponza`) | vs `reference.png` | 0.5260 (0.9407) | 0.4071 / 0.3850 | 12.51 | 2.5610 | YES |
+| Shifted camera `0.15 m` (live GPU, `photoreal_studio`) | vs `realtime.png` | 0.0217 (0.1355) | 0.9489 / 0.9497 | 30.38 | 0.9966 | YES |
+| Horizontal shift `2 px` (`sponza/reference.png`) | vs `reference.png` | 0.1347 (0.4427) | 0.5829 / 0.6084 | 21.44 | 1.0006 | YES |
+| Horizontal shift `10 px` (`sponza/reference.png`) | vs `reference.png` | 0.2760 (0.8456) | 0.4133 / 0.4390 | 16.70 | 1.0031 | YES |
+| RGB->BGR channel swap (`sponza/reference.png`) | vs `reference.png` | 0.3006 (0.7946) | 0.9600 / 0.5649 | 14.31 | 0.8168 | YES |
+| Gaussian blur `sigma = 3.0` (`sponza/reference.png`) | vs `reference.png` | 0.1309 (0.4131) | 0.6552 / 0.6730 | 24.18 | 0.8891 | YES |
+| Constant gray mean-luma (`sponza/reference.png`) | vs `reference.png` | 0.5474 (0.9037) | 0.2896 / 0.2412 | 13.23 | 0.9918 | YES |
+| Temporal flicker `+/-6/255` (`arena/realtime.png`, 12 frames) | vs static `0.00` | `mean_u8 = 11.95`, `p99 = 12.00`, `%>1 = 100.0%` | — | 26.58 | — | YES |
+| Temporal `1 px` crawl (`arena/realtime.png`, 12 frames) | vs static `0.00` | `mean_u8 = 0.62`, `p99 = 4.00`, `%>1 = 1.48%` | — | 30.21 | — | YES |
+

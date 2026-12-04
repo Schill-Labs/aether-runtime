@@ -1,0 +1,366 @@
+{
+  "schema": "aether.refcompare.challenger/1",
+  "date_utc": "2026-12-04T22:50:30Z",
+  "commit": "7e97f8d22a4fbe08012f455419396358ed2bb094",
+  "all_caught": true,
+  "attack_count": 12,
+  "caught_count": 12,
+  "attacks": [
+    {
+      "id": "attack_1a_exposure_1_5x",
+      "category": "wrong_exposure_live_gpu",
+      "description": "Live GPU capture of photoreal_studio with --rt-exposure-override 1.5",
+      "capture_command": "target/debug/aether-refcompare.exe --scene public/scenes/photoreal_studio.json --camera hero --width 1280 --height 720 --skip-reference --static-frames 0 --rt-exposure-override 1.5 --out-dir target/challenger_tmp/studio_exp15",
+      "score_commands": {
+        "vs_realtime": "tools/refcompare/.venv/Scripts/python.exe tools/refcompare/refcompare.py score --reference evidence/realism/2026-12-04-photoreal_studio/realtime.png --candidate target/challenger_tmp/studio_exp15/realtime.png --out-dir target/challenger_tmp/score_exp15_vs_rt",
+        "vs_reference": "tools/refcompare/.venv/Scripts/python.exe tools/refcompare/refcompare.py score --reference evidence/realism/2026-12-04-photoreal_studio/reference.png --candidate target/challenger_tmp/studio_exp15/realtime.png --out-dir target/challenger_tmp/score_exp15_vs_ref"
+      },
+      "metrics": {
+        "vs_realtime": {
+          "flip_mean": 0.19345742464065552,
+          "flip_p95": 0.3215578064322471,
+          "flip_p99": 0.3960147279500961,
+          "ssim_luma": 0.959520654089173,
+          "ssim_rgb": 0.9594280123710632,
+          "psnr_srgb_db": 24.322174524322815,
+          "psnr_linear_db": 31.952032212339464,
+          "srgb_rmse": 0.0607982772907431,
+          "linear_luma_ratio": 1.5883603468686016,
+          "identical_pixels": false
+        },
+        "vs_reference": {
+          "flip_mean": 0.3275582194328308,
+          "flip_p95": 0.541934135556221,
+          "flip_p99": 0.6797511005401611,
+          "ssim_luma": 0.7950645032199742,
+          "ssim_rgb": 0.7929064631462097,
+          "psnr_srgb_db": 17.325768728088473,
+          "psnr_linear_db": 21.17162640585214,
+          "srgb_rmse": 0.1360540780040804,
+          "linear_luma_ratio": 0.44642661091390473,
+          "identical_pixels": false
+        },
+        "baseline_rt_vs_reference": {
+          "flip_mean": 0.4219962954521179,
+          "flip_p95": 0.6748976141214369,
+          "flip_p99": 0.8227769929170609,
+          "ssim_luma": 0.7070647769381059,
+          "ssim_rgb": 0.7060003280639648,
+          "psnr_srgb_db": 14.251402438096367,
+          "psnr_linear_db": 19.25008455651073,
+          "srgb_rmse": 0.19383396431623892,
+          "linear_luma_ratio": 0.281061291786854,
+          "identical_pixels": false
+        }
+      },
+      "note": "Baseline photoreal_studio realtime is darker than reference (linear_luma_ratio=0.2811), so 1.5x exposure moves linear_luma_ratio toward 1.0 vs reference while diverging sharply from clean exposure=1.0 realtime.",
+      "assertion": "vs_realtime: flip_mean > 0.10, psnr_srgb_db < 30.0, linear_luma_ratio > 1.30; vs_reference: linear_luma_ratio increases > 1.30x over baseline",
+      "caught": true
+    },
+    {
+      "id": "attack_1b_exposure_0_5x",
+      "category": "wrong_exposure_live_gpu",
+      "description": "Live GPU capture of photoreal_studio with --rt-exposure-override 0.5",
+      "capture_command": "target/debug/aether-refcompare.exe --scene public/scenes/photoreal_studio.json --camera hero --width 1280 --height 720 --skip-reference --static-frames 0 --rt-exposure-override 0.5 --out-dir target/challenger_tmp/studio_exp05",
+      "score_commands": {
+        "vs_realtime": "tools/refcompare/.venv/Scripts/python.exe tools/refcompare/refcompare.py score --reference evidence/realism/2026-12-04-photoreal_studio/realtime.png --candidate target/challenger_tmp/studio_exp05/realtime.png --out-dir target/challenger_tmp/score_exp05_vs_rt",
+        "vs_reference": "tools/refcompare/.venv/Scripts/python.exe tools/refcompare/refcompare.py score --reference evidence/realism/2026-12-04-photoreal_studio/reference.png --candidate target/challenger_tmp/studio_exp05/realtime.png --out-dir target/challenger_tmp/score_exp05_vs_ref"
+      },
+      "metrics": {
+        "vs_realtime": {
+          "flip_mean": 0.2230343520641327,
+          "flip_p95": 0.3656504586338996,
+          "flip_p99": 0.4981880882382393,
+          "ssim_luma": 0.8685244762720374,
+          "ssim_rgb": 0.8693056106567383,
+          "psnr_srgb_db": 22.61756660215964,
+          "psnr_linear_db": 33.25027819025239,
+          "srgb_rmse": 0.07398125084082882,
+          "linear_luma_ratio": 0.5437592355648465,
+          "identical_pixels": false
+        },
+        "vs_reference": {
+          "flip_mean": 0.5246542096138,
+          "flip_p95": 0.8266889750957489,
+          "flip_p99": 0.9622998243570328,
+          "ssim_luma": 0.5407844949200449,
+          "ssim_rgb": 0.5413418412208557,
+          "psnr_srgb_db": 11.52265576366743,
+          "psnr_linear_db": 17.95118543086081,
+          "srgb_rmse": 0.26537940242269115,
+          "linear_luma_ratio": 0.15282967316888804,
+          "identical_pixels": false
+        },
+        "baseline_rt_vs_reference": {
+          "flip_mean": 0.4219962954521179,
+          "flip_p95": 0.6748976141214369,
+          "flip_p99": 0.8227769929170609,
+          "ssim_luma": 0.7070647769381059,
+          "ssim_rgb": 0.7060003280639648,
+          "psnr_srgb_db": 14.251402438096367,
+          "psnr_linear_db": 19.25008455651073,
+          "srgb_rmse": 0.19383396431623892,
+          "linear_luma_ratio": 0.281061291786854,
+          "identical_pixels": false
+        }
+      },
+      "assertion": "vs_realtime: flip_mean > 0.10, psnr_srgb_db < 30.0, linear_luma_ratio < 0.70; vs_reference: flip_mean +0.05, ssim_luma -0.10, psnr_srgb_db -2.0 dB vs baseline",
+      "caught": true
+    },
+    {
+      "id": "attack_2_missing_rt_shadows",
+      "category": "missing_shadows_live_gpu",
+      "description": "Live GPU capture of sponza with --disable-rt-shadows",
+      "capture_command": "target/debug/aether-refcompare.exe --scene scripts/sponza-preview-scene.json --asset-dir target/sponza-source --camera hero --width 1280 --height 720 --skip-reference --static-frames 0 --disable-rt-shadows --out-dir target/challenger_tmp/sponza_noshadow",
+      "score_commands": {
+        "vs_realtime": "tools/refcompare/.venv/Scripts/python.exe tools/refcompare/refcompare.py score --reference evidence/realism/2026-12-04-sponza/realtime.png --candidate target/challenger_tmp/sponza_noshadow/realtime.png --out-dir target/challenger_tmp/score_noshadow_vs_rt",
+        "vs_reference": "tools/refcompare/.venv/Scripts/python.exe tools/refcompare/refcompare.py score --reference evidence/realism/2026-12-04-sponza/reference.png --candidate target/challenger_tmp/sponza_noshadow/realtime.png --out-dir target/challenger_tmp/score_noshadow_vs_ref"
+      },
+      "metrics": {
+        "vs_realtime": {
+          "flip_mean": 0.17640374600887299,
+          "flip_p95": 0.5810251474380492,
+          "flip_p99": 0.7215655547380448,
+          "ssim_luma": 0.8764220089062994,
+          "ssim_rgb": 0.8763689994812012,
+          "psnr_srgb_db": 21.14671548233885,
+          "psnr_linear_db": 21.034913095353556,
+          "srgb_rmse": 0.08763230313449048,
+          "linear_luma_ratio": 1.3385283431994635,
+          "identical_pixels": false
+        },
+        "vs_reference": {
+          "flip_mean": 0.5259686708450317,
+          "flip_p95": 0.9407035380601882,
+          "flip_p99": 0.9685866856575012,
+          "ssim_luma": 0.40708284970215697,
+          "ssim_rgb": 0.38496699929237366,
+          "psnr_srgb_db": 12.510453388924915,
+          "psnr_linear_db": 15.698883162820476,
+          "srgb_rmse": 0.23685214956931122,
+          "linear_luma_ratio": 2.5609831436402666,
+          "identical_pixels": false
+        },
+        "baseline_rt_vs_reference": {
+          "flip_mean": 0.44403913617134094,
+          "flip_p95": 0.8301400572061539,
+          "flip_p99": 0.9636127972602844,
+          "ssim_luma": 0.45104964951251275,
+          "ssim_rgb": 0.4308045208454132,
+          "psnr_srgb_db": 14.842364647303016,
+          "psnr_linear_db": 19.82708793251168,
+          "srgb_rmse": 0.18108470403624916,
+          "linear_luma_ratio": 1.9132827157912762,
+          "identical_pixels": false
+        }
+      },
+      "assertion": "vs_realtime: flip_mean > 0.10, ssim_luma < 0.92, psnr_srgb_db < 25.0; vs_reference: flip_mean +0.05, ssim_luma -0.02, psnr_srgb_db -1.5 dB vs baseline",
+      "caught": true
+    },
+    {
+      "id": "attack_3a_shifted_camera_live_0_15m",
+      "category": "shifted_camera_live_gpu",
+      "description": "Live GPU capture of photoreal_studio shifted 0.15 m laterally (--eye 2.55,2.16,4.07)",
+      "capture_command": "target/debug/aether-refcompare.exe --scene public/scenes/photoreal_studio.json --camera hero --eye 2.55,2.16,4.07 --target 0.12,1.52,0.0 --fov 40 --width 1280 --height 720 --skip-reference --static-frames 0 --out-dir target/challenger_tmp/studio_shifted",
+      "score_commands": {
+        "vs_realtime": "tools/refcompare/.venv/Scripts/python.exe tools/refcompare/refcompare.py score --reference evidence/realism/2026-12-04-photoreal_studio/realtime.png --candidate target/challenger_tmp/studio_shifted/realtime.png --out-dir target/challenger_tmp/score_shifted_vs_rt",
+        "vs_reference": "tools/refcompare/.venv/Scripts/python.exe tools/refcompare/refcompare.py score --reference evidence/realism/2026-12-04-photoreal_studio/reference.png --candidate target/challenger_tmp/studio_shifted/realtime.png --out-dir target/challenger_tmp/score_shifted_vs_ref"
+      },
+      "metrics": {
+        "vs_realtime": {
+          "flip_mean": 0.021703854203224182,
+          "flip_p95": 0.13549368306994408,
+          "flip_p99": 0.4077870252728462,
+          "ssim_luma": 0.9489413339890912,
+          "ssim_rgb": 0.9496825337409973,
+          "psnr_srgb_db": 30.381874753746672,
+          "psnr_linear_db": 33.02147812815341,
+          "srgb_rmse": 0.03026260172630879,
+          "linear_luma_ratio": 0.9965700560832641,
+          "identical_pixels": false
+        },
+        "vs_reference": {
+          "flip_mean": 0.42464911937713623,
+          "flip_p95": 0.6774401783943176,
+          "flip_p99": 0.8505354553461075,
+          "ssim_luma": 0.689276672021674,
+          "ssim_rgb": 0.6895925402641296,
+          "psnr_srgb_db": 14.17103706383955,
+          "psnr_linear_db": 19.095544567545126,
+          "srgb_rmse": 0.1956357172012191,
+          "linear_luma_ratio": 0.2800972673188598,
+          "identical_pixels": false
+        },
+        "baseline_rt_vs_reference": {
+          "flip_mean": 0.4219962954521179,
+          "flip_p95": 0.6748976141214369,
+          "flip_p99": 0.8227769929170609,
+          "ssim_luma": 0.7070647769381059,
+          "ssim_rgb": 0.7060003280639648,
+          "psnr_srgb_db": 14.251402438096367,
+          "psnr_linear_db": 19.25008455651073,
+          "srgb_rmse": 0.19383396431623892,
+          "linear_luma_ratio": 0.281061291786854,
+          "identical_pixels": false
+        }
+      },
+      "assertion": "vs_realtime: flip_mean > 0.015, flip_p95 > 0.10, ssim_luma < 0.96, psnr_srgb_db < 35.0; vs_reference: ssim_luma drops > 0.01 vs baseline",
+      "caught": true
+    },
+    {
+      "id": "attack_3b_shifted_camera_2px",
+      "category": "shifted_camera_synthetic",
+      "description": "Synthetic 2 px horizontal edge-clamped shift of sponza/reference.png",
+      "score_command": "tools/refcompare/.venv/Scripts/python.exe tools/refcompare/refcompare.py score --reference evidence/realism/2026-12-04-sponza/reference.png --candidate target/challenger_tmp/synth/sponza_shift_2px.png --out-dir target/challenger_tmp/score_shift2",
+      "metrics": {
+        "flip_mean": 0.13470326364040375,
+        "flip_p95": 0.4427430436015129,
+        "flip_p99": 0.6775700891017916,
+        "ssim_luma": 0.5829487390865902,
+        "ssim_rgb": 0.6083672642707825,
+        "psnr_srgb_db": 21.436447496100314,
+        "psnr_linear_db": 23.95600933110056,
+        "srgb_rmse": 0.08475739985893327,
+        "linear_luma_ratio": 1.0006144902632428,
+        "identical_pixels": false
+      },
+      "assertion": "flip_mean > 0.05, ssim_luma < 0.85, psnr_srgb_db < 28.0",
+      "caught": true
+    },
+    {
+      "id": "attack_3c_shifted_camera_10px",
+      "category": "shifted_camera_synthetic",
+      "description": "Synthetic 10 px horizontal edge-clamped shift of sponza/reference.png",
+      "score_command": "tools/refcompare/.venv/Scripts/python.exe tools/refcompare/refcompare.py score --reference evidence/realism/2026-12-04-sponza/reference.png --candidate target/challenger_tmp/synth/sponza_shift_10px.png --out-dir target/challenger_tmp/score_shift10",
+      "metrics": {
+        "flip_mean": 0.2760378420352936,
+        "flip_p95": 0.8455779165029523,
+        "flip_p99": 0.9741811156272888,
+        "ssim_luma": 0.413305873525858,
+        "ssim_rgb": 0.4390465319156647,
+        "psnr_srgb_db": 16.698753430620805,
+        "psnr_linear_db": 19.523211122491645,
+        "srgb_rmse": 0.14623870362174687,
+        "linear_luma_ratio": 1.003072559268426,
+        "identical_pixels": false
+      },
+      "assertion": "flip_mean > 0.15, ssim_luma < 0.70, psnr_srgb_db < 22.0",
+      "caught": true
+    },
+    {
+      "id": "attack_4a_rgb_to_bgr_swap",
+      "category": "visual_corruption",
+      "description": "RGB->BGR channel swap on sponza/reference.png",
+      "score_command": "tools/refcompare/.venv/Scripts/python.exe tools/refcompare/refcompare.py score --reference evidence/realism/2026-12-04-sponza/reference.png --candidate target/challenger_tmp/synth/sponza_bgr.png --out-dir target/challenger_tmp/score_bgr",
+      "metrics": {
+        "flip_mean": 0.3005540072917938,
+        "flip_p95": 0.7945835739374161,
+        "flip_p99": 0.9132829147577286,
+        "ssim_luma": 0.9599990715099516,
+        "ssim_rgb": 0.5648972392082214,
+        "psnr_srgb_db": 14.31390248071573,
+        "psnr_linear_db": 18.281596598263466,
+        "srgb_rmse": 0.19244422187538524,
+        "linear_luma_ratio": 0.8168048965138216,
+        "identical_pixels": false
+      },
+      "assertion": "flip_mean > 0.15, ssim_rgb < 0.90, psnr_srgb_db < 25.0",
+      "caught": true
+    },
+    {
+      "id": "attack_4b_gaussian_blur_sigma3",
+      "category": "visual_corruption",
+      "description": "Gaussian blur (sigma=3.0) on sponza/reference.png",
+      "score_command": "tools/refcompare/.venv/Scripts/python.exe tools/refcompare/refcompare.py score --reference evidence/realism/2026-12-04-sponza/reference.png --candidate target/challenger_tmp/synth/sponza_blur_sigma3.png --out-dir target/challenger_tmp/score_blur",
+      "metrics": {
+        "flip_mean": 0.13086630403995514,
+        "flip_p95": 0.413113659620285,
+        "flip_p99": 0.6158680284023286,
+        "ssim_luma": 0.655232031971943,
+        "ssim_rgb": 0.6729680895805359,
+        "psnr_srgb_db": 24.182531408230105,
+        "psnr_linear_db": 26.02741086654593,
+        "srgb_rmse": 0.06178363122121665,
+        "linear_luma_ratio": 0.8891350460290834,
+        "identical_pixels": false
+      },
+      "assertion": "flip_mean > 0.10, ssim_luma < 0.80, psnr_srgb_db < 28.0",
+      "caught": true
+    },
+    {
+      "id": "attack_4c_constant_gray_mean_luma",
+      "category": "visual_corruption",
+      "description": "Constant gray (sRGB=68/255, matching mean linear luma) vs sponza/reference.png",
+      "score_command": "tools/refcompare/.venv/Scripts/python.exe tools/refcompare/refcompare.py score --reference evidence/realism/2026-12-04-sponza/reference.png --candidate target/challenger_tmp/synth/sponza_const_gray.png --out-dir target/challenger_tmp/score_gray",
+      "metrics": {
+        "flip_mean": 0.5474361181259155,
+        "flip_p95": 0.9036897152662275,
+        "flip_p99": 0.9732018738985062,
+        "ssim_luma": 0.289561841937896,
+        "ssim_rgb": 0.2412422150373459,
+        "psnr_srgb_db": 13.228896203790693,
+        "psnr_linear_db": 18.42418434041043,
+        "srgb_rmse": 0.2180495475276756,
+        "linear_luma_ratio": 0.99182765744845,
+        "identical_pixels": false
+      },
+      "assertion": "flip_mean > 0.30, ssim_luma < 0.40, psnr_srgb_db < 20.0",
+      "caught": true
+    },
+    {
+      "id": "attack_5a_temporal_static_baseline",
+      "category": "temporal_stability",
+      "description": "12 identical copies of evidence/realism/2026-12-04-arena/realtime.png (ideal zero-flicker baseline)",
+      "command": "metrics.compute_temporal_stability(Path('target/challenger_tmp/temp_static'))",
+      "metrics": {
+        "static_frame_count": 12,
+        "static_mean_abs_diff_8bit": 0.0,
+        "static_max_pair_mean_abs_diff_8bit": 0.0,
+        "static_p99_abs_diff_8bit": 0.0,
+        "static_flicker_pct_gt1": 0.0,
+        "static_flicker_pct_gt2": 0.0,
+        "static_consecutive_psnr_db": 99.0,
+        "static_consecutive_flip_mean": 0.0
+      },
+      "assertion": "static_mean_abs_diff_8bit == 0.0, static_p99_abs_diff_8bit == 0.0, static_flicker_pct_gt1 == 0.0, static_consecutive_flip_mean == 0.0",
+      "caught": true
+    },
+    {
+      "id": "attack_5b_temporal_luma_flicker_pm6",
+      "category": "temporal_stability",
+      "description": "12 frames of arena/realtime.png with alternating +/-6/255 luminance flicker",
+      "command": "metrics.compute_temporal_stability(Path('target/challenger_tmp/temp_flicker'))",
+      "metrics": {
+        "static_frame_count": 12,
+        "static_mean_abs_diff_8bit": 11.949820066261138,
+        "static_max_pair_mean_abs_diff_8bit": 11.949820066261136,
+        "static_p99_abs_diff_8bit": 12.000006884336472,
+        "static_flicker_pct_gt1": 100.0,
+        "static_flicker_pct_gt2": 100.0,
+        "static_consecutive_psnr_db": 26.580362708675125,
+        "static_consecutive_flip_mean": 0.19835908710956573
+      },
+      "assertion": "static_mean_abs_diff_8bit > 5.0, static_p99_abs_diff_8bit >= 10.0, static_flicker_pct_gt1 > 80.0, static_consecutive_flip_mean > 0.05",
+      "caught": true
+    },
+    {
+      "id": "attack_5c_temporal_crawl_1px",
+      "category": "temporal_stability",
+      "description": "12 frames of arena/realtime.png with alternating 1 px horizontal crawl",
+      "command": "metrics.compute_temporal_stability(Path('target/challenger_tmp/temp_crawl'))",
+      "metrics": {
+        "static_frame_count": 12,
+        "static_mean_abs_diff_8bit": 0.6168330494057752,
+        "static_max_pair_mean_abs_diff_8bit": 0.6168330494057752,
+        "static_p99_abs_diff_8bit": 3.999999761581421,
+        "static_flicker_pct_gt1": 1.4823133680555556,
+        "static_flicker_pct_gt2": 1.253146701388889,
+        "static_consecutive_psnr_db": 30.213237845662434,
+        "static_consecutive_flip_mean": 0.012674964964389801
+      },
+      "note": "arena/realtime.png has mostly smooth untextured surfaces, so a 1 px horizontal shift concentrates error on geometric edges (~1.48% of pixels) while dropping consecutive PSNR from 99.0 dB to 30.21 dB.",
+      "assertion": "static_mean_abs_diff_8bit > 0.25, static_p99_abs_diff_8bit >= 3.0, static_flicker_pct_gt1 > 1.0, static_consecutive_flip_mean > 0.01, static_consecutive_psnr_db < 35.0",
+      "caught": true
+    }
+  ]
+}

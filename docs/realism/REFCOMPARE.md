@@ -51,7 +51,7 @@ Other built-in scene examples:
 2. `reference.png` — converged `OfflineReferencePathTracer` frame of the same scene and camera (plus `reference_run2.png` when `--second-ref-seed` is provided).
 3. `error_heatmap.png` — NVIDIA FLIP magma perceptual error map (`0.0` black = identical, `1.0` bright yellow = maximum perceptual error), plus `comparison_strip.png` (`reference | realtime | error_heatmap`).
 4. Temporal-stability metrics in `result.json` — measured on 12 static frames and 16 post-move settle frames after a 10-frame smooth lateral camera excursion and exact pose return. Pass `--keep-temporal-frames` to retain intermediate `temporal/*.png` frames on disk.
-5. `result.json` — schema `aether.refcompare/1`, holding FLIP (`mean`, `weighted_median`, `q1`, `q3`, `p95`, `p99`, `min`, `max`), SSIM (`luma`, `rgb`), PSNR (`srgb_db`, `linear_db`), RMSE/MAE/luma ratio, temporal stability, 2-run reference Monte Carlo noise, exact command, resolution, sample counts, GPU, backend, real-time frame time (`p50`, `p95`, `mean`), commit hash, and SHA-256 checksums of all output images.
+5. `result.json` — schema `aether.refcompare/1`, holding FLIP (`mean`, `median`, `q1`, `q3`, `p95`, `p99`, `min`, `max`), SSIM (`luma`, `rgb`), PSNR (`srgb_db`, `linear_db`), RMSE/MAE/luma ratio, temporal stability, 2-run reference Monte Carlo noise, exact command, resolution, sample counts, GPU, backend, real-time frame time (`p50`, `p95`, `mean`), commit hash, and SHA-256 checksums of all output images.
 
 ## Scoring an External Capture (e.g. Unreal Engine)
 
