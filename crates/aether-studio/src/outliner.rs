@@ -1,3 +1,4 @@
+use serde_json::{json, Value};
 use crate::ui::{PanelId, Rect, UiBuilder};
 use aether_core::world_doc::{
     CameraDef, EntityId, LightDef, LightKind, MeshRef, PrefabDef, PrefabEntitySpec, Transform,
@@ -42,6 +43,8 @@ pub struct OutlinerRow {
 
 #[derive(Clone, Debug, Default)]
 pub struct OutlinerState {
+    /// Commands the panel's controls asked for this frame; the app runs them.
+    pub requests: Vec<(&'static str, Value)>,
     pub filter: String,
     pub collapsed: BTreeSet<EntityId>,
     pub selection: Vec<EntityId>,
@@ -435,6 +438,17 @@ impl OutlinerState {
         Ok(spawned)
     }
 
+    fn request_spawn(&mut self, host: &HostCore, kind: &str, at: [f32; 3]) {
+        let mut args = json!({"kind": kind, "position": at});
+        if let Some(parent) = self
+            .primary_selection
+            .filter(|id| host.unified().scene.entities.contains_key(id))
+        {
+            args["parent"] = json!(parent.0);
+        }
+        self.requests.push(("spawn", args));
+    }
+
     pub fn render_panel(&mut self, ui: &mut UiBuilder, host: &mut HostCore, bounds: Rect) {
         self.render_panel_with_lock(ui, host, bounds, false);
     }
@@ -466,7 +480,7 @@ impl OutlinerState {
                 false,
             ) && !read_only
             {
-                let _ = self.spawn_primitive(host, PrimitiveKind::Cube, self.primary_selection);
+                self.request_spawn(host, "cube", [0.0, 0.5, 0.0]);
             }
             if ui.button(
                 PanelId::Outliner,
@@ -476,7 +490,7 @@ impl OutlinerState {
                 false,
             ) && !read_only
             {
-                let _ = self.spawn_primitive(host, PrimitiveKind::Sphere, self.primary_selection);
+                self.request_spawn(host, "sphere", [0.0, 0.5, 0.0]);
             }
             if ui.button(
                 PanelId::Outliner,
@@ -486,8 +500,7 @@ impl OutlinerState {
                 false,
             ) && !read_only
             {
-                let _ =
-                    self.spawn_primitive(host, PrimitiveKind::PointLight, self.primary_selection);
+                self.request_spawn(host, "point_light", [0.0, 3.0, 0.0]);
             }
             if ui.button(
                 PanelId::Outliner,
@@ -497,7 +510,7 @@ impl OutlinerState {
                 false,
             ) && !read_only
             {
-                let _ = self.delete_selected(host);
+                self.requests.push(("delete", json!({})));
             }
         }
         y += btn_h + row_gap;
@@ -512,7 +525,7 @@ impl OutlinerState {
                 false,
             ) && !read_only
             {
-                let _ = self.duplicate_selected(host);
+                self.requests.push(("duplicate", json!({})));
             }
             if ui.button(
                 PanelId::Outliner,
@@ -523,7 +536,8 @@ impl OutlinerState {
             ) && !read_only
             {
                 let idx = host.unified().scene.prefabs.len() + 1;
-                let _ = self.create_prefab_from_selection(host, &format!("Prefab_{idx}"));
+                self.requests
+                    .push(("prefab_create", json!({"name": format!("Prefab_{idx}")})));
             }
         }
         y += btn_h + row_gap;
@@ -559,7 +573,10 @@ impl OutlinerState {
                 )
                 && !read_only
             {
-                let _ = self.toggle_visibility(host, row.id);
+                self.requests.push((
+                    "set_visible",
+                    json!({"ids": [row.id.0], "visible": !row.visible}),
+                ));
             }
 
             let row_x = content.x + vis_w + 4.0 + indent;

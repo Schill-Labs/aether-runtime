@@ -156,6 +156,9 @@ pub struct StudioConfig {
     pub offline: bool,
     pub ray_traced_shadows: bool,
     pub graphics_preset: GraphicsPresetPreference,
+    /// A preset was asked for, so the viewport previews it instead of the shipped image.
+    #[serde(default)]
+    pub preview_preset: bool,
     pub capture_png: Option<PathBuf>,
     pub mode: CliMode,
     pub title: String,
@@ -198,6 +201,7 @@ impl Default for StudioConfig {
             offline: false,
             ray_traced_shadows: false,
             graphics_preset: GraphicsPresetPreference::UltraCinema,
+            preview_preset: false,
             capture_png: None,
             mode: CliMode::Interactive,
             title: "Aether Studio".to_string(),
@@ -234,8 +238,12 @@ impl StudioConfig {
                 "--dx12" => cfg.backend = BackendPreference::Dx12,
                 "--vulkan" => cfg.backend = BackendPreference::Vulkan,
                 "--offline" => cfg.offline = true,
-                "--ray-shadows" => cfg.ray_traced_shadows = true,
+                "--ray-shadows" => {
+                    cfg.ray_traced_shadows = true;
+                    cfg.preview_preset = true;
+                }
                 "--ultra" => {
+                    cfg.preview_preset = true;
                     cfg.graphics_preset = GraphicsPresetPreference::UltraCinema;
                     cfg.ray_traced_shadows = true;
                 }
@@ -244,6 +252,7 @@ impl StudioConfig {
                     let raw = args.get(i).ok_or("--preset requires a value")?;
                     let preset = GraphicsPresetPreference::parse(raw)?;
                     cfg.graphics_preset = preset;
+                    cfg.preview_preset = true;
                     if preset.requires_rt() {
                         cfg.ray_traced_shadows = true;
                     }

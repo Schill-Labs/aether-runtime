@@ -1,8 +1,9 @@
-use aether_core::world_doc::{EntityId, Transform, UnifiedScene};
+use aether_core::world_doc::{EntityId, UnifiedScene};
+use aether_editor::{SnapSettings, Space, TransformOp};
 use aether_host::HostCore;
-use aether_render::gizmo::{camera_ray_from_pixel, ray_hit_axis, snap_value};
+use aether_render::gizmo::{camera_ray_from_pixel, ray_hit_axis};
 use aether_render::{Camera, GizmoAxis, GizmoDrawState, GizmoMode, Renderer};
-use glam::{Quat, Vec3};
+use glam::{Mat4, Quat, Vec3};
 
 /// Interactive 3D gizmo & GPU Object-ID picking controller (`W`/`E`/`R`, snap, `begin_tx`/`commit`/`rollback`).
 #[derive(Clone, Debug)]
@@ -15,11 +16,14 @@ pub struct GizmoController {
     pub hovered_axis: GizmoAxis,
     pub active_axis: GizmoAxis,
     pub dragging: bool,
-    active_tx: Option<u64>,
-    drag_entity: Option<EntityId>,
-    drag_start_transform: Option<Transform>,
+    /// Whether the axes follow the world or the primary selection.
+    pub space: Space,
+    /// World position and orientation of the gizmo when the drag began.
+    drag_frame: Option<(Vec3, Quat)>,
     drag_start_pixel: [f32; 2],
     drag_start_ray: ([f32; 3], [f32; 3]),
+    /// The editor snap settings as of the last drag; a difference means a command changed them.
+    seen_snap: SnapSettings,
 }
 
 impl Default for GizmoController {
@@ -33,11 +37,11 @@ impl Default for GizmoController {
             hovered_axis: GizmoAxis::None,
             active_axis: GizmoAxis::None,
             dragging: false,
-            active_tx: None,
-            drag_entity: None,
-            drag_start_transform: None,
+            space: Space::World,
+            drag_frame: None,
             drag_start_pixel: [0.0, 0.0],
             drag_start_ray: ([0.0; 3], [0.0, 0.0, -1.0]),
+            seen_snap: SnapSettings::default(),
         }
     }
 }
@@ -69,6 +73,19 @@ impl GizmoController {
         })
     }
 
+    /// Orientation of the gizmo's axes on an object.
+    fn axes(&self, world_matrix: [[f32; 4]; 4]) -> Quat {
+        if self.space == Space::World {
+            return Quat::IDENTITY;
+        }
+        let (_, rotation, _) = Mat4::from_cols_array_2d(&world_matrix).to_scale_rotation_translation();
+        if rotation.is_finite() && rotation.length_squared() > 1e-12 {
+            rotation.normalize()
+        } else {
+            Quat::IDENTITY
+        }
+    }
+
     pub fn to_draw_state(
         &self,
         scene: &UnifiedScene,
@@ -81,12 +98,7 @@ impl GizmoController {
             ent.world_matrix[3][1],
             ent.world_matrix[3][2],
         ];
-        let raw_rot = Quat::from_array(ent.transform.rotation);
-        let safe_rot = if raw_rot.is_finite() && raw_rot.length_squared() > 1e-12 {
-            raw_rot.normalize().to_array()
-        } else {
-            Quat::IDENTITY.to_array()
-        };
+        let safe_rot = self.axes(ent.world_matrix).to_array();
         Some(GizmoDrawState {
             mode: self.mode,
             position: pos,
@@ -186,27 +198,48 @@ impl GizmoController {
         if axis == GizmoAxis::None {
             return Ok(GizmoAxis::None);
         }
-        if self.dragging || self.active_tx.is_some() {
-            if let Some(prev_tx) = self.active_tx.take() {
-                let _ = host.rollback_tx(prev_tx);
-            }
-            self.clear_drag_fields();
+        if self.dragging {
+            self.cancel_drag_esc(host)?;
         }
-        let start_transform = host
-            .unified()
+        let set = host.unified().editor.snap;
+        if set != self.seen_snap {
+            self.snap_enabled = set.enabled;
+            self.translate_snap = set.translate_m;
+            self.rotate_snap_deg = set.rotate_deg;
+            self.scale_snap = set.scale;
+        }
+        let snapping = SnapSettings {
+            enabled: self.snap_enabled,
+            translate_m: self.translate_snap,
+            rotate_deg: self.rotate_snap_deg,
+            scale: self.scale_snap,
+        };
+        let label = format!("gizmo {:?} {:?}", self.mode, axis);
+        let bridge = host.unified_mut();
+        let world = bridge
             .scene
             .get(entity_id)
-            .map(|e| e.transform)
+            .map(|e| e.world_matrix)
             .ok_or_else(|| format!("entity {} not found for gizmo drag", entity_id.0))?;
+        // The dragged object is the primary selection; the rest of the selection comes along.
+        let mut ids = std::mem::take(&mut bridge.editor.selection);
+        if ids.contains(&entity_id) {
+            ids.retain(|&id| id != entity_id);
+        } else {
+            ids.clear();
+        }
+        ids.push(entity_id);
+        bridge.editor.selection = ids.clone();
+        bridge.editor.snap = snapping;
+        self.seen_snap = snapping;
+        bridge.editor.begin_drag(&bridge.scene, &ids, &label)?;
 
-        let label = format!("gizmo_{:?}_{:?}", self.mode, axis);
-        let tx = host.begin_tx(&label)?;
-
-        self.active_tx = Some(tx);
         self.dragging = true;
         self.active_axis = axis;
-        self.drag_entity = Some(entity_id);
-        self.drag_start_transform = Some(start_transform);
+        self.drag_frame = Some((
+            Vec3::new(world[3][0], world[3][1], world[3][2]),
+            self.axes(world),
+        ));
         self.drag_start_pixel = pixel;
         self.drag_start_ray =
             camera_ray_from_pixel(camera, pixel[0], pixel[1], viewport_size.0, viewport_size.1);
@@ -222,142 +255,90 @@ impl GizmoController {
         width: u32,
         height: u32,
     ) -> Result<bool, String> {
-        if !self.dragging {
-            return Ok(false);
-        }
-        let (Some(entity_id), Some(start)) = (self.drag_entity, self.drag_start_transform) else {
+        let Some((origin, axes)) = self.drag_frame.filter(|_| self.dragging) else {
             return Ok(false);
         };
-
-        let (ray_o, ray_d) = camera_ray_from_pixel(camera, pixel_x, pixel_y, width, height);
-        let origin = Vec3::from_array(start.translation);
-        let cam_dist = (Vec3::from_array(camera.eye) - origin).length().max(1.0);
         let dx = pixel_x - self.drag_start_pixel[0];
         let dy = pixel_y - self.drag_start_pixel[1];
-
-        let mut next = start;
-        match self.mode {
+        let axis_vector = |axis: GizmoAxis| match axis {
+            GizmoAxis::X => Vec3::X,
+            GizmoAxis::Z => Vec3::Z,
+            _ => Vec3::Y,
+        };
+        let op = match self.mode {
             GizmoMode::Translate => {
-                let start_pt = closest_point_on_plane_from_cam(
-                    Vec3::from_array(self.drag_start_ray.0),
-                    Vec3::from_array(self.drag_start_ray.1),
-                    origin,
-                    Vec3::from_array(camera.eye),
-                    self.active_axis,
-                );
-                let cur_pt = closest_point_on_plane_from_cam(
-                    Vec3::from_array(ray_o),
-                    Vec3::from_array(ray_d),
-                    origin,
-                    Vec3::from_array(camera.eye),
-                    self.active_axis,
-                );
-                let raw_delta = match (start_pt, cur_pt) {
+                // Solve in the gizmo's own frame so the axis masks follow it.
+                let into = axes.inverse();
+                let local = |p: Vec3| origin + into * (p - origin);
+                let eye = local(Vec3::from_array(camera.eye));
+                let (ray_o, ray_d) =
+                    camera_ray_from_pixel(camera, pixel_x, pixel_y, width, height);
+                let hit = |o: [f32; 3], d: [f32; 3]| {
+                    closest_point_on_plane_from_cam(
+                        local(Vec3::from_array(o)),
+                        into * Vec3::from_array(d),
+                        origin,
+                        eye,
+                        self.active_axis,
+                    )
+                };
+                let raw = match (
+                    hit(self.drag_start_ray.0, self.drag_start_ray.1),
+                    hit(ray_o, ray_d),
+                ) {
                     (Some(a), Some(b)) => b - a,
-                    _ => Vec3::new(dx * cam_dist * 0.002, -dy * cam_dist * 0.002, 0.0),
-                };
-                let masked = mask_delta_to_axis(raw_delta, self.active_axis);
-                let snap = self.active_snap_increment();
-                next.translation = [
-                    snap_value(start.translation[0] + masked.x, snap),
-                    snap_value(start.translation[1] + masked.y, snap),
-                    snap_value(start.translation[2] + masked.z, snap),
-                ];
-            }
-            GizmoMode::Rotate => {
-                let raw_deg = (dx - dy) * 0.5;
-                let snapped_deg = snap_value(raw_deg, self.active_snap_increment());
-                let rad = snapped_deg.to_radians();
-                let axis_vec = match self.active_axis {
-                    GizmoAxis::X => Vec3::X,
-                    GizmoAxis::Y => Vec3::Y,
-                    GizmoAxis::Z => Vec3::Z,
-                    _ => Vec3::Y,
-                };
-                let delta_q = Quat::from_axis_angle(axis_vec, rad);
-                let raw_q = Quat::from_array(start.rotation);
-                let base_q = if raw_q.is_finite() && raw_q.length_squared() > 1e-12 {
-                    raw_q.normalize()
-                } else {
-                    Quat::IDENTITY
-                };
-                let combined = delta_q * base_q;
-                next.rotation = if combined.is_finite() && combined.length_squared() > 1e-12 {
-                    combined.normalize().to_array()
-                } else {
-                    Quat::IDENTITY.to_array()
-                };
-            }
-            GizmoMode::Scale => {
-                let raw_factor = 1.0 + (dx - dy) * 0.006;
-                let snapped_factor = snap_value(raw_factor, self.active_snap_increment()).max(0.05);
-                let mut s = start.scale;
-                match self.active_axis {
-                    GizmoAxis::X => s[0] = (start.scale[0] * snapped_factor).max(0.02),
-                    GizmoAxis::Y => s[1] = (start.scale[1] * snapped_factor).max(0.02),
-                    GizmoAxis::Z => s[2] = (start.scale[2] * snapped_factor).max(0.02),
-                    GizmoAxis::XY => {
-                        s[0] = (start.scale[0] * snapped_factor).max(0.02);
-                        s[1] = (start.scale[1] * snapped_factor).max(0.02);
-                    }
-                    GizmoAxis::XZ => {
-                        s[0] = (start.scale[0] * snapped_factor).max(0.02);
-                        s[2] = (start.scale[2] * snapped_factor).max(0.02);
-                    }
-                    GizmoAxis::YZ => {
-                        s[1] = (start.scale[1] * snapped_factor).max(0.02);
-                        s[2] = (start.scale[2] * snapped_factor).max(0.02);
-                    }
                     _ => {
-                        s[0] = (start.scale[0] * snapped_factor).max(0.02);
-                        s[1] = (start.scale[1] * snapped_factor).max(0.02);
-                        s[2] = (start.scale[2] * snapped_factor).max(0.02);
+                        let reach = (Vec3::from_array(camera.eye) - origin).length().max(1.0);
+                        Vec3::new(dx * reach * 0.002, -dy * reach * 0.002, 0.0)
                     }
-                }
-                next.scale = s;
+                };
+                TransformOp::Translate(mask_delta_to_axis(raw, self.active_axis))
             }
-        }
-
-        if let Some(ent) = host.unified_mut().scene.get_mut(entity_id) {
-            ent.transform = next;
-        }
-        host.unified_mut().scene.propagate_transforms();
+            GizmoMode::Rotate => TransformOp::Rotate {
+                axis: axis_vector(self.active_axis),
+                degrees: (dx - dy) * 0.5,
+            },
+            GizmoMode::Scale => {
+                let factor = (1.0 + (dx - dy) * 0.006).max(0.05);
+                let mask = match self.active_axis {
+                    GizmoAxis::X => [true, false, false],
+                    GizmoAxis::Y => [false, true, false],
+                    GizmoAxis::Z => [false, false, true],
+                    GizmoAxis::XY => [true, true, false],
+                    GizmoAxis::XZ => [true, false, true],
+                    GizmoAxis::YZ => [false, true, true],
+                    _ => [true; 3],
+                };
+                TransformOp::Scale(Vec3::from_array(mask.map(|on| if on { factor } else { 1.0 })))
+            }
+        };
+        let bridge = host.unified_mut();
+        bridge.editor.update_drag(&mut bridge.scene, op, self.space)?;
         Ok(true)
     }
 
     pub fn end_drag(&mut self, host: &mut HostCore) -> Result<bool, String> {
-        if !self.dragging && self.active_tx.is_none() {
+        if !self.dragging {
             return Ok(false);
         }
-        let tx = self.active_tx.take();
         self.clear_drag_fields();
-        if let Some(tx_id) = tx {
-            host.commit_tx(tx_id)?;
-            Ok(true)
-        } else {
-            Ok(false)
-        }
+        let bridge = host.unified_mut();
+        Ok(bridge.editor.end_drag(&mut bridge.scene))
     }
 
     pub fn cancel_drag_esc(&mut self, host: &mut HostCore) -> Result<bool, String> {
-        if !self.dragging && self.active_tx.is_none() {
+        if !self.dragging {
             return Ok(false);
         }
-        let tx = self.active_tx.take();
         self.clear_drag_fields();
-        if let Some(tx_id) = tx {
-            host.rollback_tx(tx_id)?;
-            Ok(true)
-        } else {
-            Ok(false)
-        }
+        let bridge = host.unified_mut();
+        Ok(bridge.editor.cancel_drag(&mut bridge.scene))
     }
 
     fn clear_drag_fields(&mut self) {
         self.dragging = false;
         self.active_axis = GizmoAxis::None;
-        self.drag_entity = None;
-        self.drag_start_transform = None;
+        self.drag_frame = None;
     }
 }
 

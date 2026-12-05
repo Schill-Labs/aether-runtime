@@ -1675,6 +1675,44 @@ impl EditorState {
             false,
             false,
             0,
+            None,
+        )
+    }
+
+    /// Cook a package holding the scene's real geometry, textures and sky, as gathered by
+    /// [`crate::shipped::collect`]. This is the export the editor viewport shows.
+    pub fn cook_shipped_scene(
+        &mut self,
+        output_dir: &Path,
+        shipped: &crate::shipped::ShippedAssets,
+        title_key: Option<&[u8; 32]>,
+        platform_target: PlatformTarget,
+    ) -> Result<Value, String> {
+        let snapshot = json!({
+            "entity_count": shipped.scene.len(),
+            "platform_target": platform_target.profile().display_name,
+        });
+        let key_source = if title_key.is_some() {
+            "explicit"
+        } else {
+            "none"
+        };
+        let bundle = scene_shader_bundle(&shipped.scene)?;
+        self.cook_scene_package_internal(
+            output_dir,
+            &shipped.scene,
+            Some(&bundle),
+            title_key,
+            platform_target,
+            4,
+            &snapshot,
+            key_source,
+            None,
+            &[],
+            false,
+            false,
+            0,
+            Some(shipped),
         )
     }
 
@@ -1979,6 +2017,7 @@ impl EditorState {
             provenance,
             validate_orm,
             orm_checked_files,
+            None,
         )
     }
 
@@ -2064,6 +2103,7 @@ impl EditorState {
         provenance: bool,
         validate_orm: bool,
         orm_checked_files: usize,
+        shipped: Option<&crate::shipped::ShippedAssets>,
     ) -> Result<Value, String> {
         let t0 = Instant::now();
         let (albedo_rgba, normal_rgba, orm_rgba) = synthesize_pbr_textures(tex_dim);
@@ -2107,10 +2147,25 @@ impl EditorState {
                 }
             }
         }
+        if let Some(assets) = shipped {
+            bc7_entries.clear();
+            raw_total = 0;
+            for t in &assets.textures {
+                raw_total += t.rgba.len() as u64;
+                bc7_entries.push((
+                    t.name.clone(),
+                    [t.width, t.height],
+                    compress_rgba_to_bc7_mode6(t.width, t.height, &t.rgba),
+                ));
+            }
+        }
         let bc7_total: u64 = bc7_entries.iter().map(|(_, _, b)| b.len() as u64).sum();
 
         // Cook BC6H HDR sky panorama environment.
-        let (env_w, env_h, env_rgb) = build_hdr_sky_panorama(project_snapshot);
+        let (env_w, env_h, env_rgb) = match shipped {
+            Some(s) => s.environment.clone(),
+            None => build_hdr_sky_panorama(project_snapshot),
+        };
         let bc6h_env = compress_rgb_f32_to_bc6h_ufloat(env_w, env_h, &env_rgb);
         let bc6h_total = bc6h_env.len() as u64;
         let hdr_raw_total = (env_rgb.len() * std::mem::size_of::<f32>()) as u64;
@@ -2120,8 +2175,14 @@ impl EditorState {
         let savings_ratio = raw_total as f64 / bc7_total.max(1) as f64;
 
         // Cook meshes from UnifiedScene entities, TerrainSystem, and snapshot meshes.
-        let cooked_meshes =
-            collect_cooked_meshes(unified_scene, self.terrain.as_ref(), project_snapshot);
+        let shipped_meshes = shipped.map(|s| {
+            json!({"meshes": s.meshes.iter().map(|m| m.to_json()).collect::<Vec<_>>()})
+        });
+        let cooked_meshes = collect_cooked_meshes(
+            unified_scene,
+            self.terrain.as_ref(),
+            shipped_meshes.as_ref().unwrap_or(project_snapshot),
+        );
         let meshes_bytes = serde_json::to_vec(&cooked_meshes).map_err(|e| e.to_string())?;
 
         // Build or reuse PrecompiledShaderBundle (WGSL + SPIR-V + optional DXIL).
@@ -3644,7 +3705,7 @@ fn synthesize_pbr_textures(tex_dim: u32) -> (Vec<u8>, Vec<u8>, Vec<u8>) {
     (albedo_rgba, normal_rgba, orm_rgba)
 }
 
-fn build_hdr_sky_panorama(project_snapshot: &Value) -> (u32, u32, Vec<f32>) {
+pub(crate) fn build_hdr_sky_panorama(project_snapshot: &Value) -> (u32, u32, Vec<f32>) {
     if let Some(hdr) = project_snapshot.get("hdr_env") {
         if let (Some(w), Some(h), Some(rgb_arr)) = (
             hdr.get("width").and_then(Value::as_u64),
@@ -3842,6 +3903,17 @@ fn build_cooked_box(he: [f32; 3]) -> (Vec<Value>, Vec<u32>, Vec<[f32; 2]>, Vec<[
         indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
     }
     (vertices, indices, texcoords, tangents)
+}
+
+/// The shader bundle a cook of `scene` would pack.
+///
+/// Only materials with a node graph get a shader of their own. The player draws every material it
+/// finds a shader for through the graph path, which reads nothing but the graph, so a plain
+/// material must not have one or it loses its textures, metallic and roughness.
+pub fn scene_shader_bundle(scene: &UnifiedScene) -> Result<PrecompiledShaderBundle, String> {
+    let mut graphed = scene.clone();
+    graphed.materials.retain(|_, m| !m.graph_nodes.is_empty());
+    compile_scene_shader_bundle(&graphed).map(|(bundle, _)| bundle)
 }
 
 fn compile_scene_shader_bundle(

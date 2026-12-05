@@ -2805,12 +2805,12 @@ impl McpDispatcher {
         );
         push(
             "unified_undo",
-            "Undo the last committed UnifiedScene transaction and resync editor, runtime, and GPU.",
+            "Deprecated: use ed_undo, the editor history that covers every editor command. This older stack only holds begin_tx/commit transactions, with their lights, sky and GPU state.",
             strict_schema_for::<EmptyArgs>(true),
         );
         push(
             "unified_redo",
-            "Redo the previously undone UnifiedScene transaction and resync editor, runtime, and GPU.",
+            "Deprecated: use ed_redo. Redoes the last unified_undo of the older transaction stack.",
             strict_schema_for::<EmptyArgs>(true),
         );
 
@@ -2907,7 +2907,7 @@ impl McpDispatcher {
         );
         push(
             "undo",
-            "Restore the previous runtime world undo checkpoint.",
+            "Restore the previous runtime world undo checkpoint. Not the editor history; scene edits are undone with ed_undo.",
             strict_schema_for::<EmptyArgs>(true),
         );
         push(
@@ -3043,6 +3043,17 @@ impl McpDispatcher {
             "Restore a .questsave file written by quest_save; the same definitions must be loaded first.",
             strict_schema_for::<crate::quest_tools::QuestFileArgs>(false),
         );
+
+        // Every editor command, as `ed_<name>`, with a schema derived from the command registry.
+        for spec in crate::editor_commands::all() {
+            let name: &'static str = Box::leak(
+                format!("{}{}", crate::editor_commands::TOOL_PREFIX, spec.name).into_boxed_str(),
+            );
+            let schema: RootSchema =
+                serde_json::from_value(crate::editor_commands::args_schema(spec))
+                    .expect("editor command schema");
+            push(name, &format!("Editor: {}", spec.doc), schema);
+        }
 
         // 5. All remaining unique `ToolRuntime` tools from `aether_agent::NATIVE_DONE`
         for &tool_name in NATIVE_DONE {

@@ -1,0 +1,13 @@
+[package]
+name = "aether-editor"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Headless editor core: one command, selection and undo system shared by Aether Studio and the agent host"
+
+[dependencies]
+aether-core.workspace = true
+glam.workspace = true
+serde.workspace = true
+serde_json.workspace = true

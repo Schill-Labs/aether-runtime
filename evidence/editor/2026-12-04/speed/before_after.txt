@@ -1,0 +1,23 @@
+What measuring found and what changed. Release builds, same PC, 2026-12-04.
+
+Every editor command gave the whole scene, with a copy of every cached texture, to the host's
+second renderer. Once a project held textured art each edit cost about 75 ms. The copy now
+happens once, when something next needs that renderer.
+
+The viewport recompressed every texture whenever any asset was added. Unchanged textures are now
+cached and new ones are compressed in parallel.
+
+scripted task                     first run   deferred sync   + texture cache (median of 5)
+ 7 import a textured glTF           1561.8         1401.8            718.4
+11 lay out lights                    682.1           69.8             62.2
+15 undo twenty steps                1431.7            1.1              0.8
+16 save and reopen                  1072.4          753.7            737.7
+20 prefab override                   473.2            0.9              0.8
+(milliseconds; "first run" is a single run, "deferred sync" a median of 5)
+
+benchmark, 1000 objects           before      after
+edit command, median                5.68        3.16
+undo command, median                4.44        2.27
+
+The renderer's object limit was 8192, so a 10000 object scene could not be shown at all. It is
+now 16384.

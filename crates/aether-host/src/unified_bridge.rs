@@ -26,7 +26,7 @@ use glam::{EulerRot, Mat4, Quat, Vec3};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -284,9 +284,25 @@ pub struct UnifiedBridge {
     material_hashes: BTreeMap<MaterialId, (u64, u64)>,
     scene_generation: u64,
     pub asset_registry: AssetRegistry,
+
+    /// The editor's command, selection and undo state for `scene`.
+    pub editor: aether_editor::EditorSession,
+    /// The open project's content library.
+    pub content: crate::content::ContentLibrary,
+    /// The file the scene was opened from or last saved to.
+    pub scene_path: Option<PathBuf>,
 }
 
 pub type UnifiedSession = UnifiedBridge;
+
+pub struct MeshAssetView<'a> {
+    pub vertices: &'a [Vertex],
+    pub indices: &'a [u32],
+    pub texcoords: &'a [[f32; 2]],
+    pub tangents: &'a [[f32; 4]],
+    pub emission: [f32; 3],
+    pub generation: u64,
+}
 
 impl UnifiedBridge {
     pub fn new(material_presets: BTreeMap<String, MaterialPresetInfo>) -> Self {
@@ -329,6 +345,9 @@ impl UnifiedBridge {
             material_hashes: BTreeMap::new(),
             scene_generation: 1,
             asset_registry: AssetRegistry::new(),
+            editor: aether_editor::EditorSession::new(),
+            content: Default::default(),
+            scene_path: None,
         };
         bridge.seed_primitive_meshes();
         bridge
@@ -673,6 +692,23 @@ impl UnifiedBridge {
         self.runtime_to_unified.clear();
         self.last_reconciled_rt_pose.clear();
         self.last_reconciled_rt_material.clear();
+    }
+
+    /// Forget runtime entities whose scene entity an editor command removed, and queue their
+    /// despawn. Without this the next reconcile would spawn the deleted entity again.
+    pub(crate) fn unmap_deleted_runtime(&mut self) {
+        let gone: Vec<i32> = self
+            .runtime_to_unified
+            .iter()
+            .filter(|(_, &eid)| self.scene.get(eid).is_none())
+            .map(|(&rid, _)| rid)
+            .collect();
+        for rid in gone {
+            self.runtime_to_unified.remove(&rid);
+            self.last_reconciled_rt_pose.remove(&rid);
+            self.last_reconciled_rt_material.remove(&rid);
+            self.pending_runtime_despawns.push(rid);
+        }
     }
 
     /// Reconcile `ToolRuntime::world` entities into `self.scene` without clobbering
@@ -2742,6 +2778,50 @@ impl UnifiedBridge {
         self.scene = scene;
         self.root_entity_id = root_entity_id;
         self.selected_entity = Some(root_entity_id);
+        self.editor.reset();
+        self.scene_path = None;
+    }
+
+    /// Open the content library that belongs to the scene at `path` (if any) and load every asset
+    /// the current scene refers to. Returns what could not be loaded and why.
+    pub fn load_scene_content(&mut self, path: &Path) -> Vec<(String, String)> {
+        let mut library = std::mem::take(&mut self.content);
+        let mut failed = Vec::new();
+        let absolute = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+        if let Some(root) = crate::content::ContentLibrary::find_root(&absolute) {
+            if library.root() != Some(root.as_path()) {
+                if let Err(e) = library.open(&root) {
+                    failed.push((root.display().to_string(), e));
+                }
+            }
+        }
+        failed.extend(library.rehydrate(self));
+        self.content = library;
+        failed
+    }
+
+    /// Reload everything the current scene refers to from the open project.
+    pub fn content_reload(&mut self) -> Vec<(String, String)> {
+        let mut library = std::mem::take(&mut self.content);
+        let failed = library.rehydrate(self);
+        self.content = library;
+        failed
+    }
+
+    /// Read-only view of an uploaded mesh.
+    pub fn mesh_asset(&self, key: &str) -> Option<MeshAssetView<'_>> {
+        self.mesh_cache.get(key).map(|m| MeshAssetView {
+            vertices: &m.vertices,
+            indices: &m.indices,
+            texcoords: &m.texcoords,
+            tangents: &m.tangents,
+            emission: m.emission,
+            generation: m.generation,
+        })
+    }
+
+    pub fn has_mesh_asset(&self, key: &str) -> bool {
+        self.mesh_cache.contains_key(key)
     }
 
     pub fn save_aether_file(&self, path: &Path) -> Result<Value, String> {
@@ -3016,9 +3096,16 @@ impl UnifiedBridge {
                 id
             });
         self.selected_entity = Some(self.root_entity_id);
+        self.editor.reset();
+        self.scene_path = std::path::absolute(path).ok();
+        let missing = self.load_scene_content(path);
         Ok(json!({
             "ok": true,
             "format": "aether_scene_v1",
+            "missing_assets": missing
+                .iter()
+                .map(|(id, why)| json!({"id": id, "error": why}))
+                .collect::<Vec<_>>(),
             "scene_name": self.scene.name,
             "path": path.display().to_string(),
             "entities": self.scene.len(),

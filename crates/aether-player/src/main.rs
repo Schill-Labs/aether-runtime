@@ -1,12 +1,10 @@
 mod character_system;
-mod cli;
 mod open_world_mode;
-mod pak_loader;
 mod player_systems;
-mod scene_runtime;
 mod server;
 mod weather_hook; // WEATHER HOOK
 
+use aether_player::{cli, pak_loader, scene_runtime};
 use aether_render::{preferred_instance_descriptor, Renderer};
 use cli::{parse_env_args, usage_text, BackendChoice, CliAction, CliConfig};
 use pak_loader::{load_pak_from_path, LoadedPak};

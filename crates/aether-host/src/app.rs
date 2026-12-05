@@ -489,6 +489,8 @@ impl Drop for LiveAudioController {
 pub struct NativeAgentSession {
     runtime: Box<ToolRuntime>,
     renderer: Box<Renderer>,
+    /// Set while a person's own editor command runs; their paths are not confined.
+    trusted_paths: bool,
     adapter_info: Option<wgpu::AdapterInfo>,
     studio: Option<StudioScene>,
     studio_mode: bool,
@@ -520,6 +522,8 @@ pub struct NativeAgentSession {
     asset_manager: crate::ai_hub::AssetGenManager,
     custom_hdr_env: Option<HdrPanoramaData>,
     legacy_indexed_meshes_active: bool,
+    /// Editor commands changed the scene and the host renderer has not been given it yet.
+    scene_sync_pending: bool,
     legacy_indexed_payload: Option<Arc<LegacyIndexedPayload>>,
     aux_mutation_epoch: u64,
     path_tracer_cfg: aether_render::PathTracerConfig,
@@ -644,6 +648,7 @@ impl NativeAgentSession {
         let mut session = Box::new(Self {
             runtime: Box::new(ToolRuntime::new()),
             renderer,
+            trusted_paths: false,
             adapter_info,
             studio: None,
             studio_mode: false,
@@ -675,6 +680,7 @@ impl NativeAgentSession {
             asset_manager: crate::ai_hub::AssetGenManager::new(),
             custom_hdr_env: None,
             legacy_indexed_meshes_active: false,
+            scene_sync_pending: false,
             legacy_indexed_payload: None,
             aux_mutation_epoch: 0,
             path_tracer_cfg: aether_render::PathTracerConfig::default(),
@@ -748,6 +754,9 @@ impl NativeAgentSession {
     }
 
     pub fn renderer_mut(&mut self) -> &mut Renderer {
+        if let Err(e) = self.flush_scene_sync() {
+            eprintln!("aether-host: scene sync failed: {e}");
+        }
         &mut self.renderer
     }
 
@@ -1346,6 +1355,11 @@ impl NativeAgentSession {
     }
 
     pub(crate) fn call_validated(&mut self, tool: &str, args: Value) -> Result<Value, String> {
+        if !tool.starts_with(crate::editor_commands::TOOL_PREFIX) {
+            self.flush_scene_sync()?;
+            // So that what this tool changes is known as unsaved work to the editor.
+            self.unified.editor.track_external(&self.unified.scene);
+        }
         if let Some(res) = crate::agent_world::try_dispatch_world_tool(
             &mut self.world_state,
             &mut self.parry_world,
@@ -1772,6 +1786,10 @@ impl NativeAgentSession {
             "native_save_slot" => self.save_slot_cmd(&args),
             "native_input_profile" => self.input_profile_cmd(&args),
             "native_ai_orchestrate_asset" => self.ai_orchestrate_asset_cmd(&args),
+            name if name.starts_with(crate::editor_commands::TOOL_PREFIX) => self.editor_command(
+                &name[crate::editor_commands::TOOL_PREFIX.len()..],
+                &args,
+            ),
             "boot_playable" => {
                 let implicit_tx = if self.unified.scene.active_tx_depth() == 0 {
                     let aux = self.capture_aux_snapshot();
@@ -2912,7 +2930,53 @@ impl NativeAgentSession {
         self.force_sync_unified_scene()
     }
 
+    /// Run one editor command (the `ed_<name>` tools) and refresh what depends on the scene.
+    pub(crate) fn set_trusted_paths(&mut self, trusted: bool) {
+        self.trusted_paths = trusted;
+    }
+
+    pub fn editor_command(&mut self, name: &str, args: &Value) -> Result<Value, String> {
+        let confined;
+        let args = if self.trusted_paths {
+            args
+        } else {
+            confined = crate::editor_commands::confine_paths(name, args)?;
+            &confined
+        };
+        let weather = self.unified.scene.weather.clone();
+        let out = crate::editor_commands::execute(&mut self.unified, &mut self.renderer, name, args)?;
+        if matches!(name, "scene_new" | "scene_open") {
+            // The runtime mirrors the scene that was just replaced.
+            *self.runtime = ToolRuntime::new();
+            self.weather = self.unified.scene.weather.to_weather_system();
+        } else if self.unified.scene.weather != weather {
+            // The host steps its own weather and writes it into saves, so it must follow.
+            self.unified
+                .scene
+                .weather
+                .apply_to_weather_system(&mut self.weather);
+        }
+        if crate::editor_commands::changes_scene(name) {
+            self.unified.unmap_deleted_runtime();
+            self.unified.sync_editor_from_unified(&mut self.editor);
+            self.unified.sync_runtime_from_unified(&mut self.runtime);
+            // Giving the renderer the scene copies every cached texture, so a run of edits pays
+            // for it once, when something next needs the picture.
+            self.scene_sync_pending = true;
+        }
+        Ok(out)
+    }
+
+    /// Give the host renderer the edits it has not seen.
+    pub fn flush_scene_sync(&mut self) -> Result<(), String> {
+        if self.scene_sync_pending {
+            self.force_sync_unified_scene()?;
+        }
+        Ok(())
+    }
+
     fn force_sync_unified_scene(&mut self) -> Result<(), String> {
+        self.scene_sync_pending = false;
         let cam = Some(self.effective_camera());
         self.unified
             .sync_to_renderer(

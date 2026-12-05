@@ -1,0 +1,125 @@
+{
+  "engine": "5.8.4-58902052+++UE5+Release-5.8",
+  "tasks": [
+    {
+      "task": 1,
+      "scripted_ms": 44.3,
+      "status": "done",
+      "note": ""
+    },
+    {
+      "task": 2,
+      "scripted_ms": 11.5,
+      "status": "done",
+      "note": ""
+    },
+    {
+      "task": 3,
+      "scripted_ms": 0.8,
+      "status": "done",
+      "note": ""
+    },
+    {
+      "task": 4,
+      "scripted_ms": 1.2,
+      "status": "done",
+      "note": ""
+    },
+    {
+      "task": 5,
+      "scripted_ms": null,
+      "status": "unknown",
+      "note": "box selection needs a drawn viewport"
+    },
+    {
+      "task": 6,
+      "scripted_ms": 1.6,
+      "status": "done",
+      "note": ""
+    },
+    {
+      "task": 7,
+      "scripted_ms": 324.4,
+      "status": "done",
+      "note": ""
+    },
+    {
+      "task": 8,
+      "scripted_ms": null,
+      "status": "unknown",
+      "note": "nothing imported from quad.fbx"
+    },
+    {
+      "task": 9,
+      "scripted_ms": 29.9,
+      "status": "done",
+      "note": ""
+    },
+    {
+      "task": 10,
+      "scripted_ms": 231.4,
+      "status": "done",
+      "note": ""
+    },
+    {
+      "task": 11,
+      "scripted_ms": 2.6,
+      "status": "done",
+      "note": ""
+    },
+    {
+      "task": 12,
+      "scripted_ms": 0.5,
+      "status": "done",
+      "note": ""
+    },
+    {
+      "task": 13,
+      "scripted_ms": null,
+      "status": "unknown",
+      "note": "landscape sculpting has no scripted equivalent used here"
+    },
+    {
+      "task": 14,
+      "scripted_ms": null,
+      "status": "unknown",
+      "note": "the foliage brush is interactive"
+    },
+    {
+      "task": 15,
+      "scripted_ms": null,
+      "status": "unknown",
+      "note": "editor undo was not driven from the commandlet"
+    },
+    {
+      "task": 16,
+      "scripted_ms": 154.7,
+      "status": "done",
+      "note": ""
+    },
+    {
+      "task": 17,
+      "scripted_ms": null,
+      "status": "unknown",
+      "note": "play in editor needs the interactive editor"
+    },
+    {
+      "task": 18,
+      "scripted_ms": null,
+      "status": "unknown",
+      "note": "play in editor needs the interactive editor"
+    },
+    {
+      "task": 19,
+      "scripted_ms": 4.4,
+      "status": "done",
+      "note": ""
+    },
+    {
+      "task": 20,
+      "scripted_ms": null,
+      "status": "unknown",
+      "note": "prefab overrides map to Blueprint editing, not attempted"
+    }
+  ]
+}

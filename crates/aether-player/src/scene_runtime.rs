@@ -246,6 +246,16 @@ impl RuntimeState {
         }
     }
 
+    /// Swap in a whole new scene from outside the sim (editor viewport, loads). Render
+    /// interpolation restarts at the new transforms, so nothing is drawn at a stale previous
+    /// position, and the physics world is rebuilt from the new scene.
+    pub fn replace_scene(&mut self, scene: UnifiedScene) {
+        self.scene = scene;
+        self.prev_world_matrices.clear();
+        self.render_alpha = 1.0;
+        let _ = rebuild_parry_from_scene(&self.scene, &mut self.parry, &[]);
+    }
+
     pub fn has_player(&self) -> bool {
         resolve_player_entity(&self.scene, None, None).is_some()
     }

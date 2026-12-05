@@ -8,7 +8,6 @@ use std::sync::atomic::{compiler_fence, Ordering};
 pub struct TitleKey([u8; 32]);
 
 impl TitleKey {
-    #[cfg(test)]
     pub fn from_bytes(bytes: [u8; 32]) -> Self {
         Self(bytes)
     }
@@ -43,7 +42,6 @@ impl SessionKey {
         &self.0
     }
 
-    #[cfg(test)]
     pub fn to_hex(&self) -> String {
         self.0.iter().map(|b| format!("{b:02x}")).collect()
     }

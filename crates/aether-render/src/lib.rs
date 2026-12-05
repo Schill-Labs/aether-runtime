@@ -500,6 +500,26 @@ struct GpuState {
     native_upscaler: Option<upscaler::ActiveNativeUpscaler>,
 }
 
+/// The per-frame bind group of the main pass; rebuilt when the wind weight buffer grows.
+fn create_frame_bind_group(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    uniforms: &wgpu::Buffer,
+    point_lights: &wgpu::Buffer,
+    weather: &wgpu::Buffer,
+    wind_weights: &wgpu::Buffer,
+) -> wgpu::BindGroup {
+    let entries = [uniforms, point_lights, weather, wind_weights];
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("aether-pbr-bg"),
+        layout,
+        entries: &std::array::from_fn::<_, 4, _>(|i| wgpu::BindGroupEntry {
+            binding: i as u32,
+            resource: entries[i].as_entire_binding(),
+        }),
+    })
+}
+
 /// Offscreen renderer: wgpu when possible, CPU stub otherwise.
 pub struct Renderer {
     backend: RenderBackend,
@@ -1099,7 +1119,7 @@ impl Renderer {
             contents: bytes_of(&WeatherUniformsGpu::zeroed()),
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
-        let zero_weights = vec![0.0_f32; MAX_INSTANCES as usize];
+        let zero_weights = vec![0.0_f32; pbr::INITIAL_INSTANCES as usize];
         let draw_wind_weights_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("aether-draw-wind-weights"),
             contents: cast_slice(&zero_weights),
@@ -1152,28 +1172,14 @@ impl Renderer {
             ],
         });
 
-        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("aether-pbr-bg"),
-            layout: &bind_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: uniform_buf.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: point_lights_buf.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: weather_uniform_buf.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: draw_wind_weights_buf.as_entire_binding(),
-                },
-            ],
-        });
+        let bind_group = create_frame_bind_group(
+            &device,
+            &bind_layout,
+            &uniform_buf,
+            &point_lights_buf,
+            &weather_uniform_buf,
+            &draw_wind_weights_buf,
+        );
 
         let material = MaterialGpu::new(&device, &queue);
         let particles_pipeline = particles::ParticleGpuPipeline::new(
@@ -2982,6 +2988,22 @@ impl Renderer {
             integrate_ms,
             composite_ms,
             total_ms: inject_ms + integrate_ms + composite_ms,
+        })
+    }
+
+    /// Bytes held by the buffers whose size follows the instance count: instances, wind
+    /// weights, ray-bounce materials and temporal history (`0` where a feature is off).
+    pub fn instance_buffer_bytes(&self) -> [u64; 4] {
+        self.gpu.as_ref().map_or([0; 4], |gpu| {
+            [
+                gpu.pbr.instance_buf.size(),
+                gpu.pbr.draw_wind_weights_buf.size(),
+                gpu.pbr
+                    .ray_shadows
+                    .as_ref()
+                    .map_or(0, |s| s.materials_bytes()),
+                gpu.temporal.as_ref().map_or(0, |t| t.prior_buffer.size()),
+            ]
         })
     }
 
@@ -5715,6 +5737,23 @@ impl Renderer {
             prev_extra: [prev_w.gust_strength, 0.0, 0.0, 0.0],
         };
         if self.wind_weights_dirty {
+            let needed = self.indexed_draw_wind_weights.len() as u32;
+            if u64::from(needed) * 4 > gpu.pbr.draw_wind_weights_buf.size() {
+                gpu.pbr.draw_wind_weights_buf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("aether-draw-wind-weights"),
+                    size: u64::from(pbr::grown_capacity(needed)) * 4,
+                    usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+                gpu.pbr.bind_group = create_frame_bind_group(
+                    &gpu.device,
+                    &gpu.pbr.frame_bgl,
+                    &gpu.pbr.uniform_buf,
+                    &gpu.pbr.point_lights_buf,
+                    &gpu.pbr.weather_uniform_buf,
+                    &gpu.pbr.draw_wind_weights_buf,
+                );
+            }
             if !self.indexed_draw_wind_weights.is_empty() {
                 gpu.queue.write_buffer(
                     &gpu.pbr.draw_wind_weights_buf,
@@ -5763,13 +5802,13 @@ impl Renderer {
                     .write_buffer(&gpu.pbr.instance_buf, 0, cast_slice(&gpu_inst));
             }
             if let Some(temporal) = &mut gpu.temporal {
-                temporal.prepare(&gpu.queue, &gpu_inst, unjittered);
+                temporal.prepare(&gpu.device, &gpu.queue, &gpu_inst, unjittered);
             }
             if self.visbuffer_enabled {
                 gpu_inst_for_vis = gpu_inst;
             }
         } else if let Some(temporal) = &mut gpu.temporal {
-            temporal.prepare(&gpu.queue, &[], unjittered);
+            temporal.prepare(&gpu.device, &gpu.queue, &[], unjittered);
         }
 
         let mut encoder = gpu
@@ -5939,7 +5978,7 @@ impl Renderer {
                     gpu.queue
                         .write_buffer(&gpu.pbr.instance_buf, 0, cast_slice(&gpu_inst_for_vis));
                     if let Some(temporal) = &mut gpu.temporal {
-                        temporal.prepare(&gpu.queue, &gpu_inst_for_vis, unjittered);
+                        temporal.prepare(&gpu.device, &gpu.queue, &gpu_inst_for_vis, unjittered);
                     }
                 }
             }
@@ -17672,6 +17711,67 @@ mod tests {
     fn gpu_m2_4_visbuffer_and_micromesh_mat_graph_no_double_draw_dx12_and_vulkan() {
         run_m2_4_visbuffer_and_micromesh_mat_graph_no_double_draw(wgpu::Backends::DX12, "DX12");
         run_m2_4_visbuffer_and_micromesh_mat_graph_no_double_draw(wgpu::Backends::VULKAN, "Vulkan");
+    }
+
+    /// Catches: per-instance buffers allocated at the instance cap for small scenes, and large
+    /// scenes overrunning buffers that failed to grow with them.
+    #[test]
+    fn instance_buffers_start_small_and_grow_with_the_scene() {
+        if let Some(r) = open_test_renderer_for_backend(wgpu::Backends::all(), 160, 120, true) {
+            check_instance_buffer_growth(r, false);
+        }
+        // Ray-bounce materials only exist with ray queries.
+        if let Some(r) = open_test_rt_renderer_for_backend(wgpu::Backends::all(), 160, 120, true) {
+            check_instance_buffer_growth(r, true);
+        }
+    }
+
+    fn check_instance_buffer_growth(mut r: Renderer, ray_queries: bool) {
+        let errors = attach_uncaptured_error_counter(&r);
+        let quad = IndexedMesh {
+            vertices: [[-0.5, 0.0, 0.0], [0.5, 0.0, 0.0], [0.0, 1.0, 0.0]]
+                .map(|position| Vertex {
+                    position,
+                    normal: [0.0, 0.0, 1.0],
+                })
+                .to_vec(),
+            indices: vec![0, 1, 2],
+            emission: [0.0; 3],
+        };
+        let fill = |r: &mut Renderer, n: usize| {
+            r.set_indexed_meshes(&vec![quad.clone(); n]).expect("meshes");
+            let instances: Vec<MeshInstance> = (0..n)
+                .map(|i| {
+                    let at = [(i % 100) as f32 - 50.0, 0.5, (i / 100) as f32 - 20.0];
+                    MeshInstance::dielectric(at, 0.2, [0.6, 0.6, 0.6], 0.5)
+                })
+                .collect();
+            r.set_instances(&instances);
+            r.set_indexed_draw_wind_weights(&vec![1.0; n]);
+            r.frame();
+            r.frame();
+            r.instance_buffer_bytes()
+        };
+        let small = fill(&mut r, 10);
+        assert!(small[0] > 0 && small[3] > 0, "no instance or history buffer: {small:?}");
+        assert_eq!(small[2] > 0, ray_queries, "ray materials: {small:?}");
+        let limit = u64::from(pbr::INITIAL_INSTANCES + 1);
+        // No per-instance entry in these buffers is larger than 128 bytes.
+        assert!(
+            small.iter().all(|&bytes| bytes <= limit * 128),
+            "allocated for far more than 10 objects: {small:?}"
+        );
+        assert!(small[1] < u64::from(MAX_INSTANCES) * 4, "wind weights: {small:?}");
+
+        let large = fill(&mut r, 3000);
+        for (index, (&before, &after)) in small.iter().zip(&large).enumerate() {
+            assert!(
+                before == 0 || after >= before * 3,
+                "buffer {index} did not grow: {small:?} to {large:?}"
+            );
+        }
+        eprintln!("instance buffers, ray queries {ray_queries}: {small:?} -> {large:?}");
+        assert_eq!(errors.load(std::sync::atomic::Ordering::SeqCst), 0);
     }
 
     fn run_m2_4_taa_snapshot_mat_graph_motion_vectors(backends: wgpu::Backends, label: &str) {

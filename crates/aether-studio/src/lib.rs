@@ -4,6 +4,10 @@ pub mod app;
 pub mod asset_browser;
 pub mod blueprint_editor;
 pub mod cinema_audio_panel;
+pub mod command_palette;
+pub mod details_panel;
+pub mod content_browser;
+mod editing;
 pub mod config;
 pub mod dock_layout;
 pub mod game_ui_editor;
@@ -17,6 +21,7 @@ pub mod physics_chars_panel;
 pub mod pie;
 pub mod pipeline_bridge;
 pub mod ship_porter;
+pub mod shipped_view;
 pub mod subsystems;
 pub mod templates;
 pub mod terrain_tools;
@@ -50,7 +55,7 @@ pub use os_integration::{
     MockDialogBridge, MonitorInfo, OsDialogBridge, Win32ComDialogBridge,
 };
 pub use outliner::{OutlinerRow, OutlinerState, PrimitiveKind};
-pub use pie::{PieSubsystem, PieTelemetry};
+pub use pie::{PieSubsystem, PieTelemetry, PlaySession, PlayStart};
 pub use pipeline_bridge::{
     HarnessAction, PipelineAction, PipelineBridgeState, PipelinePaths, ToolManifestSummary,
     VramProfile,

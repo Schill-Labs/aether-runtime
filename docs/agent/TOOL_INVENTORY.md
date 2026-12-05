@@ -270,6 +270,22 @@ Scorecard (2): `scorecard` (competitor axes from constants in `catalog.rs`), `ea
 
 One host-level stub remains because it is outside the removal scope: `native_insights_profiler` (`capture_frame` calls `record_synthetic_frame`; the profile is generated, not measured).
 
+## Editor commands (`ed_*`, added after the first inventory)
+
+60 host tools, not counted in the totals above. Each is generated from the command registry, so a command cannot exist without a tool and a schema. All 48 scene, selection and history commands come from `crates/aether-editor`; 12 file and content commands come from `crates/aether-host/src/editor_commands.rs`. All act on the same document and undo history as Aether Studio.
+
+Tests: `crates/aether-host/tests/editor_tools.rs` (every command is a tool with matching required arguments; a level built, rendered, saved and reopened through the tools), `crates/aether-editor/tests/editor.rs` (undo/redo of every edit command), `crates/aether-host/tests/editor_content.rs` (import, reimport, placement).
+
+`ed_spawn`, `ed_delete`, `ed_duplicate`, `ed_copy`, `ed_cut`, `ed_paste`, `ed_group`, `ed_ungroup`, `ed_set_parent`, `ed_rename`, `ed_set_visible`, `ed_set`, `ed_add_component`, `ed_remove_component`, `ed_translate`, `ed_rotate`, `ed_scale`, `ed_align_to_grid`, `ed_arrange_grid`, `ed_scatter`, `ed_material_create`, `ed_material_assign`, `ed_material_set`, `ed_material_delete`, `ed_prefab_create`, `ed_prefab_spawn`, `ed_prefab_revert`, `ed_prefab_apply`, `ed_weather_set`, `ed_camera_from_view`, `ed_camera_activate`, `ed_select`, `ed_select_all`, `ed_select_none`, `ed_select_children`, `ed_pick`, `ed_select_box`, `ed_snap_set`, `ed_view_set`, `ed_view_focus`, `ed_view_from_camera`, `ed_undo`, `ed_redo`, `ed_history`, `ed_get`, `ed_find`, `ed_scene_info`, `ed_batch`, `ed_scene_new`, `ed_scene_open`, `ed_scene_save`, `ed_project_open`, `ed_asset_import`, `ed_asset_search`, `ed_asset_reimport`, `ed_asset_place`, `ed_asset_texture`, `ed_asset_environment`, `ed_game_export`, `ed_commands`
+
+Paths given to `ed_scene_open`, `ed_scene_save`, `ed_project_open`, `ed_asset_import` (`source`) and `ed_game_export` must be relative to the project root; absolute paths, drive letters and `..` are refused. The Studio window is not limited this way. The older `native_*` file tools still accept any path.
+
+### One undo history
+
+Use `ed_undo`, `ed_redo` and `ed_history`. Deprecated: `unified_undo` and `unified_redo` (and `HostCore::undo`/`redo`, which call them). They undo only `begin_tx`/`commit` transactions and are kept because only they restore a transaction's lights, sky and mesh state. What they change in the scene is recorded in the editor history, so `ed_undo` reverses it. `undo` restores runtime world checkpoints and does not touch the editor history.
+
+Not exposed: play-in-editor (it stays behind Studio's play boundary until the one-world runtime lands), and the older `native_*` scene tools still use their own transaction history.
+
 ## What an agent cannot do today
 
 - Take a screenshot and receive it. `native_capture_png` renders offscreen on the GPU and returns size, sha256 and quality metrics, plus a file path if `path` is passed; the MCP result carries no image bytes. Raw bytes come only from the HTTP route `/frame.png` or files written by `capture_diagnostic`. The agent-crate tool `capture_frame` returned `ok:false` with no image (removed).

@@ -1575,7 +1575,7 @@ pub fn run_prove_ui_suite(out_dir: &Path, backend: BackendChoice) -> Result<Prov
 
     let (scene, physics) = build_proving_3d_scene();
     let mut rt = RuntimeState::from_loaded_pak(None);
-    rt.scene = scene;
+    rt.replace_scene(scene);
     rt.step(1.0 / 60.0);
 
     let cam = RenderCameraDef {
