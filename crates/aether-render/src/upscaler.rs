@@ -360,7 +360,7 @@ pub struct RuntimeUpscalerTelemetry {
 
 /// Live Windows DX12 native upscaler session (DLSS 3.10 Streamline / AMD FSR 2.4 / Intel XeSS 3.0)
 /// with automatic fallback to built-in Aether TSR.
-#[cfg(windows)]
+#[cfg(all(windows, feature = "vendor-upscalers"))]
 pub(crate) enum NativeUpscalerBackend {
     NvidiaDlss(Box<crate::native_dlss_dx12::NativeDlssDx12>),
     AmdFsr(Box<crate::native_fsr_dx12::NativeFsrDx12>),
@@ -371,7 +371,7 @@ pub(crate) enum NativeUpscalerBackend {
     TsrFallback,
 }
 
-#[cfg(windows)]
+#[cfg(all(windows, feature = "vendor-upscalers"))]
 pub(crate) struct ActiveNativeUpscaler {
     pub key: (UpscalerMode, UpscaleQuality, [u32; 2], [u32; 2]),
     pub backend: NativeUpscalerBackend,
@@ -381,7 +381,7 @@ pub(crate) struct ActiveNativeUpscaler {
     pub last_error: Option<String>,
 }
 
-#[cfg(windows)]
+#[cfg(all(windows, feature = "vendor-upscalers"))]
 impl ActiveNativeUpscaler {
     pub fn open_for(
         device: &wgpu::Device,

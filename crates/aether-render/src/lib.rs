@@ -9,15 +9,16 @@ pub mod amd_framegen;
 pub mod aether_fg;
 #[cfg(all(windows, feature = "amd-fsr"))]
 pub mod amd_fsr;
+#[cfg(feature = "cook")]
 pub mod asset_cook;
 pub mod atlas_pack;
 pub mod atmosphere;
 pub mod bindless;
 pub mod cinema_post;
 mod density;
-#[cfg(windows)]
+#[cfg(all(windows, feature = "vendor-upscalers"))]
 mod dx12_com;
-#[cfg(windows)]
+#[cfg(all(windows, feature = "vendor-upscalers"))]
 mod dx12_upscale;
 mod environment;
 pub mod froxel_fog; // WEATHER HOOK
@@ -27,7 +28,7 @@ mod gpu_timing;
 pub mod weather_render; // WEATHER HOOK
 pub mod hair_groom;
 mod half_res_gi;
-#[cfg(windows)]
+#[cfg(all(windows, feature = "vendor-upscalers"))]
 pub mod intel_xess;
 #[cfg(all(windows, feature = "intel-xess-framegen"))]
 pub mod intel_framegen;
@@ -35,9 +36,9 @@ mod knee_frame;
 pub mod mat_graph;
 pub mod meshlet;
 pub mod movie_render_queue;
-#[cfg(windows)]
+#[cfg(all(windows, feature = "vendor-upscalers"))]
 pub mod native_dlss_dx12;
-#[cfg(windows)]
+#[cfg(all(windows, feature = "vendor-upscalers"))]
 pub mod native_fsr_dx12;
 pub mod niagara_vfx;
 #[cfg(all(windows, feature = "nvidia-dlss"))]
@@ -45,7 +46,9 @@ pub mod nvidia_dlss;
 #[cfg(all(windows, feature = "nvidia-dlss-framegen"))]
 pub mod nvidia_framegen;
 pub mod oit;
+#[cfg(feature = "open-world")]
 pub mod open_world_render;
+#[cfg(feature = "xr")]
 pub mod openxr_loader;
 mod particles;
 pub mod path_tracer;
@@ -69,13 +72,16 @@ mod taa;
 mod temporal;
 pub mod terrain;
 mod texture;
+#[cfg(feature = "ui-pass")]
 pub mod ui_pass;
 pub mod upscaler;
 pub mod visbuffer;
 pub mod volumetric_rt;
 pub mod vr;
+#[cfg(feature = "cook")]
 pub mod vtex;
 pub mod water;
+#[cfg(feature = "weave")]
 mod weave;
 
 pub use aether_fg::AetherFrameGen;
@@ -86,6 +92,7 @@ pub use bindless::{
     RenderTextureAsset, RenderTextureHandle, RenderWaterVolumeDesc, RenderWeatherDesc,
 };
 pub use gizmo::{ray_hit_axis, GizmoAxis, GizmoDrawState, GizmoMode};
+#[cfg(feature = "cook")]
 pub use asset_cook::{
     compress_rgb_f32_to_bc6h_ufloat, compress_rgba_f16_to_bc6h_ufloat, compress_rgba_to_bc1,
     compress_rgba_to_bc4, compress_rgba_to_bc7_mode6, cook_audio_bytes, cook_mesh_lods,
@@ -98,11 +105,13 @@ pub use asset_cook::{
     VTexTileConfig, APAK_ENCRYPTED_VERSION, APAK_MAGIC, APAK_VERSION, DEFAULT_SHADER_BUNDLE_ENTRY,
     SHDR_MAGIC, SHDR_VERSION,
 };
+#[cfg(feature = "cook")]
+pub use atlas_pack::pack_atlas_into_apak;
 pub use atlas_pack::{
-    pack_atlas_into_apak, pack_rgba_atlas, AtlasManifest, AtlasPackConfig, AtlasRegion,
-    AtlasSpriteInput, PackedAtlas,
+    pack_rgba_atlas, AtlasManifest, AtlasPackConfig, AtlasRegion, AtlasSpriteInput, PackedAtlas,
 };
 pub use visbuffer::{VisBufferEngine, VisBufferStats, VisMaterialDesc};
+#[cfg(feature = "cook")]
 pub use vtex::{VTexBudgetConfig, VTexHandle, VTexStats, VTexVertex};
 pub use density::{
     default_instance_count, DensityMeasure, DensityScene, DENSITY_DECENT_MARGIN_FPS,
@@ -136,6 +145,7 @@ pub use meshlet::{
     MAX_MESHLET_VERTICES,
 };
 pub use oit::{OitGlassDraw, OitGlassPass, OitVertex};
+#[cfg(feature = "xr")]
 pub use openxr_loader::{
     probe_openxr_runtime, OpenXrFrameViews, OpenXrGraphicsApi, OpenXrHandControllerState,
     OpenXrHandPose, OpenXrRuntimeStatus, OpenXrSessionMode, OpenXrSessionState,
@@ -179,8 +189,10 @@ pub use terrain::{FoliageField, FoliageGpu, FoliageInstance, TerrainGpu, Terrain
 pub use texture::{
     IndexedMaterial, MaterialExtras, OpaqueBaseColor, PbrTextureSet, RgbaMap, TangentNormalMap,
 };
+#[cfg(feature = "ui-pass")]
 pub use ui_pass::{encode_rgba_png, UiPassMetrics, UiRenderPass};
 pub use vr::{VrOpticsConfig, VrOutputMode, VrStereoCompositor};
+#[cfg(feature = "weave")]
 pub use weave::{demo_intent_grid, IntentSample, IntentWeaver, WeaveConfig, WeaveStats};
 pub use mat_graph::{
     compile_material_graph, find_windows_dxc_exe, CompiledMaterial, MaterialCompileError,
@@ -438,6 +450,7 @@ struct PostGpu {
     sampler: wgpu::Sampler,
 }
 
+#[cfg(feature = "xr")]
 #[derive(Default)]
 struct VrEyeTemporal {
     taa: Option<TaaGpu>,
@@ -446,6 +459,7 @@ struct VrEyeTemporal {
     models: std::collections::HashMap<u64, [[f32; 4]; 4]>,
 }
 
+#[cfg(feature = "xr")]
 struct VrEyeTarget {
     tex: wgpu::Texture,
     view: wgpu::TextureView,
@@ -479,6 +493,7 @@ struct GpuState {
     oit: Option<OitGlassPass>,
     terrain: Option<TerrainGpu>,
     foliage: Option<FoliageGpu>,
+    #[cfg(feature = "open-world")]
     open_world: Option<open_world_render::OpenWorldGpu>,
     gpu_particles: Option<GpuParticleEngine>,
     froxel_fog: Option<froxel_fog::FroxelFogPass>, // WEATHER HOOK
@@ -488,15 +503,19 @@ struct GpuState {
     gizmo: Option<gizmo::GizmoGpu>,
     diagnostic: Option<DiagnosticGpu>,
     visbuffer: Option<visbuffer::VisBufferPass>,
+    #[cfg(feature = "cook")]
     vtex: Option<vtex::VTexGpu>,
     skinning_rt: Option<skinning_rt::SkinningRtGpu>,
     mat_graph_draw: mat_graph::MatGraphDrawPass,
     decal_pass: Option<mat_graph::DeferredDecalPass>,
     water_pass: Option<mat_graph::WaterVolumePass>,
+    #[cfg(feature = "xr")]
     vr_compositor: Option<VrStereoCompositor>,
+    #[cfg(feature = "xr")]
     vr_eye_targets: Option<[VrEyeTarget; 2]>,
+    #[cfg(feature = "xr")]
     vr_eye_temporal: [VrEyeTemporal; 2],
-    #[cfg(windows)]
+    #[cfg(all(windows, feature = "vendor-upscalers"))]
     native_upscaler: Option<upscaler::ActiveNativeUpscaler>,
 }
 
@@ -603,6 +622,7 @@ pub struct Renderer {
     snapshot_mm_sig: u64,
     snapshot_mm_entities: Vec<usize>,
     snapshot_default_ground: bool,
+    #[cfg(feature = "xr")]
     openxr_state: Option<OpenXrSessionState>,
     meshlet_streamer: meshlet::MeshletPageStreamer,
     gpu: Option<GpuState>,
@@ -734,6 +754,7 @@ impl Renderer {
             snapshot_mm_sig: 0,
             snapshot_mm_entities: Vec::new(),
             snapshot_default_ground: false,
+            #[cfg(feature = "xr")]
             openxr_state: None,
             meshlet_streamer: meshlet::MeshletPageStreamer::default(),
             gpu: None,
@@ -1783,6 +1804,7 @@ impl Renderer {
             snapshot_mm_sig: 0,
             snapshot_mm_entities: Vec::new(),
             snapshot_default_ground: false,
+            #[cfg(feature = "xr")]
             openxr_state: None,
             meshlet_streamer: meshlet::MeshletPageStreamer::default(),
             gpu: Some(GpuState {
@@ -1865,6 +1887,7 @@ impl Renderer {
                 oit: None,
                 terrain: None,
                 foliage: None,
+                #[cfg(feature = "open-world")]
                 open_world: None,
                 gpu_particles: None,
                 froxel_fog: None, // WEATHER HOOK
@@ -1874,15 +1897,19 @@ impl Renderer {
                 gizmo: None,
                 diagnostic: None,
                 visbuffer: None,
+                #[cfg(feature = "cook")]
                 vtex: None,
                 skinning_rt: None,
                 mat_graph_draw,
                 decal_pass,
                 water_pass,
+                #[cfg(feature = "xr")]
                 vr_compositor: None,
+                #[cfg(feature = "xr")]
                 vr_eye_targets: None,
+                #[cfg(feature = "xr")]
                 vr_eye_temporal: [VrEyeTemporal::default(), VrEyeTemporal::default()],
-                #[cfg(windows)]
+                #[cfg(all(windows, feature = "vendor-upscalers"))]
                 native_upscaler: None,
             }),
             stub_rgba: None,
@@ -2012,6 +2039,7 @@ impl Renderer {
             if let Some(taa) = gpu.taa.as_mut() {
                 taa.reset();
             }
+            #[cfg(feature = "xr")]
             for eye_t in &mut gpu.vr_eye_temporal {
                 eye_t.previous_view_proj = None;
                 eye_t.prev_view_proj_post = None;
@@ -2072,7 +2100,7 @@ impl Renderer {
         &mut self,
         consume: impl FnOnce(TemporalFrame<'_>) -> Result<T, RenderError>,
     ) -> Result<T, RenderError> {
-        aether_core::profile_scope!("Renderer::render_temporal", "render");
+        aether_scene::profile_scope!("Renderer::render_temporal", "render");
         self.temporal_frame()?;
         self.upload_and_draw(None, false);
         let result = consume(self.temporal_frame()?);
@@ -2131,6 +2159,7 @@ impl Renderer {
     }
 
     /// Attach or replace the active OpenXR 1.0/1.1 session state (`None` clears it).
+    #[cfg(feature = "xr")]
     pub fn set_openxr_session_state(&mut self, state: Option<OpenXrSessionState>) {
         if state.is_none() {
             if let Some(prev_scale) = self.pre_etfr_render_scale.take() {
@@ -2152,10 +2181,12 @@ impl Renderer {
         }
     }
 
+    #[cfg(feature = "xr")]
     pub fn openxr_session_state(&self) -> Option<&OpenXrSessionState> {
         self.openxr_state.as_ref()
     }
 
+    #[cfg(feature = "xr")]
     pub fn openxr_session_state_mut(&mut self) -> Option<&mut OpenXrSessionState> {
         self.openxr_state.as_mut()
     }
@@ -2163,6 +2194,7 @@ impl Renderer {
     /// Render a full OpenXR stereo frame (Left & Right eyes with isolated per-eye TAA/post history,
     /// shared skinning/BLAS/atmosphere LUT preparation, ETFR foveation, and `VrStereoCompositor`
     /// output) while preserving editor `pick_dirty` and monocular `custom_view_proj`.
+    #[cfg(feature = "xr")]
     pub fn render_openxr_stereo_frame(
         &mut self,
         mode: VrOutputMode,
@@ -2449,6 +2481,7 @@ impl Renderer {
         self.set_render_scale_impl(scale, true)
     }
 
+    #[cfg(feature = "xr")]
     fn set_render_scale_internal(&mut self, scale: f32) -> Result<(), RenderError> {
         self.set_render_scale_impl(scale, false)
     }
@@ -2570,6 +2603,7 @@ impl Renderer {
                 &scene_aux_view,
             );
         }
+        #[cfg(feature = "xr")]
         for eye_t in &mut gpu.vr_eye_temporal {
             eye_t.previous_view_proj = None;
             eye_t.prev_view_proj_post = None;
@@ -3432,6 +3466,7 @@ impl Renderer {
     }
 
     /// Initialize or reconfigure the Bindless Virtual Texturing (VTex) LRU cache under a strict VRAM budget.
+    #[cfg(feature = "cook")]
     pub fn configure_virtual_texturing(&mut self, config: VTexBudgetConfig) -> Result<(), RenderError> {
         let gpu = self.gpu.as_mut().ok_or(RenderError::NoAdapter)?;
         gpu.vtex = Some(vtex::VTexGpu::new(&gpu.device, &gpu.queue, config)?);
@@ -3439,6 +3474,7 @@ impl Renderer {
     }
 
     /// Register a cooked multi-tile UDIM virtual texture into the active VTex page cache.
+    #[cfg(feature = "cook")]
     pub fn register_udim_virtual_texture(
         &mut self,
         cooked: CookedUdimVirtualTexture,
@@ -3456,6 +3492,7 @@ impl Renderer {
     }
 
     /// Render UDIM-mapped geometry using the VTex GPU page table and emit/stream GPU feedback pages.
+    #[cfg(feature = "cook")]
     pub fn render_vtex_udim_pass_and_stream(
         &mut self,
         handle: VTexHandle,
@@ -3483,6 +3520,7 @@ impl Renderer {
     }
 
     /// Read back the last VTex probe render target as RGBA8 (`Rgba8UnormSrgb` textures).
+    #[cfg(feature = "cook")]
     pub fn readback_vtex_probe_rgba8(&self) -> Result<Vec<u8>, RenderError> {
         let gpu = self.gpu.as_ref().ok_or(RenderError::NoAdapter)?;
         let vt = gpu
@@ -3493,6 +3531,7 @@ impl Renderer {
     }
 
     /// Read back the last VTex probe render target as linear `f32` RGBA (`Rgba16Float` HDR textures).
+    #[cfg(feature = "cook")]
     pub fn readback_vtex_probe_rgba16f(&self) -> Result<Vec<f32>, RenderError> {
         let gpu = self.gpu.as_ref().ok_or(RenderError::NoAdapter)?;
         let vt = gpu
@@ -3502,6 +3541,7 @@ impl Renderer {
         vt.readback_probe_rgba16f(&gpu.device, &gpu.queue)
     }
 
+    #[cfg(feature = "cook")]
     pub fn vtex_stats(&self) -> Option<VTexStats> {
         self.gpu.as_ref().and_then(|g| g.vtex.as_ref()).map(|v| v.stats())
     }
@@ -3736,9 +3776,9 @@ impl Renderer {
         });
         let mut bridge = RuntimeUpscalerBridge::new(vendor_id, is_dx12);
         bridge.set_config(self.upscaler_cfg);
-        #[cfg_attr(not(windows), allow(unused_mut))]
+        #[cfg_attr(not(all(windows, feature = "vendor-upscalers")), allow(unused_mut))]
         let mut tel = bridge.telemetry([self.render_width, self.render_height], [self.width, self.height]);
-        #[cfg(windows)]
+        #[cfg(all(windows, feature = "vendor-upscalers"))]
         if let Some(native) = self.gpu.as_ref().and_then(|g| g.native_upscaler.as_ref()) {
             tel.active_backend = native.backend_name;
             tel.hardware_accelerated = native.is_native_dll();
@@ -4278,6 +4318,7 @@ impl Renderer {
     }
 
     /// Upload or clear camera-relative open-world terrain, forest LOD/impostors, shadows, and far landmarks (0.00 ms when `None`).
+    #[cfg(feature = "open-world")]
     pub fn set_open_world_frame(&mut self, frame: Option<&open_world_render::OpenWorldFrameData>) {
         let Some(gpu) = self.gpu.as_mut() else {
             return;
@@ -4296,6 +4337,7 @@ impl Renderer {
 
     /// Lightweight per-frame uniform-only update for smooth open-world camera flight & wind animation.
     #[allow(clippy::too_many_arguments)]
+    #[cfg(feature = "open-world")]
     pub fn update_open_world_camera_and_time(
         &mut self,
         camera_offset_from_origin: glam::Vec3,
@@ -4973,6 +5015,7 @@ impl Renderer {
             if let Some(taa) = gpu.taa.as_mut() {
                 taa.reset();
             }
+            #[cfg(feature = "xr")]
             for eye_t in &mut gpu.vr_eye_temporal {
                 eye_t.previous_view_proj = None;
                 eye_t.prev_view_proj_post = None;
@@ -5385,7 +5428,7 @@ impl Renderer {
 
     pub fn frame_stats(&mut self) -> FrameStats {
         let stats = {
-            aether_core::profile_scope!("Renderer::frame", "render");
+            aether_scene::profile_scope!("Renderer::frame", "render");
             let (mut n, tris) = if self.snapshot_active {
                 if let Some(bindless) = self.gpu.as_ref().and_then(|g| g.bindless.as_ref()) {
                     bindless.visible_counts()
@@ -5440,7 +5483,7 @@ impl Renderer {
                 }
             }
         };
-        let _ = aether_core::profiler::auto_commit_render_frame(None);
+        let _ = aether_scene::profiler::auto_commit_render_frame(None);
         stats
     }
 
@@ -5464,7 +5507,7 @@ impl Renderer {
         force_albedo_mrt: bool,
         queries: Option<gpu_timing::FrameQueries<'_>>,
     ) {
-        aether_core::profile_scope!("Renderer::draw_timed_ex", "render");
+        aether_scene::profile_scope!("Renderer::draw_timed_ex", "render");
         self.flush_pending_skinning_and_refits();
 
         let aspect = self.width as f32 / self.height.max(1) as f32;
@@ -5820,7 +5863,7 @@ impl Renderer {
             encoder.write_timestamp(q.set, q.base);
         }
         {
-            aether_core::profile_scope!("render.atmosphere", "render");
+            aether_scene::profile_scope!("render.atmosphere", "render");
             gpu.atmosphere.prepare_and_dispatch(
                 &gpu.queue,
                 &mut encoder,
@@ -5836,7 +5879,7 @@ impl Renderer {
         }
         if !self.snapshot_active {
             if let Some(shadows) = &mut gpu.pbr.ray_shadows {
-                aether_core::profile_scope!("render.ray_shadows", "render");
+                aether_scene::profile_scope!("render.ray_shadows", "render");
                 shadows.prepare(&gpu.device, &gpu.queue, &self.instances);
             }
         }
@@ -5877,10 +5920,14 @@ impl Renderer {
             .last_snapshot
             .as_ref()
             .map_or((false, 0.0), snapshot_ground_info);
+        #[cfg(feature = "open-world")]
+        let has_open_world = gpu.open_world.is_some();
+        #[cfg(not(feature = "open-world"))]
+        let has_open_world = false;
         let draw_snapshot_ground = self.snapshot_active
             && self.snapshot_default_ground
             && gpu.terrain.is_none()
-            && gpu.open_world.is_none()
+            && !has_open_world
             && !snap_has_ground;
         let active_ground_y = if draw_snapshot_ground {
             snap_ground_y
@@ -5990,7 +6037,7 @@ impl Renderer {
             }
         }
         if use_micromesh {
-            aether_core::profile_scope!("render.micromesh_visbuffer", "render");
+            aether_scene::profile_scope!("render.micromesh_visbuffer", "render");
             if let Some(mm) = &mut gpu.micromesh {
                 if self.snapshot_active {
                     mm.cull_pass1_raw(
@@ -6050,7 +6097,7 @@ impl Renderer {
                 count >= 8 || indexed.draws.iter().take(count as usize).any(|d| d.alpha_masked)
             });
         if use_prepass {
-            aether_core::profile_scope!("render.depth_prepass", "render");
+            aether_scene::profile_scope!("render.depth_prepass", "render");
             if let Some(indexed) = &gpu.pbr.indexed {
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("aether-depth-prepass"),
@@ -6158,7 +6205,7 @@ impl Renderer {
             }
         }
         {
-            aether_core::profile_scope!("render.pbr_pass", "render");
+            aether_scene::profile_scope!("render.pbr_pass", "render");
             let clear = wgpu::Color {
                 r: self.clear.r,
                 g: self.clear.g,
@@ -6479,7 +6526,7 @@ impl Renderer {
                     pass.set_vertex_buffer(1, gpu.pbr.snapshot_grid_instance.slice(..));
                     pass.draw(0..gpu.pbr.snapshot_grid_count, 0..1);
                 }
-            } else if gpu.pbr.indexed.is_none() && gpu.open_world.is_none() {
+            } else if gpu.pbr.indexed.is_none() && !has_open_world {
                 // Ground plane first (MirrorDepth receiver)
                 pass.set_vertex_buffer(0, gpu.pbr.ground_buf.slice(..));
                 pass.set_vertex_buffer(1, gpu.pbr.ground_instance.slice(..));
@@ -6728,6 +6775,7 @@ impl Renderer {
 
         // Shared shadow pass hook (draws open-world terrain/forest/landmarks through
         // `draw_into_external_shadow_pass`; teamwork CSM integrates into this single pass hook).
+        #[cfg(feature = "open-world")]
         if let Some(ow) = &gpu.open_world {
             let mut shadow_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("aether-shared-shadow-pass"),
@@ -6746,7 +6794,7 @@ impl Renderer {
             });
             ow.draw_into_external_shadow_pass(&mut shadow_pass, None);
         }
-        if gpu.terrain.is_some() || gpu.foliage.is_some() || gpu.open_world.is_some() {
+        if gpu.terrain.is_some() || gpu.foliage.is_some() || has_open_world {
             self.phase2_time_s += 1.0 / 60.0;
             let load_target = |view| {
                 Some(wgpu::RenderPassColorAttachment {
@@ -6811,6 +6859,7 @@ impl Renderer {
                     self.light.intensity,
                 );
             }
+            #[cfg(feature = "open-world")]
             if let Some(ow) = &gpu.open_world {
                 ow.draw_main_pass(&mut pass);
             }
@@ -7241,7 +7290,7 @@ impl Renderer {
 
         // Pass 2A: Progressive Multi-Bounce Hardware Path Tracer OR Half-Res Infinite-Bounce RT-GI
         if use_path_tracer {
-            aether_core::profile_scope!("render.gi_path_tracer", "render");
+            aether_scene::profile_scope!("render.gi_path_tracer", "render");
             if let (Some(pt), Some(shadows), Some(temporal)) = (
                 &mut gpu.path_tracer,
                 &gpu.pbr.ray_shadows,
@@ -7260,7 +7309,7 @@ impl Renderer {
                 );
             }
         } else if use_half_res_gi {
-            aether_core::profile_scope!("render.gi_half_res", "render");
+            aether_scene::profile_scope!("render.gi_half_res", "render");
             if let (Some(half_gi), Some(shadows), Some(temporal), Some(taa)) = (
                 &mut gpu.half_res_gi,
                 &gpu.pbr.ray_shadows,
@@ -7492,7 +7541,7 @@ impl Renderer {
 
         #[allow(unused_mut)]
         let mut native_upscaler_dispatched = false;
-        #[cfg(windows)]
+        #[cfg(all(windows, feature = "vendor-upscalers"))]
         if self.taa_enabled
             && !use_path_tracer
             && draw_post
@@ -7591,13 +7640,13 @@ impl Renderer {
         // Provider composition owns the final image when requested by the surface.
         if draw_post && use_cinema_post {
             if let (Some(cinema), Some(temporal)) = (&mut gpu.cinema_post, &gpu.temporal) {
-                #[cfg(windows)]
+                #[cfg(all(windows, feature = "vendor-upscalers"))]
                 let native_view = if native_upscaler_dispatched {
                     gpu.native_upscaler.as_ref().and_then(|n| n.output_view())
                 } else {
                     None
                 };
-                #[cfg(not(windows))]
+                #[cfg(not(all(windows, feature = "vendor-upscalers")))]
                 let native_view: Option<&wgpu::TextureView> = None;
 
                 let (hdr_view, hdr_size) = if let Some(nv) = native_view {
@@ -8460,7 +8509,7 @@ impl Renderer {
         mode: DiagnosticMode,
         camera: RenderCameraDef,
     ) -> CapturedFrame {
-        aether_core::profile_scope!("Renderer::capture_diagnostic", "render");
+        aether_scene::profile_scope!("Renderer::capture_diagnostic", "render");
         match self.try_capture_diagnostic(mode, camera) {
             Ok(frame) => frame,
             Err(_) => CapturedFrame {
@@ -9829,6 +9878,7 @@ fn estimate_tracked_vram_bytes(
     if let Some(vis) = &gpu.visbuffer {
         bytes += vis.tracked_vram_bytes();
     }
+    #[cfg(feature = "cook")]
     if let Some(vt) = &gpu.vtex {
         bytes += vt.tracked_vram_bytes();
     }
@@ -14909,41 +14959,44 @@ mod tests {
         assert_eq!(r.pick_object_id(44, 60), Some(id_left), "{label}: snapshot picking left");
 
         // Renderer-integrated VTex configuration + streaming check
-        let vcfg = VTexBudgetConfig {
-            max_vram_bytes: 128 * 1024,
-            page_size: 128,
-            border_px: 4,
-            max_mip_levels: 2,
-            max_uploads_per_frame: 4,
-            prefer_bc: true,
-        };
-        r.configure_virtual_texturing(vcfg).expect("configure vtex");
-        let tile_data = [235u8, 40, 200, 255].repeat(128 * 128);
-        let cooked = cook_udim_tiles_rgba8(
-            "renderer_udim",
-            &[(1001, 128, 128, &tile_data)],
-            VTexCookFormat::Bc7RgbaUnormSrgb,
-            VTexTileConfig {
+        #[cfg(feature = "cook")]
+        {
+            let vcfg = VTexBudgetConfig {
+                max_vram_bytes: 128 * 1024,
                 page_size: 128,
                 border_px: 4,
-            },
-            2,
-        )
-        .expect("cook");
-        let vh = r.register_udim_virtual_texture(cooked).expect("register vtex");
-        let verts = vec![
-            VTexVertex { position: [-1.0, -1.0, 0.0], normal: [0.0, 0.0, 1.0], uv: [0.1, 0.9], tangent: [1.0, 0.0, 0.0, 1.0] },
-            VTexVertex { position: [ 1.0, -1.0, 0.0], normal: [0.0, 0.0, 1.0], uv: [0.9, 0.9], tangent: [1.0, 0.0, 0.0, 1.0] },
-            VTexVertex { position: [ 1.0,  1.0, 0.0], normal: [0.0, 0.0, 1.0], uv: [0.9, 0.1], tangent: [1.0, 0.0, 0.0, 1.0] },
-            VTexVertex { position: [-1.0,  1.0, 0.0], normal: [0.0, 0.0, 1.0], uv: [0.1, 0.1], tangent: [1.0, 0.0, 0.0, 1.0] },
-        ];
-        let idx = vec![0, 1, 2, 0, 2, 3];
-        let _ = r.render_vtex_udim_pass_and_stream(vh, glam::Mat4::IDENTITY, &verts, &idx, true).expect("vtex 1");
-        let vs = r.render_vtex_udim_pass_and_stream(vh, glam::Mat4::IDENTITY, &verts, &idx, true).expect("vtex 2");
-        assert!(vs.resident_vram_bytes <= vcfg.max_vram_bytes && vs.resident_pages >= 1);
-        let probe = r.readback_vtex_probe_rgba8().expect("vtex probe");
-        let c = (60 * 160 + 80) * 4;
-        assert!(probe[c] > 160 && probe[c + 2] > 140 && probe[c + 1] < 80, "{label}: vtex probe {:?}", &probe[c..c + 4]);
+                max_mip_levels: 2,
+                max_uploads_per_frame: 4,
+                prefer_bc: true,
+            };
+            r.configure_virtual_texturing(vcfg).expect("configure vtex");
+            let tile_data = [235u8, 40, 200, 255].repeat(128 * 128);
+            let cooked = cook_udim_tiles_rgba8(
+                "renderer_udim",
+                &[(1001, 128, 128, &tile_data)],
+                VTexCookFormat::Bc7RgbaUnormSrgb,
+                VTexTileConfig {
+                    page_size: 128,
+                    border_px: 4,
+                },
+                2,
+            )
+            .expect("cook");
+            let vh = r.register_udim_virtual_texture(cooked).expect("register vtex");
+            let verts = vec![
+                VTexVertex { position: [-1.0, -1.0, 0.0], normal: [0.0, 0.0, 1.0], uv: [0.1, 0.9], tangent: [1.0, 0.0, 0.0, 1.0] },
+                VTexVertex { position: [ 1.0, -1.0, 0.0], normal: [0.0, 0.0, 1.0], uv: [0.9, 0.9], tangent: [1.0, 0.0, 0.0, 1.0] },
+                VTexVertex { position: [ 1.0,  1.0, 0.0], normal: [0.0, 0.0, 1.0], uv: [0.9, 0.1], tangent: [1.0, 0.0, 0.0, 1.0] },
+                VTexVertex { position: [-1.0,  1.0, 0.0], normal: [0.0, 0.0, 1.0], uv: [0.1, 0.1], tangent: [1.0, 0.0, 0.0, 1.0] },
+            ];
+            let idx = vec![0, 1, 2, 0, 2, 3];
+            let _ = r.render_vtex_udim_pass_and_stream(vh, glam::Mat4::IDENTITY, &verts, &idx, true).expect("vtex 1");
+            let vs = r.render_vtex_udim_pass_and_stream(vh, glam::Mat4::IDENTITY, &verts, &idx, true).expect("vtex 2");
+            assert!(vs.resident_vram_bytes <= vcfg.max_vram_bytes && vs.resident_pages >= 1);
+            let probe = r.readback_vtex_probe_rgba8().expect("vtex probe");
+            let c = (60 * 160 + 80) * 4;
+            assert!(probe[c] > 160 && probe[c + 2] > 140 && probe[c + 1] < 80, "{label}: vtex probe {:?}", &probe[c..c + 4]);
+        }
     }
 
     #[test]
@@ -18942,6 +18995,7 @@ mod tests {
         run_m2_5_snapshot_weather_parity(wgpu::Backends::VULKAN, "Vulkan");
     }
 
+    #[cfg(feature = "xr")]
     fn run_m2_6_openxr_stereo_etfr_taa_and_pick(backends: wgpu::Backends, label: &str) {
         let Some(mut r) = open_test_renderer_for_backend(backends, 160, 120, true) else {
             return;
@@ -19092,12 +19146,14 @@ mod tests {
         assert_eq!(err_count.load(std::sync::atomic::Ordering::SeqCst), 0, "{label}: 0 wgpu errors");
     }
 
+    #[cfg(feature = "xr")]
     #[test]
     fn gpu_m2_6_openxr_stereo_etfr_taa_isolation_and_pick_preserve_dx12_and_vulkan() {
         run_m2_6_openxr_stereo_etfr_taa_and_pick(wgpu::Backends::DX12, "DX12");
         run_m2_6_openxr_stereo_etfr_taa_and_pick(wgpu::Backends::VULKAN, "Vulkan");
     }
 
+    #[cfg(feature = "xr")]
     fn run_m2_6_openxr_etfr_foveation_toggle_restores_scale(
         backends: wgpu::Backends,
         label: &str,
@@ -19205,6 +19261,7 @@ mod tests {
         assert_eq!(err_count.load(std::sync::atomic::Ordering::SeqCst), 0, "{label}: 0 wgpu errors");
     }
 
+    #[cfg(feature = "xr")]
     #[test]
     fn gpu_m2_6_openxr_etfr_foveation_toggle_restores_scale_dx12_and_vulkan() {
         run_m2_6_openxr_etfr_foveation_toggle_restores_scale(wgpu::Backends::DX12, "DX12");
@@ -19883,6 +19940,7 @@ mod tests {
         }
 
         // ---- Benchmark 3: VTex BC6H/BC7 VRAM Budgeting ----
+        #[cfg(feature = "cook")]
         {
             let Some(mut r) = open_test_renderer_for_backend(backends, 256, 256, false) else {
                 return;
@@ -20195,18 +20253,22 @@ mod tests {
 
     #[test]
     fn ultra_cinema_preset_rt_reflections_sky_and_cinema_post() {
-        let instance = wgpu::Instance::new(preferred_instance_descriptor(wgpu::Backends::DX12));
+        #[cfg(windows)]
+        let backends = wgpu::Backends::DX12;
+        #[cfg(not(windows))]
+        let backends = wgpu::Backends::VULKAN;
+        let instance = wgpu::Instance::new(preferred_instance_descriptor(backends));
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::HighPerformance,
             compatible_surface: None,
             force_fallback_adapter: false,
             apply_limit_buckets: false,
         }))
-        .expect("DX12 adapter");
+        .expect("GPU adapter");
         let mut r = pollster::block_on(Renderer::open_offscreen_taa_on_adapter(
             320, 180, &adapter, true,
         ))
-        .expect("DX12 RT TAA offscreen renderer");
+        .expect("RT TAA offscreen renderer");
         let caps = UpscalerCapabilities::detect();
         assert!(caps.tsr_native_available && caps.aether_fg_available);
 
@@ -20269,18 +20331,22 @@ mod tests {
 
     #[test]
     fn path_tracer_realtime_svgf_denoised_in_motion() {
-        let instance = wgpu::Instance::new(preferred_instance_descriptor(wgpu::Backends::DX12));
+        #[cfg(windows)]
+        let backends = wgpu::Backends::DX12;
+        #[cfg(not(windows))]
+        let backends = wgpu::Backends::VULKAN;
+        let instance = wgpu::Instance::new(preferred_instance_descriptor(backends));
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::HighPerformance,
             compatible_surface: None,
             force_fallback_adapter: false,
             apply_limit_buckets: false,
         }))
-        .expect("DX12 adapter");
+        .expect("GPU adapter");
         let mut r = pollster::block_on(Renderer::open_offscreen_taa_on_adapter(
             320, 180, &adapter, true,
         ))
-        .expect("DX12 RT TAA offscreen renderer");
+        .expect("RT TAA offscreen renderer");
         r.set_atmosphere_config(AtmosphereConfig {
             enabled: true,
             ..Default::default()
@@ -20329,5 +20395,38 @@ mod tests {
         );
         let tel = r.upscaler_telemetry();
         assert_eq!(tel.output_extent, [320, 180]);
+    }
+
+    #[test]
+    fn gpu_adapter_asserted_when_env_set() {
+        let require_gpu = std::env::var("AETHER_REQUIRE_GPU")
+            .ok()
+            .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
+        match pollster::block_on(Renderer::try_wgpu(64, 64, false))
+            .or_else(|_| pollster::block_on(Renderer::try_wgpu(64, 64, true)))
+        {
+            Ok(mut r) => {
+                assert_eq!(r.backend(), RenderBackend::Wgpu);
+                let (device, _) = r
+                    .device_queue()
+                    .expect("wgpu renderer must expose device_queue");
+                let info = device.adapter_info();
+                assert!(
+                    !info.name.trim().is_empty(),
+                    "GPU adapter name must be non-empty"
+                );
+                println!(
+                    "aether-render GPU adapter: {} ({:?}, {:?})",
+                    info.name, info.device_type, info.backend
+                );
+                assert!(r.frame(), "wgpu renderer frame must submit to GPU");
+            }
+            Err(err) if !require_gpu => {
+                println!("aether-render GPU adapter unavailable (AETHER_REQUIRE_GPU not set): {err}");
+            }
+            Err(err) => {
+                panic!("AETHER_REQUIRE_GPU=1 set, but Renderer::try_wgpu(64, 64) failed: {err}");
+            }
+        }
     }
 }

@@ -7,36 +7,43 @@ rust-version.workspace = true
 description = "wgpu EnvRadiance IBL + MirrorDepth SSR + BounceField + GGX + TraceSeal RT + density + Intent Weave; stub fallback"
 
 [features]
-default = []
-amd-fsr = ["dep:cc"]
-amd-fsr-framegen = ["dep:cc"]
-nvidia-dlss = ["dep:cc"]
-nvidia-dlss-framegen = ["dep:cc"]
-intel-xess = ["dep:cc"]
-intel-xess-framegen = ["dep:cc"]
-profile-tracy = ["dep:tracy-client", "aether-core/profile-tracy"]
-profile-puffin = ["dep:puffin", "aether-core/profile-puffin"]
+default = ["cook", "weave", "xr", "vendor-upscalers", "open-world", "ui-pass"]
+cook = ["dep:meshopt", "dep:chacha20poly1305", "dep:zeroize", "dep:rayon"]
+weave = ["dep:rayon"]
+xr = ["dep:ash", "dep:windows-core"]
+vendor-upscalers = ["dep:windows-core"]
+open-world = ["dep:aether-core"]
+ui-pass = ["dep:aether-core", "dep:png"]
+amd-fsr = ["vendor-upscalers", "dep:cc"]
+amd-fsr-framegen = ["vendor-upscalers", "dep:cc"]
+nvidia-dlss = ["vendor-upscalers", "dep:cc"]
+nvidia-dlss-framegen = ["vendor-upscalers", "dep:cc"]
+intel-xess = ["vendor-upscalers", "dep:cc"]
+intel-xess-framegen = ["vendor-upscalers", "dep:cc"]
+profile-tracy = ["dep:tracy-client", "aether-scene/profile-tracy", "aether-core?/profile-tracy"]
+profile-puffin = ["dep:puffin", "aether-scene/profile-puffin", "aether-core?/profile-puffin"]
 
 [dependencies]
-aether-core.workspace = true
-ash = { version = "0.38", default-features = false }
+aether-core = { workspace = true, optional = true }
+aether-scene.workspace = true
+ash = { version = "0.38", default-features = false, optional = true }
 bytemuck = { workspace = true, features = ["derive"] }
-chacha20poly1305 = { version = "0.11", features = ["zeroize"] }
+chacha20poly1305 = { version = "0.11", features = ["zeroize"], optional = true }
 glam.workspace = true
 half = "2"
-meshopt.workspace = true
+meshopt = { workspace = true, optional = true }
 naga = { version = "30.0.2", features = ["wgsl-in", "spv-out", "hlsl-out"] }
-png = "0.17.16"
+png = { version = "0.17.16", optional = true }
 pollster.workspace = true
 puffin = { version = "0.19.1", optional = true }
-rayon.workspace = true
+rayon = { workspace = true, optional = true }
 serde_json.workspace = true
 tracy-client = { version = "0.19.1", optional = true }
-wgpu.workspace = true
-zeroize = "1.9"
+wgpu = { version = "30", default-features = false, features = ["wgsl", "dx12", "metal", "vulkan", "fragile-send-sync-non-atomic-wasm"] }
+zeroize = { version = "1.9", optional = true }
 
 [target.'cfg(windows)'.dependencies]
-windows-core = "0.62.2"
+windows-core = { version = "0.62.2", optional = true }
 
 [target.'cfg(windows)'.build-dependencies]
 cc = { version = "1.2", optional = true }
@@ -83,6 +90,7 @@ harness = false
 [[bench]]
 name = "intent_weave"
 harness = false
+required-features = ["weave"]
 
 [[bench]]
 name = "photoreal_measure"

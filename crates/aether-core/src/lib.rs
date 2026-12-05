@@ -13,7 +13,7 @@ pub mod acoustics;
 pub mod anim_editor;
 pub mod anim_graph_data;
 pub mod animation;
-pub mod asset_meta;
+pub use aether_scene::asset_meta;
 pub mod audio;
 pub mod audio_device;
 pub mod building;
@@ -32,7 +32,7 @@ pub mod forest;
 pub mod gameplay_systems;
 pub mod grasp_affordance;
 pub mod greybox;
-pub mod hair_groom;
+pub use aether_scene::hair_groom;
 pub mod human_ai;
 pub mod insights_profiler;
 pub mod large_world;
@@ -55,7 +55,11 @@ pub mod platform_export;
 pub mod player_controller;
 pub mod playtest;
 pub mod plugin_abi;
-pub mod profiler;
+pub use aether_scene::profiler;
+pub use aether_scene::{
+    __aether_puffin_scope, __aether_tracy_span, profile_frame_mark, profile_function,
+    profile_scope,
+};
 pub mod quest_world; // QUEST HOOK: flags, quests, encounter Director
 pub mod save_game;
 pub mod scene;
@@ -74,8 +78,8 @@ pub mod ui_font;
 pub mod ui_runtime;
 pub mod ui_widgets;
 pub mod vr;
-pub mod water;
-pub mod weather;
+pub use aether_scene::water;
+pub use aether_scene::weather;
 pub mod weather_fronts; // WEATHER HOOK
 pub mod world_doc;
 pub mod world_partition;

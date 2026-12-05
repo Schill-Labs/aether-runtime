@@ -4,6 +4,7 @@
 //! configurable padding and border pixel extrusion (preventing bilinear bleed), emits
 //! a normalized UV JSON [`AtlasManifest`], and packs directly into `.apak` bundles.
 
+#[cfg(feature = "cook")]
 use crate::asset_cook::{compress_rgba_to_bc7_mode6, ApakWriter};
 use serde_json::{json, Value};
 
@@ -512,6 +513,7 @@ pub fn pack_rgba_atlas(
 }
 
 /// Pack a [`PackedAtlas`] (JSON manifest + BC7-compressed or RGBA8 texture) into an [`ApakWriter`].
+#[cfg(feature = "cook")]
 pub fn pack_atlas_into_apak(
     writer: &mut ApakWriter,
     prefix: &str,
@@ -537,6 +539,7 @@ pub fn pack_atlas_into_apak(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(feature = "cook")]
     use crate::asset_cook::ApakReader;
 
     fn solid_sprite(name: &str, w: u32, h: u32, color: [u8; 4]) -> AtlasSpriteInput {
@@ -607,12 +610,15 @@ mod tests {
         assert_eq!(packed.manifest, packed2.manifest);
 
         // .apak round-trip check
-        let mut writer = ApakWriter::new();
-        pack_atlas_into_apak(&mut writer, "ui/hud", &packed).expect("apak pack");
-        let bytes = writer.finish();
-        let reader = ApakReader::open(&bytes).expect("open apak");
-        assert!(reader.get("ui/hud/manifest.json").expect("manifest").is_some());
-        assert!(reader.get("ui/hud/atlas.bc7").expect("bc7").is_some());
+        #[cfg(feature = "cook")]
+        {
+            let mut writer = ApakWriter::new();
+            pack_atlas_into_apak(&mut writer, "ui/hud", &packed).expect("apak pack");
+            let bytes = writer.finish();
+            let reader = ApakReader::open(&bytes).expect("open apak");
+            assert!(reader.get("ui/hud/manifest.json").expect("manifest").is_some());
+            assert!(reader.get("ui/hud/atlas.bc7").expect("bc7").is_some());
+        }
     }
 
     #[test]
