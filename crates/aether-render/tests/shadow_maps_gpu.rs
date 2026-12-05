@@ -4,7 +4,11 @@
 //! light. Tests skip with a message only when no GPU adapter exists.
 
 use aether_render::shadow_maps::{CascadeConfig, ShadowFilter, ShadowSettings};
-use aether_render::{Camera, Light, MeshInstance, PointLight, RenderBackend, Renderer};
+use aether_render::{
+    Camera, Light, MeshInstance, PointLight, RenderBackend, RenderCameraDef, RenderEntityDesc,
+    RenderMaterialDesc, RenderMaterialHandle, RenderMeshAsset, RenderMeshHandle, RenderSceneSnapshot,
+    Renderer, Vertex,
+};
 use glam::{Mat4, Vec3, Vec4};
 
 const W: u32 = 640;
@@ -256,4 +260,176 @@ fn matrix_helpers_are_consistent() {
     let c = vp * Vec4::new(p.x, p.y, p.z, 1.0);
     let back = Mat4::inverse(&vp) * c;
     assert!((back.truncate() / back.w - p).length() < 1e-3);
+}
+
+fn cube_asset(handle: u32) -> RenderMeshAsset {
+    let mut vertices = Vec::new();
+    let mut indices = Vec::new();
+    for (n, u, v) in [
+        (Vec3::X, Vec3::Y, Vec3::Z),
+        (Vec3::NEG_X, Vec3::Z, Vec3::Y),
+        (Vec3::Y, Vec3::Z, Vec3::X),
+        (Vec3::NEG_Y, Vec3::X, Vec3::Z),
+        (Vec3::Z, Vec3::X, Vec3::Y),
+        (Vec3::NEG_Z, Vec3::Y, Vec3::X),
+    ] {
+        let base = vertices.len() as u32;
+        for (a, b) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+            let p = n * 0.5 + u * (0.5 * a) + v * (0.5 * b);
+            vertices.push(Vertex {
+                position: p.to_array(),
+                normal: n.to_array(),
+            });
+        }
+        indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+    }
+    let count = vertices.len();
+    RenderMeshAsset {
+        handle: RenderMeshHandle(handle),
+        vertices,
+        indices,
+        texcoords: vec![[0.0, 0.0]; count],
+        tangents: vec![[1.0, 0.0, 0.0, 1.0]; count],
+        emission: [0.0; 3],
+        generation: 1,
+    }
+}
+
+fn plane_asset(handle: u32, half: f32) -> RenderMeshAsset {
+    let n = [0.0, 1.0, 0.0];
+    RenderMeshAsset {
+        handle: RenderMeshHandle(handle),
+        vertices: vec![
+            Vertex { position: [-half, 0.0, -half], normal: n },
+            Vertex { position: [half, 0.0, -half], normal: n },
+            Vertex { position: [half, 0.0, half], normal: n },
+            Vertex { position: [-half, 0.0, half], normal: n },
+        ],
+        indices: vec![0, 2, 1, 0, 3, 2],
+        texcoords: vec![[0.0, 0.0]; 4],
+        tangents: vec![[1.0, 0.0, 0.0, 1.0]; 4],
+        emission: [0.0; 3],
+        generation: 1,
+    }
+}
+
+/// The editor draws scene snapshots through the bindless scene: its shader must shadow too.
+#[test]
+fn snapshot_scene_box_casts_a_shadow_in_the_editor_path() {
+    big_stack(|| {
+        let Some(mut r) = open() else { return };
+        r.set_snapshot_default_ground(false);
+        let cam = Camera {
+            eye: [0.0, 9.0, 7.0],
+            target: [0.0, 0.0, 0.0],
+            ..Camera::default()
+        };
+        let material = |h: u32, base: f32| RenderMaterialDesc {
+            handle: RenderMaterialHandle(h),
+            base_color_factor: [base, base, base, 1.0],
+            roughness: 0.8,
+            generation: 1,
+            ..Default::default()
+        };
+        let snapshot = RenderSceneSnapshot {
+            scene_generation: 1,
+            camera: Some(RenderCameraDef {
+                eye: cam.eye,
+                target: cam.target,
+                up: cam.up,
+                fovy_deg: cam.fovy_deg,
+                znear: cam.znear,
+                zfar: cam.zfar,
+            }),
+            directional_light: Some(sun()),
+            meshes: vec![plane_asset(1, 30.0), cube_asset(2)],
+            materials: vec![material(1, 0.5), material(2, 0.7)],
+            entities: vec![
+                RenderEntityDesc {
+                    id: 1,
+                    mesh: RenderMeshHandle(1),
+                    material: RenderMaterialHandle(1),
+                    generation: 1,
+                    ..Default::default()
+                },
+                RenderEntityDesc {
+                    id: 2,
+                    transform: Mat4::from_translation(Vec3::new(0.0, 0.5, 0.0)).to_cols_array_2d(),
+                    mesh: RenderMeshHandle(2),
+                    material: RenderMaterialHandle(2),
+                    generation: 1,
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        };
+        r.sync_scene_snapshot(&snapshot);
+        r.set_shadow_settings(ShadowSettings::disabled());
+        let lit = render(&mut r, 2);
+        r.set_shadow_settings(settings_pcf());
+        let shadowed = render(&mut r, 2);
+        let stats = r.shadow_stats();
+        eprintln!("snapshot stats {stats:?}");
+
+        let to_light = Vec3::from_array(sun().direction).normalize();
+        let top = Vec3::new(0.0, 1.0, 0.0);
+        let hit = top - to_light * (top.y / to_light.y);
+        let in_shadow = Vec3::new(hit.x, 0.0, hit.z);
+        let away = Vec3::new(4.0, 0.0, 3.0);
+        let (sx, sy) = project(&cam, in_shadow).expect("on screen");
+        let (ax, ay) = project(&cam, away).expect("on screen");
+        let (lit_s, sh_s) = (sample(&lit, sx, sy), sample(&shadowed, sx, sy));
+        let (lit_a, sh_a) = (sample(&lit, ax, ay), sample(&shadowed, ax, ay));
+        eprintln!("snapshot shadow luma {lit_s:.1} -> {sh_s:.1}; lit {lit_a:.1} -> {sh_a:.1}");
+        assert!(sh_s < lit_s * 0.8, "shadow region darker in the snapshot path: {lit_s} -> {sh_s}");
+        assert!((sh_a - lit_a).abs() < lit_a * 0.08 + 1.0, "lit ground unchanged: {lit_a} -> {sh_a}");
+    });
+}
+
+#[test]
+fn contact_shadows_darken_near_casters_and_nowhere_else() {
+    big_stack(|| {
+        let Some(mut r) = open() else { return };
+        r.set_instances(&scene([0.0, GROUND_TOP + 0.5, 0.0]));
+        r.set_light(sun());
+        r.set_camera(Camera {
+            eye: [0.0, 5.0, 6.0],
+            target: [0.0, 0.0, 0.0],
+            ..Camera::default()
+        });
+        // A deliberately coarse sun map (~0.4 m texels) leaks light at the box's contact line; the
+        // screen-space contact pass is what closes it.
+        let coarse = ShadowSettings {
+            cascades: CascadeConfig {
+                count: 1,
+                resolution: 32,
+                max_distance: 12.0,
+                ..CascadeConfig::default()
+            },
+            ..settings_pcf()
+        };
+        r.set_shadow_settings(coarse);
+        let without = render(&mut r, 2);
+        r.set_shadow_settings(ShadowSettings {
+            contact: true,
+            ..coarse
+        });
+        let with = render(&mut r, 2);
+        let mut changed = 0usize;
+        let mut brighter = 0usize;
+        for (a, b) in without.chunks_exact(4).zip(with.chunks_exact(4)) {
+            let (la, lb) = (luma(a), luma(b));
+            if (la - lb).abs() > 3.0 {
+                changed += 1;
+            }
+            if lb > la + 3.0 {
+                brighter += 1;
+            }
+        }
+        let total = (W * H) as usize;
+        eprintln!("contact shadows changed {changed} px of {total}, brighter {brighter}");
+        assert!(changed > 20, "contact shadows must darken something near the box ({changed})");
+        assert!(changed < total / 10, "contact shadows must stay local ({changed})");
+        assert!(brighter < changed / 10 + 5, "contact shadows must not brighten ({brighter})");
+    });
 }

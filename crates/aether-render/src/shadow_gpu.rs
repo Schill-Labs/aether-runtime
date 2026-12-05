@@ -545,7 +545,7 @@ impl ShadowGpu {
         if let Some(sn) = snapshot {
             extra ^= sn.draws.len() as u64;
             for (i, d) in sn.draws.iter().enumerate() {
-                if !d.visible || d.alpha_blend || d.indices.is_empty() {
+                if !d.visible || !d.cast_shadows || d.alpha_blend || d.indices.is_empty() {
                     continue;
                 }
                 let m = Mat4::from_cols_array_2d(&d.transform);

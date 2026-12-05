@@ -311,6 +311,7 @@ pub(crate) struct BindlessDrawItem {
     pub visible: bool,
     pub double_sided: bool,
     pub alpha_blend: bool,
+    pub cast_shadows: bool,
     pub bounds_center: [f32; 3],
     pub bounds_radius: f32,
 }
@@ -1720,6 +1721,7 @@ impl BindlessSceneGpu {
                     visible: ent.visible,
                     double_sided: mat_double_sided,
                     alpha_blend: mat_alpha_blend,
+                    cast_shadows: ent.cast_shadows,
                     bounds_center,
                     bounds_radius,
                 });
@@ -1769,6 +1771,7 @@ impl BindlessSceneGpu {
                         visible: true,
                         double_sided: true,
                         alpha_blend: true,
+                        cast_shadows: false,
                         bounds_center: m_range.bounds_center,
                         bounds_radius: m_range.bounds_radius,
                     });
