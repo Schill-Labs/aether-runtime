@@ -40,6 +40,7 @@ pub mod jiggle;
 pub mod human_ai;
 pub mod insights_profiler;
 pub mod large_world;
+pub mod lod;
 pub mod inventory;
 pub mod metahuman;
 pub mod metasounds;
@@ -300,6 +301,11 @@ pub use world_partition::{
     decimate_mesh_lod, CellCoord, CellHlodBundle, CellStreamState, DataLayerDesc, DataLayerState,
     DecimatedMesh, HlodClusterBaker, HlodInputMesh, HlodTier, OfpaActorRecord, PartitionDelta,
     StreamingPartitionDelta, StreamingWorldPartition, WorldPartition,
+};
+pub use lod::{
+    compute_projected_screen_size, LodBoundingSphere, LodCamera, LodCrossFade, LodGroup,
+    LodLevelDesc, LodSelection, LodSelectionState, DEFAULT_LOD_HYSTERESIS, MAX_LOD_BAND,
+    MAX_LOD_BIAS,
 };
 pub use grasp_affordance::*;
 pub use mixamo::*;

@@ -43,6 +43,24 @@ pub fn auto_lod(asset: &GameAsset, class: &str) -> LodMesh {
     }
 }
 
+/// Simplify to within ±5% of `budget` triangles (reuses `simplify_mesh_lod`).
+pub fn lod_to_budget(asset: &GameAsset, budget: u64) -> LodMesh {
+    let cooked = simplify_to_budget(
+        &asset.positions,
+        &asset.normals,
+        &asset.uvs,
+        &asset.indices,
+        budget,
+    );
+    LodMesh {
+        triangle_count: cooked.triangle_count,
+        positions: cooked.positions,
+        normals: cooked.normals,
+        uvs: cooked.uvs,
+        indices: cooked.indices,
+    }
+}
+
 /// One LOD at `ratio` of the current mesh. Used by `fix` for `_LOD` siblings.
 pub fn lod_at_ratio(asset: &GameAsset, ratio: f32) -> LodMesh {
     let cooked = simplify_mesh_lod(

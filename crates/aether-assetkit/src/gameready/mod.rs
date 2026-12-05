@@ -8,6 +8,7 @@
 mod auto_lod;
 mod collision;
 mod delight;
+pub mod lod_chain;
 mod mesh;
 mod normalize;
 mod rig;
@@ -22,9 +23,15 @@ use aether_host::asset_import::{import_asset, ImportOptions};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
-pub use auto_lod::{auto_lod, lod_at_ratio, LodMesh};
+pub use auto_lod::{auto_lod, lod_at_ratio, lod_to_budget, LodMesh};
 pub use collision::{collision, to_json as collision_json, Collision, MAX_HULLS};
 pub use delight::delight_check;
+pub use lod_chain::{
+    generate_lod_chain, lod_chain_json, lod_manifest_path, LevelSeamStatus, LodChain,
+    LodChainConfig, LodChainLevel, LodErrorMetrics, SeamBorderReport, DEFAULT_ERROR_SAMPLES,
+    DEFAULT_LOD_LEVELS, DEFAULT_LOD_RATIOS, DEFAULT_PIXEL_ERROR_TOLERANCE,
+    DEFAULT_REFERENCE_VIEWPORT_HEIGHT, LOD_CHAIN_SCHEMA,
+};
 pub use mesh::{collision_path, is_lod_file, lod_path, read_obj, write_obj, Axis, GameAsset};
 pub use normalize::{class_size_m, normalize};
 pub use rig::{humanoid_coverage, rig_check};
