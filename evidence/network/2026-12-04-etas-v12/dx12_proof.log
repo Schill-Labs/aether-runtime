@@ -1,0 +1,18 @@
+﻿=== ETAS v12 Live DX12 Two-Window Proof (Server Authority ON, Pinned Server Identity) ===
+Mode: shipped defaults (allow_client_world_rpcs=false), ephemeral CSPRNG AETHER_SESSION_KEY
+
+[Proof A] Launching dedicated server on 127.0.0.1:17777 (authority=ON, freeze-at-tick=500)...
+[Proof A] Dedicated server static X25519 pub: 378c047f97b0d9dcacc8711f877c190a7a7fc197024ac0ddfefe05672946f051
+[Proof A] P1 exit=0, P2 exit=0
+[Proof A] P1: frames=647 objects=18 actors=2 late_join_ms=247.7834 tx_bps=29193.3 rx_bps=3829.0 hash=0b48bcd9934739ef90e924ae8fd3a5b6bde552363a842b88ff89831635d4effc
+[Proof A] P2: frames=776 objects=18 actors=2 late_join_ms=312.9773 tx_bps=28765.7 rx_bps=3888.0 hash=0b48bcd9934739ef90e924ae8fd3a5b6bde552363a842b88ff89831635d4effc
+[Proof A] VERIFIED: bit-exact world_hash match & actors=2 on both DX12 windows.
+
+[Proof B] Launching DX12 listen server on 127.0.0.1:17778 (authority=ON, freeze-at-tick=450)...
+[Proof B] Listen server static X25519 pub: 23afa34a50baa9cfde4dff68b0025df7bba73d09fbf63af6909b20ec8173e76b
+[Proof B] Host exit=0, Guest exit=0
+[Proof B] Host:  frames=1076 objects=18 actors=2 tx_bps=12739.6 rx_bps=17432.0 hash=76b8d792cd6d6a66acd8b682dc3efd6f295ac6020006f66102c5c645a1ac53f5
+[Proof B] Guest: frames=666 objects=18 actors=2 late_join_ms=220.4708 tx_bps=29166.9 rx_bps=21282.6 hash=76b8d792cd6d6a66acd8b682dc3efd6f295ac6020006f66102c5c645a1ac53f5
+[Proof B] VERIFIED: bit-exact world_hash match & actors=2 on both DX12 windows.
+
+=== DX12 Two-Window Proof Complete (PASS) ===

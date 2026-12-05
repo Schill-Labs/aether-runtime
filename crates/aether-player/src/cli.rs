@@ -95,12 +95,24 @@ pub struct CliConfig {
     pub weather_defs_path: Option<PathBuf>,
     pub weather_capture_dir: Option<PathBuf>,
     pub title_key: Option<TitleKey>,
-    /// Multiplayer datagram MAC key (`--session-key-hex` / `AETHER_SESSION_KEY`).
+    /// Multiplayer session secret (`--session-key-hex` / `AETHER_SESSION_KEY`).
     pub session_key: Option<SessionKey>,
+    /// Optional pinned server static X25519 public key (`--server-pub-hex <64-hex>`).
+    pub server_pub_key: Option<[u8; 32]>,
+    /// Explicit opt-in to skip server X25519 identity pinning for trusted friends co-op.
+    pub insecure_friends_coop: bool,
+    /// Per-session server policy opt-in for client world-level RPCs (default `false`: server authority ON).
+    pub allow_client_world_rpcs: bool,
+    /// Optional server tick at which simulation freezes for deterministic convergence proofs.
+    pub freeze_at_tick: Option<u32>,
     pub dedicated_server: Option<SocketAddr>,
+    pub host_addr: Option<SocketAddr>,
     pub connect_addr: Option<SocketAddr>,
     pub player_name: String,
     pub smoke_frames: Option<u32>,
+    pub auto_exit_frames: Option<u32>,
+    pub auto_script: Option<String>,
+    pub report_json: Option<PathBuf>,
     pub backend: BackendChoice,
     pub width: u32,
     pub height: u32,
@@ -122,7 +134,7 @@ pub enum CliAction {
 }
 
 pub fn usage_text() -> &'static str {
-    "Usage: aether-player [--pak <path.apak> | --scene <path.aether> | --open-world <dir>] [--world-benchmark <evidence_dir>] [--weather-defs <path.json>] [--weather-capture-dir <dir>] [--key-hex <64-hex> | --key-env <VAR>] [--dedicated-server <addr> | --connect <addr>] [--session-key-hex <64-hex>] [--player-name <name>] [--smoke-frames <N>] [--ui-demo] [--prove-ui <dir>] [--benchmark-skinned <N>] [--character-showcase <dir>] [--choreography <json>] [--capture-dir <dir>] [--character-mode] [--dx12 | --vulkan] [--width <W>] [--height <H>] [--help]"
+    "Usage: aether-player [--pak <path.apak> | --scene <path.aether> | --open-world <dir>] [--world-benchmark <evidence_dir>] [--weather-defs <path.json>] [--weather-capture-dir <dir>] [--key-hex <64-hex> | --key-env <VAR>] [--dedicated-server <addr> | --host <addr> | --connect <addr>] [--session-key-hex <64-hex>] [--server-pub-hex <64-hex> | --insecure-friends-coop] [--allow-client-world-rpcs] [--freeze-at-tick <N>] [--player-name <name>] [--smoke-frames <N>] [--auto-exit-frames <N>] [--auto-script <host|p1|p2>] [--report-json <path>] [--ui-demo] [--prove-ui <dir>] [--benchmark-skinned <N>] [--character-showcase <dir>] [--choreography <json>] [--capture-dir <dir>] [--character-mode] [--dx12 | --vulkan] [--width <W>] [--height <H>] [--help]"
 }
 
 pub fn parse_key_hex(hex_str: &str) -> Result<TitleKey, String> {
@@ -183,10 +195,18 @@ where
     let mut key_hex: Option<String> = None;
     let mut key_env: Option<String> = None;
     let mut session_key_hex: Option<String> = None;
+    let mut server_pub_hex: Option<String> = None;
+    let mut insecure_friends_coop = false;
+    let mut allow_client_world_rpcs = false;
+    let mut freeze_at_tick: Option<u32> = None;
     let mut dedicated_server_raw: Option<String> = None;
+    let mut host_addr_raw: Option<String> = None;
     let mut connect_addr_raw: Option<String> = None;
     let mut player_name = "Player".to_string();
     let mut smoke_frames: Option<u32> = None;
+    let mut auto_exit_frames: Option<u32> = None;
+    let mut auto_script: Option<String> = None;
+    let mut report_json: Option<PathBuf> = None;
     let mut backend = BackendChoice::Auto;
     let mut saw_dx12 = false;
     let mut saw_vulkan = false;
@@ -265,17 +285,77 @@ where
                     .ok_or_else(|| "--session-key-hex requires a 64-character hex key".to_string())?;
                 session_key_hex = Some(val);
             }
+            "--server-pub-hex" => {
+                let val = iter
+                    .next()
+                    .ok_or_else(|| "--server-pub-hex requires a 64-character hex public key".to_string())?;
+                server_pub_hex = Some(val);
+            }
+            "--insecure-friends-coop" => {
+                insecure_friends_coop = true;
+            }
+            "--allow-client-world-rpcs" => {
+                allow_client_world_rpcs = true;
+            }
+            "--freeze-at-tick" => {
+                let val = iter
+                    .next()
+                    .ok_or_else(|| "--freeze-at-tick requires a positive integer".to_string())?;
+                let parsed = val
+                    .parse::<u32>()
+                    .map_err(|_| format!("invalid --freeze-at-tick value '{val}'"))?;
+                if parsed == 0 {
+                    return Err("--freeze-at-tick must be >= 1".to_string());
+                }
+                freeze_at_tick = Some(parsed);
+            }
             "--dedicated-server" => {
                 let val = iter
                     .next()
                     .ok_or_else(|| "--dedicated-server requires a host:port address".to_string())?;
                 dedicated_server_raw = Some(val);
             }
+            "--host" => {
+                let val = iter
+                    .next()
+                    .ok_or_else(|| "--host requires a host:port bind address".to_string())?;
+                host_addr_raw = Some(val);
+            }
             "--connect" => {
                 let val = iter
                     .next()
                     .ok_or_else(|| "--connect requires a host:port address".to_string())?;
                 connect_addr_raw = Some(val);
+            }
+            "--auto-exit-frames" => {
+                let val = iter
+                    .next()
+                    .ok_or_else(|| "--auto-exit-frames requires a positive integer".to_string())?;
+                let parsed = val
+                    .parse::<u32>()
+                    .map_err(|_| format!("invalid --auto-exit-frames value '{val}'"))?;
+                if parsed == 0 {
+                    return Err("--auto-exit-frames must be >= 1".to_string());
+                }
+                auto_exit_frames = Some(parsed);
+            }
+            "--auto-script" => {
+                let val = iter
+                    .next()
+                    .ok_or_else(|| "--auto-script requires a role (host|p1|p2)".to_string())?;
+                if val.trim().is_empty() {
+                    return Err("--auto-script cannot be empty".to_string());
+                }
+                auto_script = Some(val.trim().to_string());
+            }
+            "--report-json" => {
+                let val = iter
+                    .next()
+                    .ok_or_else(|| "--report-json requires a file path".to_string())?;
+                if val.trim().is_empty() {
+                    return Err("--report-json path cannot be empty".to_string());
+                }
+                report_json = Some(PathBuf::from(val));
             }
             "--player-name" => {
                 let val = iter
@@ -445,6 +525,15 @@ where
         None
     };
 
+    let host_addr = if let Some(addr_raw) = host_addr_raw {
+        let parsed: SocketAddr = addr_raw
+            .parse()
+            .map_err(|e| format!("invalid --host address '{addr_raw}': {e}"))?;
+        Some(parsed)
+    } else {
+        None
+    };
+
     let connect_addr = if let Some(addr_raw) = connect_addr_raw {
         let parsed: SocketAddr = addr_raw
             .parse()
@@ -454,6 +543,13 @@ where
         None
     };
 
+    let role_count = usize::from(dedicated_server.is_some())
+        + usize::from(host_addr.is_some())
+        + usize::from(connect_addr.is_some());
+    if role_count > 1 {
+        return Err("--dedicated-server, --host, and --connect are mutually exclusive".to_string());
+    }
+
     let has_character_mode = benchmark_skinned.is_some()
         || character_showcase.is_some()
         || choreography.is_some()
@@ -462,6 +558,7 @@ where
     if pak_path.is_none()
         && scene_path.is_none()
         && dedicated_server.is_none()
+        && host_addr.is_none()
         && connect_addr.is_none()
         && !has_character_mode
         && !ui_demo
@@ -469,9 +566,21 @@ where
         && open_world_dir.is_none()
     {
         return Err(format!(
-            "either --pak <path.apak>, --scene <path.aether>, --dedicated-server <addr>, --connect <addr>, --benchmark-skinned <N>, --character-showcase <dir>, --choreography <json>, --character-mode, --ui-demo, --prove-ui <dir>, or --open-world <dir> is required; {}",
+            "either --pak <path.apak>, --scene <path.aether>, --dedicated-server <addr>, --host <addr>, --connect <addr>, --benchmark-skinned <N>, --character-showcase <dir>, --choreography <json>, --character-mode, --ui-demo, --prove-ui <dir>, or --open-world <dir> is required; {}",
             usage_text()
         ));
+    }
+
+    let server_pub_key = match server_pub_hex {
+        Some(hex) => Some(*parse_session_key_hex(&hex)?.as_bytes()),
+        None => None,
+    };
+
+    if connect_addr.is_some() && server_pub_key.is_none() && !insecure_friends_coop {
+        return Err(
+            "--connect requires --server-pub-hex <64-hex> to pin the server's X25519 identity key (or pass --insecure-friends-coop to explicitly skip pinning in trusted friends co-op)"
+                .to_string(),
+        );
     }
 
     Ok(CliAction::Run(Box::new(CliConfig {
@@ -481,10 +590,18 @@ where
         weather_capture_dir,
         title_key,
         session_key,
+        server_pub_key,
+        insecure_friends_coop,
+        allow_client_world_rpcs,
+        freeze_at_tick,
         dedicated_server,
+        host_addr,
         connect_addr,
         player_name,
         smoke_frames,
+        auto_exit_frames,
+        auto_script,
+        report_json,
         backend,
         width,
         height,

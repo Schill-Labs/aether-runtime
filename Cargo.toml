@@ -25,6 +25,14 @@ serde_json = "1"
 uuid = { version = "1", features = ["v4", "serde"] }
 notify = "8"
 sha2 = "=0.10.9"
+chacha20poly1305 = { version = "0.11", features = ["zeroize"] }
+x25519-dalek = { version = "2", features = ["static_secrets"] }
+hkdf = "0.12"
+hmac = "0.12"
+getrandom = "0.4"
+zeroize = "1.9"
+subtle = "2"
+lz4_flex = { version = "0.11", default-features = false }
 ktx2 = "0.5"
 basisu = "0.1"
 meshopt = "0.7"

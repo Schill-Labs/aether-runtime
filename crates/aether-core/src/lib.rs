@@ -22,6 +22,7 @@ pub mod cinematics;
 pub mod control_rig;
 pub mod creature_ai;
 pub mod etas_net;
+pub mod etas_session;
 pub mod first_person_rig;
 pub mod game_audio;
 pub mod game_input;
@@ -39,8 +40,9 @@ pub mod mixamo;
 pub mod motion;
 pub mod narrative;
 pub mod nav;
-pub mod net_transport;
-pub mod netcode;
+pub mod net_crypto;
+pub mod net_replication;
+pub mod net_sim;
 pub mod open_terrain;
 pub mod pcg;
 pub mod physics;
@@ -57,6 +59,7 @@ pub mod scene;
 pub mod script_api;
 pub mod script_luau;
 pub mod scripting;
+pub mod sequencer;
 pub mod shooter;
 pub mod sim;
 pub mod skinned_primitives;
@@ -146,14 +149,9 @@ pub use nav::{
     ObstacleShape3D, OffMeshLink, PathFollower, PathFollower3D, RecastConfig, RerecastNavConfig,
     RerecastNavMesh, SolidSpan,
 };
-pub use net_transport::{
-    crc32_ieee, Channel, NetTransportConfig, PeerStats, ReceivedPacket, TransportError,
-    TransportEvent, UdpMuxTransport, UdpPeerTransport, MAX_MTU_BYTES, MAX_PAYLOAD_BYTES,
-};
-pub use netcode::{
-    AudioCue, CameraKeyframe, ClientInput, DedicatedServer, EventCue, NetMessage, NetSession,
-    QuantizedDelta, ReplicatedEntity, Sequencer, SequencerFrame, ServerTickStats,
-    TransformKeyframe, TransformTrack, WeatherCue,
+pub use sequencer::{
+    AudioCue, CameraKeyframe, EventCue, Sequencer, SequencerFrame, TransformKeyframe,
+    TransformTrack, WeatherCue,
 };
 pub use plugin_abi::{
     plugin_caps, AetherHostApiV1, AetherPlugin, AetherPluginDescriptor, PluginInfo, PluginRegistry,
@@ -232,7 +230,7 @@ pub use etas_net::{
     capsule_hit_test_mm, clamp_view_time, face_ij_to_hilbert, hilbert_to_face_ij, judge_input_time,
     was_void_before, ClaimedTime, EchoClockWindow, EtasCellId, EtasClientAction, EtasCustodian,
     EtasCustodyLedger, EtasCustodyMove, EtasDecisionKey, EtasDecisionLog, EtasDecisionRecord,
-    EtasEntityHandoff, EtasEpoch, EtasInputPacket, EtasMoveOutcome, EtasSealedDatagram,
+    EtasEntityHandoff, EtasEpoch, EtasInputPacket, EtasMoveOutcome,
     EtasServerEngine, EtasShardCandidate, EtasShardId, EtasShardMachine, EtasTimeline,
     EtasTimingConfig, EtasVerdict, EtasZoneEntry, EtasZoneTable, EventTime, LocalTime, Nanos,
     PosMm, ProcTime, TrajectorySegment, VelMmS, ViewTime, WireTime, WorldTime,

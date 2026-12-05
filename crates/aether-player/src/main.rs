@@ -14,26 +14,42 @@ use scene_runtime::RuntimeState;
 use std::time::Instant;
 
 fn main() {
+    // Unoptimized debug builds on Windows can exceed the default 1 MB main-thread stack during
+    // wgpu/DX12 surface pipeline creation; run the player on a 16 MB stack.
+    let handle = std::thread::Builder::new()
+        .name("aether-player-main".to_string())
+        .stack_size(16 * 1024 * 1024)
+        .spawn(run_main)
+        .expect("spawn aether-player main thread");
+    match handle.join() {
+        Ok(0) => {}
+        Ok(code) => std::process::exit(code),
+        Err(_) => std::process::exit(1),
+    }
+}
+
+fn run_main() -> i32 {
     let action = match parse_env_args() {
         Ok(a) => a,
         Err(err) => {
             eprintln!("aether-player error: {err}");
-            std::process::exit(1);
+            return 1;
         }
     };
 
     let cfg = match action {
         CliAction::Help => {
             println!("{}", usage_text());
-            return;
+            return 0;
         }
         CliAction::Run(c) => *c,
     };
 
     if let Err(err) = run_player(&cfg) {
         eprintln!("aether-player error: {err}");
-        std::process::exit(1);
+        return 1;
     }
+    0
 }
 
 fn run_player(cfg: &CliConfig) -> Result<(), String> {
@@ -85,20 +101,33 @@ fn run_player(cfg: &CliConfig) -> Result<(), String> {
         let report = server::run_dedicated_server(
             bind_addr,
             cfg.session_key.as_ref().map(|k| *k.as_bytes()),
+            cfg.allow_client_world_rpcs,
             loaded_pak.as_ref(),
             cfg.smoke_frames,
+            cfg.freeze_at_tick,
+            cfg.report_json.as_deref(),
         )?;
         println!(
-            "aether-player dedicated-server ok addr={} ticks={} entities={}",
-            report.local_addr, report.ticks_executed, report.spawned_entities
+            "aether-player dedicated-server ok addr={} ticks={} entities={} tick_us_mean={:.1} tick_us_p95={:.1} hash={}",
+            report.local_addr,
+            report.ticks_executed,
+            report.spawned_entities,
+            report.tick_cost_us_mean,
+            report.tick_cost_us_p95,
+            report.world_hash_hex
         );
         return Ok(());
     }
 
     if let Some(connect_addr) = cfg.connect_addr {
+        if cfg.server_pub_key.is_none() && cfg.insecure_friends_coop {
+            eprintln!(
+                "WARNING: --insecure-friends-coop enabled; server X25519 identity is NOT pinned (any holder of AETHER_SESSION_KEY can MITM this connection)"
+            );
+        }
         if let Some(ticks) = cfg.smoke_frames {
             let session_key = cfg.session_key.as_ref().ok_or_else(|| {
-                "--connect requires the server's session key: pass --session-key-hex <64 hex>                  or set AETHER_SESSION_KEY (the dedicated server prints it at startup)"
+                "--connect requires the server's session key: pass --session-key-hex <64 hex> or set AETHER_SESSION_KEY (the server prints it at startup)"
                     .to_string()
             })?;
             let report = server::run_client_connect_session(
@@ -106,16 +135,20 @@ fn run_player(cfg: &CliConfig) -> Result<(), String> {
                 &cfg.player_name,
                 ticks,
                 *session_key.as_bytes(),
+                cfg.server_pub_key,
+                cfg.report_json.as_deref(),
             )?;
             println!(
-                "aether-player client-connect ok server={} player={} connected={} entity={} packets={} replicated={} pos={:?}",
+                "aether-player client-connect ok server={} player={} connected={} entity={} ticks_sent={} packets={} replicated={} pos={:?} hash={}",
                 connect_addr,
                 cfg.player_name,
                 report.connected,
                 report.assigned_entity_id,
+                report.ticks_sent,
                 report.packets_processed,
                 report.replicated_entities,
-                report.final_pos
+                report.final_pos,
+                report.world_hash_hex
             );
             return Ok(());
         }
@@ -260,6 +293,30 @@ fn run_offscreen_smoke(
 
     let final_stats = renderer.frame_stats();
     Ok((format!("{:?}", final_stats.backend), frames, shader_key_count))
+}
+
+/// Single entry point for feeding local player input into ETAS v12 (keeps `main.rs` frame-loop
+/// merges with UI / character-controller branches isolated to one function call).
+#[cfg(any(windows, test))]
+fn step_local_etas_frame(
+    hook: &mut aether_core::etas_net::EtasRuntimeHook,
+    dt: f32,
+    input: aether_core::etas_net::EtasFrameInput,
+    is_settling: bool,
+    flush_now: bool,
+    scene: &mut aether_core::world_doc::UnifiedScene,
+) -> Result<Option<aether_core::etas_net::EtasSceneSyncReport>, String> {
+    if is_settling {
+        if flush_now {
+            hook.flush_weather_now();
+        }
+        hook.pump_network_only();
+        Ok(None)
+    } else {
+        let report = hook.tick_scene(dt, input, scene)?;
+        scene.propagate_transforms();
+        Ok(Some(report))
+    }
 }
 
 #[cfg(windows)]
@@ -446,9 +503,48 @@ fn run_interactive(cfg: &CliConfig, pak: Option<&LoadedPak>) -> Result<(), Strin
         weather_hook::opt_path(&cfg.weather_defs_path),
         &runtime.scene,
     )?; // WEATHER HOOK
-    if let Some(connect_addr) = cfg.connect_addr {
-        runtime.connect_multiplayer(connect_addr, &cfg.player_name)?;
-    }
+    let mut net_hook: Option<aether_core::etas_net::EtasRuntimeHook> =
+        if let Some(host_addr) = cfg.host_addr {
+            let session_key = match cfg.session_key.as_ref() {
+                Some(k) => *k.as_bytes(),
+                None => {
+                    let k = server::generate_session_key();
+                    println!(
+                        "aether-player listen-server: generated random session key; clients join with --session-key-hex {}",
+                        server::key_to_hex(&k)
+                    );
+                    k
+                }
+            };
+            let mut hook = aether_core::etas_net::EtasRuntimeHook::listen_server(
+                host_addr,
+                session_key,
+                &cfg.player_name,
+                cfg.allow_client_world_rpcs,
+            )?;
+            if let Some(pub_key) = hook.static_public_key() {
+                println!(
+                    "aether-player listen-server: ETAS v12 listening on {} --server-pub-hex {}",
+                    hook.local_addr().unwrap_or(host_addr),
+                    server::key_to_hex(&pub_key)
+                );
+            }
+            hook.seed_from_scene(&runtime.scene);
+            Some(hook)
+        } else if let Some(connect_addr) = cfg.connect_addr {
+            let session_key = cfg.session_key.as_ref().ok_or_else(|| {
+                "--connect requires the server's session key: pass --session-key-hex <64 hex> or set AETHER_SESSION_KEY"
+                    .to_string()
+            })?;
+            Some(aether_core::etas_net::EtasRuntimeHook::client_pinned(
+                connect_addr,
+                *session_key.as_bytes(),
+                cfg.server_pub_key,
+                &cfg.player_name,
+            )?)
+        } else {
+            None
+        };
     runtime.upload_static_resources(surface_renderer.renderer_mut(), pak);
     runtime.sync_to_renderer(surface_renderer.renderer_mut());
 
@@ -491,6 +587,21 @@ fn run_interactive(cfg: &CliConfig, pak: Option<&LoadedPak>) -> Result<(), Strin
 
     let mut last_tick = Instant::now();
     let mut msg = MSG::default();
+    let mut presented_frames: u32 = 0;
+    let mut last_net_report: Option<aether_core::etas_net::EtasSceneSyncReport> = None;
+    let mut frozen_at_tick = false;
+    let mut frozen_frames: u32 = 0;
+    #[allow(clippy::type_complexity)]
+    let mut captured_frozen_report: Option<(
+        &'static str,
+        bool,
+        usize,
+        usize,
+        String,
+        f64,
+        f64,
+        Option<f64>,
+    )> = None;
     'main_loop: loop {
         unsafe {
             while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
@@ -651,24 +762,89 @@ fn run_interactive(cfg: &CliConfig, pak: Option<&LoadedPak>) -> Result<(), Strin
 
             cs.step_accumulated(&ctrl_input, &fp_input, dt);
             runtime.step(dt);
+        } else if net_hook.is_some() {
+            runtime.step(frame_dt);
+        } else {
+            if runtime.has_player() {
+                sim_input.control_mode = "character".to_string();
+                sim_input.yaw_rad = Some(player_sys.camera_yaw);
+            } else {
+                runtime.apply_camera_input(frame_dt, fwd, right, up, sprint);
+            }
+            let _ = runtime.step_with_input(frame_dt, &sim_input);
+        }
+
+        if let Some(hook) = net_hook.as_mut() {
+            let (mx, mz, rpcs) = if let Some(role) = cfg.auto_script.as_deref() {
+                server::scripted_frame_actions(role, presented_frames)
+            } else {
+                // ETAS integrates world-space axes. Match the camera's XZ basis.
+                let (sin_yaw, cos_yaw) = player_sys.camera_yaw.sin_cos();
+                (
+                    right * cos_yaw + fwd * sin_yaw,
+                    right * sin_yaw - fwd * cos_yaw,
+                    Vec::new(),
+                )
+            };
+            let frame_in = aether_core::etas_net::EtasFrameInput {
+                move_x: mx,
+                move_z: mz,
+                yaw: player_sys.camera_yaw,
+                pitch: player_sys.camera_pitch,
+                jump,
+                sprint,
+                rpcs,
+            };
+            let freeze_hit = cfg
+                .freeze_at_tick
+                .is_some_and(|ft| hook.server_tick() >= ft);
+            let flush_now = freeze_hit && !frozen_at_tick;
+            if flush_now {
+                frozen_at_tick = true;
+            }
+            let is_settling = frozen_at_tick
+                || (cfg.freeze_at_tick.is_none()
+                    && cfg
+                        .auto_exit_frames
+                        .is_some_and(|limit| presented_frames + 40 >= limit));
+            if let Some(rep) = step_local_etas_frame(
+                hook,
+                dt,
+                frame_in,
+                is_settling,
+                flush_now,
+                &mut runtime.scene,
+            )? {
+                last_net_report = Some(rep);
+            }
+            if frozen_at_tick {
+                if frozen_frames.is_multiple_of(4) {
+                    hook.resend_actor_snapshots();
+                }
+                frozen_frames += 1;
+                if frozen_frames == 12 && captured_frozen_report.is_none() {
+                    let rep = last_net_report.as_ref();
+                    captured_frozen_report = Some((
+                        rep.map_or("windowed", |r| r.role),
+                        rep.is_some_and(|r| r.connected),
+                        hook.world().actors.len(),
+                        hook.world().world_objects.len(),
+                        hook.world().world_hash_hex(),
+                        rep.map_or(0.0, |r| r.tx_bps),
+                        rep.map_or(0.0, |r| r.rx_bps),
+                        rep.and_then(|r| r.late_join_ms),
+                    ));
+                }
+            }
+        }
+
+        if let Some(cs) = char_sys.as_mut() {
             let mut snap = runtime.build_render_snapshot();
             cs.augment_snapshot(&mut snap);
             let renderer = surface_renderer.renderer_mut();
             let _ = renderer.try_sync_scene_snapshot(&snap);
             let _ = cs.upload_gpu_skinning(renderer);
         } else {
-            if runtime.net_session.is_some() {
-                runtime.step_multiplayer(frame_dt, right, fwd, jump);
-                let _ = runtime.step_with_input(frame_dt, &aether_core::sim::SimInput::default());
-            } else if runtime.has_player() {
-                sim_input.control_mode = "character".to_string();
-                sim_input.yaw_rad = Some(player_sys.camera_yaw);
-                let _ = runtime.step_with_input(frame_dt, &sim_input);
-            } else {
-                runtime.apply_camera_input(frame_dt, fwd, right, up, sprint);
-                let _ = runtime.step_with_input(frame_dt, &sim_input);
-            }
-
             // [ag/ui hook: render & ui (interpolated at runtime.render_alpha)]
             if let Some(sc) = scene_chars.as_mut().filter(|s| !s.is_empty()) {
                 sc.step_accumulated(&runtime.scene, frame_dt);
@@ -694,6 +870,58 @@ fn run_interactive(cfg: &CliConfig, pak: Option<&LoadedPak>) -> Result<(), Strin
             return Err(format!("frame present failed: {err}"));
         }
         player_sys.mark_frame_effects_applied();
+        presented_frames += 1;
+
+        if frozen_frames >= 28
+            || cfg
+                .auto_exit_frames
+                .is_some_and(|limit| presented_frames >= limit)
+        {
+            break;
+        }
+    }
+
+    if let Some(path) = cfg.report_json.as_deref() {
+        let backend = surface_renderer.adapter_info().backend;
+        let (role, connected, actor_count, object_count, world_hash_hex, tx_bps, rx_bps, late_join_ms) =
+            if let Some(snap) = captured_frozen_report {
+                snap
+            } else if let Some(hook) = net_hook.as_ref() {
+                let rep = last_net_report.as_ref();
+                (
+                    rep.map_or("windowed", |r| r.role),
+                    rep.is_some_and(|r| r.connected),
+                    hook.world().actors.len(),
+                    hook.world().world_objects.len(),
+                    hook.world().world_hash_hex(),
+                    rep.map_or(0.0, |r| r.tx_bps),
+                    rep.map_or(0.0, |r| r.rx_bps),
+                    rep.and_then(|r| r.late_join_ms),
+                )
+            } else {
+                ("offline", false, 0, 0, String::new(), 0.0, 0.0, None)
+            };
+        let payload = serde_json::json!({
+            "role": role,
+            "player_name": cfg.player_name,
+            "backend": format!("{backend:?}"),
+            "frames_presented": presented_frames,
+            "connected": connected,
+            "actor_count": actor_count,
+            "object_count": object_count,
+            "world_hash_hex": world_hash_hex,
+            "tx_bps": tx_bps,
+            "rx_bps": rx_bps,
+            "late_join_ms": late_join_ms,
+        });
+        let _ = std::fs::write(
+            path,
+            serde_json::to_string_pretty(&payload).unwrap_or_default(),
+        );
+    }
+
+    if let Some(mut hook) = net_hook {
+        hook.disconnect();
     }
 
     win32_input::release_cursor_capture();
@@ -710,8 +938,7 @@ fn run_interactive(cfg: &CliConfig, pak: Option<&LoadedPak>) -> Result<(), Strin
 mod tests {
     use super::*;
     use crate::cli::parse_args_with_env;
-    use aether_core::net_transport::UdpMuxTransport;
-    use aether_core::netcode::NetMessage;
+    use aether_core::etas_net::{EtasFrameInput, EtasRuntimeHook, ETAS_PROTOCOL_VERSION};
     use aether_core::world_doc::{MaterialGraphDef, MeshRef, UnifiedEntity, UnifiedScene};
     use aether_render::{
         compile_material_graph, compress_rgb_f32_to_bc6h_ufloat, compress_rgba_to_bc7_mode6,
@@ -762,7 +989,18 @@ mod tests {
     #[test]
     fn session_key_flag_and_env_are_parsed_and_validated() {
         let hex = "0f".repeat(32);
-        let from_flag = parse_cli(&["--connect", "127.0.0.1:1", "--session-key-hex", &hex], &[]).unwrap();
+        let from_flag = parse_cli(
+            &[
+                "--connect",
+                "127.0.0.1:1",
+                "--session-key-hex",
+                &hex,
+                "--server-pub-hex",
+                &hex,
+            ],
+            &[],
+        )
+        .unwrap();
         match from_flag {
             CliAction::Run(c) => assert_eq!(c.session_key.unwrap().as_bytes(), &[0x0f; 32]),
             CliAction::Help => panic_not_expected(),
@@ -907,6 +1145,36 @@ mod tests {
         )
         .expect("valid env CLI");
         assert!(matches!(ok_env, CliAction::Run(_)));
+
+        // --connect without --server-pub-hex must fail unless --insecure-friends-coop is passed.
+        assert!(
+            parse_cli(&["--connect", "127.0.0.1:7777", "--session-key-hex", &valid_hex], &[])
+                .is_err(),
+            "--connect without server pinning or --insecure-friends-coop must be rejected"
+        );
+        assert!(parse_cli(
+            &[
+                "--connect",
+                "127.0.0.1:7777",
+                "--session-key-hex",
+                &valid_hex,
+                "--insecure-friends-coop",
+            ],
+            &[]
+        )
+        .is_ok());
+        assert!(parse_cli(
+            &[
+                "--connect",
+                "127.0.0.1:7777",
+                "--session-key-hex",
+                &valid_hex,
+                "--server-pub-hex",
+                &valid_hex,
+            ],
+            &[]
+        )
+        .is_ok());
     }
 
     fn panic_not_expected() -> ! {
@@ -985,10 +1253,18 @@ mod tests {
             weather_capture_dir: None,
             title_key: None,
             session_key: None,
+            server_pub_key: None,
+            insecure_friends_coop: false,
+            allow_client_world_rpcs: false,
+            freeze_at_tick: None,
             dedicated_server: None,
+            host_addr: None,
             connect_addr: None,
             player_name: "Player".to_string(),
             smoke_frames: Some(2),
+            auto_exit_frames: None,
+            auto_script: None,
+            report_json: None,
             backend: BackendChoice::Auto,
             width: 160,
             height: 90,
@@ -1026,69 +1302,82 @@ mod tests {
             let _ = sender.send_to(&[0xff; 2048], addr);
         });
 
-        let report =
-            server::run_dedicated_server(addr, Some([0x42u8; 32]), Some(&loaded), Some(5)).expect("dedicated server ok");
+        let report = server::run_dedicated_server(
+            addr,
+            Some([0x42u8; 32]),
+            false,
+            Some(&loaded),
+            Some(5),
+            None,
+            None,
+        )
+        .expect("dedicated server ok");
         let _ = handle.join();
         assert_eq!(report.ticks_executed, 5);
         assert!(report.spawned_entities >= 1);
 
-        // Also ensure NetMessage + UdpMuxTransport imports remain clean if exercised
-        let _ = std::mem::size_of::<NetMessage>();
-        let _ = std::mem::size_of::<UdpMuxTransport>();
+        assert_eq!(ETAS_PROTOCOL_VERSION, 12);
         let _ = std::mem::size_of::<UnifiedEntity>();
         let _ = std::mem::size_of::<MaterialGraphDef>();
         let _ = std::mem::size_of::<SocketAddr>();
     }
 
     #[test]
-    fn runtime_state_spawns_and_interpolates_remote_multiplayer_avatars() {
-        use aether_core::netcode::{DedicatedServer, ReplicatedEntity};
-        use glam::Vec3;
-        use std::sync::{
-            atomic::{AtomicBool, Ordering},
-            Arc,
-        };
+    fn etas_runtime_hook_spawns_and_syncs_remote_multiplayer_avatars() {
+        let key = [0x66u8; 32];
+        let mut host = EtasRuntimeHook::listen_server(
+            "127.0.0.1:0".parse().unwrap(),
+            key,
+            "HostA",
+            false,
+        )
+        .expect("listen server");
+        let addr = host.local_addr().expect("host addr");
+        let mut client =
+            EtasRuntimeHook::client_pinned(addr, key, host.static_public_key(), "ClientB")
+                .expect("client");
 
-        let bind_addr: SocketAddr = "127.0.0.1:0".parse().unwrap();
-        let mut srv = DedicatedServer::bind(bind_addr, 60.0, 100.0).expect("bind server");
-        srv.spawn_entity(ReplicatedEntity {
-            id: 777,
-            pos: Vec3::new(3.5, 1.0, -2.0),
-            vel: Vec3::ZERO,
-            rot_yaw: 0.0,
-            health: 100.0,
-        });
-        let addr = srv.local_addr().expect("addr");
-        let stop = Arc::new(AtomicBool::new(false));
-        let stop_srv = stop.clone();
-        let handle = std::thread::spawn(move || {
-            while !stop_srv.load(Ordering::Relaxed) {
-                let _ = srv.tick_server();
-                std::thread::sleep(std::time::Duration::from_millis(3));
-            }
-            srv.shutdown();
-        });
+        let mut host_scene = UnifiedScene::new("HostScene");
+        let mut runtime = RuntimeState::from_unified_scene(UnifiedScene::new("ClientScene"), None);
+        let dt = aether_core::sim::FIXED_DT;
 
-        let mut rt = RuntimeState::from_loaded_pak(None);
-        rt.connect_multiplayer(addr, "PlayerA").expect("connect");
-        for _ in 0..40 {
-            rt.step_multiplayer(1.0 / 60.0, 0.5, 0.0, false);
-            rt.step(1.0 / 60.0);
-            if rt.scene.entities.values().any(|e| e.name == "RemotePlayer_777") {
-                break;
+        for _ in 0..120 {
+            let host_report = host
+                .tick_scene(
+                    dt,
+                    EtasFrameInput {
+                        move_x: 0.7,
+                        ..Default::default()
+                    },
+                    &mut host_scene,
+                )
+                .unwrap();
+            runtime.step(dt);
+            let client_report = step_local_etas_frame(
+                &mut client,
+                dt,
+                EtasFrameInput::default(),
+                false,
+                false,
+                &mut runtime.scene,
+            )
+            .unwrap()
+            .unwrap();
+            let host_avatar = format!("EtasActor_{}", host_report.local_entity_id);
+            if let Some(avatar) = runtime.scene.entities.values().find(|entity| {
+                entity.name == host_avatar && entity.transform.translation[0] > 0.05
+            }) {
+                assert!(client_report.connected);
+                assert_ne!(client_report.local_entity_id, host_report.local_entity_id);
+                assert_eq!(avatar.world_matrix[3][0], avatar.transform.translation[0]);
+                let snapshot = runtime.build_render_snapshot();
+                assert!(snapshot.entities.iter().any(|entity| entity.id == avatar.id.0));
+                client.disconnect();
+                return;
             }
-            std::thread::sleep(std::time::Duration::from_millis(5));
+            std::thread::sleep(std::time::Duration::from_millis(4));
         }
-        stop.store(true, Ordering::Relaxed);
-        handle.join().expect("join server");
-
-        let avatar = rt
-            .scene
-            .entities
-            .values()
-            .find(|e| e.name == "RemotePlayer_777")
-            .expect("remote multiplayer entity must auto-spawn as avatar");
-        assert!((avatar.transform.translation[0] - 3.5).abs() < 0.5);
+        panic!("the pinned ETAS client never received the moving host avatar");
     }
 
     #[test]

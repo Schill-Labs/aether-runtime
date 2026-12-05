@@ -163,7 +163,7 @@ Each phase ends with the slice rebuilt, re-measured, and the scoreboard updated.
 4. Remove the constant-based scorecard and the stub `*_latch` / `*_seal` / `*_card` tools. Replace with a scoreboard generated only from files in `evidence/`.
 5. Make GPU tests fail instead of skipping on MIKETEST.
 6. Repository hygiene: close the stale draft pull requests, prune dead branches, clear the build cache (145 GB with 20 GB free), align the version numbers.
-7. One network protocol, ETAS (owner decision, 2026-12-04): client, listen server and dedicated server all speak ETAS; `netcode` and `net_transport` survive only as layers that run on ETAS; the README quick start shows it.
+7. One network protocol, ETAS (owner decision, 2026-12-04). The client, listen server, and dedicated server all use ETAS. See the README quick start.
 8. Pillar B baseline: inventory every agent tool as real or stub (`docs/agent/TOOL_INVENTORY.md`), remove the stubs, then run the first three Brief to Playable briefs with a real model and record the result, failures included.
 9. Pillar A baseline: a reference-compare capture (real-time frame, path-traced reference, FLIP and SSIM) that runs on any scene from one command, used for every image claim from here on.
 

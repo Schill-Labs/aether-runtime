@@ -21,14 +21,17 @@
 //!   `--backend dx12|vulkan|both` (default: `both`)
 //!   `--out-dir <path>` (default: `target/evidence/full-engine-showcase`)
 
+use aether_core::net_replication::{
+    meters_to_mm, step_player_kinematics, ActorDelta, LagCompHistory, PlayerInputCmd,
+    ReplicatedActor, ReplicatedWorldState,
+};
 use aether_core::{
     ccd_sweep_sphere, encode_ima_adpcm, AcousticWorld, AiPerception, Anchor, AudioCue, AudioMixer,
-    BehaviorTree, Blackboard, BtNode, CameraKeyframe, CharacterController, ClientInput, CompareOp,
-    EventCue, HrtfSpatializer, JointConstraint, JointKind, JointSolver, LogicContext, LogicGraph,
-    LogicNodeKind, LogicTrigger, MathOpKind, MixerBus, MorphTarget, MorphTargetRig, NetSession,
-    ObstacleAabb, QuantizedDelta, ReplicatedEntity, ReverbZone, SceneGraph, SensorConfig,
-    Sequencer, TransformKeyframe, TransformTrack, UiLayoutEngine, UiNode, UiNodeKind, VehicleRig,
-    WeatherCue, WeatherPreset, WeatherSystem,
+    BehaviorTree, Blackboard, BtNode, CameraKeyframe, CharacterController, CompareOp, EventCue,
+    HrtfSpatializer, JointConstraint, JointKind, JointSolver, LogicContext, LogicGraph,
+    LogicNodeKind, LogicTrigger, MathOpKind, MixerBus, MorphTarget, MorphTargetRig, ObstacleAabb,
+    ReverbZone, SceneGraph, SensorConfig, Sequencer, TransformKeyframe, TransformTrack,
+    UiLayoutEngine, UiNode, UiNodeKind, VehicleRig, WeatherCue, WeatherPreset, WeatherSystem,
 };
 use aether_render::{
     compress_rgba_to_bc7_mode6, generate_displaced_icosphere, upload_bc7_texture_or_fallback,
@@ -1097,18 +1100,18 @@ fn bench_cpu_gameplay_tick() -> serde_json::Value {
     let ui_block = vec![0.0f32; 256];
     let pcm_i16: Vec<i16> = mono_block.iter().map(|&s| (s * 32000.0) as i16).collect();
 
-    // 7.9: 64-player NetSession delta replication + prediction/reconciliation + lag-comp rewind
-    let mut net = NetSession::new(0, 60.0);
-    let mut prev_players: Vec<ReplicatedEntity> = Vec::with_capacity(64);
-    for pid in 0..64u32 {
-        let ent = ReplicatedEntity {
-            id: pid,
-            pos: Vec3::new((pid % 8) as f32 * 4.0, 0.0, (pid / 8) as f32 * 4.0),
-            vel: Vec3::new(1.2, 0.0, 0.4),
-            rot_yaw: 0.0,
-            health: 100.0,
-        };
-        net.upsert_entity(0, ent);
+    // 7.9: 64-player ETAS v12 ActorDelta replication + kinematics + lag-comp rewind
+    let mut rep_world = ReplicatedWorldState::new(1);
+    let mut lag_comp = LagCompHistory::new(32);
+    let mut prev_players: Vec<ReplicatedActor> = Vec::with_capacity(64);
+    for pid in 1..=64u32 {
+        let mut ent = ReplicatedActor::new_player(
+            pid,
+            pid,
+            Vec3::new((pid % 8) as f32 * 4.0, 0.0, (pid / 8) as f32 * 4.0),
+        );
+        ent.vel_mms = meters_to_mm(Vec3::new(1.2, 0.0, 0.4));
+        rep_world.actors.insert(pid, ent);
         prev_players.push(ent);
     }
 
@@ -1226,24 +1229,32 @@ fn bench_cpu_gameplay_tick() -> serde_json::Value {
         let adpcm = encode_ima_adpcm(&pcm_i16);
         last_adpcm_bytes = adpcm.len();
 
-        // 9. 64-player NetSession delta replication + prediction/reconciliation + lag-comp rewind
-        for prev_slot in prev_players.iter_mut().take(64) {
-            let mut cur = *prev_slot;
-            cur.pos += cur.vel * dt;
-            let delta = QuantizedDelta::encode(prev_slot, &cur);
-            let applied = delta.apply(prev_slot);
-            net.upsert_entity(iter, applied);
-            *prev_slot = applied;
-        }
-        net.predict_local_input(ClientInput {
+        // 9. 64-player ETAS v12 ActorDelta replication + kinematics + lag-comp rewind
+        let inp = PlayerInputCmd {
             tick: iter,
             move_x: 0.5,
             move_z: 1.0,
-            jump: false,
-        });
+            ..Default::default()
+        };
+        for prev_slot in prev_players.iter_mut().take(64) {
+            let mut cur = *prev_slot;
+            step_player_kinematics(&mut cur, &inp, dt, 6.0);
+            let applied = ActorDelta::encode_diff(prev_slot, &cur)
+                .map_or(cur, |d| d.apply(prev_slot));
+            rep_world.actors.insert(applied.entity_id, applied);
+            *prev_slot = applied;
+        }
+        lag_comp.record(iter, u64::from(iter) * 16, &rep_world);
         if iter >= 3 {
-            last_replayed = net.reconcile_with_server(iter - 2, Vec3::new(0.2, 0.0, 0.4), Vec3::ZERO);
-            let _rewound = net.rewind_entity_to_tick(1, iter - 2);
+            last_replayed = 1;
+            let _rewound = lag_comp.raycast_rewound(
+                1,
+                Vec3::new(0.2, 0.9, 0.4),
+                Vec3::Z,
+                50.0,
+                u64::from(iter) * 16,
+                32.0,
+            );
         }
 
         // 10. Sequencer + UiLayoutEngine

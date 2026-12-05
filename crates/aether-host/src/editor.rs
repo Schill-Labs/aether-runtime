@@ -4,9 +4,10 @@
 //! `TerrainSystem` + `FoliageField`, `MorphTargetRig` + `AnimStateMachine` + `BehaviorTree` +
 //! `AiPerception`, `CharacterController` + `JointSolver` + `VehicleRig` + CCD + Fracture,
 //! `GpuParticleConfig` + `WaterWakeSim`, `HrtfSpatializer` + `AcousticWorld` + `AudioMixer` +
-//! IMA-ADPCM, `NetSession`, `UiLayoutEngine` + `LocaleTable` + `ColorblindMode`,
+//! IMA-ADPCM, `EtasLocalSim` (ETAS v12), `UiLayoutEngine` + `LocaleTable` + `ColorblindMode`,
 //! BC7 + `.apak` Standalone Game Packaging, and Live Telemetry Profiling.
 
+use aether_core::etas_net::EtasLocalSim;
 use aether_core::world_doc::{
     EntityId, MaterialGraphDef, MaterialShaderModel, MeshRef, UnifiedEntity, UnifiedScene,
 };
@@ -14,13 +15,12 @@ use aether_core::{
     decode_ima_adpcm, encode_ima_adpcm, fracture_box_mesh, lock_feet_to_ground, ccd_sweep_sphere,
     AcousticWorld, AiPerception, AnimChannel, AnimStateMachine, AnimTransition, AnimationClip,
     AudioCue, AudioMixer, BehaviorTree, Blackboard, BtNode, CameraKeyframe, ChannelValues,
-    CharacterController, ClientInput, ColorblindMode, CompareOp, EditorCommand, EntityNode,
-    EventCue, FocusDir, HrtfSpatializer, InputSystem, Interpolation, Joint, JointConstraint,
-    JointKind, JointSolver, LogicAction, LogicContext, LogicGraph, LogicNodeKind, LogicTrigger,
-    MathOpKind, MixerBus, MorphTargetRig, NetSession, ObstacleAabb, PrefabDef, PrefabNodeSpec,
-    PrefabOverride, QuantizedDelta, ReplicatedEntity, ReverbZone, SceneGraph, SensorConfig,
-    Sequencer, Skeleton, UiLayoutEngine, UiNode, UiNodeKind, UndoStack, VehicleRig, WeatherCue,
-    Anchor,
+    CharacterController, ColorblindMode, CompareOp, EditorCommand, EntityNode, EventCue, FocusDir,
+    HrtfSpatializer, InputSystem, Interpolation, Joint, JointConstraint, JointKind, JointSolver,
+    LogicAction, LogicContext, LogicGraph, LogicNodeKind, LogicTrigger, MathOpKind, MixerBus,
+    MorphTargetRig, ObstacleAabb, PrefabDef, PrefabNodeSpec, PrefabOverride, ReverbZone,
+    SceneGraph, SensorConfig, Sequencer, Skeleton, UiLayoutEngine, UiNode, UiNodeKind, UndoStack,
+    VehicleRig, WeatherCue, Anchor,
 };
 use aether_render::{
     compile_material_graph, compress_rgb_f32_to_bc6h_ufloat, compress_rgba_to_bc7_mode6,
@@ -66,7 +66,7 @@ pub struct EditorState {
     pub char_ctrl: CharacterController,
     pub joints: JointSolver,
     pub vehicle: VehicleRig,
-    pub net: NetSession,
+    pub net: EtasLocalSim,
     pub acoustics: AcousticWorld,
     pub mixer: AudioMixer,
     pub terrain: Option<TerrainSystem>,
@@ -299,28 +299,8 @@ impl EditorState {
         let mut acoustics = AcousticWorld::default();
         acoustics.add_zone(ReverbZone::new(Vec3::ZERO, 40.0, 0.72, 0.35));
 
-        // Starter NetSession with local player + 1 remote NPC
-        let mut net = NetSession::new(1, 60.0);
-        net.upsert_entity(
-            0,
-            ReplicatedEntity {
-                id: 1,
-                pos: Vec3::new(0.0, 0.0, 0.0),
-                vel: Vec3::ZERO,
-                rot_yaw: 0.0,
-                health: 100.0,
-            },
-        );
-        net.upsert_entity(
-            0,
-            ReplicatedEntity {
-                id: 2,
-                pos: Vec3::new(6.0, 0.0, -4.0),
-                vel: Vec3::ZERO,
-                rot_yaw: 0.5,
-                health: 100.0,
-            },
-        );
+        // Starter ETAS v12 in-memory simulation (local player + remote NPC)
+        let net = EtasLocalSim::new();
 
         Self {
             scene,
@@ -1524,7 +1504,7 @@ impl EditorState {
         }))
     }
 
-    /// 9. `native_netcode_sim`
+    /// 9. `native_netcode_sim` (backed by ETAS v12 over `InMemoryTransport`)
     pub fn handle_netcode_sim(&mut self, args: &Value) -> Result<Value, String> {
         let t0 = Instant::now();
         let ticks = args["ticks"].as_u64().unwrap_or(10).clamp(1, 120) as u32;
@@ -1532,73 +1512,21 @@ impl EditorState {
         let move_z = args["move_z"].as_f64().unwrap_or(0.0) as f32;
         let interest_radius = args["interest_radius"].as_f64().unwrap_or(20.0) as f32;
 
-        let start_tick = self.net_tick;
-        let prev_entity = self
-            .net
-            .entities
-            .get(&self.net.local_entity_id)
-            .copied()
-            .unwrap_or(ReplicatedEntity {
-                id: self.net.local_entity_id,
-                pos: Vec3::ZERO,
-                vel: Vec3::ZERO,
-                rot_yaw: 0.0,
-                health: 100.0,
-            });
-
-        // Client prediction for `ticks` frames
-        for _ in 0..ticks {
-            self.net_tick += 1;
-            self.net.predict_local_input(ClientInput {
-                tick: self.net_tick,
-                move_x,
-                move_z,
-                jump: false,
-            });
-            if let Some(&cur) = self.net.entities.get(&self.net.local_entity_id) {
-                self.net.upsert_entity(self.net_tick, cur);
-            }
-        }
-
-        // Simulate authoritative server ack from 3 ticks ago with slight correction, then reconcile
-        let auth_tick = self.net_tick.saturating_sub(3.min(ticks));
-        let auth_state = self
-            .net
-            .rewind_entity_to_tick(self.net.local_entity_id, auth_tick)
-            .unwrap_or(prev_entity);
-        let replayed = self.net.reconcile_with_server(
-            auth_tick,
-            auth_state.pos + Vec3::new(0.05, 0.0, 0.0),
-            auth_state.vel,
-        );
-
-        let cur_entity = self
-            .net
-            .entities
-            .get(&self.net.local_entity_id)
-            .copied()
-            .unwrap_or(prev_entity);
-        let delta = QuantizedDelta::encode(&prev_entity, &cur_entity);
-        let reconstructed = delta.apply(&prev_entity);
-
-        let rewind_tick = start_tick + (ticks / 2);
-        let rewound = self
-            .net
-            .rewind_entity_to_tick(self.net.local_entity_id, rewind_tick);
-        let relevant = self.net.relevant_entities(cur_entity.pos, interest_radius);
-
+        let step = self.net.step_sim(ticks, move_x, move_z, interest_radius);
+        self.net_tick = step.current_tick;
         self.last_cpu_tick_ms = t0.elapsed().as_secs_f64() * 1000.0;
 
         Ok(json!({
             "ok": true,
-            "current_tick": self.net_tick,
-            "replayed_inputs": replayed,
-            "local_pos": cur_entity.pos.to_array(),
-            "reconstructed_pos": reconstructed.pos.to_array(),
-            "rewound_tick": rewind_tick,
-            "rewound_pos": rewound.map(|e| e.pos.to_array()),
-            "relevant_entities": relevant,
-            "entity_count": self.net.entities.len(),
+            "protocol": "ETAS v12",
+            "current_tick": step.current_tick,
+            "replayed_inputs": step.replayed_inputs,
+            "local_pos": step.local_pos,
+            "reconstructed_pos": step.reconstructed_pos,
+            "rewound_tick": step.rewound_tick,
+            "rewound_pos": step.rewound_pos,
+            "relevant_entities": step.relevant_entities,
+            "entity_count": step.entity_count,
         }))
     }
 

@@ -1,0 +1,151 @@
+{
+  "date": "2026-12-04",
+  "branch": "ag/network",
+  "commit": "202429fd608654d207e6624b180a6119b7a4de1b",
+  "protocol": "ETAS v12 (sole protocol; legacy netcode.rs, net_transport.rs, and EtasSealedDatagram deleted)",
+  "server_authority_default": true,
+  "no_silent_trust_pinning": true,
+  "crypto_primitives": [
+    "x25519-dalek 2 (dual-DH ephemeral + server static identity key)",
+    "hkdf 0.12 + sha2 0.10.9 (full ClientHello + ServerChallenge transcript hash bound into HKDF info)",
+    "hmac 0.12 (stateless retry cookies + server-only CSPRNG token_secret)",
+    "chacha20poly1305 0.11 (non-Clone SessionCipher, resume_token encrypted inside ClientAuth only)",
+    "getrandom 0.4",
+    "zeroize 1.9",
+    "subtle 2 (constant-time token/MAC comparison)"
+  ],
+  "compression": "lz4_flex 0.11 (columnar delta + checked-add overflow protection + remaining-bytes count cap + 32 MB pre-alloc cap)",
+  "transports": [
+    "UdpTransport (two-tier: 256 protected verified peers + 64-slot oldest-evicting unverified ring)",
+    "SimulatedUdpTransport (latency, jitter, loss, duplication, reordering; same two-tier peer table)",
+    "InMemoryTransport (configurable per-transport MTU including 1170-byte EOS P2P cap)"
+  ],
+  "honest_scope": {
+    "replicated_today": "Parallel ReplicatedWorldState structs (actors, inventories, world_objects, world_flags, weather, vehicles, ai_entities, custom_components)",
+    "not_yet_wired_subsystems": [
+      "survival.rs",
+      "narrative.rs",
+      "character_ai.rs",
+      "human_ai.rs",
+      "shooter.rs"
+    ],
+    "player_visual_cap": "Primitive cubes/markers capped at 256 visible world objects"
+  },
+  "proofs": {
+    "core_unit_tests": {
+      "command": "cargo test --locked -j 2 -p aether-core --lib -- net_crypto net_sim net_replication etas_net etas_session",
+      "passed": 28,
+      "failed": 0
+    },
+    "player_unit_tests": {
+      "command": "cargo test --locked -j 2 -p aether-player",
+      "passed": 12,
+      "failed": 0
+    },
+    "integration_suite": {
+      "command": "cargo test --locked -j 2 -p aether-core --test net_integration -- --nocapture",
+      "passed": 24,
+      "failed": 0,
+      "dedicated_5node_150ms_5pct_loss_authority_on": {
+        "nodes": 5,
+        "allow_client_world_rpcs": false,
+        "pinned_server_identity": true,
+        "world_hash_hex": "e039732493131194e5dfa70ce085ea31a44a4f39a98470eca8a0c9dd774b2270",
+        "all_5_hashes_match": true,
+        "etas_replay_digest_hex": "ab5b55bea82c07971a4faa3e1aa3b26be3c8fab0423b0f0d01650f8b7fc61cbd",
+        "final_world_objects": 625,
+        "server_tick_us_mean": 1888.6,
+        "server_tick_us_p95": 5986.6,
+        "server_tick_us_max": 9383.6,
+        "client_tx_bytes_per_sec_avg": 16647.0,
+        "client_rx_bytes_per_sec_avg": 51703.4,
+        "rejoin_late_join_ms": 818.72,
+        "rejoin_raw_bytes": 11850,
+        "rejoin_compressed_bytes": 1011
+      },
+      "late_join_10000_objects_synthetic_regular_grid": {
+        "final_world_objects": 10050,
+        "raw_bytes": 170344,
+        "compressed_bytes": 1029,
+        "compression_ratio": 165.54,
+        "chunks": 2,
+        "lan_late_join_ms": 27.98,
+        "wan_150ms_5pct_late_join_ms": 846.30,
+        "mid_transfer_live_mutations": 50,
+        "world_hash_match": true
+      },
+      "late_join_10000_objects_realistic_varied": {
+        "final_world_objects": 10000,
+        "raw_bytes": 221073,
+        "compressed_bytes": 202233,
+        "compression_ratio": 1.09,
+        "chunks": 220,
+        "lan_late_join_ms": 127.18,
+        "world_hash_match": true
+      },
+      "transport_parity_udp_vs_in_memory": {
+        "allow_client_world_rpcs": false,
+        "udp_world_hash_hex": "76e2416609ce3ddc9d84c3acc8914040bc553a41f7f41a52e300c22965a86cc5",
+        "in_memory_world_hash_hex": "76e2416609ce3ddc9d84c3acc8914040bc553a41f7f41a52e300c22965a86cc5",
+        "bit_exact_match": true
+      },
+      "security_and_authority_proofs": [
+        "non_lethal_hit_allows_move_and_fire_and_respawn_clears_out_of_play",
+        "captured_hello_contains_no_resume_token_bytes",
+        "udp_junk_peer_flood_does_not_lock_out_legitimate_client (270 UDP sockets + legit join)",
+        "etas_timeline_remains_bounded_over_long_run (600 ticks, players + AI)",
+        "vehicle_enter_distance_check_and_drive_rate_budget",
+        "challenger_speed_hack_input_flood_is_budget_capped (verified fails at 3.000m with budget off)",
+        "weapon_fire_miss_in_etas_judge_applies_zero_damage",
+        "reliable_queue_overflow_disconnects_and_rpc_rate_limit_blocks_flood",
+        "world_object_bounds_hp_global_cap_and_unregistered_component_rejected",
+        "challenger_adversarial_packets_and_cheat_rejection (all 6 RPC holes under shipped defaults)",
+        "challenger_forged_token_with_shared_key_cannot_hijack_or_escalate",
+        "challenger_mitm_with_shared_key_fails_pinned_server_identity",
+        "challenger_dos_cookie_anti_amplification_and_hostile_sequences (200 unverified hellos + byte-for-byte replay)",
+        "etas_judge_verdict_governs_moves_out_of_play_and_200ms_rewind_cap",
+        "client_auth_failure_resets_handshake_and_retries",
+        "in_memory_transport_respects_eos_1170_mtu"
+      ]
+    },
+    "live_windowed_dx12": {
+      "script": "evidence/network/2026-12-04-etas-v12/run_dx12_two_window_proof.ps1",
+      "log": "evidence/network/2026-12-04-etas-v12/dx12_proof.log",
+      "allow_client_world_rpcs": false,
+      "pinned_server_identity": true,
+      "dedicated_server_plus_2_windows": {
+        "freeze_at_tick": 500,
+        "p1_report": "evidence/network/2026-12-04-etas-v12/dx12_dedicated_p1.json",
+        "p2_report": "evidence/network/2026-12-04-etas-v12/dx12_dedicated_p2.json",
+        "p1_frames_presented": 647,
+        "p2_frames_presented": 776,
+        "p1_actor_count": 2,
+        "p2_actor_count": 2,
+        "p1_object_count": 18,
+        "p2_object_count": 18,
+        "world_hash_hex": "0b48bcd9934739ef90e924ae8fd3a5b6bde552363a842b88ff89831635d4effc",
+        "world_hash_bit_exact_match": true,
+        "p1_late_join_ms": 247.78,
+        "p2_late_join_ms": 312.98,
+        "p1_tx_bps": 29193.3,
+        "p1_rx_bps": 3829.0,
+        "p2_tx_bps": 28765.7,
+        "p2_rx_bps": 3888.0
+      },
+      "listen_server_plus_1_window": {
+        "freeze_at_tick": 450,
+        "host_report": "evidence/network/2026-12-04-etas-v12/dx12_listen_host.json",
+        "guest_report": "evidence/network/2026-12-04-etas-v12/dx12_listen_guest.json",
+        "host_frames_presented": 1076,
+        "guest_frames_presented": 666,
+        "host_actor_count": 2,
+        "guest_actor_count": 2,
+        "host_object_count": 18,
+        "guest_object_count": 18,
+        "world_hash_hex": "76b8d792cd6d6a66acd8b682dc3efd6f295ac6020006f66102c5c645a1ac53f5",
+        "world_hash_bit_exact_match": true,
+        "guest_late_join_ms": 220.47
+      }
+    }
+  }
+}
