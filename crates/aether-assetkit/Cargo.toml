@@ -1,0 +1,19 @@
+[package]
+name = "aether-assetkit"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "aether-asset CLI: inspect, import, validate, fix, and plan"
+
+[[bin]]
+name = "aether-asset"
+path = "src/bin/aether-asset.rs"
+
+[dependencies]
+aether-core = { path = "../aether-core" }
+aether-diag = { path = "../aether-diag" }
+aether-host = { path = "../aether-host" }
+aether-validate = { path = "../aether-validate" }
+serde.workspace = true
+serde_json.workspace = true

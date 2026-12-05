@@ -1,0 +1,136 @@
+{
+  "schema": "aether.asset.v1",
+  "command": "plan",
+  "ok": false,
+  "project": "ASSET",
+  "actions": [
+    {
+      "kind": "import",
+      "asset": "SM_Open.obj",
+      "preset": "mesh",
+      "code": null,
+      "fix": null
+    },
+    {
+      "kind": "import",
+      "asset": "SM_Tri.obj",
+      "preset": "mesh",
+      "code": null,
+      "fix": null
+    },
+    {
+      "kind": "fix",
+      "asset": "SM_Open.obj",
+      "preset": null,
+      "code": "AE-VAL-0402",
+      "fix": "drop_degenerate_tris"
+    },
+    {
+      "kind": "lod",
+      "asset": "SM_Open.obj",
+      "preset": null,
+      "code": "AE-VAL-0405",
+      "fix": "generate_lods"
+    },
+    {
+      "kind": "lod",
+      "asset": "SM_Tri.obj",
+      "preset": null,
+      "code": "AE-VAL-0405",
+      "fix": "generate_lods"
+    }
+  ],
+  "report": {
+    "schema": "aether.diag.v1",
+    "ok": false,
+    "diagnostics": [
+      {
+        "code": "AE-VAL-0401",
+        "severity": "warning",
+        "message": "3 non-manifold edges",
+        "asset": "SM_Open.obj",
+        "entity": null,
+        "span": "edges",
+        "fix": {
+          "kind": "close_mesh",
+          "args": {
+            "edges": 3
+          },
+          "auto": false
+        },
+        "docs": "docs/diag/codes.json#AE-VAL-0401"
+      },
+      {
+        "code": "AE-VAL-0402",
+        "severity": "error",
+        "message": "1 degenerate triangles",
+        "asset": "SM_Open.obj",
+        "entity": null,
+        "span": "triangles",
+        "fix": {
+          "kind": "drop_degenerate_tris",
+          "args": {
+            "triangles": 1
+          },
+          "auto": true
+        },
+        "docs": "docs/diag/codes.json#AE-VAL-0402"
+      },
+      {
+        "code": "AE-VAL-0405",
+        "severity": "warning",
+        "message": "1 LOD levels; minimum is 3",
+        "asset": "SM_Open.obj",
+        "entity": null,
+        "span": "lod",
+        "fix": {
+          "kind": "generate_lods",
+          "args": {
+            "levels": 1,
+            "min": 3
+          },
+          "auto": true
+        },
+        "docs": "docs/diag/codes.json#AE-VAL-0405"
+      },
+      {
+        "code": "AE-VAL-0401",
+        "severity": "warning",
+        "message": "3 non-manifold edges",
+        "asset": "SM_Tri.obj",
+        "entity": null,
+        "span": "edges",
+        "fix": {
+          "kind": "close_mesh",
+          "args": {
+            "edges": 3
+          },
+          "auto": false
+        },
+        "docs": "docs/diag/codes.json#AE-VAL-0401"
+      },
+      {
+        "code": "AE-VAL-0405",
+        "severity": "warning",
+        "message": "1 LOD levels; minimum is 3",
+        "asset": "SM_Tri.obj",
+        "entity": null,
+        "span": "lod",
+        "fix": {
+          "kind": "generate_lods",
+          "args": {
+            "levels": 1,
+            "min": 3
+          },
+          "auto": true
+        },
+        "docs": "docs/diag/codes.json#AE-VAL-0405"
+      }
+    ],
+    "stats": {
+      "errors": 1,
+      "infos": 0,
+      "warnings": 4
+    }
+  }
+}
