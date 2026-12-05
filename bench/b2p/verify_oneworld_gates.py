@@ -2,9 +2,9 @@
 """Reproducible verification gate runner for One World.
 
 Executes every clippy, Rust test, JS self-check, and B2P unittest gate, writes
-sanitized raw stdout/stderr logs to `<out-dir>/logs/<gate>.log`, and derives
+sanitized raw stdout/stderr logs to `<out-dir>/gate_logs/<gate>.txt`, and derives
 `<out-dir>/test_gates_summary.json` directly from the subprocess exit codes and
-captured outputs.
+captured outputs (including `git_commit` and `git_dirty`).
 
 Usage:
     python -m bench.b2p.verify_oneworld_gates --out-dir evidence/agent/oneworld/2026-12-04
@@ -44,11 +44,45 @@ def _extract_summary_line(output: str) -> str:
     return lines[-1] if lines else ""
 
 
+def _git_state(root: Path) -> tuple[str, bool]:
+    commit = "unknown"
+    dirty = True
+    try:
+        c = subprocess.run(
+            ["git", "rev-parse", "--short", "HEAD"],
+            cwd=str(root),
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        if c.returncode == 0 and c.stdout.strip():
+            commit = c.stdout.strip()
+        s = subprocess.run(
+            ["git", "status", "--porcelain"],
+            cwd=str(root),
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        if s.returncode == 0:
+            # Ignore untracked local AG_BRIEF*.md instruction files when reporting working-tree cleanliness
+            lines = [
+                ln
+                for ln in s.stdout.splitlines()
+                if ln.strip() and not re.match(r"^\?\?\s+AG_BRIEF.*\.md$", ln.strip())
+            ]
+            dirty = len(lines) > 0
+    except Exception:
+        pass
+    return commit, dirty
+
+
 def run_gates(out_dir: Path) -> dict[str, Any]:
     root = repo_root()
     out_abs = out_dir.resolve()
     logs_dir = out_abs / "gate_logs"
     logs_dir.mkdir(parents=True, exist_ok=True)
+    git_commit, git_dirty = _git_state(root)
 
     try:
         out_rel = out_abs.relative_to(root).as_posix()
@@ -61,6 +95,28 @@ def run_gates(out_dir: Path) -> dict[str, Any]:
     env["CARGO_INCREMENTAL"] = "0"
 
     gate_specs: list[tuple[str, list[str], str]] = [
+        (
+            "clippy_workspace_deny_warnings",
+            [
+                "cargo",
+                "clippy",
+                "--workspace",
+                "--locked",
+                "-j",
+                "4",
+                "--all-targets",
+                "--",
+                "-D",
+                "warnings",
+                "-A",
+                "clippy::type_complexity",
+                "-A",
+                "clippy::chunks_exact_to_as_chunks",
+                "-A",
+                "clippy::needless_range_loop",
+            ],
+            "Workspace-wide clippy with -D warnings; the 3 -A flags cover only the 4 pre-existing lints in untouched agent_eyes.rs (lines 901, 2291, 2296, 2553).",
+        ),
         (
             "clippy_core_agent_render_player_deny_warnings",
             [
@@ -198,6 +254,8 @@ def run_gates(out_dir: Path) -> dict[str, Any]:
     summary: dict[str, Any] = {
         "generator": "bench/b2p/verify_oneworld_gates.py",
         "command": f"python -m bench.b2p.verify_oneworld_gates --out-dir {out_rel}",
+        "git_commit": git_commit,
+        "git_dirty": git_dirty,
         "all_passed": all_passed,
         "gates": results,
     }

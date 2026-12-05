@@ -108,21 +108,24 @@ def run_challenger(scene_path: Path, out_dir: Path, spec_path: Path, host_bin: P
             passed_a = (-6.0 <= pos_a[0] <= 6.0) and (-6.0 <= pos_a[2] <= 6.0)
             report["checks"]["angled_wall_walk_45deg"] = {"passed": passed_a, "end_pos": pos_a}
 
-            # (b) High speed (25 m/s) + large timestep (0.5 s) against west wall & closed door -> no tunneling
+            # (b) High speed (120 m/s => 2.0 m raw displacement per FIXED_DT tick, 5x wall thickness)
+            #     against west wall & closed door -> swept collision prevents tunneling
             host.call_tool("native_load_aether", {"path": str(scene_abs)})
             host.call_tool("set_camera", {"yaw": 0.0})
-            host.call_tool("set_control_mode", {"mode": "character", "speed": 25.0})
+            host.call_tool("set_control_mode", {"mode": "character", "speed": 120.0})
             _hold_and_step(host, ["KeyA"], 0.5, 4)
             pos_b_wall = _get_player_pos(host)
 
             host.call_tool("native_load_aether", {"path": str(scene_abs)})
             host.call_tool("set_camera", {"yaw": 0.0})
-            host.call_tool("set_control_mode", {"mode": "character", "speed": 25.0})
+            host.call_tool("set_control_mode", {"mode": "character", "speed": 120.0})
             _hold_and_step(host, ["KeyW"], 0.5, 4)
             pos_b_door = _get_player_pos(host)
             passed_b = (pos_b_wall[0] > -6.0) and (pos_b_door[2] > -5.5) and not bool(_get_bb(host, "won"))
             report["checks"]["high_speed_large_dt_no_tunnel"] = {
                 "passed": passed_b,
+                "speed_mps": 120.0,
+                "single_tick_displacement_m": round(120.0 * PLAYTEST_FIXED_DT, 4),
                 "wall_pos": pos_b_wall,
                 "door_pos": pos_b_door,
             }
@@ -207,6 +210,8 @@ def run_challenger(scene_path: Path, out_dir: Path, spec_path: Path, host_bin: P
             qs_ptb = ptb.query_screen({"min_coverage_pct": 0.1})
             if tmp_cap.is_file():
                 tmp_cap.unlink()
+            qs_data = qs_ptb.data or {}
+            vis_count = int(qs_data.get("visible_count", len(qs_data.get("entities") or [])))
             report["checks"]["playtest_tools_backend_live"] = {
                 "passed": bool(
                     load_r.ok
@@ -217,13 +222,14 @@ def run_challenger(scene_path: Path, out_dir: Path, spec_path: Path, host_bin: P
                     and win_r.state_deltas.get("keys_collected", 0) >= 3
                     and cap_ptb.ok
                     and qs_ptb.ok
+                    and vis_count > 0
                 ),
                 "guard_won": guard_r.won,
                 "win_won": win_r.won,
                 "win_keys_delta": win_r.state_deltas.get("keys_collected"),
                 "capture_frame_ok": cap_ptb.ok,
                 "query_screen_ok": qs_ptb.ok,
-                "query_screen_visible_count": len((qs_ptb.data or {}).get("visible_entities") or []),
+                "query_screen_visible_count": vis_count,
             }
 
     report["all_passed"] = all(bool(v.get("passed")) for v in report["checks"].values())
