@@ -195,10 +195,10 @@
       "code": "AE-IMP-0301",
       "docs": "docs/diag/codes.json#AE-IMP-0301",
       "fix_auto": false,
-      "fix_kind": null,
-      "reserved": true,
+      "fix_kind": "keep_override",
+      "reserved": false,
       "severity": "warning",
-      "summary": "Reserved for C4: a reimport override hid a changed source value."
+      "summary": "A reimport override hid a changed source value. The override was kept."
     },
     {
       "area": "IMP",
@@ -369,6 +369,46 @@
       "reserved": true,
       "severity": "error",
       "summary": "Reserved for C2: an asset reference does not resolve."
+    },
+    {
+      "area": "IMP",
+      "code": "AE-IMP-0303",
+      "docs": "docs/diag/codes.json#AE-IMP-0303",
+      "fix_auto": false,
+      "fix_kind": "pick_import_preset",
+      "reserved": false,
+      "severity": "warning",
+      "summary": "The named import preset is not in the catalog. The type default was used."
+    },
+    {
+      "area": "IMP",
+      "code": "AE-IMP-0304",
+      "docs": "docs/diag/codes.json#AE-IMP-0304",
+      "fix_auto": false,
+      "fix_kind": "reset_import_setting",
+      "reserved": false,
+      "severity": "error",
+      "summary": "An import setting has the wrong type or an out-of-range value."
+    },
+    {
+      "area": "IMP",
+      "code": "AE-IMP-0305",
+      "docs": "docs/diag/codes.json#AE-IMP-0305",
+      "fix_auto": false,
+      "fix_kind": null,
+      "reserved": false,
+      "severity": "info",
+      "summary": "An older .aether.meta schema was migrated. The asset id, settings, and editor overrides were kept."
+    },
+    {
+      "area": "IMP",
+      "code": "AE-IMP-0306",
+      "docs": "docs/diag/codes.json#AE-IMP-0306",
+      "fix_auto": false,
+      "fix_kind": "fix_preset_json",
+      "reserved": false,
+      "severity": "warning",
+      "summary": "A project import preset file could not be read. The built-in preset was used."
     }
   ],
   "schema": "aether.diag.catalog.v1"

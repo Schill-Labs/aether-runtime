@@ -16,7 +16,8 @@
 pub mod codes;
 
 pub use codes::{
-    catalog_pretty, code_info, fix_kind, require_code, CodeInfo, UnknownCode, CATALOG_SCHEMA, CODES,
+    catalog_pretty, code_info, fix_kind, iter_codes, require_code, CodeInfo, UnknownCode,
+    CATALOG_SCHEMA, CODES, IMPORT_PRESET_CODES,
 };
 
 use serde::de::Error as DeError;
@@ -490,7 +491,7 @@ mod tests {
     #[test]
     fn codes_are_unique_and_well_formed() {
         let mut seen = HashSet::new();
-        for info in CODES {
+        for info in iter_codes() {
             assert!(seen.insert(info.code), "duplicate {}", info.code);
             let mut parts = info.code.split('-');
             assert_eq!(parts.next(), Some("AE"));

@@ -10,6 +10,12 @@ use std::path::Path;
 /// Map a legacy importer string onto a registered code. First match wins.
 pub fn classify_import_error(message: &str) -> CodeInfo {
     let hit = |pat: &str| message.contains(pat);
+    if message.starts_with("AE-IMP-0304") || hit("import setting") {
+        return codes::BAD_IMPORT_SETTING;
+    }
+    if message.starts_with("AE-IMP-0301") || hit("reimport kept override") {
+        return codes::IMPORT_OVERRIDE;
+    }
     // The unsupported-extension sentence lists every legal suffix, so it must win
     // before any format token that sentence also contains.
     if hit("refused encrypted") {
@@ -282,6 +288,7 @@ mod tests {
             ("imported glTF exceeds MAX_INSTANCES (64) primitives", "AE-IMP-0208"),
             ("invalid glTF 'a.gltf': node 0 mesh index 3 out of bounds (len=1)", "AE-IMP-0209"),
             ("read glTF buffer buffers/a.bin: No such file or directory", "AE-IMP-0210"),
+            ("AE-IMP-0301: reimport kept override 'scale'", "AE-IMP-0301"),
             ("PNG decode error: dimensions 100000x100000 exceed max 16384", "AE-IMP-0302"),
             ("JPEG decode error: bad marker", "AE-IMP-0310"),
             ("audio file not found: voice.wav", "AE-IMP-0501"),

@@ -14,6 +14,7 @@ pub mod anim_editor;
 pub mod anim_graph_data;
 pub mod animation;
 pub mod asset_meta;
+pub mod import_preset;
 pub mod audio;
 pub mod audio_device;
 pub mod building;
@@ -103,6 +104,7 @@ pub use animation::{
 pub use asset_meta::{
     AiProvenance, AssetId, AssetMeta, AssetRegistry, ASSET_META_EXT, ASSET_META_SCHEMA_VERSION,
 };
+pub use import_preset::derived_key;
 pub use audio::{
     decode_audio_bytes, decode_wav, encode_wav, synth_sfx, AudioAsset, AudioEngine, AudioFormat,
     AudioListener, AudioSource, SfxPreset,

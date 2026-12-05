@@ -95,7 +95,7 @@ codes! {
     (TOO_MANY_PRIMS, "AE-IMP-0208", Severity::Error, "The glTF has more primitives than the importer can instance.", Some("reexport_gltf"), false, false),
     (GLTF_INDEX, "AE-IMP-0209", Severity::Error, "A glTF index other than an accessor is out of range.", Some("reexport_gltf"), false, false),
     (MISSING_BUFFER, "AE-IMP-0210", Severity::Error, "A glTF buffer file is missing or unreadable.", Some("check_path"), false, false),
-    (IMPORT_OVERRIDE, "AE-IMP-0301", Severity::Warning, "Reserved for C4: a reimport override hid a changed source value.", None, false, true),
+    (IMPORT_OVERRIDE, "AE-IMP-0301", Severity::Warning, "A reimport override hid a changed source value. The override was kept.", Some("keep_override"), false, false),
     (OVERSIZED_TEXTURE, "AE-IMP-0302", Severity::Error, "A texture is larger than the decoder cap. Resize it and reimport.", Some("resize_texture"), true, false),
     (IMAGE_DECODE, "AE-IMP-0310", Severity::Error, "A texture could not be decoded.", Some("reexport_image"), false, false),
     (NAN_NORMALS, "AE-IMP-0401", Severity::Error, "A mesh has non-finite normals. Recompute them.", Some("recompute_normals"), true, false),
@@ -118,11 +118,68 @@ codes! {
 /// Catalog document id written to `docs/diag/codes.json`.
 pub const CATALOG_SCHEMA: &str = "aether.diag.catalog.v1";
 
+/// C4 import presets and reimport. Kept out of the `codes!` table so AE-VAL rows can land beside it.
+pub const UNKNOWN_PRESET: CodeInfo = CodeInfo {
+    code: "AE-IMP-0303",
+    severity: Severity::Warning,
+    summary: "The named import preset is not in the catalog. The type default was used.",
+    docs: "docs/diag/codes.json#AE-IMP-0303",
+    fix_kind: Some("pick_import_preset"),
+    fix_auto: false,
+    reserved: false,
+};
+
+/// An import setting had the wrong type or an out-of-range value.
+pub const BAD_IMPORT_SETTING: CodeInfo = CodeInfo {
+    code: "AE-IMP-0304",
+    severity: Severity::Error,
+    summary: "An import setting has the wrong type or an out-of-range value.",
+    docs: "docs/diag/codes.json#AE-IMP-0304",
+    fix_kind: Some("reset_import_setting"),
+    fix_auto: false,
+    reserved: false,
+};
+
+/// A v1 sidecar was migrated. The asset id and cook keys were kept.
+pub const META_MIGRATED: CodeInfo = CodeInfo {
+    code: "AE-IMP-0305",
+    severity: Severity::Info,
+    summary: "An older .aether.meta schema was migrated. The asset id, settings, and editor overrides were kept.",
+    docs: "docs/diag/codes.json#AE-IMP-0305",
+    fix_kind: None,
+    fix_auto: false,
+    reserved: false,
+};
+
+/// A project preset file could not be read. The built-in preset was used.
+pub const PRESET_UNREADABLE: CodeInfo = CodeInfo {
+    code: "AE-IMP-0306",
+    severity: Severity::Warning,
+    summary: "A project import preset file could not be read. The built-in preset was used.",
+    docs: "docs/diag/codes.json#AE-IMP-0306",
+    fix_kind: Some("fix_preset_json"),
+    fix_auto: false,
+    reserved: false,
+};
+
+/// C4 codes, in catalog order. [`iter_codes`] yields [`CODES`] and then this block.
+pub const IMPORT_PRESET_CODES: &[CodeInfo] = &[
+    UNKNOWN_PRESET,
+    BAD_IMPORT_SETTING,
+    META_MIGRATED,
+    PRESET_UNREADABLE,
+];
+
+/// Every registered code: the shared table, then the C4 preset block.
+pub fn iter_codes() -> impl Iterator<Item = &'static CodeInfo> {
+    CODES.iter().chain(IMPORT_PRESET_CODES.iter())
+}
+
 /// Look up `code`.
 ///
 /// shortcut: linear scan, fine under a few hundred codes; index if the table grows past that.
 pub fn code_info(code: &str) -> Option<&'static CodeInfo> {
-    CODES.iter().find(|info| info.code == code)
+    iter_codes().find(|info| info.code == code)
 }
 
 /// Look up `code`, or [`UnknownCode`] when it was never registered.
@@ -134,15 +191,12 @@ pub fn require_code(code: &str) -> Result<&'static CodeInfo, UnknownCode> {
 
 /// The `'static` fix kind registered on some code, if `kind` is one of them.
 pub fn fix_kind(kind: &str) -> Option<&'static str> {
-    CODES
-        .iter()
-        .find_map(|info| info.fix_kind.filter(|k| *k == kind))
+    iter_codes().find_map(|info| info.fix_kind.filter(|k| *k == kind))
 }
 
 /// Pretty JSON catalog. Byte-identical to `docs/diag/codes.json`.
 pub fn catalog_pretty() -> String {
-    let codes: Vec<serde_json::Value> = CODES
-        .iter()
+    let codes: Vec<serde_json::Value> = iter_codes()
         .map(|info| {
             serde_json::json!({
                 "area": info.area(),
