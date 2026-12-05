@@ -48,13 +48,14 @@ Reserved rows (C2, C4, C5, cook) are already in the table so later packages do n
 
 ## Import adoption
 
-`import_asset` still returns `Result<ImportedScene, String>`. `import_asset_diag` returns `Result<ImportedScene, Report>` and classifies the legacy string. It also audits a scene the legacy importer accepted:
+`import_asset` still returns `Result<ImportedScene, String>`. `import_asset_diag` returns `ImportDiag { scene, report }` on every call, including a clean import (`scene: Some`, `report.ok: true`). `scene` is `None` only when the legacy importer returned an error string. Audits of a parsed scene stay on that same report:
 
-- non-finite normals → `AE-IMP-0401`
-- zero-area triangles → `AE-IMP-0402`
-- `ImportOptions.max_texture_dim` not a power of two → `AE-IMP-0403` (BC cook target)
+- non-finite normals → `AE-IMP-0401` (error)
+- zero-area triangles → `AE-IMP-0402` (error)
+- `ImportOptions.max_texture_dim` is not a power of two, but cook can encode it (the side is non-zero and the 4-pixel pad plus RGBA byte count fit) → `AE-IMP-0403` (warning, fix `set_texture_dim_pot`)
+- that target overflows the pad or the byte count → `AE-IMP-0404` (error)
 
-Warnings on a successful import are not returned. The signature only carries a `Report` on `Err`.
+`max_texture_dim == 0` means no cap and is not a cook size, so it emits neither code. A power-of-two target emits neither code. Cook's BC path (`pad_to_multiple_of_4_rgba8` in the cook binary, `div_ceil(4)` in `asset_cook`) accepts any other positive size.
 
 ## Not wired yet
 
