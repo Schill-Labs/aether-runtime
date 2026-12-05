@@ -844,3 +844,38 @@ fn creation_is_capped_per_step() {
         .is_err());
     assert_eq!(scene.entities.len(), count);
 }
+
+/// Catches: a failed batch leaving snapping, the view or the clipboard changed.
+#[test]
+fn a_failed_batch_restores_snap_view_and_clipboard() {
+    let (mut scene, mut s) = new_scene();
+    let id = spawn(&mut s, &mut scene, "cube", [0.0, 0.0, 0.0]);
+    let (snap, view) = (s.snap, s.view);
+    let batch = json!({"commands": [
+        {"name": "snap_set", "args": {"enabled": true, "translate_m": 7.0}},
+        {"name": "view_set", "args": {"eye": [9.0, 9.0, 9.0]}},
+        {"name": "copy", "args": {"ids": [id]}},
+        {"name": "delete", "args": {"ids": [999999]}},
+    ]});
+    assert!(s.execute(&mut scene, "batch", &batch).is_err());
+    assert_eq!(s.snap, snap);
+    assert_eq!(s.view, view);
+    assert!(s.execute(&mut scene, "paste", &json!({})).is_err());
+}
+
+/// Catches: the material panel's apply losing the emitted light, or taking more than one undo.
+#[test]
+fn a_new_material_with_emissive_is_one_undo_step() {
+    let (mut scene, mut s) = new_scene();
+    let id = spawn(&mut s, &mut scene, "cube", [0.0, 0.0, 0.0]);
+    let before = state(&scene);
+    let args = json!({"name": "Glow", "emissive": [2.0, 1.0, 0.0], "assign": [id]});
+    let made = run(&mut s, &mut scene, "material_create", args)["material"].clone();
+    let material = scene.get(EntityId(id)).unwrap().material.unwrap();
+    assert_eq!(json!(material.0), made);
+    assert_eq!(scene.materials[&material].emissive, [2.0, 1.0, 0.0]);
+    run(&mut s, &mut scene, "undo", json!({}));
+    let mut differences = Vec::new();
+    close(&before, &state(&scene), "scene", &mut differences);
+    assert!(differences.is_empty(), "{differences:?}");
+}

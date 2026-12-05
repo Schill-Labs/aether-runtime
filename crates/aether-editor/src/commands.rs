@@ -211,6 +211,7 @@ const REGISTRY: &[CommandSpec] = &[
         p("base_color", Vec4, "Linear RGBA"),
         p("metallic", Number, "0 to 1"),
         p("roughness", Number, "0 to 1"),
+        p("emissive", V3, "Emitted light"),
         p("assign", Ids, "Entities to assign it to"),
     ]),
     cmd!("material_assign", "Assign material", "Material", Edit, "Assign a material asset.", [
@@ -315,12 +316,14 @@ pub fn spec(name: &str) -> Option<&'static CommandSpec> {
     REGISTRY.iter().find(|c| c.name == name)
 }
 
+#[derive(Clone)]
 pub(crate) struct ClipNode {
     entity: UnifiedEntity,
     parent: Option<usize>,
     world: Mat4,
 }
 
+#[derive(Clone)]
 pub struct Clipboard {
     nodes: Vec<ClipNode>,
     materials: BTreeMap<MaterialId, MaterialGraphDef>,
@@ -1264,7 +1267,7 @@ fn run(
                 preset: mat_name.to_string(),
                 ..Default::default()
             });
-            for field in ["base_color", "metallic", "roughness"] {
+            for field in ["base_color", "metallic", "roughness", "emissive"] {
                 if let Some(v) = a.get(field) {
                     fields::set_material(tx, id, field, v)?;
                 }
@@ -1895,6 +1898,9 @@ pub(crate) fn execute(
         }
         Edit => {
             let selection_before = session.selection.clone();
+            // A batch or a cut may change editor state that the transaction does not hold.
+            let outside_tx = matches!(spec.name, "batch" | "cut")
+                .then(|| (session.snap, session.view, session.clipboard.clone()));
             let label = label_for(spec, &a);
             let mut tx = Tx::new(scene);
             let result = run(session, &mut tx, name, &a).and_then(|out| {
@@ -1914,6 +1920,11 @@ pub(crate) fn execute(
                 Err(e) => {
                     tx.rollback();
                     session.selection = selection_before;
+                    if let Some((snap, view, clipboard)) = outside_tx {
+                        session.snap = snap;
+                        session.view = view;
+                        session.clipboard = clipboard;
+                    }
                     session.finish(scene.revision(), label, Default::default(), Vec::new());
                     Err(e)
                 }

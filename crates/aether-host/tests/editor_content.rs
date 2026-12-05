@@ -412,3 +412,36 @@ fn reservations_survive_reopening_and_spaced_texture_names_are_copied() {
         first.id
     );
 }
+
+/// Catches: a hand-edited or hostile library index steering file access outside `Content/`.
+#[test]
+fn a_library_with_an_escaping_id_is_refused() {
+    let tmp = Temp::new("bad_id");
+    let content = tmp.0.join("project").join("Content");
+    fs::create_dir_all(&content).unwrap();
+    let source = tmp.0.join("Lantern.glb");
+    fs::copy(repo_asset("Lantern.glb"), &source).unwrap();
+    let mut bridge = project(&tmp.0);
+    import(&mut bridge, &source);
+    let index = content.join("library.json");
+    let good = fs::read_to_string(&index).unwrap();
+    for (field, bad) in [
+        ("id", "../outside"),
+        ("id", "a/../../b"),
+        ("id", "/etc/passwd"),
+        ("id", "C:/x"),
+        ("thumbnail", "../../secret.png"),
+    ] {
+        let mut value: serde_json::Value = serde_json::from_str(&good).unwrap();
+        value["entries"][0][field] = bad.into();
+        fs::write(&index, value.to_string()).unwrap();
+        let err = ContentLibrary::default()
+            .open(&tmp.0.join("project"))
+            .expect_err(bad);
+        assert!(err.contains("unsafe"), "{err}");
+    }
+    fs::write(&index, good).unwrap();
+    ContentLibrary::default()
+        .open(&tmp.0.join("project"))
+        .unwrap();
+}

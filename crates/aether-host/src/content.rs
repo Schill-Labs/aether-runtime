@@ -208,6 +208,15 @@ fn safe_relative(raw: &str) -> Option<PathBuf> {
         .then_some(p)
 }
 
+/// A content id is `folder/file`, both plain names.
+fn valid_id(id: &str) -> bool {
+    safe_relative(id).is_some_and(|p| {
+        id.split('/').count() == 2
+            && p.components().count() == 2
+            && p.components().all(|c| matches!(c, Component::Normal(_)))
+    })
+}
+
 fn percent_decode(s: &str) -> String {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
@@ -605,7 +614,36 @@ pub fn id_of_key(key: &str) -> Option<&str> {
         .map(|rest| rest.split_once('#').map_or(rest, |(id, _)| id))
 }
 
+/// Run `work`, turning a panic in a decoder into an error the caller can report.
+fn contained<T>(what: &str, work: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(work))
+        .unwrap_or_else(|_| Err(format!("the importer crashed on {what}")))
+}
+
+fn check_pixels(img: &DecodedImage) -> Result<(), String> {
+    let wanted = u64::from(img.width) * u64::from(img.height) * 4;
+    if wanted == 0 || img.rgba.len() as u64 != wanted {
+        return Err(format!(
+            "a {}x{} image decoded to {} bytes instead of {wanted}",
+            img.width,
+            img.height,
+            img.rgba.len()
+        ));
+    }
+    Ok(())
+}
+
 fn decode(kind: ContentKind, file: &Path) -> Result<Payload, String> {
+    let payload = contained("this file", || decode_unchecked(kind, file))?;
+    match &payload {
+        Payload::Mesh(scene) => scene.images.iter().try_for_each(check_pixels)?,
+        Payload::Texture(img) => check_pixels(img)?,
+        Payload::Environment { preview, .. } => check_pixels(preview)?,
+    }
+    Ok(payload)
+}
+
+fn decode_unchecked(kind: ContentKind, file: &Path) -> Result<Payload, String> {
     match kind {
         ContentKind::Mesh => {
             let scene = asset_import::import_asset(file, &ImportOptions::default())?;
@@ -647,7 +685,7 @@ pub fn prepare(req: &ImportRequest, progress: &dyn Fn(f32, &str)) -> Result<Prep
         .join(".staging")
         .join(format!("{folder}.{}.{job}", std::process::id()));
     let _ = fs::remove_dir_all(&staging);
-    let result = (|| {
+    let result = contained("this file", || {
         fs::create_dir_all(&staging).map_err(|e| format!("create staging folder: {e}"))?;
         progress(0.05, "copying");
         let mut copied = vec![PathBuf::from(file_name)];
@@ -747,7 +785,7 @@ pub fn prepare(req: &ImportRequest, progress: &dyn Fn(f32, &str)) -> Result<Prep
         }
         progress(1.0, "ready");
         Ok(Prepared { entry, payload })
-    })();
+    });
     let _ = fs::remove_dir_all(&staging);
     let _ = fs::remove_dir(req.content_dir.join(".staging"));
     result
@@ -762,6 +800,18 @@ impl ContentLibrary {
             let text = fs::read_to_string(&index).map_err(|e| e.to_string())?;
             let file: IndexFile = serde_json::from_str(&text)
                 .map_err(|e| format!("{} is damaged: {e}", index.display()))?;
+            // The file is data from disk: its ids and paths are joined into folders.
+            if let Some(bad) = file
+                .entries
+                .iter()
+                .find(|e| !valid_id(&e.id) || safe_relative(&e.thumbnail).is_none())
+            {
+                return Err(format!(
+                    "{} is damaged: unsafe content id '{}'",
+                    index.display(),
+                    bad.id
+                ));
+            }
             entries = file
                 .entries
                 .into_iter()
@@ -1491,4 +1541,14 @@ pub fn write_test_glb(path: &Path, cells: u32, texture_size: u32) -> Result<u64,
     }
     fs::write(path, &out).map_err(|e| e.to_string())?;
     Ok(out.len() as u64)
+}
+
+#[cfg(test)]
+mod tests {
+    /// Catches: a decoder panic taking the calling thread (and the editor) down with it.
+    #[test]
+    fn a_panicking_decoder_is_an_error() {
+        let out: Result<(), String> = super::contained("test.glb", || panic!("boom"));
+        assert!(out.unwrap_err().contains("test.glb"));
+    }
 }

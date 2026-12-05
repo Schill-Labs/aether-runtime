@@ -38,7 +38,17 @@ impl TextureCache {
 
     /// The decoded form of every texture, compressing the new ones side by side. Returns them in
     /// order with the number that had to be compressed, and forgets the ones no longer used.
-    fn decoded(&mut self, textures: &[(u32, u32, &[u8])]) -> (Vec<Arc<Vec<u8>>>, usize) {
+    fn decoded(&mut self, textures: &[(u32, u32, &[u8])]) -> Result<Decoded, String> {
+        if let Some(&(w, h, rgba)) = textures
+            .iter()
+            .find(|&&(w, h, rgba)| rgba.len() as u64 != u64::from(w) * u64::from(h) * 4)
+        {
+            return Err(format!(
+                "a {w}x{h} texture holds {} bytes instead of {}",
+                rgba.len(),
+                u64::from(w) * u64::from(h) * 4
+            ));
+        }
         let keys: Vec<(u32, u32, u64)> = textures
             .iter()
             .map(|&(w, h, rgba)| (w, h, content_hash(rgba)))
@@ -50,27 +60,56 @@ impl TextureCache {
             }
         }
         let compressed = fresh.len();
-        let results: Vec<_> = std::thread::scope(|scope| {
-            let jobs: Vec<_> = fresh
-                .into_iter()
-                .map(|(key, rgba)| {
-                    scope.spawn(move || {
-                        let packed = compress_rgba_to_bc7_mode6(key.0, key.1, rgba);
-                        (key, decode_bc7_mode6(key.0, key.1, &packed))
-                    })
-                })
-                .collect();
-            jobs.into_iter()
-                .map(|j| j.join().expect("texture compression"))
-                .collect()
-        });
+        let results = compress_all(fresh.into_iter().collect())?;
         for (key, rgba) in results {
             self.0.insert(key, Arc::new(rgba));
         }
         let used: HashSet<&(u32, u32, u64)> = keys.iter().collect();
         self.0.retain(|k, _| used.contains(k));
-        (keys.iter().map(|k| self.0[k].clone()).collect(), compressed)
+        Ok((keys.iter().map(|k| self.0[k].clone()).collect(), compressed))
     }
+}
+
+/// Threads used to compress `jobs` textures: no more than the machine has.
+fn worker_count(jobs: usize) -> usize {
+    let cores = std::thread::available_parallelism().map_or(1, usize::from);
+    jobs.min(cores)
+}
+
+/// Width, height and content hash of a texture.
+type TextureKey = (u32, u32, u64);
+/// The decoded textures asked for, and how many had to be compressed.
+type Decoded = (Vec<Arc<Vec<u8>>>, usize);
+type Compressed = Vec<(TextureKey, Vec<u8>)>;
+
+/// Block compress and decode every texture on a bounded set of threads.
+fn compress_all(jobs: Vec<(TextureKey, &[u8])>) -> Result<Compressed, String> {
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..worker_count(jobs.len()))
+            .map(|_| {
+                scope.spawn(|| {
+                    let mut done = Vec::new();
+                    while let Some(&(key, rgba)) =
+                        jobs.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+                    {
+                        let packed = compress_rgba_to_bc7_mode6(key.0, key.1, rgba);
+                        done.push((key, decode_bc7_mode6(key.0, key.1, &packed)));
+                    }
+                    done
+                })
+            })
+            .collect();
+        let mut all = Vec::with_capacity(jobs.len());
+        for worker in workers {
+            all.extend(
+                worker
+                    .join()
+                    .map_err(|_| "texture compression failed".to_string())?,
+            );
+        }
+        Ok(all)
+    })
 }
 
 fn content_hash(bytes: &[u8]) -> u64 {
@@ -92,7 +131,7 @@ fn build_pak(assets: &ShippedAssets, cache: &mut TextureCache) -> Result<LoadedP
         .iter()
         .map(|t| (t.width, t.height, t.rgba.as_slice()))
         .collect();
-    let (decoded, _) = cache.decoded(&sources);
+    let (decoded, _) = cache.decoded(&sources)?;
     let mut textures: Vec<CookedTextureData> = assets
         .textures
         .iter()
@@ -318,6 +357,23 @@ fn stamp(snapshot: &mut RenderSceneSnapshot, assets: u64, generation: u64) {
 mod tests {
     use super::TextureCache;
 
+    /// Catches: a texture whose bytes disagree with its size reaching the compressor, which
+    /// would panic, and many textures starting a thread each or losing results.
+    #[test]
+    fn bad_textures_are_errors_and_threads_are_bounded() {
+        let mut cache = TextureCache::default();
+        let short = vec![0u8; 16];
+        assert!(cache.decoded(&[(8, 8, &short)]).is_err());
+        let cores = std::thread::available_parallelism().map_or(1, usize::from);
+        assert_eq!(super::worker_count(10_000), cores);
+        assert_eq!(super::worker_count(1), 1);
+        let images: Vec<Vec<u8>> = (0..100u8).map(|i| [i, i, i, 255].repeat(16)).collect();
+        let sources: Vec<(u32, u32, &[u8])> = images.iter().map(|t| (4, 4, t.as_slice())).collect();
+        let (out, n) = cache.decoded(&sources).unwrap();
+        assert_eq!((out.len(), n), (100, 100));
+        assert!(out[99][0].abs_diff(99) <= 2, "results out of order");
+    }
+
     /// Catches: unchanged textures being compressed again, a changed one being served stale, and
     /// the cache keeping textures nothing uses.
     #[test]
@@ -325,13 +381,13 @@ mod tests {
         let red: Vec<u8> = [200u8, 10, 10, 255].repeat(64);
         let blue: Vec<u8> = [10u8, 10, 200, 255].repeat(64);
         let mut cache = TextureCache::default();
-        let (first, n) = cache.decoded(&[(8, 8, &red)]);
+        let (first, n) = cache.decoded(&[(8, 8, &red)]).unwrap();
         assert_eq!(n, 1);
         assert!(first[0][0] > 150 && first[0][2] < 60);
-        let (both, n) = cache.decoded(&[(8, 8, &red), (8, 8, &blue)]);
+        let (both, n) = cache.decoded(&[(8, 8, &red), (8, 8, &blue)]).unwrap();
         assert_eq!(n, 1, "red was compressed twice");
         assert!(both[1][2] > 150 && both[1][0] < 60, "blue came back wrong");
-        let (_, n) = cache.decoded(&[(8, 8, &blue)]);
+        let (_, n) = cache.decoded(&[(8, 8, &blue)]).unwrap();
         assert_eq!((n, cache.len()), (0, 1));
     }
 }
