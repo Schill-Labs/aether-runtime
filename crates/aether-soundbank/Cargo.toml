@@ -1,0 +1,12 @@
+[package]
+name = "aether-soundbank"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Pure-Rust AAA sound bank manifest, deterministic container/voice logic, mix bus graph, LUFS loudness checker, and adaptive music scheduler"
+
+[dependencies]
+aether-diag = { path = "../aether-diag" }
+serde.workspace = true
+serde_json.workspace = true

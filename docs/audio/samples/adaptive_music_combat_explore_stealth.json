@@ -1,0 +1,389 @@
+{
+  "schema": "aether.music.v1",
+  "schema_version": 1,
+  "id": "music_taranis_dynamic_score",
+  "name": "Taranis Adaptive Score (Explore / Stealth / Combat)",
+  "default_state": "explore",
+  "rtpcs": [
+    {
+      "id": "tension",
+      "min": 0.0,
+      "max": 1.0,
+      "default": 0.15,
+      "slew_rate_per_s": 0.8
+    },
+    {
+      "id": "combat_intensity",
+      "min": 0.0,
+      "max": 1.0,
+      "default": 0.0,
+      "slew_rate_per_s": 1.2
+    },
+    {
+      "id": "stealth_proximity",
+      "min": 0.0,
+      "max": 1.0,
+      "default": 0.0,
+      "slew_rate_per_s": 1.5
+    }
+  ],
+  "segments": [
+    {
+      "id": "seg_explore_a",
+      "tempo_bpm": 96.0,
+      "time_signature": { "beats_per_bar": 4, "beat_unit": 4 },
+      "bars": 8,
+      "entry_beat": 0.0,
+      "custom_cues": {
+        "phrase_mid": 16.0
+      },
+      "stems": [
+        {
+          "id": "pad_bed",
+          "sound_id": "mus_explore_a_pad",
+          "base_gain_db": 0.0,
+          "rtpc_curves": []
+        },
+        {
+          "id": "strings_melody",
+          "sound_id": "mus_explore_a_strings",
+          "base_gain_db": -2.0,
+          "rtpc_curves": [
+            {
+              "parameter": "tension",
+              "units": "linear_gain",
+              "curve": {
+                "points": [
+                  { "x": 0.0, "y": 1.0 },
+                  { "x": 0.6, "y": 0.5 },
+                  { "x": 1.0, "y": 0.15 }
+                ],
+                "interpolation": "smooth_step"
+              }
+            }
+          ]
+        },
+        {
+          "id": "pulse_perc",
+          "sound_id": "mus_explore_a_pulse",
+          "base_gain_db": -3.0,
+          "rtpc_curves": [
+            {
+              "parameter": "tension",
+              "units": "linear_gain",
+              "curve": {
+                "points": [
+                  { "x": 0.0, "y": 0.0 },
+                  { "x": 0.35, "y": 0.1 },
+                  { "x": 0.75, "y": 0.8 },
+                  { "x": 1.0, "y": 1.0 }
+                ],
+                "interpolation": "linear"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "seg_explore_b",
+      "tempo_bpm": 96.0,
+      "time_signature": { "beats_per_bar": 4, "beat_unit": 4 },
+      "bars": 8,
+      "entry_beat": 0.0,
+      "stems": [
+        {
+          "id": "pad_bed",
+          "sound_id": "mus_explore_b_pad",
+          "base_gain_db": 0.0,
+          "rtpc_curves": []
+        },
+        {
+          "id": "strings_melody",
+          "sound_id": "mus_explore_b_strings",
+          "base_gain_db": -1.5,
+          "rtpc_curves": [
+            {
+              "parameter": "tension",
+              "units": "linear_gain",
+              "curve": {
+                "points": [
+                  { "x": 0.0, "y": 1.0 },
+                  { "x": 0.7, "y": 0.4 },
+                  { "x": 1.0, "y": 0.1 }
+                ],
+                "interpolation": "smooth_step"
+              }
+            }
+          ]
+        },
+        {
+          "id": "pulse_perc",
+          "sound_id": "mus_explore_b_pulse",
+          "base_gain_db": -3.0,
+          "rtpc_curves": [
+            {
+              "parameter": "tension",
+              "units": "linear_gain",
+              "curve": {
+                "points": [
+                  { "x": 0.0, "y": 0.0 },
+                  { "x": 0.4, "y": 0.25 },
+                  { "x": 1.0, "y": 1.0 }
+                ],
+                "interpolation": "linear"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "seg_stealth_main",
+      "tempo_bpm": 110.0,
+      "time_signature": { "beats_per_bar": 4, "beat_unit": 4 },
+      "bars": 8,
+      "entry_beat": 0.0,
+      "stems": [
+        {
+          "id": "sub_drone",
+          "sound_id": "mus_stealth_drone",
+          "base_gain_db": -1.0,
+          "rtpc_curves": []
+        },
+        {
+          "id": "tick_pulse",
+          "sound_id": "mus_stealth_ticks",
+          "base_gain_db": -2.0,
+          "rtpc_curves": [
+            {
+              "parameter": "stealth_proximity",
+              "units": "linear_gain",
+              "curve": {
+                "points": [
+                  { "x": 0.0, "y": 0.2 },
+                  { "x": 0.5, "y": 0.7 },
+                  { "x": 1.0, "y": 1.0 }
+                ],
+                "interpolation": "linear"
+              }
+            }
+          ]
+        },
+        {
+          "id": "low_brass_threat",
+          "sound_id": "mus_stealth_brass",
+          "base_gain_db": 0.0,
+          "rtpc_curves": [
+            {
+              "parameter": "stealth_proximity",
+              "units": "decibels",
+              "curve": {
+                "points": [
+                  { "x": 0.0, "y": -96.0 },
+                  { "x": 0.45, "y": -18.0 },
+                  { "x": 0.85, "y": -3.0 },
+                  { "x": 1.0, "y": 0.0 }
+                ],
+                "interpolation": "smooth_step"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "seg_bridge_combat_hit",
+      "tempo_bpm": 132.0,
+      "time_signature": { "beats_per_bar": 4, "beat_unit": 4 },
+      "bars": 1,
+      "entry_beat": 0.0,
+      "stems": [
+        {
+          "id": "bridge_taiko_brass",
+          "sound_id": "mus_bridge_combat_hit",
+          "base_gain_db": 0.0,
+          "rtpc_curves": []
+        }
+      ]
+    },
+    {
+      "id": "seg_combat_main",
+      "tempo_bpm": 132.0,
+      "time_signature": { "beats_per_bar": 4, "beat_unit": 4 },
+      "bars": 8,
+      "entry_beat": 0.0,
+      "stems": [
+        {
+          "id": "drums_core",
+          "sound_id": "mus_combat_drums",
+          "base_gain_db": 0.0,
+          "rtpc_curves": []
+        },
+        {
+          "id": "bass_ostinato",
+          "sound_id": "mus_combat_bass",
+          "base_gain_db": -1.0,
+          "rtpc_curves": [
+            {
+              "parameter": "combat_intensity",
+              "units": "linear_gain",
+              "curve": {
+                "points": [
+                  { "x": 0.0, "y": 0.5 },
+                  { "x": 0.5, "y": 0.85 },
+                  { "x": 1.0, "y": 1.0 }
+                ],
+                "interpolation": "linear"
+              }
+            }
+          ]
+        },
+        {
+          "id": "brass_lead",
+          "sound_id": "mus_combat_brass",
+          "base_gain_db": 0.0,
+          "rtpc_curves": [
+            {
+              "parameter": "combat_intensity",
+              "units": "linear_gain",
+              "curve": {
+                "points": [
+                  { "x": 0.0, "y": 0.0 },
+                  { "x": 0.3, "y": 0.25 },
+                  { "x": 0.7, "y": 0.85 },
+                  { "x": 1.0, "y": 1.0 }
+                ],
+                "interpolation": "smooth_step"
+              }
+            }
+          ]
+        },
+        {
+          "id": "choir_climax",
+          "sound_id": "mus_combat_choir",
+          "base_gain_db": -1.5,
+          "rtpc_curves": [
+            {
+              "parameter": "combat_intensity",
+              "units": "linear_gain",
+              "curve": {
+                "points": [
+                  { "x": 0.0, "y": 0.0 },
+                  { "x": 0.65, "y": 0.0 },
+                  { "x": 0.9, "y": 0.85 },
+                  { "x": 1.0, "y": 1.0 }
+                ],
+                "interpolation": "smooth_step"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "states": [
+    {
+      "id": "explore",
+      "segments": ["seg_explore_a", "seg_explore_b"],
+      "playlist_mode": "loop"
+    },
+    {
+      "id": "stealth",
+      "segments": ["seg_stealth_main"],
+      "playlist_mode": "loop"
+    },
+    {
+      "id": "combat",
+      "segments": ["seg_combat_main"],
+      "playlist_mode": "loop"
+    }
+  ],
+  "transitions": [
+    {
+      "id": "explore_to_stealth",
+      "from_state": "explore",
+      "to_state": "stealth",
+      "sync_at": { "mode": "next_bar" },
+      "fade_out": { "duration_s": 1.25, "shape": "equal_power" },
+      "fade_in": { "duration_s": 1.0, "shape": "equal_power" },
+      "destination_entry": "same_beat_in_bar"
+    },
+    {
+      "id": "stealth_to_explore",
+      "from_state": "stealth",
+      "to_state": "explore",
+      "sync_at": { "mode": "next_bar" },
+      "fade_out": { "duration_s": 1.5, "shape": "s_curve" },
+      "fade_in": { "duration_s": 1.5, "shape": "s_curve" },
+      "destination_entry": "entry_cue"
+    },
+    {
+      "id": "explore_to_combat",
+      "from_state": "explore",
+      "to_state": "combat",
+      "sync_at": { "mode": "next_beat" },
+      "fade_out": { "duration_s": 0.4, "shape": "equal_power" },
+      "fade_in": { "duration_s": 0.15, "shape": "linear" },
+      "transition_segment": "seg_bridge_combat_hit",
+      "destination_entry": "entry_cue"
+    },
+    {
+      "id": "stealth_to_combat",
+      "from_state": "stealth",
+      "to_state": "combat",
+      "sync_at": { "mode": "next_grid", "subdivision_beats": 0.5 },
+      "fade_out": { "duration_s": 0.3, "shape": "equal_power" },
+      "fade_in": { "duration_s": 0.1, "shape": "linear" },
+      "transition_segment": "seg_bridge_combat_hit",
+      "destination_entry": "entry_cue"
+    },
+    {
+      "id": "combat_to_explore",
+      "from_state": "combat",
+      "to_state": "explore",
+      "sync_at": { "mode": "next_bar" },
+      "fade_out": { "duration_s": 2.0, "shape": "s_curve" },
+      "fade_in": { "duration_s": 1.5, "shape": "s_curve" },
+      "destination_entry": "entry_cue"
+    },
+    {
+      "id": "combat_to_stealth",
+      "from_state": "combat",
+      "to_state": "stealth",
+      "sync_at": { "mode": "next_bar" },
+      "fade_out": { "duration_s": 1.5, "shape": "equal_power" },
+      "fade_in": { "duration_s": 1.0, "shape": "equal_power" },
+      "destination_entry": "entry_cue"
+    }
+  ],
+  "stingers": [
+    {
+      "id": "stinger_enemy_spotted",
+      "sound_id": "stg_brass_alarm",
+      "sync_at": { "mode": "next_grid", "subdivision_beats": 0.5 },
+      "gain_db": 0.0,
+      "duration_s": 1.2,
+      "duck_music_db": -4.0,
+      "allow_overlap": false
+    },
+    {
+      "id": "stinger_stealth_takedown",
+      "sound_id": "stg_stealth_hit",
+      "sync_at": { "mode": "next_beat" },
+      "gain_db": -1.0,
+      "duration_s": 1.0,
+      "duck_music_db": -3.0,
+      "allow_overlap": true
+    },
+    {
+      "id": "stinger_combat_victory",
+      "sound_id": "stg_victory_chord",
+      "sync_at": { "mode": "next_bar" },
+      "gain_db": 0.0,
+      "duration_s": 2.5,
+      "duck_music_db": -6.0,
+      "allow_overlap": false
+    }
+  ]
+}

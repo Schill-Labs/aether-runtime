@@ -1,0 +1,653 @@
+{
+  "schema": "aether.soundbank.v1",
+  "schema_version": 1,
+  "id": "bnk_taranis_combat",
+  "version": 1,
+  "name": "Taranis Combat & Foley Core Bank",
+  "dependencies": [],
+  "max_voices": 64,
+  "attenuation_profiles": [
+    {
+      "id": "att_weapon_rifle",
+      "spatial": {
+        "enabled": true,
+        "min_distance": 2.5,
+        "max_distance": 120.0,
+        "spread_deg": 18.0,
+        "occlusion_enabled": true,
+        "occlusion_max_db": 22.0,
+        "occlusion_lpf_hz": 750.0,
+        "doppler_scale": 0.4,
+        "attenuation_curve": {
+          "type": "inverse_distance"
+        }
+      }
+    },
+    {
+      "id": "att_footstep",
+      "spatial": {
+        "enabled": true,
+        "min_distance": 1.0,
+        "max_distance": 24.0,
+        "spread_deg": 12.0,
+        "occlusion_enabled": true,
+        "occlusion_max_db": 18.0,
+        "occlusion_lpf_hz": 900.0,
+        "doppler_scale": 0.0,
+        "attenuation_curve": {
+          "type": "logarithmic"
+        }
+      }
+    },
+    {
+      "id": "att_ambient_bed",
+      "spatial": {
+        "enabled": true,
+        "min_distance": 4.0,
+        "max_distance": 45.0,
+        "spread_deg": 180.0,
+        "occlusion_enabled": true,
+        "occlusion_max_db": 14.0,
+        "occlusion_lpf_hz": 1200.0,
+        "doppler_scale": 0.0,
+        "attenuation_curve": {
+          "type": "custom",
+          "curve": {
+            "points": [
+              { "x": 0.0, "y": 1.0 },
+              { "x": 0.4, "y": 0.65 },
+              { "x": 0.8, "y": 0.2 },
+              { "x": 1.0, "y": 0.0 }
+            ],
+            "interpolation": "smooth_step"
+          }
+        }
+      }
+    },
+    {
+      "id": "att_2d_dry",
+      "spatial": {
+        "enabled": false,
+        "min_distance": 1.0,
+        "max_distance": 100.0,
+        "spread_deg": 360.0,
+        "occlusion_enabled": false,
+        "occlusion_max_db": 0.0,
+        "occlusion_lpf_hz": 20000.0,
+        "doppler_scale": 0.0,
+        "attenuation_curve": {
+          "type": "linear"
+        }
+      }
+    }
+  ],
+  "sounds": [
+    {
+      "id": "snd_rifle_shot_01",
+      "asset_path": "audio/sfx/weapons/rifle_shot_01.wav",
+      "bus": "player",
+      "sample_rate_hz": 48000,
+      "total_frames": 24000,
+      "channels": 1,
+      "volume_db": -1.5,
+      "volume_random_db": { "min": -1.0, "max": 0.5 },
+      "pitch_semitones": 0.0,
+      "pitch_random_semitones": { "min": -0.75, "max": 0.75 },
+      "streaming": { "mode": "memory" },
+      "attenuation_profile": "att_weapon_rifle",
+      "voice_rules": {
+        "priority": 90,
+        "protected": true,
+        "priority_distance_offset": -25.0,
+        "max_instances": 6,
+        "limit_scope": "per_emitter",
+        "steal_behavior": "kill_oldest",
+        "virtual_voice_behavior": "kill",
+        "below_threshold_db": -60.0
+      },
+      "loudness_lufs": -22.5,
+      "true_peak_dbtp": -1.5
+    },
+    {
+      "id": "snd_rifle_shot_02",
+      "asset_path": "audio/sfx/weapons/rifle_shot_02.wav",
+      "bus": "player",
+      "sample_rate_hz": 48000,
+      "total_frames": 24000,
+      "channels": 1,
+      "volume_db": -1.5,
+      "volume_random_db": { "min": -1.0, "max": 0.5 },
+      "pitch_semitones": 0.0,
+      "pitch_random_semitones": { "min": -0.75, "max": 0.75 },
+      "streaming": { "mode": "memory" },
+      "attenuation_profile": "att_weapon_rifle",
+      "voice_rules": {
+        "priority": 90,
+        "protected": true,
+        "priority_distance_offset": -25.0,
+        "max_instances": 6,
+        "limit_scope": "per_emitter",
+        "steal_behavior": "kill_oldest",
+        "virtual_voice_behavior": "kill",
+        "below_threshold_db": -60.0
+      },
+      "loudness_lufs": -22.8,
+      "true_peak_dbtp": -1.6
+    },
+    {
+      "id": "snd_rifle_shot_03",
+      "asset_path": "audio/sfx/weapons/rifle_shot_03.wav",
+      "bus": "player",
+      "sample_rate_hz": 48000,
+      "total_frames": 24000,
+      "channels": 1,
+      "volume_db": -1.5,
+      "volume_random_db": { "min": -1.0, "max": 0.5 },
+      "pitch_semitones": 0.0,
+      "pitch_random_semitones": { "min": -0.75, "max": 0.75 },
+      "streaming": { "mode": "memory" },
+      "attenuation_profile": "att_weapon_rifle",
+      "voice_rules": {
+        "priority": 90,
+        "protected": true,
+        "priority_distance_offset": -25.0,
+        "max_instances": 6,
+        "limit_scope": "per_emitter",
+        "steal_behavior": "kill_oldest",
+        "virtual_voice_behavior": "kill",
+        "below_threshold_db": -60.0
+      },
+      "loudness_lufs": -23.0,
+      "true_peak_dbtp": -1.4
+    },
+    {
+      "id": "snd_step_concrete_01",
+      "asset_path": "audio/sfx/foley/step_concrete_01.wav",
+      "bus": "world",
+      "sample_rate_hz": 48000,
+      "total_frames": 9600,
+      "channels": 1,
+      "volume_db": -6.0,
+      "volume_random_db": { "min": -1.5, "max": 1.5 },
+      "pitch_semitones": 0.0,
+      "pitch_random_semitones": { "min": -1.2, "max": 1.2 },
+      "streaming": { "mode": "memory" },
+      "attenuation_profile": "att_footstep",
+      "voice_rules": {
+        "priority": 45,
+        "protected": false,
+        "priority_distance_offset": -30.0,
+        "max_instances": 8,
+        "limit_scope": "global",
+        "steal_behavior": "kill_farthest",
+        "virtual_voice_behavior": "kill",
+        "below_threshold_db": -54.0
+      }
+    },
+    {
+      "id": "snd_step_concrete_02",
+      "asset_path": "audio/sfx/foley/step_concrete_02.wav",
+      "bus": "world",
+      "sample_rate_hz": 48000,
+      "total_frames": 9600,
+      "channels": 1,
+      "volume_db": -6.0,
+      "volume_random_db": { "min": -1.5, "max": 1.5 },
+      "pitch_semitones": 0.0,
+      "pitch_random_semitones": { "min": -1.2, "max": 1.2 },
+      "streaming": { "mode": "memory" },
+      "attenuation_profile": "att_footstep",
+      "voice_rules": {
+        "priority": 45,
+        "protected": false,
+        "priority_distance_offset": -30.0,
+        "max_instances": 8,
+        "limit_scope": "global",
+        "steal_behavior": "kill_farthest",
+        "virtual_voice_behavior": "kill",
+        "below_threshold_db": -54.0
+      }
+    },
+    {
+      "id": "snd_step_metal_01",
+      "asset_path": "audio/sfx/foley/step_metal_01.wav",
+      "bus": "world",
+      "sample_rate_hz": 48000,
+      "total_frames": 10800,
+      "channels": 1,
+      "volume_db": -5.0,
+      "volume_random_db": { "min": -1.2, "max": 1.2 },
+      "pitch_semitones": 0.0,
+      "pitch_random_semitones": { "min": -1.0, "max": 1.0 },
+      "streaming": { "mode": "memory" },
+      "attenuation_profile": "att_footstep",
+      "voice_rules": {
+        "priority": 45,
+        "protected": false,
+        "priority_distance_offset": -30.0,
+        "max_instances": 8,
+        "limit_scope": "global",
+        "steal_behavior": "kill_farthest",
+        "virtual_voice_behavior": "kill",
+        "below_threshold_db": -54.0
+      }
+    },
+    {
+      "id": "snd_step_metal_02",
+      "asset_path": "audio/sfx/foley/step_metal_02.wav",
+      "bus": "world",
+      "sample_rate_hz": 48000,
+      "total_frames": 10800,
+      "channels": 1,
+      "volume_db": -5.0,
+      "volume_random_db": { "min": -1.2, "max": 1.2 },
+      "pitch_semitones": 0.0,
+      "pitch_random_semitones": { "min": -1.0, "max": 1.0 },
+      "streaming": { "mode": "memory" },
+      "attenuation_profile": "att_footstep",
+      "voice_rules": {
+        "priority": 45,
+        "protected": false,
+        "priority_distance_offset": -30.0,
+        "max_instances": 8,
+        "limit_scope": "global",
+        "steal_behavior": "kill_farthest",
+        "virtual_voice_behavior": "kill",
+        "below_threshold_db": -54.0
+      }
+    },
+    {
+      "id": "snd_reload_mag_out",
+      "asset_path": "audio/sfx/weapons/reload_mag_out.wav",
+      "bus": "player",
+      "sample_rate_hz": 48000,
+      "total_frames": 14400,
+      "channels": 1,
+      "volume_db": -4.0,
+      "streaming": { "mode": "memory" },
+      "attenuation_profile": "att_footstep"
+    },
+    {
+      "id": "snd_reload_mag_in",
+      "asset_path": "audio/sfx/weapons/reload_mag_in.wav",
+      "bus": "player",
+      "sample_rate_hz": 48000,
+      "total_frames": 14400,
+      "channels": 1,
+      "volume_db": -3.5,
+      "streaming": { "mode": "memory" },
+      "attenuation_profile": "att_footstep"
+    },
+    {
+      "id": "snd_reload_bolt_rack",
+      "asset_path": "audio/sfx/weapons/reload_bolt_rack.wav",
+      "bus": "player",
+      "sample_rate_hz": 48000,
+      "total_frames": 19200,
+      "channels": 1,
+      "volume_db": -3.0,
+      "streaming": { "mode": "memory" },
+      "attenuation_profile": "att_footstep"
+    },
+    {
+      "id": "snd_amb_wind_gentle",
+      "asset_path": "audio/ambience/wind_gentle_loop.ogg",
+      "bus": "ambience",
+      "sample_rate_hz": 48000,
+      "total_frames": 1440000,
+      "channels": 2,
+      "volume_db": -12.0,
+      "loop_points": {
+        "enabled": true,
+        "start_frame": 48000,
+        "end_frame": 1392000
+      },
+      "streaming": { "mode": "stream_from_disk" },
+      "attenuation_profile": "att_ambient_bed",
+      "voice_rules": {
+        "priority": 25,
+        "protected": false,
+        "priority_distance_offset": -15.0,
+        "max_instances": 2,
+        "limit_scope": "global",
+        "steal_behavior": "kill_quietest",
+        "virtual_voice_behavior": "continue_virtual",
+        "below_threshold_db": -60.0
+      },
+      "loudness_lufs": -31.5,
+      "true_peak_dbtp": -6.0
+    },
+    {
+      "id": "snd_amb_wind_storm",
+      "asset_path": "audio/ambience/wind_storm_loop.ogg",
+      "bus": "ambience",
+      "sample_rate_hz": 48000,
+      "total_frames": 1440000,
+      "channels": 2,
+      "volume_db": -8.0,
+      "loop_points": {
+        "enabled": true,
+        "start_frame": 48000,
+        "end_frame": 1392000
+      },
+      "streaming": { "mode": "stream_from_disk" },
+      "attenuation_profile": "att_ambient_bed",
+      "voice_rules": {
+        "priority": 30,
+        "protected": false,
+        "priority_distance_offset": -15.0,
+        "max_instances": 2,
+        "limit_scope": "global",
+        "steal_behavior": "kill_quietest",
+        "virtual_voice_behavior": "continue_virtual",
+        "below_threshold_db": -60.0
+      },
+      "loudness_lufs": -30.0,
+      "true_peak_dbtp": -4.5
+    },
+    {
+      "id": "snd_vo_contact_spotted",
+      "asset_path": "audio/vo/VO_Squad_ContactSpotted_01.ogg",
+      "bus": "voice",
+      "sample_rate_hz": 48000,
+      "total_frames": 96000,
+      "channels": 1,
+      "volume_db": 0.0,
+      "streaming": {
+        "mode": "zero_latency_stream",
+        "prefetch_ms": 120
+      },
+      "attenuation_profile": "att_2d_dry",
+      "voice_rules": {
+        "priority": 98,
+        "protected": true,
+        "priority_distance_offset": 0.0,
+        "max_instances": 2,
+        "limit_scope": "global",
+        "steal_behavior": "kill_oldest",
+        "virtual_voice_behavior": "keep_real",
+        "below_threshold_db": -72.0
+      },
+      "loudness_lufs": -20.2,
+      "true_peak_dbtp": -2.4
+    },
+    {
+      "id": "snd_ui_confirm",
+      "asset_path": "audio/ui/ui_confirm.wav",
+      "bus": "ui",
+      "sample_rate_hz": 48000,
+      "total_frames": 7200,
+      "channels": 2,
+      "volume_db": -3.0,
+      "streaming": { "mode": "memory" },
+      "attenuation_profile": "att_2d_dry",
+      "voice_rules": {
+        "priority": 95,
+        "protected": true,
+        "priority_distance_offset": 0.0,
+        "max_instances": 4,
+        "limit_scope": "global",
+        "steal_behavior": "kill_oldest",
+        "virtual_voice_behavior": "kill",
+        "below_threshold_db": -72.0
+      },
+      "loudness_lufs": -22.0,
+      "true_peak_dbtp": -2.5
+    }
+  ],
+  "containers": [
+    {
+      "id": "cnt_rifle_fire_rand",
+      "volume_db": 0.0,
+      "volume_random_db": { "min": -0.5, "max": 0.5 },
+      "pitch_semitones": 0.0,
+      "pitch_random_semitones": { "min": -0.25, "max": 0.25 },
+      "kind": {
+        "type": "random",
+        "avoid_repeat_count": 2,
+        "children": [
+          { "target": { "kind": "sound", "id": "snd_rifle_shot_01" }, "weight": 1.0 },
+          { "target": { "kind": "sound", "id": "snd_rifle_shot_02" }, "weight": 1.0 },
+          { "target": { "kind": "sound", "id": "snd_rifle_shot_03" }, "weight": 0.6, "volume_offset_db": 0.5 }
+        ]
+      }
+    },
+    {
+      "id": "cnt_step_concrete_rand",
+      "kind": {
+        "type": "random",
+        "avoid_repeat_count": 1,
+        "children": [
+          { "target": { "kind": "sound", "id": "snd_step_concrete_01" }, "weight": 1.0 },
+          { "target": { "kind": "sound", "id": "snd_step_concrete_02" }, "weight": 1.0 }
+        ]
+      }
+    },
+    {
+      "id": "cnt_step_metal_rand",
+      "kind": {
+        "type": "random",
+        "avoid_repeat_count": 1,
+        "children": [
+          { "target": { "kind": "sound", "id": "snd_step_metal_01" }, "weight": 1.0 },
+          { "target": { "kind": "sound", "id": "snd_step_metal_02" }, "weight": 1.0 }
+        ]
+      }
+    },
+    {
+      "id": "cnt_footstep_surface",
+      "kind": {
+        "type": "switch",
+        "switch_group": "surface",
+        "branches": {
+          "concrete": { "kind": "container", "id": "cnt_step_concrete_rand" },
+          "metal": { "kind": "container", "id": "cnt_step_metal_rand" }
+        },
+        "default_target": { "kind": "container", "id": "cnt_step_concrete_rand" }
+      }
+    },
+    {
+      "id": "cnt_reload_seq",
+      "kind": {
+        "type": "sequence",
+        "mode": "advance_loop",
+        "reset_after_s": 3.0,
+        "children": [
+          { "target": { "kind": "sound", "id": "snd_reload_mag_out" }, "delay_s": 0.0 },
+          { "target": { "kind": "sound", "id": "snd_reload_mag_in" }, "delay_s": 0.0 },
+          { "target": { "kind": "sound", "id": "snd_reload_bolt_rack" }, "delay_s": 0.05 }
+        ]
+      }
+    },
+    {
+      "id": "cnt_wind_blend",
+      "kind": {
+        "type": "blend",
+        "parameter": "wind_speed",
+        "default_value": 0.25,
+        "tracks": [
+          {
+            "target": { "kind": "sound", "id": "snd_amb_wind_gentle" },
+            "gain_curve": {
+              "points": [
+                { "x": 0.0, "y": 1.0 },
+                { "x": 0.6, "y": 0.7 },
+                { "x": 1.0, "y": 0.1 }
+              ],
+              "interpolation": "smooth_step"
+            }
+          },
+          {
+            "target": { "kind": "sound", "id": "snd_amb_wind_storm" },
+            "gain_curve": {
+              "points": [
+                { "x": 0.0, "y": 0.0 },
+                { "x": 0.35, "y": 0.0 },
+                { "x": 0.75, "y": 0.65 },
+                { "x": 1.0, "y": 1.0 }
+              ],
+              "interpolation": "smooth_step"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "events": [
+    {
+      "id": "evt_rifle_fire",
+      "cooldown_s": 0.06,
+      "probability": 1.0,
+      "actions": [
+        {
+          "action": "play",
+          "target": { "kind": "container", "id": "cnt_rifle_fire_rand" }
+        }
+      ]
+    },
+    {
+      "id": "evt_footstep",
+      "cooldown_s": 0.12,
+      "probability": 1.0,
+      "actions": [
+        {
+          "action": "play",
+          "target": { "kind": "container", "id": "cnt_footstep_surface" }
+        }
+      ]
+    },
+    {
+      "id": "evt_reload_step",
+      "cooldown_s": 0.0,
+      "probability": 1.0,
+      "actions": [
+        {
+          "action": "play",
+          "target": { "kind": "container", "id": "cnt_reload_seq" }
+        }
+      ]
+    },
+    {
+      "id": "evt_start_wind_ambience",
+      "cooldown_s": 0.0,
+      "probability": 1.0,
+      "actions": [
+        {
+          "action": "play",
+          "target": { "kind": "container", "id": "cnt_wind_blend" },
+          "fade_in_s": 1.5
+        }
+      ]
+    },
+    {
+      "id": "evt_enter_combat",
+      "cooldown_s": 0.0,
+      "probability": 1.0,
+      "actions": [
+        { "action": "play", "target": { "kind": "sound", "id": "snd_vo_contact_spotted" } },
+        { "action": "set_mix_snapshot", "snapshot": "gameplay_default", "transition_s": 0.3 },
+        { "action": "set_music_state", "state": "combat" },
+        { "action": "trigger_stinger", "stinger": "stinger_enemy_spotted" }
+      ]
+    },
+    {
+      "id": "evt_pause_open",
+      "cooldown_s": 0.0,
+      "probability": 1.0,
+      "actions": [
+        { "action": "play", "target": { "kind": "sound", "id": "snd_ui_confirm" } },
+        { "action": "set_mix_snapshot", "snapshot": "pause_menu", "transition_s": 0.2 }
+      ]
+    }
+  ],
+  "bus_graph": {
+    "buses": [
+      { "id": "master", "parent": null, "gain_db": 0.0, "max_voices": 64 },
+      { "id": "music", "parent": "master", "gain_db": -6.0, "max_voices": 16 },
+      {
+        "id": "sfx",
+        "parent": "master",
+        "gain_db": 0.0,
+        "max_voices": 40,
+        "sends": [
+          { "target_bus": "reverb_aux", "gain_db": -14.0, "tap": "post_fader", "muted": false }
+        ]
+      },
+      { "id": "player", "parent": "sfx", "gain_db": 0.0, "max_voices": 16 },
+      { "id": "world", "parent": "sfx", "gain_db": -1.5, "max_voices": 28 },
+      { "id": "voice", "parent": "master", "gain_db": 0.0, "max_voices": 8 },
+      {
+        "id": "ambience",
+        "parent": "master",
+        "gain_db": -6.0,
+        "max_voices": 12,
+        "sends": [
+          { "target_bus": "reverb_aux", "gain_db": -12.0, "tap": "post_fader", "muted": false }
+        ]
+      },
+      { "id": "ui", "parent": "master", "gain_db": -3.0, "max_voices": 8 },
+      { "id": "reverb_aux", "parent": "master", "gain_db": 0.0 }
+    ],
+    "duck_rules": [
+      {
+        "id": "duck_voice_music",
+        "trigger_bus": "voice",
+        "target_bus": "music",
+        "threshold_db": -34.0,
+        "duck_db": -6.0,
+        "attack_s": 0.04,
+        "hold_s": 0.15,
+        "release_s": 0.25
+      },
+      {
+        "id": "duck_voice_ambience",
+        "trigger_bus": "voice",
+        "target_bus": "ambience",
+        "threshold_db": -34.0,
+        "duck_db": -4.0,
+        "attack_s": 0.05,
+        "hold_s": 0.15,
+        "release_s": 0.25
+      },
+      {
+        "id": "duck_sfx_ambience",
+        "trigger_bus": "sfx",
+        "target_bus": "ambience",
+        "threshold_db": -26.0,
+        "duck_db": -2.5,
+        "attack_s": 0.04,
+        "hold_s": 0.1,
+        "release_s": 0.2
+      }
+    ],
+    "duck_combine_mode": "max_attenuation",
+    "snapshots": [
+      {
+        "id": "gameplay_default",
+        "default_transition_s": 0.35,
+        "fade_shape": "s_curve",
+        "bus_overrides": {}
+      },
+      {
+        "id": "pause_menu",
+        "default_transition_s": 0.25,
+        "fade_shape": "s_curve",
+        "bus_overrides": {
+          "sfx": { "gain_db_offset": -18.0, "lpf_hz": 800.0 },
+          "ambience": { "gain_db_offset": -12.0, "lpf_hz": 1200.0 },
+          "music": { "gain_db_offset": -6.0, "lpf_hz": 2400.0 }
+        }
+      },
+      {
+        "id": "stealth_focus",
+        "default_transition_s": 0.6,
+        "fade_shape": "equal_power",
+        "bus_overrides": {
+          "music": { "gain_db_offset": -4.0 },
+          "ambience": { "gain_db_offset": 2.0 }
+        }
+      }
+    ],
+    "loudness_standard": "sony_aswg_r001_console"
+  }
+}
