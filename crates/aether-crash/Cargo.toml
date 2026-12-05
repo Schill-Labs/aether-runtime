@@ -1,0 +1,22 @@
+[package]
+name = "aether-crash"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Local crash reporter: panic hook and Windows exception filter write a JSON report with module-relative frames, symbolicated when symbols are available. No upload service."
+
+[[bin]]
+name = "aether-crash-probe"
+path = "src/bin/probe.rs"
+
+[dependencies]
+serde_json.workspace = true
+backtrace = "0.3"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = [
+    "Win32_Foundation",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_Kernel",
+] }

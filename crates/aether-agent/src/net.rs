@@ -1,15 +1,26 @@
-//! Command-Authoritative Lockstep (CAL) — agent-first production netcode.
+//! Agent-side determinism and replication checks.
 //!
-//! Invention (not Unity NGO / Unreal replication / Godot Multiplayer):
-//! 1. Agent `command_log` batches are the authoritative wire format.
-//! 2. Lockstep FNV checksums gate tick advance (peers must match fingerprints).
-//! 3. Interest-filtered pose deltas are recovery/interp only — not authority.
+//! The game network protocol is ETAS (`aether_core::etas_net`) and nothing else. This module is
+//! the agent's tooling around it, in two parts:
 //!
-//! Transport stays in-process here; the *protocol* is what beats editor-driven
-//! net stacks on agent checksum latency, bandwidth, and replay fidelity.
+//! 1. Command-Authoritative Lockstep (CAL): an in-process checker that fingerprints the agent's
+//!    world after each command batch so two agent sessions can prove they replayed the same
+//!    commands to the same state (`lockstep_tick`, `net_sync`, `replay_commands`). It is a
+//!    determinism tool for agent workflows, not a game transport.
+//! 2. [`run_etas_probe`]: pushes the agent's world poses through a real ETAS server and N real
+//!    ETAS clients (encrypted handshake, relevancy, interpolation) over the in-memory transport and
+//!    reports whether every client converged on the authoritative poses, plus bytes sent.
 
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+
+use aether_core::etas_net::{
+    EtasClient, EtasClientConfig, EtasServer, EtasServerConfig, EtasTransport, InMemoryNetwork,
+    InMemoryTransport,
+};
+use aether_core::net_crypto::random_bytes_32;
+use aether_core::net_replication::ReplEntity;
+use glam::Vec3;
 
 #[derive(Debug, Clone)]
 pub struct EntityPose {
@@ -376,6 +387,114 @@ pub fn compact_fingerprint(scene: &str, count: usize, poses: &[(i32, f32, f32)])
     s
 }
 
+/// Result of pushing agent-world poses through a real ETAS server and clients.
+#[derive(Debug, Clone)]
+pub struct EtasProbeReport {
+    pub clients: usize,
+    pub ticks: u32,
+    pub entities: usize,
+    /// Entities a client holds a pose for, averaged over clients.
+    pub avg_entities_replicated: f64,
+    /// Largest distance between an authoritative pose and the pose a client holds for it.
+    pub max_error_m: f32,
+    pub bytes_down_per_client: f64,
+    pub server_tick_us_mean: f64,
+}
+
+impl EtasProbeReport {
+    pub fn to_json(&self) -> Value {
+        json!({
+            "protocol": "etas",
+            "clients": self.clients,
+            "ticks": self.ticks,
+            "entities": self.entities,
+            "avg_entities_replicated": self.avg_entities_replicated,
+            "max_error_m": self.max_error_m,
+            "bytes_down_per_client": self.bytes_down_per_client,
+            "server_tick_us_mean": self.server_tick_us_mean,
+        })
+    }
+}
+
+/// Replicate `poses` from a real ETAS server to `clients` real ETAS clients and compare what each
+/// client ends up with against the authoritative values. Counted ticks only: deterministic.
+pub fn run_etas_probe(
+    poses: &[EntityPose],
+    clients: usize,
+    ticks: u32,
+) -> Result<EtasProbeReport, String> {
+    let clients = clients.clamp(1, 16);
+    let key = random_bytes_32();
+    let net = InMemoryNetwork::new();
+    let st = net.add_endpoint();
+    let server_peer = EtasTransport::local_peer_id(&st);
+    let mut server = EtasServer::new(st, EtasServerConfig::dedicated(key));
+    let mut sessions: Vec<EtasClient<InMemoryTransport>> = (0..clients)
+        .map(|i| {
+            EtasClient::connect(
+                net.add_endpoint(),
+                server_peer,
+                EtasClientConfig {
+                    session_key: key,
+                    expected_server_pub: None,
+                    player_name: format!("probe{i}"),
+                    resume_token: None,
+                },
+            )
+        })
+        .collect();
+    let mut expected: BTreeMap<u32, Vec3> = BTreeMap::new();
+    for p in poses {
+        let id = u32::try_from(p.id).unwrap_or(0).max(1);
+        let pos = Vec3::new(p.x, p.y, p.z);
+        server.world.entities.insert(id, ReplEntity::new(id, 0, pos));
+        expected.insert(id, pos);
+    }
+    for _ in 0..2000 {
+        server.pump_network_only();
+        for c in &mut sessions {
+            c.poll();
+        }
+        if sessions.iter().all(EtasClient::is_connected) && server.all_clients_idle() {
+            break;
+        }
+    }
+    if !sessions.iter().all(EtasClient::is_connected) {
+        return Err("ETAS clients did not finish the handshake".to_string());
+    }
+    let base_tx = server.bandwidth_stats().bytes_tx;
+    let mut tick_us = 0.0f64;
+    for _ in 0..ticks {
+        let t0 = std::time::Instant::now();
+        server.tick_once();
+        tick_us += t0.elapsed().as_secs_f64() * 1.0e6;
+        for c in &mut sessions {
+            c.poll();
+            c.advance_view(1.0 / 60.0);
+        }
+    }
+    let mut max_error = 0.0f32;
+    let mut replicated = 0usize;
+    for c in &sessions {
+        for (id, want) in &expected {
+            if let Some((got, _)) = c.entity_pose(*id) {
+                replicated += 1;
+                max_error = max_error.max(got.distance(*want));
+            }
+        }
+    }
+    let tx = server.bandwidth_stats().bytes_tx - base_tx;
+    Ok(EtasProbeReport {
+        clients,
+        ticks,
+        entities: expected.len(),
+        avg_entities_replicated: replicated as f64 / clients as f64,
+        max_error_m: max_error,
+        bytes_down_per_client: tx as f64 / clients as f64,
+        server_tick_us_mean: tick_us / f64::from(ticks.max(1)),
+    })
+}
+
 /// Aggregate net state owned by ToolRuntime.
 #[derive(Debug)]
 pub struct NetState {
@@ -445,5 +564,28 @@ mod tests {
         let cmd_bytes = wire_bytes(&batch);
         let snap_bytes = snapshot_wire_bytes(&poses);
         assert!(cmd_bytes < snap_bytes, "cmd={cmd_bytes} snap={snap_bytes}");
+    }
+
+    #[test]
+    fn etas_probe_replicates_agent_poses_to_every_client() {
+        let poses: Vec<EntityPose> = (1..=60)
+            .map(|i| EntityPose {
+                id: i,
+                name: format!("e{i}"),
+                x: (i % 10) as f32 * 4.0 - 20.0,
+                y: 0.0,
+                z: (i / 10) as f32 * 4.0 - 10.0,
+            })
+            .collect();
+        let report = run_etas_probe(&poses, 3, 240).expect("probe");
+        assert_eq!(report.clients, 3);
+        assert_eq!(report.entities, 60);
+        assert!(
+            (report.avg_entities_replicated - 60.0).abs() < 1e-9,
+            "every client holds every pose: {}",
+            report.avg_entities_replicated
+        );
+        assert!(report.max_error_m < 0.01, "poses match: {}", report.max_error_m);
+        assert!(report.bytes_down_per_client > 0.0);
     }
 }

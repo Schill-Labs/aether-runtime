@@ -16,7 +16,8 @@
 pub mod codes;
 
 pub use codes::{
-    catalog_pretty, code_info, fix_kind, require_code, CodeInfo, UnknownCode, CATALOG_SCHEMA, CODES,
+    catalog_pretty, code_info, fix_kind, iter_codes, require_code, CodeInfo, UnknownCode,
+    CATALOG_SCHEMA, CODES, GAMEREADY_CODES, IMPORT_PRESET_CODES,
 };
 
 use serde::de::Error as DeError;
@@ -490,7 +491,7 @@ mod tests {
     #[test]
     fn codes_are_unique_and_well_formed() {
         let mut seen = HashSet::new();
-        for info in CODES {
+        for info in iter_codes() {
             assert!(seen.insert(info.code), "duplicate {}", info.code);
             let mut parts = info.code.split('-');
             assert_eq!(parts.next(), Some("AE"));
@@ -519,7 +520,10 @@ mod tests {
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(&path, &pretty).unwrap();
         }
-        let on_disk = std::fs::read_to_string(&path).unwrap_or_default();
+        // A Windows checkout may hold the catalog with CRLF line endings.
+        let on_disk = std::fs::read_to_string(&path)
+            .unwrap_or_default()
+            .replace("\r\n", "\n");
         assert_eq!(
             on_disk, pretty,
             "docs/diag/codes.json drifted; regenerate with AETHER_DIAG_WRITE_CATALOG=1"

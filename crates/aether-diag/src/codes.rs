@@ -57,7 +57,7 @@ impl fmt::Display for UnknownCode {
 impl std::error::Error for UnknownCode {}
 
 macro_rules! codes {
-    ($(($name:ident, $code:literal, $sev:expr, $summary:literal, $fix:expr, $auto:literal, $reserved:literal),)+) => {
+    ($slice:ident; $(($name:ident, $code:literal, $sev:expr, $summary:literal, $fix:expr, $auto:literal, $reserved:literal),)+) => {
         $(
             #[doc = $summary]
             pub const $name: CodeInfo = CodeInfo {
@@ -70,12 +70,13 @@ macro_rules! codes {
                 reserved: $reserved,
             };
         )+
-        /// Every code the pipeline may emit, in catalog order.
-        pub const CODES: &[CodeInfo] = &[$($name),+];
+        #[doc = "Codes registered in this block."]
+        pub const $slice: &[CodeInfo] = &[$($name),+];
     };
 }
 
 codes! {
+    BASE_CODES;
     (DRM, "AE-IMP-0001", Severity::Error, "Refused a DRM or editor-native package. Export glTF, FBX, OBJ, or images from the official editor.", Some("export_legal"), false, false),
     (MISSING_PATH, "AE-IMP-0002", Severity::Error, "The import path or pack directory does not exist.", Some("check_path"), false, false),
     (UNKNOWN_EXT, "AE-IMP-0003", Severity::Error, "The file extension is not a legal import. Convert it to glTF or another supported export.", Some("convert_to_gltf"), false, false),
@@ -95,13 +96,12 @@ codes! {
     (TOO_MANY_PRIMS, "AE-IMP-0208", Severity::Error, "The glTF has more primitives than the importer can instance.", Some("reexport_gltf"), false, false),
     (GLTF_INDEX, "AE-IMP-0209", Severity::Error, "A glTF index other than an accessor is out of range.", Some("reexport_gltf"), false, false),
     (MISSING_BUFFER, "AE-IMP-0210", Severity::Error, "A glTF buffer file is missing or unreadable.", Some("check_path"), false, false),
-    (IMPORT_OVERRIDE, "AE-IMP-0301", Severity::Warning, "Reserved for C4: a reimport override hid a changed source value.", None, false, true),
+    (IMPORT_OVERRIDE, "AE-IMP-0301", Severity::Warning, "A reimport override hid a changed source value. The override was kept.", Some("keep_override"), false, false),
     (OVERSIZED_TEXTURE, "AE-IMP-0302", Severity::Error, "A texture is larger than the decoder cap. Resize it and reimport.", Some("resize_texture"), true, false),
     (IMAGE_DECODE, "AE-IMP-0310", Severity::Error, "A texture could not be decoded.", Some("reexport_image"), false, false),
     (NAN_NORMALS, "AE-IMP-0401", Severity::Error, "A mesh has non-finite normals. Recompute them.", Some("recompute_normals"), true, false),
     (ZERO_AREA_TRIS, "AE-IMP-0402", Severity::Error, "A mesh has zero-area triangles. Drop them.", Some("drop_degenerate_tris"), true, false),
-    (NPOT_BC_TARGET, "AE-IMP-0403", Severity::Warning, "The BC texture target is not a power of two. Cook still encodes it, padding each side up to a multiple of 4.", Some("set_texture_dim_pot"), true, false),
-    (BC_TARGET_OVERFLOW, "AE-IMP-0404", Severity::Error, "The BC texture target overflows cook's 4-pixel pad or the padded RGBA byte count.", Some("set_texture_dim_pot"), false, false),
+    (NPOT_BC_TARGET, "AE-IMP-0403", Severity::Error, "The BC texture target dimension is not a power of two.", Some("set_texture_dim_pot"), true, false),
     (AUDIO, "AE-IMP-0501", Severity::Error, "The audio file could not be decoded.", Some("reexport_audio"), false, false),
     (OBJ, "AE-IMP-0601", Severity::Error, "The OBJ or MTL file could not be parsed.", Some("reexport_mesh"), false, false),
     (FBX, "AE-IMP-0602", Severity::Error, "The FBX file could not be parsed.", Some("reexport_mesh"), false, false),
@@ -109,21 +109,140 @@ codes! {
     (PLY, "AE-IMP-0604", Severity::Error, "The PLY file could not be parsed.", Some("reexport_mesh"), false, false),
     (LEVEL, "AE-IMP-0605", Severity::Error, "The map, LDtk, or Tiled file could not be parsed.", Some("reexport_level"), false, false),
     (OTHER, "AE-IMP-0900", Severity::Error, "The importer failed with a message that has no finer code yet.", Some("inspect_message"), false, false),
-    (VAL_TRI_BUDGET, "AE-VAL-0201", Severity::Error, "Reserved for C2: a mesh exceeds its triangle budget.", None, false, true),
+    (VAL_TRI_BUDGET, "AE-VAL-0201", Severity::Error, "A mesh exceeds its triangle budget.", Some("decimate_to_budget"), true, false),
     (COOK_FAILED, "AE-COOK-0001", Severity::Error, "Reserved for cook failures until the cook path adopts aether-diag.", None, false, true),
-    (GEN_DEGENERATE, "AE-GEN-0201", Severity::Error, "Reserved for C5: game-ready topology found degenerate triangles.", None, false, true),
-    (GEN_UV2, "AE-GEN-0410", Severity::Error, "Reserved for C5: lightmap UV quality is below the ship threshold.", None, false, true),
-    (REF_MISSING, "AE-REF-0001", Severity::Error, "Reserved for C2: an asset reference does not resolve.", None, false, true),
+    (REF_MISSING, "AE-REF-0001", Severity::Error, "An asset reference does not resolve.", Some("restore_reference"), false, false),
 }
+
+// C2 aether-validate. Keep AE-VAL-* and AE-REF-0001 here so C4 can add AE-IMP-03xx in BASE_CODES.
+codes! {
+    VALIDATE_CODES;
+    (VAL_PARSE, "AE-VAL-0001", Severity::Error, "An asset could not be parsed for validation.", Some("inspect_message"), false, false),
+    (VAL_NAMING, "AE-VAL-0101", Severity::Error, "An asset name does not match the project pattern.", Some("rename_asset"), false, false),
+    (VAL_TEX_BUDGET, "AE-VAL-0202", Severity::Error, "A texture exceeds its maximum dimension.", Some("resize_texture"), true, false),
+    (VAL_MAT_BUDGET, "AE-VAL-0203", Severity::Error, "A mesh uses more materials than its budget.", Some("merge_materials"), false, false),
+    (VAL_ALBEDO_DARK, "AE-VAL-0301", Severity::Warning, "Albedo is darker than the sRGB range.", Some("adjust_albedo_levels"), true, false),
+    (VAL_ALBEDO_BRIGHT, "AE-VAL-0302", Severity::Warning, "Albedo is brighter than the sRGB range.", Some("adjust_albedo_levels"), true, false),
+    (VAL_METAL, "AE-VAL-0303", Severity::Warning, "Metalness is not near 0 or 1.", Some("snap_metalness"), true, false),
+    (VAL_ROUGHNESS, "AE-VAL-0304", Severity::Warning, "Roughness is flat.", Some("vary_roughness"), false, false),
+    (VAL_BAKED, "AE-VAL-0305", Severity::Warning, "Albedo luminance tracks the surface normal, which usually means baked lighting.", Some("delight_albedo"), false, false),
+    (VAL_MANIFOLD, "AE-VAL-0401", Severity::Warning, "A mesh has non-manifold edges.", Some("close_mesh"), false, false),
+    (VAL_DEGENERATE, "AE-VAL-0402", Severity::Error, "A mesh has degenerate triangles.", Some("drop_degenerate_tris"), true, false),
+    (VAL_SCALE, "AE-VAL-0403", Severity::Error, "A mesh extent is outside the project scale range.", Some("rescale_to_meters"), true, false),
+    (VAL_UP_AXIS, "AE-VAL-0404", Severity::Warning, "A mesh's dominant axis is not the project up axis.", Some("rotate_up_axis"), true, false),
+    (VAL_LODS, "AE-VAL-0405", Severity::Warning, "A mesh has fewer LOD levels than the budget.", Some("generate_lods"), true, false),
+    (VAL_UNUSED, "AE-VAL-0501", Severity::Warning, "A texture or material is not referenced.", Some("review_unused"), false, false),
+}
+
+const CODE_COUNT: usize = BASE_CODES.len() + VALIDATE_CODES.len();
+
+const fn concat_codes() -> [CodeInfo; CODE_COUNT] {
+    let mut out = [BASE_CODES[0]; CODE_COUNT];
+    let mut i = 0;
+    while i < BASE_CODES.len() {
+        out[i] = BASE_CODES[i];
+        i += 1;
+    }
+    let mut j = 0;
+    while j < VALIDATE_CODES.len() {
+        out[i] = VALIDATE_CODES[j];
+        i += 1;
+        j += 1;
+    }
+    out
+}
+
+const CODE_TABLE: [CodeInfo; CODE_COUNT] = concat_codes();
+
+/// Every code the pipeline may emit, in catalog order.
+pub const CODES: &[CodeInfo] = &CODE_TABLE;
 
 /// Catalog document id written to `docs/diag/codes.json`.
 pub const CATALOG_SCHEMA: &str = "aether.diag.catalog.v1";
+
+/// C4 import presets and reimport. Kept out of the `codes!` table so AE-VAL rows can land beside it.
+pub const UNKNOWN_PRESET: CodeInfo = CodeInfo {
+    code: "AE-IMP-0303",
+    severity: Severity::Warning,
+    summary: "The named import preset is not in the catalog. The type default was used.",
+    docs: "docs/diag/codes.json#AE-IMP-0303",
+    fix_kind: Some("pick_import_preset"),
+    fix_auto: false,
+    reserved: false,
+};
+
+/// An import setting had the wrong type or an out-of-range value.
+pub const BAD_IMPORT_SETTING: CodeInfo = CodeInfo {
+    code: "AE-IMP-0304",
+    severity: Severity::Error,
+    summary: "An import setting has the wrong type or an out-of-range value.",
+    docs: "docs/diag/codes.json#AE-IMP-0304",
+    fix_kind: Some("reset_import_setting"),
+    fix_auto: false,
+    reserved: false,
+};
+
+/// A v1 sidecar was migrated. The asset id and cook keys were kept.
+pub const META_MIGRATED: CodeInfo = CodeInfo {
+    code: "AE-IMP-0305",
+    severity: Severity::Info,
+    summary: "An older .aether.meta schema was migrated. The asset id, settings, and editor overrides were kept.",
+    docs: "docs/diag/codes.json#AE-IMP-0305",
+    fix_kind: None,
+    fix_auto: false,
+    reserved: false,
+};
+
+/// A project preset file could not be read. The built-in preset was used.
+pub const PRESET_UNREADABLE: CodeInfo = CodeInfo {
+    code: "AE-IMP-0306",
+    severity: Severity::Warning,
+    summary: "A project import preset file could not be read. The built-in preset was used.",
+    docs: "docs/diag/codes.json#AE-IMP-0306",
+    fix_kind: Some("fix_preset_json"),
+    fix_auto: false,
+    reserved: false,
+};
+
+/// C4 codes, in catalog order. [`iter_codes`] yields [`CODES`] and then this block.
+pub const IMPORT_PRESET_CODES: &[CodeInfo] = &[
+    UNKNOWN_PRESET,
+    BAD_IMPORT_SETTING,
+    META_MIGRATED,
+    PRESET_UNREADABLE,
+];
+
+// C5 game-ready gate. Own block so AE-GEN stays out of BASE_CODES and VALIDATE_CODES.
+codes! {
+    GAMEREADY_CODES;
+    (GEN_SCALE, "AE-GEN-0101", Severity::Error, "A mesh is outside its class size range.", Some("normalize_mesh"), true, false),
+    (GEN_UP, "AE-GEN-0102", Severity::Warning, "A mesh up axis is not the project up axis.", Some("rotate_up_axis"), true, false),
+    (GEN_PIVOT, "AE-GEN-0103", Severity::Warning, "A mesh pivot is not at the base center.", Some("recenter_pivot"), true, false),
+    (GEN_DEGENERATE, "AE-GEN-0201", Severity::Error, "Game-ready topology found degenerate or zero-area triangles.", Some("drop_degenerate_tris"), true, false),
+    (GEN_NONMANIFOLD, "AE-GEN-0202", Severity::Warning, "Game-ready topology found non-manifold edges.", Some("close_mesh"), false, false),
+    (GEN_FLIPPED, "AE-GEN-0203", Severity::Warning, "A mesh has a high flipped-normal ratio.", Some("recompute_normals"), true, false),
+    (GEN_TRI_BUDGET, "AE-GEN-0204", Severity::Error, "A mesh exceeds its class triangle budget.", Some("generate_lods"), true, false),
+    (GEN_COLLISION, "AE-GEN-0301", Severity::Warning, "A mesh has no convex collision hull.", Some("build_collision"), true, false),
+    (GEN_UV2, "AE-GEN-0410", Severity::Error, "Lightmap UV quality is below the ship threshold.", Some("rebuild_uv2"), false, false),
+    (GEN_BAKED, "AE-GEN-0501", Severity::Warning, "Albedo luminance tracks the surface normal, which usually means baked lighting.", Some("delight_albedo"), false, false),
+    (GEN_BONES, "AE-GEN-0601", Severity::Warning, "A rig bone count is outside the character budget.", Some("review_rig"), false, false),
+    (GEN_HUMANOID, "AE-GEN-0602", Severity::Warning, "Humanoid bone-map coverage is below 0.95.", Some("map_humanoid"), false, false),
+    (GEN_ZERO_WEIGHT, "AE-GEN-0603", Severity::Warning, "A rig has vertices with zero skin weights.", Some("paint_weights"), false, false),
+}
+
+/// Every registered code: the shared table, the C4 preset block, then the C5 game-ready block.
+pub fn iter_codes() -> impl Iterator<Item = &'static CodeInfo> {
+    CODES
+        .iter()
+        .chain(IMPORT_PRESET_CODES.iter())
+        .chain(GAMEREADY_CODES.iter())
+}
 
 /// Look up `code`.
 ///
 /// shortcut: linear scan, fine under a few hundred codes; index if the table grows past that.
 pub fn code_info(code: &str) -> Option<&'static CodeInfo> {
-    CODES.iter().find(|info| info.code == code)
+    iter_codes().find(|info| info.code == code)
 }
 
 /// Look up `code`, or [`UnknownCode`] when it was never registered.
@@ -135,15 +254,12 @@ pub fn require_code(code: &str) -> Result<&'static CodeInfo, UnknownCode> {
 
 /// The `'static` fix kind registered on some code, if `kind` is one of them.
 pub fn fix_kind(kind: &str) -> Option<&'static str> {
-    CODES
-        .iter()
-        .find_map(|info| info.fix_kind.filter(|k| *k == kind))
+    iter_codes().find_map(|info| info.fix_kind.filter(|k| *k == kind))
 }
 
 /// Pretty JSON catalog. Byte-identical to `docs/diag/codes.json`.
 pub fn catalog_pretty() -> String {
-    let codes: Vec<serde_json::Value> = CODES
-        .iter()
+    let codes: Vec<serde_json::Value> = iter_codes()
         .map(|info| {
             serde_json::json!({
                 "area": info.area(),

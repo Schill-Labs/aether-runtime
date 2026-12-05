@@ -1,0 +1,13 @@
+{
+  "channel_convention": "gltf",
+  "collision": "box",
+  "compress": "bc7",
+  "flip_green": false,
+  "lods": [1.0, 0.5, 0.25],
+  "preset": "prop",
+  "scale": 1,
+  "srgb": null,
+  "tex_max_px": 2048,
+  "up_axis": "Y",
+  "uv2": false
+}

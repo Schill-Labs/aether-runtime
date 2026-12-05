@@ -47,6 +47,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "aether-assetkit"
+version = "0.1.0"
+dependencies = [
+ "aether-core",
+ "aether-diag",
+ "aether-host",
+ "aether-render",
+ "aether-validate",
+ "parry3d",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "aether-core"
 version = "0.1.0"
 dependencies = [
@@ -79,6 +94,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "aether-crash"
+version = "0.1.0"
+dependencies = [
+ "backtrace",
+ "serde_json",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "aether-diag"
 version = "0.1.0"
 dependencies = [
@@ -102,12 +126,15 @@ version = "0.1.0"
 dependencies = [
  "aether-agent",
  "aether-core",
+ "aether-crash",
  "aether-diag",
  "aether-editor",
+ "aether-pak",
  "aether-render",
  "basisu",
  "bytemuck",
  "cpal",
+ "flate2",
  "glam 0.33.12",
  "gltf",
  "image",
@@ -118,6 +145,7 @@ dependencies = [
  "png",
  "pollster",
  "puffin",
+ "rayon",
  "schemars",
  "sentry",
  "sentry-minidump",
@@ -135,12 +163,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "aether-pak"
+version = "0.1.0"
+dependencies = [
+ "chacha20poly1305",
+ "lz4_flex",
+ "memmap2",
+ "sha2",
+ "zeroize",
+]
+
+[[package]]
 name = "aether-player"
 version = "0.1.0"
 dependencies = [
  "aether-core",
+ "aether-crash",
+ "aether-pak",
  "aether-render",
  "glam 0.33.12",
+ "libloading",
  "pollster",
  "serde",
  "serde_json",
@@ -174,6 +216,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "aether-server"
+version = "0.1.0"
+dependencies = [
+ "aether-core",
+ "aether-crash",
+ "aether-pak",
+ "glam 0.33.12",
+ "serde_json",
+]
+
+[[package]]
 name = "aether-studio"
 version = "0.1.0"
 dependencies = [
@@ -189,6 +242,15 @@ dependencies = [
  "serde_json",
  "wgpu",
  "windows",
+]
+
+[[package]]
+name = "aether-validate"
+version = "0.1.0"
+dependencies = [
+ "aether-diag",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

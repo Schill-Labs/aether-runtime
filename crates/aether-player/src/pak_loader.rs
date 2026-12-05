@@ -1,13 +1,15 @@
 use crate::cli::TitleKey;
 use aether_core::world_doc::{EntityId, MaterialGraphDef, MeshRef, Transform, UnifiedEntity, UnifiedScene};
+use aether_pak::{Pak, PakStack};
 use aether_render::{
     decode_bc6h_ufloat, decode_bc7_mode6, ApakReader, PrecompiledShaderBundle, ShaderBytecodeKind,
     APAK_ENCRYPTED_VERSION, APAK_MAGIC, APAK_VERSION,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::borrow::Cow;
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct CookedVertex {
@@ -54,7 +56,108 @@ pub struct LoadedPak {
     pub manifest: Option<Value>,
 }
 
+/// The entries of whatever archive version was opened: a v1/v2 reader or a v3 pak stack
+/// (memory-mapped base plus any patch paks mounted over it).
+enum Source<'a> {
+    Legacy(ApakReader<'a>),
+    Stack(PakStack),
+}
+
+impl Source<'_> {
+    fn get(&self, name: &str) -> Result<Option<Cow<'_, [u8]>>, String> {
+        match self {
+            Self::Legacy(r) => Ok(r.get(name)?.map(Cow::Borrowed)),
+            // `verify_all` ran when the archive was opened.
+            Self::Stack(s) => s.get_unverified(name),
+        }
+    }
+
+    fn names(&self) -> Vec<String> {
+        match self {
+            Self::Legacy(r) => r.names().map(str::to_string).collect(),
+            Self::Stack(s) => s.names(),
+        }
+    }
+
+    fn len(&self) -> usize {
+        match self {
+            Self::Legacy(r) => r.len(),
+            Self::Stack(s) => s.names().len(),
+        }
+    }
+
+    fn is_encrypted(&self) -> bool {
+        match self {
+            Self::Legacy(r) => r.is_encrypted(),
+            Self::Stack(s) => s.is_encrypted(),
+        }
+    }
+
+    fn verify_all(&self) -> Result<(), String> {
+        match self {
+            Self::Legacy(r) => r.verify_all(),
+            Self::Stack(s) => s.verify_all(),
+        }
+    }
+
+    fn read_shader_bundle(&self) -> Result<Option<PrecompiledShaderBundle>, String> {
+        match self.get("shaders/precompiled.bundle")? {
+            Some(bytes) => PrecompiledShaderBundle::decode(&bytes).map(Some),
+            None => Ok(None),
+        }
+    }
+}
+
+/// Patch paks sitting beside `pak`, named `<stem>.patch<N>.apak`, in ascending N. They mount in
+/// that order, each over the one before.
+pub fn discover_patches(pak: &Path) -> Vec<PathBuf> {
+    let (Some(dir), Some(stem)) = (pak.parent(), pak.file_stem().and_then(|s| s.to_str())) else {
+        return Vec::new();
+    };
+    let prefix = format!("{stem}.patch");
+    let mut found: Vec<(u32, PathBuf)> = std::fs::read_dir(if dir.as_os_str().is_empty() { Path::new(".") } else { dir })
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().to_string_lossy().to_string();
+            let n = name.strip_prefix(&prefix)?.strip_suffix(".apak")?.parse::<u32>().ok()?;
+            Some((n, e.path()))
+        })
+        .collect();
+    found.sort();
+    found.into_iter().map(|(_, p)| p).collect()
+}
+
 pub fn load_pak_from_path(path: &Path, title_key: Option<&TitleKey>) -> Result<LoadedPak, String> {
+    load_pak_with_patches(path, &discover_patches(path), title_key)
+}
+
+/// Load a pak and mount patch paks over it, in order. Patches need an APAK v3 base.
+pub fn load_pak_with_patches(
+    path: &Path,
+    patches: &[PathBuf],
+    title_key: Option<&TitleKey>,
+) -> Result<LoadedPak, String> {
+    let mut head = [0u8; 8];
+    {
+        use std::io::Read;
+        let mut f = std::fs::File::open(path)
+            .map_err(|e| format!("failed to open .apak archive '{}': {e}", path.display()))?;
+        f.read_exact(&mut head)
+            .map_err(|_| "invalid .apak archive: file shorter than 16-byte header".to_string())?;
+    }
+    if Pak::is_v3(&head) {
+        let key = title_key.map(|k| *k.as_bytes());
+        let mut stack = PakStack::new(Pak::open(path, key.as_ref())?)?;
+        for p in patches {
+            stack.mount(Pak::open(p, key.as_ref())?)?;
+        }
+        return load_from_source(Source::Stack(stack), 3);
+    }
+    if !patches.is_empty() {
+        return Err("patch paks need an APAK v3 base archive (recook with aether-cook)".to_string());
+    }
     let bytes = std::fs::read(path)
         .map_err(|e| format!("failed to read .apak archive '{}': {e}", path.display()))?;
     load_pak_from_bytes(&bytes, title_key)
@@ -69,6 +172,11 @@ pub fn load_pak_from_bytes(bytes: &[u8], title_key: Option<&TitleKey>) -> Result
     }
     let version = u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]);
     let reader = match version {
+        3 => {
+            let key = title_key.map(|k| *k.as_bytes());
+            let stack = PakStack::new(Pak::from_bytes(bytes.to_vec(), key.as_ref())?)?;
+            return load_from_source(Source::Stack(stack), 3);
+        }
         APAK_ENCRYPTED_VERSION => {
             let key = title_key.ok_or_else(|| {
                 "encrypted .apak v2 archive requires a decryption key (--key-hex or --key-env)"
@@ -81,12 +189,15 @@ pub fn load_pak_from_bytes(bytes: &[u8], title_key: Option<&TitleKey>) -> Result
             return Err(format!("unsupported .apak archive version {other}"));
         }
     };
+    load_from_source(Source::Legacy(reader), version)
+}
 
+fn load_from_source(reader: Source<'_>, version: u32) -> Result<LoadedPak, String> {
     reader.verify_all()?;
 
     let manifest = match reader.get("manifest.json")? {
         Some(raw) => Some(
-            serde_json::from_slice::<Value>(raw)
+            serde_json::from_slice::<Value>(&raw)
                 .map_err(|e| format!("invalid manifest.json inside .apak: {e}"))?,
         ),
         None => None,
@@ -98,7 +209,7 @@ pub fn load_pak_from_bytes(bytes: &[u8], title_key: Option<&TitleKey>) -> Result
     }
 
     let mut scene = if let Some(aether_bytes) = reader.get("scene.aether")? {
-        let text = std::str::from_utf8(aether_bytes)
+        let text = std::str::from_utf8(&aether_bytes)
             .map_err(|e| format!("invalid UTF-8 in scene.aether: {e}"))?;
         UnifiedScene::from_aether_text(text)
             .map_err(|e| format!("failed to parse scene.aether: {e}"))?
@@ -114,13 +225,13 @@ pub fn load_pak_from_bytes(bytes: &[u8], title_key: Option<&TitleKey>) -> Result
         .map(|v| v as u32);
 
     let mut textures = Vec::new();
-    let mut names: Vec<String> = reader.names().map(str::to_string).collect();
+    let mut names: Vec<String> = reader.names();
     names.sort();
     for name in &names {
         if name.starts_with("textures/") && name.ends_with(".bc7") {
             if let Some(bc7_bytes) = reader.get(name)? {
                 let (w, h) = resolve_bc7_dims(name, bc7_bytes.len(), manifest.as_ref(), default_tex_dim)?;
-                let rgba = decode_bc7_mode6(w, h, bc7_bytes);
+                let rgba = decode_bc7_mode6(w, h, &bc7_bytes);
                 let srgb = name.contains("albedo") || name.contains("base_color");
                 textures.push(CookedTextureData {
                     name: name.clone(),
@@ -139,7 +250,7 @@ pub fn load_pak_from_bytes(bytes: &[u8], title_key: Option<&TitleKey>) -> Result
     {
         if let Some(bc6h_bytes) = reader.get(bc6h_entry)? {
             let (w, h) = resolve_bc6h_dims(bc6h_bytes.len(), manifest.as_ref())?;
-            let flat = decode_bc6h_ufloat(w, h, bc6h_bytes);
+            let flat = decode_bc6h_ufloat(w, h, &bc6h_bytes);
             let mut rgb = Vec::with_capacity((w as usize) * (h as usize));
             for px in flat.as_chunks::<3>().0 {
                 rgb.push([
@@ -161,7 +272,7 @@ pub fn load_pak_from_bytes(bytes: &[u8], title_key: Option<&TitleKey>) -> Result
     };
 
     let meshes = if let Some(mesh_bytes) = reader.get("meshes/scene_meshes.json")? {
-        serde_json::from_slice::<Vec<CookedMeshRecord>>(mesh_bytes)
+        serde_json::from_slice::<Vec<CookedMeshRecord>>(&mesh_bytes)
             .map_err(|e| format!("failed to parse meshes/scene_meshes.json: {e}"))?
     } else {
         Vec::new()
@@ -280,12 +391,12 @@ fn resolve_bc6h_dims(byte_len: usize, manifest: Option<&Value>) -> Result<(u32, 
     Ok(((blocks as u32) * 4, 4))
 }
 
-fn load_fallback_scene_from_v1(reader: &ApakReader<'_>) -> Result<UnifiedScene, String> {
+fn load_fallback_scene_from_v1(reader: &Source<'_>) -> Result<UnifiedScene, String> {
     let mut scene = UnifiedScene::new("PackagedScene");
     let mut mat_id_by_preset: BTreeMap<String, _> = BTreeMap::new();
 
     if let Some(sg_bytes) = reader.get("scene_graph.json")? {
-        if let Ok(sg_val) = serde_json::from_slice::<Value>(sg_bytes) {
+        if let Ok(sg_val) = serde_json::from_slice::<Value>(&sg_bytes) {
             if let Some(nodes) = sg_val.get("nodes").and_then(Value::as_array) {
                 for (idx, n) in nodes.iter().enumerate() {
                     let raw_id = n.get("id").and_then(Value::as_u64).unwrap_or((idx + 1) as u64);
@@ -333,7 +444,7 @@ fn load_fallback_scene_from_v1(reader: &ApakReader<'_>) -> Result<UnifiedScene, 
 
     if scene.entities.is_empty() {
         if let Some(proj_bytes) = reader.get("project.aether.json")? {
-            if let Ok(proj_val) = serde_json::from_slice::<Value>(proj_bytes) {
+            if let Ok(proj_val) = serde_json::from_slice::<Value>(&proj_bytes) {
                 let mat = MaterialGraphDef {
                     name: "DefaultPbr".to_string(),
                     ..Default::default()
@@ -411,5 +522,96 @@ fn infer_primitive_mesh(name: &str) -> String {
         "primitive:plane".to_string()
     } else {
         "primitive:cube".to_string()
+    }
+}
+
+#[cfg(test)]
+mod v3_tests {
+    use super::*;
+    use aether_pak::{write_patch, PakWriter, WriterOptions};
+
+    fn scratch(label: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("aether_player_pak_{label}_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn scene_text(name: &str) -> String {
+        let mut s = UnifiedScene::new(name);
+        s.spawn("Crate");
+        s.to_aether_text()
+    }
+
+    fn write_pak(path: &Path, scene: &str, key: Option<[u8; 32]>) -> aether_pak::PakSummary {
+        let mut w = PakWriter::create(path, WriterOptions { key, ..Default::default() }).unwrap();
+        w.add("scene.aether", scene.as_bytes()).unwrap();
+        w.add("manifest.json", br#"{"tex_dim":4}"#).unwrap();
+        w.finish().unwrap()
+    }
+
+    #[test]
+    fn loads_a_v3_pak_plain_and_encrypted() {
+        let dir = scratch("load");
+        let plain = dir.join("g.apak");
+        write_pak(&plain, &scene_text("PlainScene"), None);
+        let l = load_pak_from_path(&plain, None).unwrap();
+        assert_eq!(l.version, 3);
+        assert!(!l.encrypted);
+        assert_eq!(l.entry_count, 2);
+        assert_eq!(l.scene.entities.len(), 1);
+
+        let enc = dir.join("e.apak");
+        write_pak(&enc, &scene_text("EncScene"), Some([5; 32]));
+        assert!(load_pak_from_path(&enc, None).is_err(), "encrypted pak without a key is refused");
+        let key = crate::cli::parse_key_hex(&"05".repeat(32)).unwrap();
+        let l = load_pak_from_path(&enc, Some(&key)).unwrap();
+        assert!(l.encrypted);
+        let wrong = crate::cli::parse_key_hex(&"06".repeat(32)).unwrap();
+        assert!(load_pak_from_path(&enc, Some(&wrong)).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn patch_paks_beside_the_base_mount_in_numeric_order() {
+        let dir = scratch("patch");
+        let base = dir.join("game.apak");
+        let s0 = write_pak(&base, &scene_text("V0"), None);
+        let new1 = dir.join("n1.apak");
+        {
+            let mut w = PakWriter::create(&new1, WriterOptions::default()).unwrap();
+            let mut sc = UnifiedScene::new("V1");
+            sc.spawn("A");
+            sc.spawn("B");
+            w.add("scene.aether", sc.to_aether_text().as_bytes()).unwrap();
+            w.add("manifest.json", br#"{"tex_dim":4}"#).unwrap();
+            w.finish().unwrap();
+        }
+        let stack = PakStack::new(Pak::open(&base, None).unwrap()).unwrap();
+        let p1 = dir.join("game.patch1.apak");
+        let (s1, unchanged) =
+            write_patch(&stack, &Pak::open(&new1, None).unwrap(), &p1, s0.id, WriterOptions::default()).unwrap();
+        assert_eq!(unchanged, 1, "manifest.json is unchanged and stays out of the patch");
+        assert_eq!(s1.entries, 1);
+        // a stray file must not be picked up
+        std::fs::write(dir.join("game.patchX.apak"), b"junk").unwrap();
+        std::fs::write(dir.join("other.patch1.apak"), b"junk").unwrap();
+        assert_eq!(discover_patches(&base), vec![p1.clone()]);
+
+        let loaded = load_pak_from_path(&base, None).unwrap();
+        assert_eq!(loaded.scene.entities.len(), 2, "the patched scene.aether wins over the base");
+        // Without the patch next to it the base loads as it was.
+        std::fs::remove_file(&p1).unwrap();
+        assert_eq!(load_pak_from_path(&base, None).unwrap().scene.entities.len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn legacy_v1_archives_still_load() {
+        let mut w = aether_render::ApakWriter::new();
+        w.add_entry("scene.aether", scene_text("Legacy").as_bytes());
+        let l = load_pak_from_bytes(&w.finish(), None).unwrap();
+        assert_eq!(l.version, 1);
+        assert_eq!(l.scene.entities.len(), 1);
     }
 }
