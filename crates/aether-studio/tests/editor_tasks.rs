@@ -666,10 +666,9 @@ const TASKS: [Task; 20] = [
     ),
 ];
 
-/// Catches: any of the standard tasks no longer being possible through the command surface.
-#[test]
-fn twenty_standard_tasks() {
-    let dir = std::env::temp_dir().join(format!("aether_tasks_{}", std::process::id()));
+/// Carry out every task once in a fresh Studio and project. Returns each task's time.
+fn run_once(run_index: usize) -> Vec<Option<f64>> {
+    let dir = std::env::temp_dir().join(format!("aether_tasks_{}_{run_index}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("sources")).unwrap();
     let project = dir.join("project");
@@ -681,34 +680,72 @@ fn twenty_standard_tasks() {
     env.run("project_open", json!({"path": project})).unwrap();
     frame(&mut env.app).unwrap();
 
-    let mut rows = Vec::new();
+    let mut times = Vec::new();
     let mut failures = Vec::new();
-    for (i, (title, outcome, run, manual)) in TASKS.iter().enumerate() {
+    for (i, (title, outcome, run, _)) in TASKS.iter().enumerate() {
         let number = i + 1;
-        let (status, note, ms) = match outcome {
-            Outcome::No(why) => ("no", *why, None),
-            Outcome::Yes | Outcome::Partial(_) => {
-                let from = Instant::now();
-                let result = run(&mut env).and_then(|()| frame(&mut env.app));
-                let ms = from.elapsed().as_secs_f64() * 1000.0;
-                if env.app.pie.active {
-                    let _ = env.app.exit_pie();
-                }
-                if let Err(e) = result {
-                    failures.push(format!("task {number} ({title}): {e}"));
-                }
-                match outcome {
-                    Outcome::Partial(why) => ("partial", *why, Some(ms)),
-                    _ => ("yes", "", Some(ms)),
-                }
-            }
-        };
-        rows.push(json!({
-            "task": number, "title": title, "status": status, "note": note,
-            "scripted_ms": ms.map(|v| (v * 10.0).round() / 10.0), "manual": manual,
-        }));
+        if matches!(outcome, Outcome::No(_)) {
+            times.push(None);
+            continue;
+        }
+        let from = Instant::now();
+        let result = run(&mut env).and_then(|()| frame(&mut env.app));
+        times.push(Some(from.elapsed().as_secs_f64() * 1000.0));
+        if env.app.pie.active {
+            let _ = env.app.exit_pie();
+        }
+        if let Err(e) = result {
+            failures.push(format!("task {number} ({title}): {e}"));
+        }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+    drop(env);
+    let _ = std::fs::remove_dir_all(&dir);
+    times
+}
+
+fn median(values: &[f64]) -> f64 {
+    let mut sorted = values.to_vec();
+    sorted.sort_by(f64::total_cmp);
+    let mid = sorted.len() / 2;
+    if sorted.len() % 2 == 1 {
+        sorted[mid]
+    } else {
+        (sorted[mid - 1] + sorted[mid]) / 2.0
+    }
+}
+
+/// Catches: any of the standard tasks no longer being possible through the command surface.
+///
+/// `AETHER_TASK_RUNS` repeats the whole list in this process and reports the median.
+#[test]
+fn twenty_standard_tasks() {
+    let count: usize = std::env::var("AETHER_TASK_RUNS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(1)
+        .max(1);
+    let runs: Vec<Vec<Option<f64>>> = (0..count).map(run_once).collect();
+    let tenth = |v: f64| (v * 10.0).round() / 10.0;
+    let rows: Vec<serde_json::Value> = TASKS
+        .iter()
+        .enumerate()
+        .map(|(i, (title, outcome, _, manual))| {
+            let (status, note) = match outcome {
+                Outcome::Yes => ("yes", ""),
+                Outcome::Partial(why) => ("partial", *why),
+                Outcome::No(why) => ("no", *why),
+            };
+            let times: Option<Vec<f64>> = runs.iter().map(|r| r[i]).collect();
+            json!({
+                "task": i + 1, "title": title, "status": status, "note": note,
+                "scripted_ms": times.as_deref().map(|t| tenth(median(t))),
+                "runs_ms": times.map(|t| t.into_iter().map(tenth).collect::<Vec<_>>()),
+                "manual": manual,
+            })
+        })
+        .collect();
+    let statistic = format!("median of {count} runs in one process");
 
     if let Ok(out) = std::env::var("AETHER_EVIDENCE_DIR") {
         let out = Path::new(&out);
@@ -719,7 +756,7 @@ fn twenty_standard_tasks() {
             "release"
         };
         let mut md = format!(
-            "# Twenty editor tasks, scripted run ({build} build, offscreen 1280x720)\n\n\
+            "# Twenty editor tasks, scripted run ({build} build, offscreen 1280x720, {statistic})\n\n\
              `scripted ms` is machine time to carry the task out through editor commands, check it \
              and draw one frame. It is not human time, which is unknown: nobody was timed.\n\n\
              | # | task | Studio | scripted ms | manual steps | limits |\n|---|---|---|---|---|---|\n"
@@ -740,10 +777,11 @@ fn twenty_standard_tasks() {
         std::fs::write(out.join("tasks.md"), md).unwrap();
         std::fs::write(
             out.join("tasks.json"),
-            serde_json::to_string_pretty(&json!({"build": build, "tasks": rows})).unwrap(),
+            serde_json::to_string_pretty(
+                &json!({"build": build, "statistic": statistic, "tasks": rows}),
+            )
+            .unwrap(),
         )
         .unwrap();
     }
-    drop(env);
-    let _ = std::fs::remove_dir_all(&dir);
 }

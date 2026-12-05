@@ -1,4 +1,21 @@
-# Final checks, 2026-12-04
+# Checks after the lead review, 2026-12-05
+
+Run on the final code of the review fixes. Cargo ran with `-j 2 --offline`.
+
+| check | result |
+|---|---|
+| `cargo clippy --workspace --locked --all-targets -- -D warnings -A clippy::needless_range_loop` | clean |
+| `cargo test --locked -p aether-core -p aether-agent -p aether-editor -p aether-player --no-fail-fast` | 567 passed, 0 failed |
+| `cargo test --locked -p aether-host --no-fail-fast` | 208 passed, 0 failed |
+| `cargo test --locked -p aether-studio --no-fail-fast` (the whole suite in one run) | 57 passed, 0 failed |
+| `cargo test --locked -p aether-render --no-fail-fast` | 183 passed, 0 failed, 2 ignored |
+| `node saas/self-check.mjs` | ok |
+
+An earlier overnight run of the renderer unit tests stopped making progress with its tests waiting
+and was ended after more than eight hours. Another build tree's GPU test on the same machine had
+stalled in the same period. The rerun finished in 79 s with no failure. The cause was not found.
+
+# Checks before the lead review, 2026-12-04
 
 | check | result |
 |---|---|

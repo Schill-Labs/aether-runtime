@@ -12,8 +12,9 @@ Each has typed arguments, range checks and one undo step. The same commands serv
 - the command palette (Ctrl+P),
 - agents, as the tools `ed_<name>`.
 
-Older panels (material, animation, terrain, world, physics, cinema, vault, ship) still write to the
-scene directly. Those writes are noticed and put into the same undo history as a "panel edit", so
+The material graph panel's apply button and scripted inspector edits go through the same commands.
+Other older panels (animation, terrain, world, physics, cinema, vault, ship, templates) still write
+to the scene directly. Those writes are noticed and put into the same undo history as a "panel edit", so
 Undo no longer destroys them, but they are not named commands and agents cannot call them.
 
 ## Using it
@@ -40,8 +41,12 @@ cargo run --release --locked -p aether-studio --example editor_bench -- evidence
 ```
 
 ```
-AETHER_EVIDENCE_DIR=<repo>/evidence/editor/<date>/tasks cargo test --release --locked -p aether-studio --test editor_tasks
+AETHER_TASK_RUNS=5 AETHER_EVIDENCE_DIR=<repo>/evidence/editor/<date>/tasks cargo test --release --locked -p aether-studio --test editor_tasks
+python docs/editor/compare_tasks.py evidence/editor/<date>/tasks
 ```
+
+The first writes every run and the median to `tasks.json` and `tasks.md`. The second joins them with
+the Unreal runs in `tasks/unreal/` into `comparison.json` and `comparison.md`.
 
 Results of 2026-12-04 are in `evidence/editor/2026-12-04/`. They were taken offscreen on a shared
 16-thread PC while other builds could be running.
@@ -57,7 +62,15 @@ was timed by hand in either editor.
 
 Entering, stepping and leaving play mode go through the `PlaySession` trait in `pie.rs`. Another
 runtime implements it, advances itself from its own subsystem hook, and is returned by
-`StudioApp::play_session`.
+`StudioApp::play_session`. The preview runtime's tick writes only through the `PlayWorld` trait;
+`HostPlayWorld` is its implementation over the editor scene.
+
+## Limits
+
+The renderer draws at most 16,384 objects; its per-object buffers start at 1,024 and grow. Undo
+keeps at most 1,000 steps and about 256 MB, always including the newest step. Texture compression
+uses at most one thread per logical processor. File paths given by agents must lie inside the
+project.
 
 ## Not done
 
@@ -72,6 +85,5 @@ runtime implements it, advances itself from its own subsystem hook, and is retur
 - Binary FBX needs Blender installed. Skinned meshes import as static.
 - A reimport replaces geometry and textures, not the material values already in a scene.
 - Opening a project decodes the assets the scene uses on the interface thread.
-- The renderer draws at most 16,384 objects.
 - The hollow panels listed in the audit are still there.
 - Nobody has used the window by hand in this stream; all checks drive the input layer offscreen.
