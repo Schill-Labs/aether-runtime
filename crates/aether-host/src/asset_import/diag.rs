@@ -306,7 +306,8 @@ mod tests {
         let covered: std::collections::HashSet<&str> =
             cases.iter().map(|(_, code)| *code).collect();
         for info in aether_diag::CODES {
-            if info.reserved || AUDIT_ONLY.contains(&info.code) {
+            // Validate and cook codes are not import strings. The classifier only covers IMP.
+            if info.reserved || info.area() != "IMP" || AUDIT_ONLY.contains(&info.code) {
                 continue;
             }
             assert!(
