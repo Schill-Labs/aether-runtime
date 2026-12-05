@@ -116,23 +116,33 @@ pub fn classify_import_error(message: &str) -> CodeInfo {
     codes::OTHER
 }
 
-/// Import `path` and return a [`Report`] instead of a free-form string.
+/// A parsed scene, when the legacy importer produced one, plus every diagnostic.
 ///
-/// On success this is the same scene as [`import_asset`](super::import_asset). On failure
-/// the report's first error is the classified importer message, or a mesh/target audit
-/// when the legacy importer still returned a scene. `asset` is the path that was passed in.
+/// `report.ok` is false when any diagnostic is an error. Warnings are included on success.
+#[derive(Clone, Debug)]
+pub struct ImportDiag {
+    /// `None` when [`import_asset`](super::import_asset) returned an error string.
+    pub scene: Option<ImportedScene>,
+    /// Always set. Empty and `ok` when the import is clean.
+    pub report: Report,
+}
+
+/// Import `path` and classify every failure and warning.
 ///
-/// shortcut: warnings on a successful import are dropped, because this signature only
-/// carries a Report on Err. Add a side channel when a caller needs warnings with the scene.
-pub fn import_asset_diag(path: &Path, options: &ImportOptions) -> Result<ImportedScene, Report> {
+/// The legacy importer's string errors become the report and leave `scene` empty.
+/// When that importer returns a scene, this still audits it and returns the scene
+/// with those diagnostics. `asset` is the path that was passed in.
+pub fn import_asset_diag(path: &Path, options: &ImportOptions) -> ImportDiag {
     match import_asset(path, options) {
-        Err(message) => Err(Report::single(diagnose_message(path, &message))),
+        Err(message) => ImportDiag {
+            scene: None,
+            report: Report::single(diagnose_message(path, &message)),
+        },
         Ok(scene) => {
             let diagnostics = audit_scene(path, options, &scene);
-            if diagnostics.iter().any(|d| d.severity == Severity::Error) {
-                Err(Report::from_diagnostics(diagnostics))
-            } else {
-                Ok(scene)
+            ImportDiag {
+                scene: Some(scene),
+                report: Report::from_diagnostics(diagnostics),
             }
         }
     }
@@ -179,22 +189,60 @@ fn nonempty(value: &str) -> Option<String> {
     }
 }
 
+/// Cook encodes BC by padding each side up to a multiple of 4 (`pad_to_multiple_of_4_rgba8`
+/// in the cook binary, `div_ceil(4)` in `asset_cook`). It errors only for a zero side or when
+/// that pad or the padded RGBA byte count overflows. `max_texture_dim == 0` is "no cap", not a size.
+fn bc_target_diagnostic(dim: u32, asset: &str) -> Option<Diagnostic> {
+    if dim == 0 {
+        return None;
+    }
+    let args_for =
+        |suggested: u32| serde_json::json!({ "suggested": suggested, "texture_dim": dim });
+    // A power-of-two side can still overflow the padded RGBA allocation (2^31 and above).
+    if cook_rejects_bc_target(dim) {
+        return Some(
+            Diagnostic::new(
+                &codes::BC_TARGET_OVERFLOW,
+                format!(
+                    "BC texture target {dim} overflows cook's 4-pixel pad or RGBA byte count; use 2048"
+                ),
+            )
+            .with_asset(asset)
+            .with_fix_args(args_for(2048)),
+        );
+    }
+    if dim.is_power_of_two() {
+        return None;
+    }
+    let suggested = dim.checked_next_power_of_two().unwrap_or(dim);
+    Some(
+        Diagnostic::new(
+            &codes::NPOT_BC_TARGET,
+            format!(
+                "BC texture target {dim} is not a power of two; cook can encode it (pad to a multiple of 4). Prefer {suggested}"
+            ),
+        )
+        .with_asset(asset)
+        .with_fix_args(args_for(suggested)),
+    )
+}
+
+/// Same failure conditions as `pad_to_multiple_of_4_rgba8` for a square of side `dim`.
+fn cook_rejects_bc_target(dim: u32) -> bool {
+    let Some(padded) = dim.max(4).checked_next_multiple_of(4) else {
+        return true;
+    };
+    (padded as usize)
+        .checked_mul(padded as usize)
+        .and_then(|pixels| pixels.checked_mul(4))
+        .is_none()
+}
+
 fn audit_scene(path: &Path, options: &ImportOptions, scene: &ImportedScene) -> Vec<Diagnostic> {
     let mut out = Vec::new();
     let asset = path.display().to_string();
-    let dim = options.max_texture_dim;
-    // BC cook targets in this pipeline are power-of-two dimensions on ImportOptions::max_texture_dim.
-    // shortcut: power-of-two, not merely a multiple of 4. Relax when cook accepts NPOT block sizes.
-    if dim != 0 && !dim.is_power_of_two() {
-        let suggested = dim.checked_next_power_of_two().unwrap_or(dim);
-        out.push(
-            Diagnostic::new(
-                &codes::NPOT_BC_TARGET,
-                format!("BC texture target {dim} is not a power of two; use {suggested}"),
-            )
-            .with_asset(asset.clone())
-            .with_fix_args(serde_json::json!({ "suggested": suggested, "texture_dim": dim })),
-        );
+    if let Some(diagnostic) = bc_target_diagnostic(options.max_texture_dim, &asset) {
+        out.push(diagnostic);
     }
     for (index, part) in scene.parts.iter().enumerate() {
         if part
@@ -258,7 +306,7 @@ mod tests {
     use std::fs;
     use std::path::{Path, PathBuf};
 
-    const AUDIT_ONLY: &[&str] = &["AE-IMP-0401", "AE-IMP-0402", "AE-IMP-0403"];
+    const AUDIT_ONLY: &[&str] = &["AE-IMP-0401", "AE-IMP-0402", "AE-IMP-0403", "AE-IMP-0404"];
 
     #[test]
     fn classifier_maps_legacy_strings() {
@@ -324,8 +372,10 @@ mod tests {
         let dir = Scratch::new("clean");
         let path = dir.path().join("tri.obj");
         fs::write(&path, TRI_OBJ).unwrap();
-        let scene = import_asset_diag(&path, &ImportOptions::default()).expect("clean obj");
-        assert!(scene.total_triangles >= 1);
+        let outcome = import_asset_diag(&path, &ImportOptions::default());
+        assert!(outcome.report.ok);
+        assert!(outcome.report.diagnostics.is_empty());
+        assert!(outcome.scene.unwrap().total_triangles >= 1);
     }
 
     #[test]
@@ -334,29 +384,35 @@ mod tests {
 
         let drm = dir.path().join("pack.uasset");
         fs::write(&drm, b"drm").unwrap();
-        let found = one_error(
+        let found = one_finding(
             &drm,
             &ImportOptions::default(),
             "AE-IMP-0001",
             "export_legal",
+            Severity::Error,
+            false,
         );
         assert!(!found.fix.as_ref().unwrap().auto);
 
         let unknown = dir.path().join("note.abc");
         fs::write(&unknown, b"abc").unwrap();
-        one_error(
+        one_finding(
             &unknown,
             &ImportOptions::default(),
             "AE-IMP-0003",
             "convert_to_gltf",
+            Severity::Error,
+            false,
         );
 
         let bad = write_bad_accessor(dir.path());
-        let found = one_error(
+        let found = one_finding(
             &bad,
             &ImportOptions::default(),
             "AE-IMP-0203",
             "reexport_gltf",
+            Severity::Error,
+            false,
         );
         assert!(
             found.span.as_deref().unwrap().contains("accessor"),
@@ -366,11 +422,13 @@ mod tests {
         let missing_dir = dir.path().join("missing_tex");
         fs::create_dir_all(&missing_dir).unwrap();
         let missing = write_triangle_gltf(&missing_dir, Some("missing.png"));
-        let found = one_error(
+        let found = one_finding(
             &missing,
             &ImportOptions::default(),
             "AE-IMP-0206",
             "restore_texture",
+            Severity::Error,
+            false,
         );
         assert!(
             found.span.as_deref().unwrap().contains("missing.png"),
@@ -381,11 +439,13 @@ mod tests {
         fs::create_dir_all(&huge_dir).unwrap();
         fs::write(huge_dir.join("huge.png"), oversized_png(16_385, 1)).unwrap();
         let huge = write_triangle_gltf(&huge_dir, Some("huge.png"));
-        let found = one_error(
+        let found = one_finding(
             &huge,
             &ImportOptions::default(),
             "AE-IMP-0302",
             "resize_texture",
+            Severity::Error,
+            false,
         );
         assert!(found.fix.as_ref().unwrap().auto);
         assert!(
@@ -396,22 +456,26 @@ mod tests {
 
         let nan = dir.path().join("nan.obj");
         fs::write(&nan, NAN_OBJ).unwrap();
-        let found = one_error(
+        let found = one_finding(
             &nan,
             &ImportOptions::default(),
             "AE-IMP-0401",
             "recompute_normals",
+            Severity::Error,
+            true,
         );
         assert!(found.fix.as_ref().unwrap().auto);
         assert_eq!(found.span.as_deref(), Some("part[0].normal"));
 
         let flat = dir.path().join("flat.obj");
         fs::write(&flat, ZERO_OBJ).unwrap();
-        let found = one_error(
+        let found = one_finding(
             &flat,
             &ImportOptions::default(),
             "AE-IMP-0402",
             "drop_degenerate_tris",
+            Severity::Error,
+            true,
         );
         assert!(found.fix.as_ref().unwrap().auto);
         assert_eq!(found.span.as_deref(), Some("part[0].triangle[0]"));
@@ -422,23 +486,69 @@ mod tests {
             max_texture_dim: 1000,
             ..ImportOptions::default()
         };
-        let found = one_error(&pot, &opts, "AE-IMP-0403", "set_texture_dim_pot");
+        let found = one_finding(
+            &pot,
+            &opts,
+            "AE-IMP-0403",
+            "set_texture_dim_pot",
+            Severity::Warning,
+            true,
+        );
         assert!(found.fix.as_ref().unwrap().auto);
         assert_eq!(found.fix.as_ref().unwrap().args["suggested"], 1024);
         assert_eq!(found.fix.as_ref().unwrap().args["texture_dim"], 1000);
+
+        let padded = dir.path().join("padded.obj");
+        fs::write(&padded, TRI_OBJ).unwrap();
+        let opts = ImportOptions {
+            max_texture_dim: 1002,
+            ..ImportOptions::default()
+        };
+        let found = one_finding(
+            &padded,
+            &opts,
+            "AE-IMP-0403",
+            "set_texture_dim_pot",
+            Severity::Warning,
+            true,
+        );
+        assert_eq!(found.fix.as_ref().unwrap().args["suggested"], 1024);
+
+        let overflow = dir.path().join("overflow.obj");
+        fs::write(&overflow, TRI_OBJ).unwrap();
+        let opts = ImportOptions {
+            max_texture_dim: 1 << 31,
+            ..ImportOptions::default()
+        };
+        let found = one_finding(
+            &overflow,
+            &opts,
+            "AE-IMP-0404",
+            "set_texture_dim_pot",
+            Severity::Error,
+            true,
+        );
+        assert!(!found.fix.as_ref().unwrap().auto);
+        assert_eq!(found.fix.as_ref().unwrap().args["suggested"], 2048);
     }
 
-    fn one_error(path: &Path, options: &ImportOptions, code: &str, fix_kind: &str) -> Diagnostic {
-        let report = match import_asset_diag(path, options) {
-            Err(report) => report,
-            Ok(_) => panic!("{code} imported successfully for {}", path.display()),
-        };
-        assert!(!report.ok, "{code}");
+    fn one_finding(
+        path: &Path,
+        options: &ImportOptions,
+        code: &str,
+        fix_kind: &str,
+        severity: Severity,
+        expect_scene: bool,
+    ) -> Diagnostic {
+        let outcome = import_asset_diag(path, options);
+        assert_eq!(outcome.scene.is_some(), expect_scene, "{code}");
+        let report = &outcome.report;
+        assert_eq!(report.ok, severity != Severity::Error, "{code}: {report}");
         assert_eq!(report.schema, aether_diag::SCHEMA);
         assert_eq!(report.diagnostics.len(), 1, "{code}: {report}");
         let diagnostic = report.diagnostics[0].clone();
         assert_eq!(diagnostic.code, code, "{diagnostic}");
-        assert_eq!(diagnostic.severity, Severity::Error);
+        assert_eq!(diagnostic.severity, severity);
         let asset = path.display().to_string();
         assert_eq!(diagnostic.asset.as_deref(), Some(asset.as_str()));
         assert_eq!(diagnostic.fix.as_ref().map(|fix| fix.kind), Some(fix_kind));

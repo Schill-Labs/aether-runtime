@@ -510,7 +510,7 @@ pub fn import_asset(path: &Path, options: &ImportOptions) -> Result<ImportedScen
 
 // Typed diagnostics live in `diag`. `import_asset` stays a string Result so existing callers do not change.
 mod diag;
-pub use diag::{classify_import_error, import_asset_diag, Diagnostic, Report, Severity};
+pub use diag::{classify_import_error, import_asset_diag, Diagnostic, ImportDiag, Report, Severity};
 
 pub fn import_pack_directory(
     root: &Path,
