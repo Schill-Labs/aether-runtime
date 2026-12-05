@@ -1,0 +1,116 @@
+aether_scene v1 "JiggleDemo" next_entity_id=4 next_material_id=2 active_camera=none
+weather {
+  preset = "Clear"
+  time_of_day_hour = 10.5
+  latitude_deg = 37.7
+  day_of_year = 172
+  cloud_coverage = 0.12
+  cloud_density = 0.35
+  fog_density = 0.002
+  fog_height_falloff = 0.12
+  fog_color = [0.68, 0.78, 0.92]
+  rain_intensity = 0
+  snow_intensity = 0
+  wind_direction_xz = [0.8, 0.6]
+  wind_speed = 0
+  gust_strength = 1.5
+  surface_wetness = 0
+  puddle_level = 0
+  snow_coverage = 0
+  temperature_c = 22
+  humidity = 0.35
+}
+material 1 "DarkSlateFloor" {
+  preset = "DarkSlateFloor"
+  shader_model = StandardPbr
+  base_color = [0.3, 0.33, 0.3, 1]
+  metallic = 0
+  roughness = 0.85
+  emissive = [0, 0, 0]
+  ior = 1.5
+  sss_color = [1, 0.35, 0.25]
+  sss_strength = 0
+  sss_wrap = 0.35
+  clearcoat = 0
+  clearcoat_roughness = 0.1
+  hair_strength = 0
+  hair_primary_shift = -0.08
+  hair_secondary_shift = 0.12
+  hair_scatter = 0.35
+  sheen_strength = 0
+  water_strength = 0
+  water_wave_scale = 1
+  water_wave_speed = 1
+  water_absorption = 0.35
+  detail_bump = 0
+  alpha_cutoff = 0.5
+  double_sided = false
+  alpha_blend = false
+}
+entity 1 "GroundPlane" {
+  parent = none
+  visible = true
+  t = [0, -0.2, 0]
+  r = [0, 0, 0, 1]
+  s = [60, 0.4, 30]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 2 "PonytailHero" {
+  parent = none
+  visible = true
+  t = [0, 0, 0]
+  r = [0, 0, 0, 1]
+  s = [1, 1, 1]
+  tags = ["hero"]
+  smart_anim {
+    enabled = true
+    preset = "biped_ponytail"
+    archetype = "auto"
+    motion_matching = false
+    stride_warping = true
+    orientation_warping = true
+    foot_ik = true
+    foot_locking = true
+    pelvis_adjustment = true
+    environmental_awareness = true
+    living_autonomy = true
+    physics_reactions = true
+    responsiveness = 0.12
+    max_pelvis_drop = 0.38
+  }
+  jiggle {
+    enabled = true
+    time_scale = 1
+    wind_scale = 1
+    document = "{\"chains\":[{\"angle_limit_deg\":75.0,\"bones\":[22,23,24,25,26,27],\"damping\":2.2,\"drag\":1.4,\"inertia\":0.9,\"lod_distance\":40.0,\"name\":\"ponytail\",\"preset\":\"hair\",\"stiffness\":0.06,\"weight\":1.0}],\"colliders\":[{\"a\":[0.0,-0.2,0.0],\"b\":[0.0,0.18,0.0],\"bone\":2,\"kind\":\"capsule\",\"radius\":0.19},{\"a\":[0.0,-0.1,0.0],\"b\":[0.0,0.14,0.0],\"bone\":1,\"kind\":\"capsule\",\"radius\":0.17},{\"bone\":4,\"center\":[0.0,0.07,0.0],\"kind\":\"sphere\",\"radius\":0.115}],\"fixed_dt\":0.016666666666666666,\"gravity\":[0.0,-9.81,0.0],\"schema\":\"aether.jiggle.v1\",\"substeps\":4,\"teleport_distance\":2.5,\"wind\":[0.0,0.0,0.0],\"wind_variation\":0.0}"
+  }
+}
+entity 3 "Sun" {
+  parent = none
+  visible = true
+  t = [6, 11, 6]
+  r = [-0.13715436, 0.8545105, 0.4127756, 0.28393114]
+  s = [1, 1, 1]
+  tags = ["light"]
+  light {
+    kind = Directional
+    color = [1, 0.95, 0.86]
+    intensity = 3.6
+    radius = 12
+    inner_cone_deg = 25
+    outer_cone_deg = 45
+    cast_shadows = true
+    temperature_kelvin = 6500
+    area_extent = [1, 1]
+  }
+}

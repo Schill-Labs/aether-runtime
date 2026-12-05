@@ -8,6 +8,10 @@
 
 use crate::anim_editor::AnimEditorState;
 use crate::animation::{Joint, Skeleton};
+use crate::jiggle_runtime::JiggleComponent;
+use crate::world_doc::{
+    EntityId, LightDef, LightKind, MeshRef, SmartAnimComponent, UnifiedScene, WeatherState,
+};
 use glam::{Mat4, Quat, Vec3};
 
 /// `SmartAnimComponent::preset` name that builds this character.
@@ -81,10 +85,94 @@ pub fn ponytail_document() -> String {
     .to_string()
 }
 
+/// Entity id of the ponytail character in [`demo_scene`].
+pub const DEMO_CHARACTER: EntityId = EntityId(2);
+
+/// The demo level: a ground slab, a sun, and the ponytail character with its jiggle component.
+/// `scenes/jiggle_demo.aether` is this scene written out (see the `committed_demo_scene` test).
+pub fn demo_scene() -> UnifiedScene {
+    let mut scene = UnifiedScene::new("JiggleDemo");
+    scene.weather = WeatherState {
+        preset: "Clear".into(),
+        time_of_day_hour: 10.5,
+        wind_speed: 0.0,
+        ..WeatherState::default()
+    };
+    let ground_mat = scene.alloc_material("DarkSlateFloor");
+    if let Some(m) = scene.materials.get_mut(&ground_mat) {
+        m.base_color = [0.30, 0.33, 0.30, 1.0];
+        m.roughness = 0.85;
+    }
+    let ground = scene.spawn("GroundPlane");
+    if let Some(e) = scene.get_mut(ground) {
+        e.transform.translation = [0.0, -0.2, 0.0];
+        e.transform.scale = [60.0, 0.4, 30.0];
+        e.material = Some(ground_mat);
+        e.tags.insert("ground".into());
+        e.mesh = Some(MeshRef {
+            asset_path: "primitive:cube".into(),
+            bounds_min: [-0.5; 3],
+            bounds_max: [0.5; 3],
+            ..MeshRef::default()
+        });
+    }
+    let hero = scene.spawn("PonytailHero");
+    debug_assert_eq!(hero, DEMO_CHARACTER);
+    if let Some(e) = scene.get_mut(hero) {
+        e.tags.insert("hero".into());
+        e.smart_anim = Some(SmartAnimComponent {
+            preset: PRESET.into(),
+            motion_matching: false,
+            ..SmartAnimComponent::default()
+        });
+        e.jiggle = Some(JiggleComponent {
+            document: Some(ponytail_document()),
+            ..JiggleComponent::default()
+        });
+    }
+    let sun = scene.spawn("Sun");
+    if let Some(e) = scene.get_mut(sun) {
+        e.transform.translation = [6.0, 11.0, 6.0];
+        e.transform.rotation = Quat::from_euler(glam::EulerRot::YXZ, 2.5, -0.9, 0.0).to_array();
+        e.tags.insert("light".into());
+        e.light = Some(LightDef {
+            kind: LightKind::Directional,
+            intensity: 3.6,
+            color: [1.0, 0.95, 0.86],
+            ..LightDef::default()
+        });
+    }
+    scene
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::jiggle_runtime::{validate_for_skeleton, JiggleComponent};
+
+    #[test]
+    fn committed_demo_scene_matches_the_builder_and_validates() {
+        let built = demo_scene().to_aether_text();
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenes/jiggle_demo.aether");
+        if std::env::var_os("AETHER_WRITE_JIGGLE_SCENE").is_some() {
+            std::fs::write(&path, &built).unwrap();
+        }
+        let on_disk = std::fs::read_to_string(&path).expect("scenes/jiggle_demo.aether exists");
+        assert_eq!(
+            on_disk.replace("\r\n", "\n"),
+            built.replace("\r\n", "\n")
+        );
+        let scene = UnifiedScene::from_aether_text(&on_disk).unwrap();
+        let hero = scene.get(DEMO_CHARACTER).unwrap();
+        let comp = hero.jiggle.as_ref().unwrap();
+        let diags = crate::jiggle_runtime::scene_jiggle_diagnostics(
+            &scene,
+            &|_| Some(ponytail_skeleton()),
+            &|_| None,
+        );
+        assert!(diags.is_empty(), "{diags:?}");
+        assert!(comp.resolve(&|_| None).is_ok());
+    }
 
     #[test]
     fn ponytail_document_validates_against_its_skeleton() {
