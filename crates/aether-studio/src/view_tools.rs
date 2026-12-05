@@ -40,7 +40,7 @@ fn ray_box(origin: Vec3, dir: Vec3, min: Vec3, max: Vec3) -> Option<(f32, Vec3)>
     let far_v = t0.max(t1);
     let near = near_v.max_element();
     let far = far_v.min_element();
-    if !(far >= near.max(0.0)) || !near.is_finite() {
+    if far.is_nan() || far < near.max(0.0) || !near.is_finite() {
         return None;
     }
     // The face the ray enters through is the axis with the latest near time.

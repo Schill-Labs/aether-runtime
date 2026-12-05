@@ -151,6 +151,8 @@ pub struct StudioConfig {
     pub backend: BackendPreference,
     pub present_mode: PresentModePreference,
     pub fps_cap: u32,
+    /// Close the window by itself after this many seconds (for measurements).
+    pub exit_after_secs: Option<f32>,
     pub scene_path: Option<PathBuf>,
     pub workspace_dir: PathBuf,
     pub offline: bool,
@@ -206,6 +208,7 @@ impl Default for StudioConfig {
             backend: BackendPreference::Auto,
             present_mode: PresentModePreference::Auto,
             fps_cap: 240,
+            exit_after_secs: None,
             scene_path: None,
             workspace_dir: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
             offline: false,
@@ -317,6 +320,14 @@ impl StudioConfig {
                         return Err(format!("--fps-cap {fps} out of range [1..=1000]"));
                     }
                     cfg.fps_cap = fps;
+                }
+                "--exit-after" => {
+                    i += 1;
+                    let raw = args.get(i).ok_or("--exit-after requires seconds")?;
+                    let secs: f32 = raw
+                        .parse()
+                        .map_err(|_| format!("invalid --exit-after value '{raw}'"))?;
+                    cfg.exit_after_secs = Some(secs.max(0.0));
                 }
                 "--scene" => {
                     i += 1;
@@ -431,6 +442,7 @@ impl StudioConfig {
             "  --out-scene <path>           Save resulting .aether scene in headless mode\n",
             "  --import <path>              Import mesh/asset in headless mode\n",
             "  --ui-script <path>           Replay deterministic UI actions JSON\n",
+            "  --exit-after <seconds>       Close the editor by itself after that long (for measurements)\n",
             "  --ui-layout <path>           Validate declarative HUD/UI layout JSON\n",
             "  --byok-smoke                 Exercise AI Assistant & BYOK account list\n",
             "  --pie-smoke                  Exercise Play-In-Editor simulation tick\n",

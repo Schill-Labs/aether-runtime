@@ -516,9 +516,7 @@ mod tests {
     fn prefs_round_trip_and_clamp() {
         let dir = std::env::temp_dir().join(format!("aether_prefs_{}", std::process::id()));
         let path = dir.join("prefs.json");
-        let mut p = Prefs::default();
-        p.camera_speed = 12.0;
-        p.snap_translate_m = 0.5;
+        let mut p = Prefs { camera_speed: 12.0, snap_translate_m: 0.5, ..Prefs::default() };
         p.bindings.insert("tool_move".into(), "Q".into());
         p.save(&path).unwrap();
         assert_eq!(Prefs::load(&path), p);

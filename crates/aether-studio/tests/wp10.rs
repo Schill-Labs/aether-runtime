@@ -557,3 +557,83 @@ fn preferences_panel_changes_apply_and_save() {
     assert!(path.is_file(), "preferences were not saved");
     assert_eq!(Prefs::load(&path).render_on_demand, app.prefs.render_on_demand);
 }
+
+fn shot(app: &mut StudioApp, name: &str) {
+    idle(app);
+    idle(app);
+    let (w, h, rgba) = app.capture_window().unwrap();
+    assert!(rgba.iter().any(|b| *b != 0), "{name} is blank");
+    if let Ok(dir) = std::env::var("AETHER_EVIDENCE_DIR") {
+        std::fs::create_dir_all(&dir).unwrap();
+        aether_host::write_rgba8_png(&std::path::Path::new(&dir).join(name), w, h, &rgba).unwrap();
+    }
+}
+
+/// Evidence run: a real project with imported assets, then the new windows. Writes PNGs when
+/// `AETHER_EVIDENCE_DIR` is set; always checks that the thumbnails reach the screen.
+#[test]
+fn evidence_screens_with_a_real_project() {
+    let dir = std::env::temp_dir().join(format!("aether_wp10_shots_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let dialogs = MockDialogBridge::new();
+    let cfg = StudioConfig {
+        width: 1600,
+        height: 900,
+        backend: BackendPreference::Auto,
+        workspace_dir: dir.clone(),
+        offline: true,
+        open_panels: vec!["all".to_string()],
+        ..Default::default()
+    };
+    let mut app = StudioApp::new_with_paths(cfg, dir.join("vault.json"), dir.join("cache"), Arc::new(dialogs.clone())).unwrap();
+    app.viewport.open_offscreen(&app.config).unwrap();
+    app.onboarding = false;
+    app.command("scene_new", json!({"discard": true}));
+
+    let project = dir.join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    dialogs.push_folder_response(Some(project.clone()));
+    click(&mut app, "content.project");
+    for (name, cells) in [("waves", 400u32), ("terrain", 900), ("rock", 200)] {
+        let source = dir.join(format!("{name}.glb"));
+        aether_host::content::write_test_glb(&source, cells, 512).unwrap();
+        dialogs.push_open_response(Some(source));
+        click(&mut app, "content.import");
+        let started = std::time::Instant::now();
+        while app.content.pending() > 0 {
+            idle(&mut app);
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            assert!(started.elapsed().as_secs() < 120, "import hung");
+        }
+    }
+    idle(&mut app);
+    let thumbs = app.host.unified().content.search("", None).len();
+    assert!(thumbs >= 3, "imported {thumbs} assets");
+
+    let a = spawn(&mut app, "cube", [0.0, 0.5, 0.0]);
+    spawn(&mut app, "point_light", [3.0, 3.0, 2.0]);
+    spawn(&mut app, "sphere", [-2.0, 0.5, 1.0]);
+    app.outliner.select_single(&mut app.host, Some(a));
+    app.viewport.camera.set_eye_target([7.0, 5.0, 9.0], [0.0, 0.5, 0.0]);
+    app.prefs.show_grid = true;
+    app.prefs.snap_enabled = true;
+    console::log(LogLevel::Warn, "example warning line");
+    log::warn!(target: "wgpu_hal", "validation: example from the engine");
+    shot(&mut app, "wp10_project.png");
+
+    click(&mut app, "tb.snap_menu");
+    shot(&mut app, "wp10_snap_menu.png");
+    app.snap_menu_open = false;
+
+    app.run_action("preferences");
+    shot(&mut app, "wp10_prefs.png");
+    app.run_action("shortcuts");
+    shot(&mut app, "wp10_shortcuts.png");
+    app.prefs_panel.close();
+
+    assert!(!app.ask_unsaved(Pending::New));
+    shot(&mut app, "wp10_unsaved.png");
+    app.resolve_unsaved(UnsavedChoice::Cancel);
+    let _ = std::fs::remove_dir_all(&dir);
+}

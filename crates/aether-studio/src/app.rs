@@ -1822,8 +1822,21 @@ impl StudioApp {
 
         let min_frame_dur = Duration::from_secs_f64(1.0 / self.config.fps_cap.max(1) as f64);
         let mut last_tick = Instant::now();
+        let run_started = Instant::now();
+        // How often each thing kept the editor awake: events, resize, camera, resync, play,
+        // tear-offs, buttons, keys, scene edits.
+        let mut wake_counts = [0u64; 9];
+        let mut caret_clock = 0.0f32;
 
         while !self.should_quit {
+            if self
+                .config
+                .exit_after_secs
+                .is_some_and(|s| run_started.elapsed().as_secs_f32() >= s)
+            {
+                self.should_quit = true;
+                break;
+            }
             let frame_start = Instant::now();
             let dt = (frame_start - last_tick).as_secs_f32().clamp(1.0 / 240.0, 0.1);
             last_tick = frame_start;
@@ -1994,18 +2007,29 @@ impl StudioApp {
             }
 
             self.process_drop_queue();
-            let busy = had_events
-                || pending_resize.is_some()
-                || self.camera_dirty
-                || self.force_resync
-                || self.pie.active
-                || !self.viewport.tear_offs.is_empty()
-                || self.text_input_focused
-                || self.input_state.left_down
-                || self.input_state.right_down
-                || !self.input_state.pressed_keys.is_empty()
-                || self.host.unified().scene.revision() != self.last_synced_revision;
-            if self.idle_gate(busy, dt) {
+            let reasons = [
+                had_events,
+                pending_resize.is_some(),
+                self.camera_dirty,
+                self.force_resync,
+                self.pie.active,
+                !self.viewport.tear_offs.is_empty(),
+                self.input_state.left_down || self.input_state.right_down,
+                !self.input_state.pressed_keys.is_empty(),
+                self.host.unified().scene.revision() != self.last_synced_revision,
+            ];
+            for (count, on) in wake_counts.iter_mut().zip(reasons) {
+                *count += u64::from(on);
+            }
+            let busy = reasons.iter().any(|r| *r);
+            // A text box with the keyboard needs its caret to blink: draw twice a second.
+            caret_clock += dt;
+            let caret_due = caret_clock >= 0.5;
+            if caret_due {
+                caret_clock = 0.0;
+            }
+            let caret = self.text_input_focused && caret_due;
+            if self.idle_gate(busy, dt) && !caret {
                 std::thread::sleep(Duration::from_millis(IDLE_SLEEP_MS));
                 continue;
             }
@@ -2055,6 +2079,13 @@ impl StudioApp {
                 }
             }
         }
+        eprintln!(
+            "studio: ran {:.1} s, drew {} frames, skipped {} idle iterations, woken by {:?}",
+            run_started.elapsed().as_secs_f32(),
+            self.frame_count,
+            self.idle_frames,
+            wake_counts
+        );
         Ok(report)
     }
 }

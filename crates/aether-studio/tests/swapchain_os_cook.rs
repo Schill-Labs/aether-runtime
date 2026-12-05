@@ -197,10 +197,10 @@ fn dx12_and_vulkan_4k_swapchain_tearoff_dnd_dialogs_and_apak_cook() {
     let drop_results = app.process_drop_queue();
     assert_eq!(drop_results.len(), 3);
     assert!(drop_results[..2].iter().all(|r| r.ok));
-    // The two imports are unsaved work, so the scene file only replaces it on a second drop.
+    // The two imports are unsaved work, so the scene file only replaces it after the prompt is answered.
     assert!(!drop_results[2].ok, "unsaved work was discarded without asking");
-    app.drop_queue.push(saved_aether.clone());
-    assert!(app.process_drop_queue().iter().all(|r| r.ok));
+    assert!(app.unsaved.is_some(), "the scene drop must open the prompt");
+    app.resolve_unsaved(aether_studio::guard::UnsavedChoice::Discard);
 
     // Cook encrypted .apak from UnifiedScene and verify with ApakReader
     let cook_dir = io_dir.join("cooked_out");
