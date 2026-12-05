@@ -1,4 +1,4 @@
-//! Reference external native C-ABI v1 plugin for AetherEngine.
+//! Reference external native C-ABI v1 (legacy) plugin for AetherEngine.
 //!
 //! Compile standalone to a Windows DLL (zero workspace Cargo.lock impact):
 //!   rustc --crate-type cdylib -O examples/plugins/hello_aether_plugin.rs -o plugins/hello_aether_plugin.dll

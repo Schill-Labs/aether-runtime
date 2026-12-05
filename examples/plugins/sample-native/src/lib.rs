@@ -56,6 +56,8 @@ impl Plugin for Sample {
             }
         })?;
 
+        // Deliberate: exercises panic isolation. The SDK catches this at the FFI boundary and the host
+        // reports a tool error; crates/aether-plugin-sdk/tests/native_plugin.rs asserts the host survives.
         host.register_tool("sample.panic", "Panic inside a tool (the SDK contains it)", |_args| {
             panic!("sample.panic requested");
         })?;

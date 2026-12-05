@@ -196,6 +196,8 @@ pub struct PluginRegistry {
     seq: u64,
     settings: ProjectPluginSettings,
     project_dir: Option<PathBuf>,
+    /// Settings and lockfile are read but never written (shipped players).
+    read_only: bool,
     faults: Vec<(String, String)>,
 }
 
@@ -238,6 +240,7 @@ impl PluginRegistry {
             seq: 0,
             settings: ProjectPluginSettings::default(),
             project_dir: None,
+            read_only: false,
             faults: Vec::new(),
         }
     }
@@ -256,6 +259,14 @@ impl PluginRegistry {
         Ok(())
     }
 
+    /// Like [`Self::set_project_dir`] but nothing is ever written back (a shipped build's folder
+    /// may be read-only, and players must not change their own install).
+    pub fn set_project_dir_readonly(&mut self, dir: &Path) -> Result<(), String> {
+        self.set_project_dir(dir)?;
+        self.read_only = true;
+        Ok(())
+    }
+
     pub fn settings(&self) -> &ProjectPluginSettings {
         &self.settings
     }
@@ -267,8 +278,8 @@ impl PluginRegistry {
 
     fn persist_settings(&self) -> Result<(), String> {
         match &self.project_dir {
-            Some(dir) => self.settings.save(dir),
-            None => Ok(()),
+            Some(dir) if !self.read_only => self.settings.save(dir),
+            _ => Ok(()),
         }
     }
 
@@ -529,7 +540,7 @@ impl PluginRegistry {
         }
 
         // Lockfile: write the resolved set; refuse to change it when frozen.
-        if let Some(dir) = self.project_dir.clone() {
+        if let Some(dir) = self.project_dir.clone().filter(|_| !self.read_only) {
             let lock = PluginLock {
                 lock_version: 1,
                 engine: ENGINE_VERSION.to_string(),
