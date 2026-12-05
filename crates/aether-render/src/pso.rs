@@ -10,6 +10,7 @@
 //! that is truncated, corrupt, or from a different adapter/driver is ignored, never an error.
 //! `wgpu::util::pipeline_cache_key` only yields a key on Vulkan, so DX12 runs without a cache.
 
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
@@ -45,6 +46,8 @@ pub struct PipelineMetrics {
     pub startup: PipelineCreationStats,
     /// Created after the first frame finished: each one is a potential hitch.
     pub after_first_frame: PipelineCreationStats,
+    /// Created by the background pre-warm thread (not hitches: nothing waits for them).
+    pub prewarm: PipelineCreationStats,
     pub first_frame_done: bool,
     /// A real `wgpu::PipelineCache` is attached to this device.
     pub cache_active: bool,
@@ -64,9 +67,10 @@ impl PipelineMetrics {
             )
         };
         format!(
-            "{{\"pipeline_metrics\":{{\"startup\":{},\"after_first_frame\":{},\"cache_active\":{},\"cache_loaded_bytes\":{},\"cache_saved_bytes\":{}}}}}",
+            "{{\"pipeline_metrics\":{{\"startup\":{},\"after_first_frame\":{},\"prewarm\":{},\"cache_active\":{},\"cache_loaded_bytes\":{},\"cache_saved_bytes\":{}}}}}",
             phase(&self.startup),
             phase(&self.after_first_frame),
+            phase(&self.prewarm),
             self.cache_active,
             self.cache_loaded_bytes,
             self.cache_saved_bytes
@@ -81,6 +85,7 @@ struct Entry {
     disk: Option<(PsoDiskCache, String)>,
     fingerprint: u64,
     last_saved_hash: Option<u64>,
+    prewarm_claimed: bool,
     metrics: PipelineMetrics,
 }
 
@@ -185,6 +190,7 @@ pub fn register(device: &wgpu::Device) {
         disk: None,
         fingerprint,
         last_saved_hash: None,
+        prewarm_claimed: false,
         metrics: PipelineMetrics::default(),
     };
     if device.features().contains(wgpu::Features::PIPELINE_CACHE) && !cache_disabled() {
@@ -265,6 +271,18 @@ pub fn mark_first_frame(device: &wgpu::Device) {
     persist(device);
 }
 
+/// True the first time it is called for a registered device: only one pre-warm per device.
+pub fn claim_prewarm(device: &wgpu::Device) -> bool {
+    let Some(key) = device_key(device) else { return false };
+    match registry().get_mut(&key) {
+        Some(e) if !e.prewarm_claimed => {
+            e.prewarm_claimed = true;
+            true
+        }
+        _ => false,
+    }
+}
+
 /// Current metrics for a registered device.
 pub fn metrics(device: &wgpu::Device) -> Option<PipelineMetrics> {
     let key = device_key(device)?;
@@ -276,11 +294,33 @@ fn cache_for(device: &wgpu::Device) -> Option<wgpu::PipelineCache> {
     registry().get(&key).and_then(|e| e.cache.clone())
 }
 
+thread_local! {
+    static PREWARMING: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Pipelines created while this guard lives (on this thread) are counted as pre-warm, not hitches.
+pub struct PrewarmScope(());
+
+impl PrewarmScope {
+    pub fn enter() -> Self {
+        PREWARMING.with(|p| p.set(true));
+        Self(())
+    }
+}
+
+impl Drop for PrewarmScope {
+    fn drop(&mut self) {
+        PREWARMING.with(|p| p.set(false));
+    }
+}
+
 fn record(device: &wgpu::Device, started: Instant) {
     let ms = started.elapsed().as_secs_f64() * 1000.0;
     let Some(key) = device_key(device) else { return };
     if let Some(e) = registry().get_mut(&key) {
-        if e.metrics.first_frame_done {
+        if PREWARMING.with(Cell::get) {
+            e.metrics.prewarm.record(ms);
+        } else if e.metrics.first_frame_done {
             e.metrics.after_first_frame.record(ms);
         } else {
             e.metrics.startup.record(ms);

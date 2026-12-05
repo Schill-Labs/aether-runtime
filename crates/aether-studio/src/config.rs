@@ -15,16 +15,7 @@ impl BackendPreference {
         match self {
             Self::Dx12 => wgpu::Backends::DX12,
             Self::Vulkan => wgpu::Backends::VULKAN,
-            Self::Auto => {
-                #[cfg(windows)]
-                {
-                    wgpu::Backends::DX12 | wgpu::Backends::VULKAN
-                }
-                #[cfg(not(windows))]
-                {
-                    wgpu::Backends::VULKAN | wgpu::Backends::METAL | wgpu::Backends::GL
-                }
-            }
+            Self::Auto => aether_render::auto_backends(),
         }
     }
 

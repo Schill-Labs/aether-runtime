@@ -662,7 +662,10 @@ impl<'window> SurfaceRenderer<'window> {
         }
         drop(view);
         self.renderer.gpu.as_ref().unwrap().queue.present(frame);
-        crate::startup::mark("first_frame_presented");
+        if crate::startup::get("first_frame_presented").is_none() {
+            crate::startup::mark("first_frame_presented");
+            self.renderer.start_background_prewarm();
+        }
         if reconfigure {
             self.reset_temporal_history();
             self.configure()?;
