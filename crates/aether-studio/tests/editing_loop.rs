@@ -369,11 +369,14 @@ fn unsaved_work_is_guarded() {
         app.host.unified().scene.get(a).is_some(),
         "first New must ask"
     );
+    assert!(app.unsaved.is_some(), "no prompt");
+    app.resolve_unsaved(aether_studio::guard::UnsavedChoice::Cancel);
 
     app.save_aether_path(&scene).unwrap();
     assert!(!app.host.unified().editor.is_dirty());
+    frame(app, UiInputState::default());
     press(app, u32::from(b'N'), true);
-    assert!(app.host.unified().scene.get(a).is_none());
+    assert!(app.host.unified().scene.get(a).is_none(), "a clean scene must start the new one at once");
     app.open_aether_path(&scene).unwrap();
     assert_eq!(position(app, a), [0.0, 1.0, 0.0]);
     assert!(app.request_quit(), "a clean scene closes at once");
@@ -415,6 +418,7 @@ fn discard_must_be_asked_again_after_more_work() {
     let b = spawn(app, [2.0, 1.0, 0.0]);
     press(app, u32::from(b'N'), true);
     assert!(app.host.unified().scene.get(b).is_some(), "stale arming");
+    app.resolve_unsaved(aether_studio::guard::UnsavedChoice::Cancel);
 
     spawn(app, [4.0, 1.0, 0.0]);
     app.drop_queue.push(saved.clone());
@@ -424,8 +428,8 @@ fn discard_must_be_asked_again_after_more_work() {
         app.host.unified().scene.get(a).is_some(),
         "dropped over work"
     );
-    app.drop_queue.push(saved);
-    assert!(app.process_drop_queue()[0].ok, "second drop discards");
+    assert!(app.unsaved.is_some(), "a dropped scene must open the prompt");
+    app.resolve_unsaved(aether_studio::guard::UnsavedChoice::Discard);
     assert!(app.host.unified().scene.get(a).is_none());
 }
 

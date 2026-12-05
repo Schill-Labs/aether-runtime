@@ -55,7 +55,21 @@ pub struct OutlinerState {
     pub primary_selection: Option<EntityId>,
     pub scroll_offset: usize,
     pub next_prefab_instance: u32,
+    /// The object being renamed and the text typed so far.
+    pub rename: Option<(EntityId, String)>,
+    /// A row pressed with the mouse: (object, where it was pressed, moved far enough to drag).
+    pub drag: Option<(EntityId, [f32; 2], bool)>,
+    /// The row the drag would drop onto (`None`: the scene root).
+    pub drop_target: Option<EntityId>,
+    /// Counts panel draws, to recognise a double click without a clock.
+    frames: u64,
+    last_click: Option<(EntityId, u64)>,
 }
+
+/// Frames within which a second click on a row is a double click.
+const DOUBLE_CLICK_FRAMES: u64 = 30;
+/// Pixels the mouse must move with a row held before it counts as a drag.
+const DRAG_START_PX: f32 = 5.0;
 
 impl OutlinerState {
     pub fn new() -> Self {
@@ -453,6 +467,37 @@ impl OutlinerState {
         self.requests.push(("spawn", args));
     }
 
+    /// The rename box has the keyboard.
+    pub fn is_typing(&self) -> bool {
+        self.rename.is_some()
+    }
+
+    /// Start renaming the primary selection (F2).
+    pub fn begin_rename(&mut self, host: &HostCore) {
+        if let Some(id) = self.primary_selection {
+            if let Some(e) = host.unified().scene.get(id) {
+                self.rename = Some((id, e.name.clone()));
+            }
+        }
+    }
+
+    /// `true` when `ancestor` is `id` or one of its parents.
+    fn is_self_or_ancestor(scene: &UnifiedScene, ancestor: EntityId, id: EntityId) -> bool {
+        let mut cur = Some(id);
+        let mut guard = 0;
+        while let Some(c) = cur {
+            if c == ancestor {
+                return true;
+            }
+            guard += 1;
+            if guard > 4096 {
+                break;
+            }
+            cur = scene.get(c).and_then(|e| e.parent);
+        }
+        false
+    }
+
     pub fn render_panel(&mut self, ui: &mut UiBuilder, host: &mut HostCore, bounds: Rect) {
         self.render_panel_with_lock(ui, host, bounds, false);
     }
@@ -465,9 +510,20 @@ impl OutlinerState {
         read_only: bool,
     ) {
         self.sync_from_host(host);
+        self.frames += 1;
         let content = ui.panel_frame(PanelId::Outliner, bounds, Some("Scene Outliner"));
         if !content.is_non_empty() {
             return;
+        }
+        if let Some((id, buf)) = self.rename.as_mut() {
+            edit_text(buf, &ui.input);
+            if ui.input.enter {
+                let name = buf.trim().to_string();
+                if !name.is_empty() {
+                    self.requests.push(("rename", json!({"id": id.0, "name": name})));
+                }
+                self.rename = None;
+            }
         }
         // Typing goes to the search box while it has the keyboard.
         if self.filter_focus {
@@ -523,6 +579,17 @@ impl OutlinerState {
 
         let rows = self.build_rows(&host.unified().scene);
         let count = rows.len();
+        if bounds.contains(ui.input.mouse_x, ui.input.mouse_y) && ui.input.wheel_delta != 0.0 {
+            // One row per notch; a wheel turned away from you moves the list up.
+            if ui.input.wheel_delta > 0.0 {
+                self.scroll_offset = self.scroll_offset.saturating_sub(3);
+            } else {
+                self.scroll_offset = (self.scroll_offset + 3).min(count.saturating_sub(1));
+            }
+        }
+        self.scroll_offset = self.scroll_offset.min(count.saturating_sub(1));
+        let list_top = y + 20.0;
+        let mut drop_row: Option<EntityId> = None;
         if y + 16.0 <= content.bottom() {
             let label = if self.filter.is_empty() {
                 format!("{} objects", host.unified().scene.len())
@@ -571,6 +638,9 @@ impl OutlinerState {
                     0.0,
                     radius::SM,
                 );
+            }
+            if self.drop_target == Some(row.id) && self.drag.is_some_and(|d| d.2) {
+                ui.draw.push_rect([rect.x, rect.y, rect.w, rect.h], color::CLEAR, color::ACCENT, 1.5, radius::SM);
             }
             // Eye (visibility) at the right end.
             let eye = Rect::new(rect.right() - eye_w, y + 1.0, eye_w, row_h - 4.0);
@@ -623,25 +693,109 @@ impl OutlinerState {
             if name_w >= 8.0 {
                 let name_start = rect.x + 6.0 + indent + 18.0;
                 let name_rect = Rect::new(name_start, y, eye.x - name_start, row_h - 2.0);
-                let (_, clicked) = ui.hit(PanelId::Outliner, &format!("outliner.row.{}", row.id.0), name_rect);
+                let row_renaming = self.rename.as_ref().is_some_and(|(id, _)| *id == row.id);
+                let clicked = if row_renaming {
+                    false
+                } else {
+                    ui.hit(PanelId::Outliner, &format!("outliner.row.{}", row.id.0), name_rect).1
+                };
                 let color = if row.visible { color::TEXT } else { color::TEXT_DISABLED };
-                ui.draw.push_text(
-                    x,
-                    y + (row_h - 2.0 - 14.0 * ui.ui_scale) * 0.5,
-                    scale,
-                    color,
-                    &fit_text(&row.name, scale, name_w),
-                );
+                let renaming = self.rename.as_ref().filter(|(id, _)| *id == row.id).map(|(_, b)| b.clone());
+                if let Some(buf) = renaming {
+                    ui.text_field(
+                        PanelId::Outliner,
+                        "outliner.rename",
+                        Rect::new(x - 4.0, y + 1.0, (eye.x - x).max(20.0), row_h - 4.0),
+                        &buf,
+                        "Name",
+                        true,
+                    );
+                } else {
+                    ui.draw.push_text(
+                        x,
+                        y + (row_h - 2.0 - 14.0 * ui.ui_scale) * 0.5,
+                        scale,
+                        color,
+                        &fit_text(&row.name, scale, name_w),
+                    );
+                }
+                let mouse = [ui.input.mouse_x, ui.input.mouse_y];
+                if rect.contains(mouse[0], mouse[1]) {
+                    drop_row = Some(row.id);
+                }
+                if ui.input.left_clicked && name_rect.contains(mouse[0], mouse[1]) && !read_only && self.rename.is_none() {
+                    self.drag = Some((row.id, mouse, false));
+                }
                 let multi = ui.input.ctrl || ui.input.shift;
-                if clicked && !read_only {
-                    if multi {
-                        self.toggle_multi_select(host, row.id);
-                    } else {
+                if clicked && !read_only && self.rename.is_none() {
+                    let double = self.last_click.is_some_and(|(id, f)| id == row.id && self.frames - f <= DOUBLE_CLICK_FRAMES);
+                    if double && !multi {
                         self.select_single(host, Some(row.id));
+                        self.begin_rename(host);
+                        self.last_click = None;
+                    } else {
+                        self.last_click = Some((row.id, self.frames));
+                        if multi {
+                            self.toggle_multi_select(host, row.id);
+                        } else {
+                            self.select_single(host, Some(row.id));
+                        }
                     }
                 }
             }
             y += row_h;
+        }
+        self.finish_drag(ui, host, content, list_top, drop_row);
+    }
+
+    /// Follow a row drag: highlight where it would land, and re-parent on release.
+    fn finish_drag(
+        &mut self,
+        ui: &mut UiBuilder,
+        host: &HostCore,
+        content: Rect,
+        list_top: f32,
+        over_row: Option<EntityId>,
+    ) {
+        let Some((id, start, mut moved)) = self.drag else {
+            self.drop_target = None;
+            return;
+        };
+        let (mx, my) = (ui.input.mouse_x, ui.input.mouse_y);
+        if !moved && ((mx - start[0]).abs() > DRAG_START_PX || (my - start[1]).abs() > DRAG_START_PX) {
+            moved = true;
+            self.drag = Some((id, start, true));
+        }
+        let scene = &host.unified().scene;
+        let in_list = content.contains(mx, my) && my >= list_top;
+        // Not onto itself or something inside itself; below the last row means the root.
+        let target = match over_row {
+            Some(t) if Self::is_self_or_ancestor(scene, id, t) => None,
+            Some(t) => Some(Some(t)),
+            None if in_list => Some(None),
+            None => None,
+        };
+        self.drop_target = target.flatten();
+        if moved {
+            if let Some(name) = scene.get(id).map(|e| e.name.clone()) {
+                ui.draw.set_clip(None);
+                let scale = ui.ui_scale * type_scale::BODY;
+                ui.draw.push_rect([mx + 12.0, my + 6.0, 150.0, 22.0], color::SURFACE_2, color::ACCENT, 1.0, radius::SM);
+                ui.draw.push_text(mx + 18.0, my + 10.0, scale, color::TEXT, &fit_text(&name, scale, 138.0));
+            }
+        }
+        if ui.input.left_released || (!ui.input.left_down && !ui.input.left_clicked) {
+            self.drag = None;
+            if moved {
+                if let Some(parent) = target {
+                    let current = scene.get(id).and_then(|e| e.parent);
+                    if current != parent {
+                        let p = parent.map_or(Value::Null, |p| json!(p.0));
+                        self.requests.push(("set_parent", json!({"ids": [id.0], "parent": p})));
+                    }
+                }
+            }
+            self.drop_target = None;
         }
     }
 }

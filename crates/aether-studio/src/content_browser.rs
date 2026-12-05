@@ -297,6 +297,17 @@ impl ContentBrowser {
             .cloned()
             .collect();
 
+        // Import notes are problems: they go to the Console's problems list.
+        for e in &all {
+            for note in &e.notes {
+                crate::console::log_once(
+                    &format!("note:{}:{note}", e.id),
+                    crate::console::LogLevel::Warn,
+                    format!("{}: {note}", e.name),
+                );
+            }
+        }
+
         // Row 1: breadcrumb on the left, actions on the right.
         let bar_h = 26.0;
         let mut right = content.right();

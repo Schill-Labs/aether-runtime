@@ -86,6 +86,109 @@ pub fn clear() {
     }
 }
 
+/// Guess a level from the words in a line of process output.
+pub fn classify(line: &str) -> LogLevel {
+    let lower = line.to_ascii_lowercase();
+    if lower.contains("error") || lower.contains("panicked") || lower.contains("failed") {
+        LogLevel::Error
+    } else if lower.contains("warn") {
+        LogLevel::Warn
+    } else {
+        LogLevel::Info
+    }
+}
+
+/// Add a line once: the same `key` never logs twice (import notes, say).
+pub fn log_once(key: &str, level: LogLevel, text: impl Into<String>) {
+    static SEEN: OnceLock<Mutex<std::collections::HashSet<String>>> = OnceLock::new();
+    let seen = SEEN.get_or_init(|| Mutex::new(std::collections::HashSet::new()));
+    let fresh = seen.lock().map(|mut s| s.insert(key.to_string())).unwrap_or(false);
+    if fresh {
+        log(level, text);
+    }
+}
+
+struct RingLogger;
+
+impl log::Log for RingLogger {
+    fn enabled(&self, meta: &log::Metadata) -> bool {
+        meta.level() <= log::Level::Warn
+    }
+
+    fn log(&self, record: &log::Record) {
+        if !self.enabled(record.metadata()) {
+            return;
+        }
+        let level = match record.level() {
+            log::Level::Error => LogLevel::Error,
+            log::Level::Warn => LogLevel::Warn,
+            _ => LogLevel::Info,
+        };
+        log(level, format!("{}: {}", record.target(), record.args()));
+    }
+
+    fn flush(&self) {}
+}
+
+/// Send what the `log` crate reports (wgpu validation warnings, say) and everything the
+/// process writes to standard error into the ring buffer. Safe to call twice.
+pub fn capture_process_logs() {
+    static ONCE: OnceLock<()> = OnceLock::new();
+    if ONCE.set(()).is_err() {
+        return;
+    }
+    static LOGGER: RingLogger = RingLogger;
+    if log::set_logger(&LOGGER).is_ok() {
+        log::set_max_level(log::LevelFilter::Warn);
+    }
+    capture_stderr();
+}
+
+#[cfg(windows)]
+fn capture_stderr() {
+    use std::io::{BufRead, BufReader, Write};
+    use std::os::windows::io::FromRawHandle;
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::System::Console::{GetStdHandle, SetStdHandle, STD_ERROR_HANDLE};
+    use windows::Win32::System::Pipes::CreatePipe;
+
+    let original = unsafe { GetStdHandle(STD_ERROR_HANDLE) }.ok().filter(|h| !h.is_invalid());
+    let (mut read, mut write) = (HANDLE::default(), HANDLE::default());
+    if unsafe { CreatePipe(&mut read, &mut write, None, 0) }.is_err() {
+        return;
+    }
+    if unsafe { SetStdHandle(STD_ERROR_HANDLE, write) }.is_err() {
+        return;
+    }
+    // A handle of ours, wrapped so that std can read it.
+    let reader = unsafe { std::fs::File::from_raw_handle(read.0) };
+    let mut tee = original.map(|h| unsafe { std::fs::File::from_raw_handle(h.0) });
+    let _ = std::thread::Builder::new()
+        .name("aether-studio-stderr".to_string())
+        .spawn(move || {
+            let mut lines = BufReader::new(reader);
+            let mut text = String::new();
+            loop {
+                text.clear();
+                match lines.read_line(&mut text) {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {
+                        if let Some(out) = tee.as_mut() {
+                            let _ = out.write_all(text.as_bytes());
+                        }
+                        let line = text.trim_end();
+                        if !line.is_empty() {
+                            log(classify(line), line.to_string());
+                        }
+                    }
+                }
+            }
+        });
+}
+
+#[cfg(not(windows))]
+fn capture_stderr() {}
+
 /// Which text box has the keyboard.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum ConsoleFocus {
@@ -102,6 +205,8 @@ pub struct ConsoleState {
     pub focus: ConsoleFocus,
     /// Info, warn, error, command lines shown.
     pub show: [bool; 4],
+    /// Only warnings and errors: the problems list.
+    pub problems_only: bool,
     /// Lines scrolled up from the newest.
     pub scroll: usize,
     /// Earlier command lines, newest last.
@@ -115,6 +220,7 @@ impl Default for ConsoleState {
             search: String::new(),
             focus: ConsoleFocus::None,
             show: [true; 4],
+            problems_only: false,
             scroll: 0,
             history: Vec::new(),
         }
@@ -136,6 +242,7 @@ impl ConsoleState {
         let needle = self.search.to_ascii_lowercase();
         all.iter()
             .filter(|l| self.show[Self::level_index(l.level)])
+            .filter(|l| !self.problems_only || matches!(l.level, LogLevel::Warn | LogLevel::Error))
             .filter(|l| needle.is_empty() || l.text.to_ascii_lowercase().contains(&needle))
             .cloned()
             .collect()
@@ -201,6 +308,20 @@ impl ConsoleState {
             }
             x += w + space::XS;
         }
+        let problems_label = "Problems";
+        let pw = UiDrawList::measure_text_width(problems_label, ui.ui_scale * type_scale::BODY) + 20.0;
+        if ui.button_styled(
+            PanelId::AssetBrowser,
+            "console.problems",
+            Rect::new(x, y, pw, row_h),
+            problems_label,
+            self.problems_only,
+            ButtonKind::Normal,
+            Some(Icon::Check),
+        ) {
+            self.problems_only = !self.problems_only;
+        }
+        x += pw + space::XS;
         let clear_w = 64.0;
         if ui.button_styled(
             PanelId::AssetBrowser,

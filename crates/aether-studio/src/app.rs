@@ -147,7 +147,30 @@ pub struct StudioApp {
     pub hint_step: usize,
     /// Start of a box selection drag, window pixels.
     pub box_select: Option<[f32; 2]>,
-    pub(crate) discard_armed: Option<(&'static str, u64)>,
+    /// A Save / Don't save / Cancel prompt waiting for an answer, with what it will do after.
+    pub unsaved: Option<crate::guard::Pending>,
+    /// Unsaved work an earlier session left behind.
+    pub recovery_offer: Option<crate::guard::RecoveryOffer>,
+    pub(crate) autosave_clock: f32,
+    pub(crate) autosaved_serial: Option<u64>,
+    pub prefs: crate::prefs_panel::Prefs,
+    pub(crate) prefs_applied: crate::prefs_panel::Prefs,
+    pub(crate) prefs_saved: crate::prefs_panel::Prefs,
+    pub prefs_path: Option<PathBuf>,
+    pub prefs_panel: crate::prefs_panel::PrefsPanel,
+    pub keymap: crate::keymap::Keymap,
+    /// Saved camera views, slots 1 to 9.
+    pub bookmarks: Vec<Option<crate::view_tools::Bookmark>>,
+    pub(crate) bookmarks_file_loaded: Option<PathBuf>,
+    /// The camera object being piloted.
+    pub pilot: Option<crate::view_tools::Pilot>,
+    pub(crate) pushed_view: Option<aether_editor::ViewCamera>,
+    pub snap_menu_open: bool,
+    pub(crate) last_title: String,
+    /// Loop iterations that drew nothing because nothing changed (render on demand).
+    pub idle_frames: u64,
+    /// Seconds since the last input or scene change.
+    pub(crate) quiet_secs: f32,
     session_weather: Option<WeatherState>,
     pub frame_count: u64,
     pub last_frame_ms: f64,
@@ -327,7 +350,24 @@ impl StudioApp {
             onboarding: false,
             hint_step: 0,
             box_select: None,
-            discard_armed: None,
+            unsaved: None,
+            recovery_offer: None,
+            autosave_clock: 0.0,
+            autosaved_serial: None,
+            prefs: crate::prefs_panel::Prefs::default(),
+            prefs_applied: crate::prefs_panel::Prefs::default(),
+            prefs_saved: crate::prefs_panel::Prefs::default(),
+            prefs_path: None,
+            prefs_panel: crate::prefs_panel::PrefsPanel::default(),
+            keymap: crate::keymap::Keymap::default(),
+            bookmarks: vec![None; crate::view_tools::BOOKMARK_SLOTS],
+            bookmarks_file_loaded: None,
+            pilot: None,
+            pushed_view: None,
+            snap_menu_open: false,
+            last_title: String::new(),
+            idle_frames: 0,
+            quiet_secs: 0.0,
             session_weather: None,
             frame_count: 0,
             last_frame_ms: 0.0,
@@ -344,8 +384,12 @@ impl StudioApp {
             should_quit: false,
         };
         app.onboarding = layout_path.is_some();
+        app.prefs_path = layout_path
+            .as_ref()
+            .and_then(|p| p.parent().map(|d| d.join("prefs.json")));
         app.layout_path = layout_path;
         app.load_layout();
+        app.load_prefs();
         Ok(app)
     }
 
@@ -524,6 +568,18 @@ impl StudioApp {
     }
 
     /// Synchronize `UnifiedScene` diffs + camera + weather + custom HDRI + gizmo state to the active GPU `Renderer`.
+    /// Render on demand: `true` when nothing has changed for a moment and this iteration
+    /// should draw nothing (the timers, such as autosave, still run).
+    pub fn idle_gate(&mut self, busy: bool, dt: f32) -> bool {
+        self.quiet_secs = if busy { 0.0 } else { self.quiet_secs + dt };
+        if self.prefs.render_on_demand && self.quiet_secs > IDLE_SETTLE_SECS {
+            self.autosave_tick(dt);
+            self.idle_frames += 1;
+            return true;
+        }
+        false
+    }
+
     pub fn sync_gpu(&mut self) -> Result<bool, String> {
         let rev = self.host.unified().scene.revision();
         let hdr_sig = self.host.session().custom_hdr_env().map(|(w, h, rgb)| {
@@ -649,6 +705,8 @@ impl StudioApp {
         self.outliner.sync_from_host(&self.host);
         self.force_resync = true;
         self.status_message = format!("Opened {}", path.display());
+        self.load_bookmarks();
+        self.offer_scene_recovery(path);
         for sub in &mut self.subsystems {
             sub.on_scene_reloaded(&self.host.unified().scene);
         }
@@ -658,8 +716,8 @@ impl StudioApp {
     /// [`StudioApp::open_aether_path`] for a request made in the UI: unsaved changes are only
     /// discarded when the same request is made twice.
     pub fn open_aether_asked(&mut self, path: &Path) -> Result<(), String> {
-        if !self.pie.active && !self.confirm_discard("Open") {
-            return Err(self.status_message.clone());
+        if !self.pie.active && !self.ask_unsaved(crate::guard::Pending::OpenPath(path.to_path_buf())) {
+            return Err("Unsaved changes: choose Save, Don't save or Cancel".to_string());
         }
         self.open_aether_path(path)
     }
@@ -672,8 +730,13 @@ impl StudioApp {
         if self.pie.active {
             return Err("Cannot save scene while PIE is active".to_string());
         }
+        crate::guard::rotate_backups(path, self.prefs.backups_keep);
         aether_host::editor_commands::save_scene(self.host.unified_mut(), Some(path))?;
+        // Work saved under a name no longer needs its recovery copy.
+        self.clear_recovery_files();
         self.current_scene_path = self.host.unified().scene_path.clone();
+        self.clear_recovery_files();
+        self.save_bookmarks();
         self.status_message = format!("Saved {}", path.display());
         Ok(())
     }
@@ -938,7 +1001,14 @@ impl StudioApp {
             }
             self.text_input_focused |= self.palette.open;
         }
-        self.render_onboarding(layout, input);
+        self.render_snap_menu(layout);
+        if self.unsaved.is_some() || self.recovery_offer.is_some() {
+            self.render_guard_dialogs(layout, input);
+        } else if self.prefs_panel.open {
+            self.render_prefs(layout, input);
+        } else {
+            self.render_onboarding(layout, input);
+        }
         self.record_panel_edits();
     }
 
@@ -960,7 +1030,7 @@ impl StudioApp {
             return Ok(None);
         }
         if self.palette.open
-            || self.welcome_open()
+            || self.modal_open()
             || self.ui.hit_test(mx, my).is_some() || self.ui.draw.covers(mx, my) {
             return Ok(None);
         }
@@ -1015,6 +1085,8 @@ impl StudioApp {
         let layout = self.layout_for(width, height);
         let (effective_input, gamepad) = self.input_bridge.effective_ui_input(&input);
         self.record_panel_edits();
+        self.apply_prefs();
+        self.autosave_tick(dt_sec);
         let mouse = [effective_input.mouse_x, effective_input.mouse_y];
         self.tick_content(dt_sec);
         if effective_input.left_released {
@@ -1034,13 +1106,16 @@ impl StudioApp {
         {
             self.content.wheel(effective_input.wheel_delta);
         }
+        if self.prefs_panel.open && effective_input.wheel_delta != 0.0 {
+            self.prefs_panel.wheel(effective_input.wheel_delta);
+        }
         if effective_input.wheel_delta != 0.0 && layout.inspector.contains(mouse[0], mouse[1]) {
             self.details.wheel(effective_input.wheel_delta);
         }
         // The command palette is modal: nothing under it may see the pointer or the typing.
         let unmasked = effective_input.clone();
         let mut effective_input = effective_input;
-        if self.palette.open || self.welcome_open() {
+        if self.palette.open || self.modal_open() {
             effective_input.mouse_x = -1.0;
             effective_input.mouse_y = -1.0;
             effective_input.left_down = false;
@@ -1063,6 +1138,7 @@ impl StudioApp {
         }
 
         // 1. Top toolbar (slim) and, at the bottom, the strip of panel and tool toggles
+        self.draw_grid(&layout);
         self.render_toolbar(&layout);
         self.render_strip(&layout);
 
@@ -1205,6 +1281,10 @@ impl StudioApp {
                         &self.asset_browser.workspace_dir,
                         tool_bounds,
                     );
+                    if let Some(t) = self.ship_porter.pending_template.take() {
+                        self.load_template_asked(t);
+                        tool_changed = true;
+                    }
                 }
                 WorkspaceTool::WorldVfx => {
                     // WEATHER HOOK: sync live viewport camera & tick active weather preview (hot-reload + bolts).
@@ -1421,6 +1501,15 @@ impl StudioApp {
             }
             None
         } else {
+            self.details.assets = self
+                .host
+                .unified()
+                .content
+                .search("", None)
+                .into_iter()
+                .take(200)
+                .map(|e| (e.id.clone(), e.name.clone()))
+                .collect();
             self.details.render(
                 &mut self.ui,
                 &self.host.unified().scene,
@@ -1514,11 +1603,12 @@ impl StudioApp {
                 self.console.focus = crate::console::ConsoleFocus::None;
             }
         }
-        self.text_input_focused |= self.outliner.filter_focus;
+        self.text_input_focused |= self.outliner.filter_focus || self.outliner.is_typing();
         self.render_drawer_close_buttons(&layout);
         self.mirror_status_to_log();
         self.ui.draw_tooltip();
         self.persist_layout();
+        self.persist_prefs();
         self.ui.draw.set_clip(None);
 
         layout
@@ -1705,7 +1795,19 @@ impl StudioApp {
     pub fn run_interactive(&mut self) -> Result<SwapchainNegotiationReport, String> {
         if self.layout_path.is_none() {
             self.layout_path = ChromeState::default_path();
+            self.onboarding = self.layout_path.is_some();
+            self.prefs_path = self
+                .layout_path
+                .as_ref()
+                .and_then(|p| p.parent().map(|d| d.join("prefs.json")));
             self.load_layout();
+            self.load_prefs();
+        }
+        if let Some(dir) = self.layout_path.as_ref().and_then(|p| p.parent()) {
+            crate::guard::install_crash_report_hook(dir.join("studio-crash.txt"));
+        }
+        if self.onboarding {
+            self.offer_recovery();
         }
         if self.config.graphics_preset.requires_rt() {
             self.config.ray_traced_shadows = true;
@@ -1721,8 +1823,21 @@ impl StudioApp {
 
         let min_frame_dur = Duration::from_secs_f64(1.0 / self.config.fps_cap.max(1) as f64);
         let mut last_tick = Instant::now();
+        let run_started = Instant::now();
+        // How often each thing kept the editor awake: events, resize, camera, resync, play,
+        // tear-offs, buttons, keys, scene edits.
+        let mut wake_counts = [0u64; 9];
+        let mut caret_clock = 0.0f32;
 
         while !self.should_quit {
+            if self
+                .config
+                .exit_after_secs
+                .is_some_and(|s| run_started.elapsed().as_secs_f32() >= s)
+            {
+                self.should_quit = true;
+                break;
+            }
             let frame_start = Instant::now();
             let dt = (frame_start - last_tick).as_secs_f32().clamp(1.0 / 240.0, 0.1);
             last_tick = frame_start;
@@ -1749,6 +1864,7 @@ impl StudioApp {
                 self.should_quit = true;
                 break;
             }
+            let had_events = !events.is_empty();
 
             let mut pending_resize: Option<(u32, u32)> = None;
             for ev in events {
@@ -1892,8 +2008,41 @@ impl StudioApp {
             }
 
             self.process_drop_queue();
+            let reasons = [
+                had_events,
+                pending_resize.is_some(),
+                self.camera_dirty,
+                self.force_resync,
+                self.pie.active,
+                !self.viewport.tear_offs.is_empty(),
+                self.input_state.left_down || self.input_state.right_down,
+                !self.input_state.pressed_keys.is_empty(),
+                self.host.unified().scene.revision() != self.last_synced_revision,
+            ];
+            for (count, on) in wake_counts.iter_mut().zip(reasons) {
+                *count += u64::from(on);
+            }
+            let busy = reasons.iter().any(|r| *r);
+            // A text box with the keyboard needs its caret to blink: draw twice a second.
+            caret_clock += dt;
+            let caret_due = caret_clock >= 0.5;
+            if caret_due {
+                caret_clock = 0.0;
+            }
+            let caret = self.text_input_focused && caret_due;
+            if self.idle_gate(busy, dt) && !caret {
+                std::thread::sleep(Duration::from_millis(IDLE_SLEEP_MS));
+                continue;
+            }
             let (sw, sh) = self.viewport.current_size;
-            let _layout = self.build_ui_and_handle_input(sw, sh, frame_input, dt);
+            let _layout = self.guarded(|app| app.build_ui_and_handle_input(sw, sh, frame_input, dt));
+            let title = self.window_title();
+            if title != self.last_title {
+                if let Some(win) = &self.viewport.primary_window {
+                    win.set_title(&title);
+                }
+                self.last_title = title;
+            }
             self.sync_gpu()?;
 
             if let (Some(sr), Some(ui_r)) = (
@@ -1931,9 +2080,22 @@ impl StudioApp {
                 }
             }
         }
+        eprintln!(
+            "studio: ran {:.1} s, drew {} frames, skipped {} idle iterations, woken by {:?}",
+            run_started.elapsed().as_secs_f32(),
+            self.frame_count,
+            self.idle_frames,
+            wake_counts
+        );
         Ok(report)
     }
 }
+
+/// Seconds of quiet after the last change before the editor stops drawing; long enough for
+/// tooltips, the caret and hover fades to finish.
+const IDLE_SETTLE_SECS: f32 = 1.5;
+/// Sleep between polls while idle; input wakes the loop within this time.
+const IDLE_SLEEP_MS: u64 = 16;
 
 fn run_on_large_stack<F, R>(f: F) -> Result<R, String>
 where
