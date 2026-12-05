@@ -78,6 +78,18 @@ pub fn parse_session_key_hex(hex_str: &str) -> Result<SessionKey, String> {
     Ok(SessionKey(out))
 }
 
+/// Build configuration this binary was compiled as: `debug`, `development` or `shipping`.
+/// Shipping means no `dev-tools` feature and no debug assertions.
+pub const BUILD_CONFIG: &str = if cfg!(feature = "dev-tools") {
+    if cfg!(debug_assertions) {
+        "debug"
+    } else {
+        "development"
+    }
+} else {
+    "shipping"
+};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BackendChoice {
     Auto,
@@ -103,6 +115,8 @@ pub struct CliConfig {
     pub allow_client_world_rpcs: bool,
     /// Optional server tick at which simulation freezes for deterministic convergence proofs.
     pub freeze_at_tick: Option<u32>,
+    /// Network emulation (`--net-profile lan|wan|mobile|harsh|lag=..,jitter=..,loss=..`).
+    pub net_profile: Option<aether_core::net_sim::NetConditionProfile>,
     pub dedicated_server: Option<SocketAddr>,
     pub host_addr: Option<SocketAddr>,
     pub connect_addr: Option<SocketAddr>,
@@ -123,6 +137,10 @@ pub struct CliConfig {
     pub prove_ui_dir: Option<PathBuf>,
     pub open_world_dir: Option<PathBuf>,
     pub world_benchmark_dir: Option<PathBuf>,
+    /// `--assert-p99-ms <ms>`: the world benchmark exits non-zero when p99 frame time exceeds this.
+    pub assert_p99_ms: Option<f64>,
+    /// `--assert-hitches <N>`: the world benchmark exits non-zero when more than N hitch frames occur.
+    pub assert_hitches: Option<u32>,
 }
 
 #[derive(Clone, Debug)]
@@ -132,7 +150,7 @@ pub enum CliAction {
 }
 
 pub fn usage_text() -> &'static str {
-    "Usage: aether-player [--pak <path.apak> | --scene <path.aether> | --open-world <dir>] [--world-benchmark <evidence_dir>] [--weather-defs <path.json>] [--weather-capture-dir <dir>] [--key-hex <64-hex> | --key-env <VAR>] [--dedicated-server <addr> | --host <addr> | --connect <addr>] [--session-key-hex <64-hex>] [--server-pub-hex <64-hex> | --insecure-friends-coop] [--allow-client-world-rpcs] [--freeze-at-tick <N>] [--player-name <name>] [--smoke-frames <N>] [--auto-exit-frames <N>] [--auto-script <host|p1|p2>] [--report-json <path>] [--ui-demo] [--prove-ui <dir>] [--benchmark-skinned <N>] [--character-showcase <dir>] [--choreography <json>] [--capture-dir <dir>] [--character-mode] [--dx12 | --vulkan] [--width <W>] [--height <H>] [--help]"
+    "Usage: aether-player [--pak <path.apak> | --scene <path.aether> | --open-world <dir>] [--world-benchmark <evidence_dir> [--assert-p99-ms <ms>] [--assert-hitches <N>]] [--weather-defs <path.json>] [--weather-capture-dir <dir>] [--key-hex <64-hex> | --key-env <VAR>] [--dedicated-server <addr> | --host <addr> | --connect <addr>] [--session-key-hex <64-hex>] [--server-pub-hex <64-hex> | --insecure-friends-coop] [--allow-client-world-rpcs] [--freeze-at-tick <N>] [--player-name <name>] [--smoke-frames <N>] [--auto-exit-frames <N>] [--auto-script <host|p1|p2>] [--report-json <path>] [--ui-demo] [--prove-ui <dir>] [--benchmark-skinned <N>] [--character-showcase <dir>] [--choreography <json>] [--capture-dir <dir>] [--character-mode] [--dx12 | --vulkan] [--width <W>] [--height <H>] [--startup-timing] [--net-profile <lan|wan|mobile|harsh|lag=ms,jitter=ms,loss=pct>] [--help]"
 }
 
 pub fn parse_key_hex(hex_str: &str) -> Result<TitleKey, String> {
@@ -197,6 +215,7 @@ where
     let mut insecure_friends_coop = false;
     let mut allow_client_world_rpcs = false;
     let mut freeze_at_tick: Option<u32> = None;
+    let mut net_profile: Option<aether_core::net_sim::NetConditionProfile> = None;
     let mut dedicated_server_raw: Option<String> = None;
     let mut host_addr_raw: Option<String> = None;
     let mut connect_addr_raw: Option<String> = None;
@@ -219,10 +238,22 @@ where
     let mut prove_ui_dir: Option<PathBuf> = None;
     let mut open_world_dir: Option<PathBuf> = None;
     let mut world_benchmark_dir: Option<PathBuf> = None;
+    let mut assert_p99_ms: Option<f64> = None;
+    let mut assert_hitches: Option<u32> = None;
 
     while let Some(arg) = iter.next() {
         match arg.as_str() {
             "--help" | "-h" => return Ok(CliAction::Help),
+            "--startup-timing" => aether_render::startup::enable(),
+            // Development conveniences are compiled out of shipping builds (`--no-default-features`).
+            #[cfg(not(feature = "dev-tools"))]
+            "--auto-script" | "--freeze-at-tick" | "--benchmark-skinned" | "--character-showcase"
+            | "--choreography" | "--capture-dir" | "--ui-demo" | "--prove-ui" | "--world-benchmark"
+            | "--weather-capture-dir" | "--insecure-friends-coop" => {
+                return Err(format!(
+                    "{arg} is a development flag and is not part of {BUILD_CONFIG} builds"
+                ));
+            }
             "--pak" => {
                 let val = iter
                     .next()
@@ -306,6 +337,13 @@ where
                     return Err("--freeze-at-tick must be >= 1".to_string());
                 }
                 freeze_at_tick = Some(parsed);
+            }
+            "--net-profile" => {
+                let val = iter
+                    .next()
+                    .ok_or_else(|| "--net-profile requires a preset or lag=..,loss=.. list".to_string())?;
+                net_profile = aether_core::net_sim::NetConditionProfile::parse(&val)
+                    .map_err(|e| format!("invalid --net-profile '{val}': {e}"))?;
             }
             "--dedicated-server" => {
                 let val = iter
@@ -480,10 +518,35 @@ where
                 }
                 world_benchmark_dir = Some(PathBuf::from(val));
             }
+            "--assert-p99-ms" => {
+                let val = iter
+                    .next()
+                    .ok_or_else(|| "--assert-p99-ms requires a millisecond value".to_string())?;
+                let ms = val
+                    .parse::<f64>()
+                    .map_err(|_| format!("--assert-p99-ms: '{val}' is not a number"))?;
+                if !ms.is_finite() || ms <= 0.0 {
+                    return Err("--assert-p99-ms must be a positive number".to_string());
+                }
+                assert_p99_ms = Some(ms);
+            }
+            "--assert-hitches" => {
+                let val = iter
+                    .next()
+                    .ok_or_else(|| "--assert-hitches requires a maximum hitch count".to_string())?;
+                assert_hitches = Some(
+                    val.parse::<u32>()
+                        .map_err(|_| format!("--assert-hitches: '{val}' is not a whole number"))?,
+                );
+            }
             other => {
                 return Err(format!("invalid argument '{other}'; {}", usage_text()));
             }
         }
+    }
+
+    if (assert_p99_ms.is_some() || assert_hitches.is_some()) && world_benchmark_dir.is_none() {
+        return Err("--assert-p99-ms / --assert-hitches require --world-benchmark <dir>".to_string());
     }
 
     if saw_dx12 && saw_vulkan {
@@ -592,6 +655,7 @@ where
         insecure_friends_coop,
         allow_client_world_rpcs,
         freeze_at_tick,
+        net_profile,
         dedicated_server,
         host_addr,
         connect_addr,
@@ -612,5 +676,43 @@ where
         prove_ui_dir,
         open_world_dir,
         world_benchmark_dir,
+        assert_p99_ms,
+        assert_hitches,
     })))
+}
+
+#[cfg(test)]
+mod world_benchmark_flag_tests {
+    use super::*;
+
+    fn parse(args: &[&str]) -> Result<CliAction, String> {
+        parse_args_with_env(args.iter().map(|s| (*s).to_string()), |_| None)
+    }
+
+    #[test]
+    fn assert_flags_parse_with_world_benchmark() {
+        let action = parse(&[
+            "--open-world", "w", "--world-benchmark", "out", "--assert-p99-ms", "16.6",
+            "--assert-hitches", "10",
+        ])
+        .expect("valid arguments");
+        let CliAction::Run(cfg) = action else {
+            panic!("expected a run action");
+        };
+        assert_eq!(cfg.assert_p99_ms, Some(16.6));
+        assert_eq!(cfg.assert_hitches, Some(10));
+    }
+
+    #[test]
+    fn assert_flags_need_world_benchmark_and_sane_values() {
+        assert!(parse(&["--open-world", "w", "--assert-p99-ms", "5"]).is_err());
+        assert!(parse(&[
+            "--open-world", "w", "--world-benchmark", "o", "--assert-p99-ms", "-1"
+        ])
+        .is_err());
+        assert!(parse(&[
+            "--open-world", "w", "--world-benchmark", "o", "--assert-hitches", "x"
+        ])
+        .is_err());
+    }
 }

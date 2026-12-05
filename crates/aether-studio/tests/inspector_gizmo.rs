@@ -23,6 +23,7 @@ fn temp_test_dir(name: &str) -> PathBuf {
 
 /// Scroll the details panel until the row shows, then click it.
 fn click_details(app: &mut StudioApp, id: &str) {
+    app.details.scroll = 0;
     app.step_headless_frame(UiInputState::default(), 1.0 / 60.0)
         .expect("frame");
     let mut scroll = 0;
@@ -327,10 +328,9 @@ fn inspector_sync_gpu_picking_and_gizmo_transactions() {
     }
 
     type_into_details(&mut app, "details.field.material.roughness", "0.65");
-    // An enum field advances to the next value on click.
-    for _ in 0..5 {
-        click_details(&mut app, "details.field.material.shader_model");
-    }
+    // An enum field opens a dropdown; picking an option sets it (Clearcoat is the sixth).
+    click_details(&mut app, "details.field.material.shader_model");
+    click_details(&mut app, "details.option.material.shader_model.5");
 
     let lm_id = app.host.unified().scene.get(left_id).unwrap().material.unwrap();
     let rm_id = app.host.unified().scene.get(right_id).unwrap().material.unwrap();

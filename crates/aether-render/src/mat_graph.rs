@@ -1,6 +1,7 @@
 //! Node-Based Material Graph IR, DAG Validator, Multi-Target Compiler (WGSL, SPIR-V, HLSL, DXIL),
 //! Deferred OBB G-Buffer Decals, and Volumetric Water Refraction & Caustics Pass.
 
+use crate::pso::PsoDeviceExt;
 use crate::{
     bindless::{BindlessDrawItem, RenderEntityId, RenderSceneSnapshot, RenderWaterVolumeDesc},
     environment::EnvironmentGpu,
@@ -2824,7 +2825,7 @@ impl MaterialGraphRegistry {
                     (true, true, false) => "fs_temporal_restir",
                     (true, true, true) => "fs_temporal_restir_blend",
                 };
-                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
                     label: Some(label),
                     layout: Some(&pl),
                     vertex: wgpu::VertexState {
@@ -3225,7 +3226,7 @@ fn build_graph_decal_pipelines(
             (false, true) => "fs_decal_restir",
             (true, true) => "fs_decal_temporal_restir",
         };
-        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
             label: Some(label),
             layout: Some(&pl),
             vertex: wgpu::VertexState {
@@ -3365,7 +3366,7 @@ impl DeferredDecalPass {
                 (false, true) => "fs_decal_restir",
                 (true, true) => "fs_decal_temporal_restir",
             };
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&pl),
                 vertex: wgpu::VertexState {
@@ -3743,7 +3744,7 @@ fn build_graph_water_pipelines(
                 write_mask: wgpu::ColorWrites::ALL,
             }));
         }
-        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
             label: Some(label),
             layout: Some(&pl),
             vertex: wgpu::VertexState {
@@ -3962,7 +3963,7 @@ impl WaterVolumePass {
                     write_mask: wgpu::ColorWrites::ALL,
                 }));
             }
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&pl),
                 vertex: wgpu::VertexState {

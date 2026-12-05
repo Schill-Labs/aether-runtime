@@ -6,6 +6,16 @@ use glam::Vec3;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap, VecDeque};
 
+mod entities;
+mod predict;
+mod rpc;
+mod tracked;
+
+pub use entities::*;
+pub use predict::*;
+pub use rpc::*;
+pub use tracked::TrackedMap;
+
 /// Hard cap on server lag-compensation rewind in milliseconds.
 pub const MAX_LAG_COMP_REWIND_MS: f32 = 200.0;
 
@@ -1004,14 +1014,17 @@ impl ReplicatedAi {
 pub struct ReplicatedWorldState {
     pub world_seed: u64,
     pub schema: ReplicationSchema,
-    pub actors: BTreeMap<u32, ReplicatedActor>,
+    pub actors: TrackedMap<u32, ReplicatedActor>,
     pub inventories: BTreeMap<u32, ReplicatedInventory>,
-    pub world_objects: BTreeMap<u64, WorldObjectRecord>,
+    pub world_objects: TrackedMap<u64, WorldObjectRecord>,
     pub world_flags: WorldFlagsState,
     pub weather: ReplicatedWeatherClock,
-    pub vehicles: BTreeMap<u32, ReplicatedVehicle>,
-    pub ai_entities: BTreeMap<u32, ReplicatedAi>,
+    pub vehicles: TrackedMap<u32, ReplicatedVehicle>,
+    pub ai_entities: TrackedMap<u32, ReplicatedAi>,
     pub custom_components: BTreeMap<(u32, u16), CustomComponentEntry>,
+    /// Interest-managed scene entities. Each client holds only the subset inside its interest
+    /// set, so this map is deliberately excluded from the shared world hash and the join snapshot.
+    pub entities: TrackedMap<u32, ReplEntity>,
 }
 
 impl ReplicatedWorldState {
@@ -1674,14 +1687,15 @@ impl ReplicatedWorldState {
         Ok(Self {
             world_seed,
             schema: ReplicationSchema::default(),
-            actors,
+            actors: actors.into_iter().collect(),
             inventories,
-            world_objects,
+            world_objects: world_objects.into_iter().collect(),
             world_flags: WorldFlagsState { flags, quests },
             weather,
-            vehicles,
-            ai_entities,
+            vehicles: vehicles.into_iter().collect(),
+            ai_entities: ai_entities.into_iter().collect(),
             custom_components,
+            entities: TrackedMap::default(),
         })
     }
 

@@ -11,7 +11,7 @@
 //!      - True Per-Object Motion Blur (moving hero objects on a locked camera)
 //!      - Integrated MicroMesh + Hi-Z & Integrated 1,024-Light HW RT ReSTIR DI/GI inside `Renderer`
 //!   4. Real-Life Motion, IK, Inertialization, Motion Matching, Verlet Hair/Cloth & Thunderstorm Weather
-//!   5. Cross-Platform 12-Target Hardware Budget & Dynamic Resolution Governor Validation
+//!   5. Cross-Platform 12-Target Budget & Dynamic Resolution Governor check (SIMULATED on the desktop GPU, not measured on those targets)
 //!
 //! Exports 1920x1080 showcase PNGs to `target/evidence/aaaa-showcase/` (or `$AETHER_EVIDENCE_DIR/aaaa-showcase/`).
 
@@ -661,7 +661,9 @@ fn bench_backend(
             "target_fps": p.target_fps,
             "budget_ms": p.frame_budget_ms(),
             "observed_ms": show_p50,
-            "within_budget_at_1080p": show_p50 <= p.frame_budget_ms() as f64,
+            "measured_on_target_hardware": false,
+            "simulated": true,
+            "desktop_gpu_time_within_declared_budget": show_p50 <= p.frame_budget_ms() as f64,
             "governor_scale": adj_scale,
             "governor_meshlet_error": adj_err,
             "governor_cloud_steps": adj_steps
@@ -722,7 +724,8 @@ fn bench_backend(
             "p50_gpu_ms": show_p50,
             "fps": 1000.0 / show_p50.max(1e-4)
         },
-        "cross_platform_profiles_verified": platform_checks.len(),
+        "cross_platform_profiles_checked_on_desktop_gpu": platform_checks.len(),
+        "cross_platform_note": "SIMULATED: one desktop-GPU timing compared with each platform's declared frame budget and run through the governor. Nothing here was measured on those platforms' hardware.",
         "platforms": platform_checks
     }))
 }
@@ -815,11 +818,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/evidence"))
         .join("aaaa-showcase");
+    let contention = aether_core::bench_support::sample_gpu_contention();
+    eprintln!("GPU contention guard: {}", contention.note);
     let dx12 = bench_backend(wgpu::Backends::DX12, "Dx12", Some(&showcase_dir))?;
     let vulkan = bench_backend(wgpu::Backends::VULKAN, "Vulkan", None)?;
     let cpu = bench_cpu_motion_and_weather();
     let report = json!({
         "suite": "aether_aaaa_photoreal_stress_benchmark",
+        "contention": contention.to_json(),
+        "contended": contention.contended,
         "dx12": dx12,
         "vulkan": vulkan,
         "cpu_motion_animation_weather": cpu

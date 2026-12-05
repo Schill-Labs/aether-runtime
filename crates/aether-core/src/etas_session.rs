@@ -40,6 +40,10 @@ use std::fmt;
 use std::net::SocketAddr;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+mod repl;
+pub use repl::{ClientRepl, ServerRepl, OBJECT_VIEW_RADIUS_M};
+use repl::{actor_in_range, HookRepl, PerClientRepl, MSG_CUSTOM_RPC};
+
 pub const ETAS_WIRE_MAGIC: [u8; 4] = *b"ETAS";
 /// Maximum outer UDP datagram size (safe under standard 1280-byte IPv6/WAN MTU).
 pub const ETAS_MAX_MTU: usize = 1200;
@@ -1266,6 +1270,7 @@ struct ConnectedClient {
     scheduler: RelevancyScheduler,
     awaiting_snapshot_id: Option<u32>,
     buffered_events: Vec<ServerEvent>,
+    repl: PerClientRepl,
 }
 
 /// Authoritative ETAS v12 server powering both Dedicated Server and Listen Server modes
@@ -1314,6 +1319,8 @@ pub struct EtasServer<T: EtasTransport> {
     handshake_rejections: u64,
     cheat_rejections: u64,
     pending_world_obj_ops: Vec<WorldObjectOp>,
+    /// Interest-managed entity replication, RPC registry and prediction registry.
+    pub repl: ServerRepl,
 }
 
 impl<T: EtasTransport> EtasServer<T> {
@@ -1395,6 +1402,7 @@ impl<T: EtasTransport> EtasServer<T> {
             handshake_rejections: 0,
             cheat_rejections: 0,
             pending_world_obj_ops: Vec::new(),
+            repl: ServerRepl::default(),
         }
     }
 
@@ -1602,12 +1610,14 @@ impl<T: EtasTransport> EtasServer<T> {
                 self.cheat_rejections = self.cheat_rejections.saturating_add(1);
                 continue;
             }
-            if let Some((_, _, _inp, candidate)) = submitted
+            if let Some((_, _, applied_inp, candidate)) = submitted
                 .iter()
                 .find(|(cid, eid, inp, _)| {
                     *cid == rec.key.client_id && *eid == rec.entity_id && inp.tick == rec.key.seq
                 })
             {
+                let applied_inp = *applied_inp;
+                self.step_predicted_for(rec.entity_id, &applied_inp);
                 if let Some(actor) = self.world.actors.get_mut(&rec.entity_id) {
                     if actor.vehicle_id == 0 {
                         *actor = *candidate;
@@ -1774,6 +1784,8 @@ impl<T: EtasTransport> EtasServer<T> {
         // Send actor delta snapshots at snapshot cadence.
         if self.server_tick.is_multiple_of(self.snapshot_stride) {
             self.send_actor_snapshots(false);
+            self.send_entity_updates();
+            self.send_predicted_states();
         }
 
         self.check_peer_timeouts();
@@ -2238,6 +2250,7 @@ impl<T: EtasTransport> EtasServer<T> {
                     scheduler: RelevancyScheduler::default(),
                     awaiting_snapshot_id: Some(snapshot_id),
                     buffered_events: Vec::new(),
+                    repl: PerClientRepl::default(),
                 },
             );
             return;
@@ -2269,6 +2282,7 @@ impl<T: EtasTransport> EtasServer<T> {
         let mut client_left = false;
         let mut disconnect_reason = None;
         let mut rpcs_to_run: Vec<(u32, ClientRpc)> = Vec::new();
+        let mut custom_calls: Vec<(u16, u32, Vec<u8>)> = Vec::new();
         let mut completed_snapshot: Option<u32> = None;
 
         if let Some(client) = self.clients.get_mut(&src) {
@@ -2340,6 +2354,13 @@ impl<T: EtasTransport> EtasServer<T> {
                             }
                         }
                     }
+                    MSG_CUSTOM_RPC => {
+                        if payload.len() >= 7 {
+                            let rpc = u16::from_le_bytes([payload[1], payload[2]]);
+                            let call = u32::from_le_bytes(payload[3..7].try_into().unwrap());
+                            custom_calls.push((rpc, call, payload[7..].to_vec()));
+                        }
+                    }
                     MSG_SNAPSHOT_COMPLETE => {
                         if payload.len() >= 9 {
                             let snap_id = u32::from_le_bytes(payload[1..5].try_into().unwrap());
@@ -2372,6 +2393,10 @@ impl<T: EtasTransport> EtasServer<T> {
         }
         if snapshot_completed {
             self.send_actor_snapshots(true);
+            self.on_client_ready(src);
+        }
+        for (rpc_id, call_id, body) in custom_calls {
+            self.handle_custom_rpc(src, rpc_id, call_id, &body);
         }
 
         if !rpcs_to_run.is_empty() {
@@ -2938,9 +2963,12 @@ impl<T: EtasTransport> EtasServer<T> {
                 .get(&client.entity_id)
                 .map_or(Vec3::ZERO, ReplicatedActor::pos_m);
 
-            let candidates: Vec<ReplicationCandidate> = self
-                .world
-                .actors
+            // Automatic dirty tracking: an actor is a priority candidate only when it changed since
+            // this client was last planned for; idle actors are only refreshed by the scheduler's
+            // slow accumulator (which also heals a lost datagram).
+            let world_actors = &self.world.actors;
+            let sent_stamps = &client.repl.actor_sent_stamp;
+            let candidates: Vec<ReplicationCandidate> = world_actors
                 .values()
                 .map(|a| ReplicationCandidate {
                     entity_id: a.entity_id,
@@ -2953,7 +2981,8 @@ impl<T: EtasTransport> EtasServer<T> {
                     } else {
                         1.0
                     },
-                    dirty: true,
+                    dirty: world_actors.stamp_of(&a.entity_id).unwrap_or(0)
+                        > sent_stamps.get(&a.entity_id).copied().unwrap_or(0),
                 })
                 .collect();
 
@@ -2963,13 +2992,20 @@ impl<T: EtasTransport> EtasServer<T> {
                 &candidates,
                 self.config.max_actors_per_snapshot,
             );
-            let visible_set: HashSet<u32> = visible_ids.iter().copied().collect();
-
+            // Despawn only what truly left interest (distance), not what the per-tick cap deferred.
+            let radius = self.config.interest_radius_m;
             let exited: Vec<u32> = client
                 .known_actors
                 .iter()
                 .copied()
-                .filter(|id| !visible_set.contains(id) && *id != client.entity_id)
+                .filter(|id| {
+                    *id != client.entity_id
+                        && self
+                            .world
+                            .actors
+                            .get(id)
+                            .is_none_or(|a| !actor_in_range(a, observer_pos, radius))
+                })
                 .collect();
             if !exited.is_empty() {
                 for id in &exited {
@@ -3001,6 +3037,10 @@ impl<T: EtasTransport> EtasServer<T> {
                 };
                 current_map.insert(eid, cur);
                 client.known_actors.insert(eid);
+                client
+                    .repl
+                    .actor_sent_stamp
+                    .insert(eid, self.world.actors.stamp_of(&eid).unwrap_or(0));
                 if let Some((_, base_map)) = base_opt {
                     if let Some(prev) = base_map.get(&eid) {
                         if let Some(d) = ActorDelta::encode_diff(prev, &cur) {
@@ -3104,6 +3144,7 @@ impl<T: EtasTransport> EtasServer<T> {
             );
         }
         self.session_to_peer.remove(&c.link.cipher.session_id());
+        self.on_client_removed(c.client_id);
         let _ = &c.player_name;
         self.etas_engine.timeline.remove_entity(c.entity_id);
         self.etas_engine.clear_out_of_play(c.entity_id);
@@ -3233,6 +3274,8 @@ pub struct EtasClient<T: EtasTransport> {
     recent_inputs: VecDeque<PlayerInputCmd>,
     auth_actor_history: HashMap<u32, VecDeque<(u32, ReplicatedActor)>>,
     snapshot_buf: Option<SnapshotReassembly>,
+    /// Entity view, interpolation, prediction and RPC state.
+    pub repl: ClientRepl,
 }
 
 impl<T: EtasTransport> EtasClient<T> {
@@ -3289,6 +3332,7 @@ impl<T: EtasTransport> EtasClient<T> {
             recent_inputs: VecDeque::with_capacity(8),
             auth_actor_history: HashMap::new(),
             snapshot_buf: None,
+            repl: ClientRepl::default(),
         }
     }
 
@@ -3348,6 +3392,7 @@ impl<T: EtasTransport> EtasClient<T> {
         if let Some(actor) = self.world.actors.get_mut(&self.local_entity_id) {
             step_player_kinematics(actor, &clean, self.tick_dt, 6.0);
         }
+        self.predict_step(&clean);
         if self.unacked_inputs.len() >= 128 {
             self.unacked_inputs.pop_front();
         }
@@ -3646,7 +3691,12 @@ impl<T: EtasTransport> EtasClient<T> {
         for inp in &self.unacked_inputs {
             step_player_kinematics(&mut auth, inp, self.tick_dt, 6.0);
         }
+        let before = self.world.actors.get(&auth.entity_id).map(ReplicatedActor::pos_m);
+        let after = auth.pos_m();
         self.world.actors.insert(auth.entity_id, auth);
+        if let Some(before) = before {
+            self.smooth_actor_correction(before, after);
+        }
     }
 
     fn handle_app_message(&mut self, payload: &[u8]) {
@@ -3783,6 +3833,7 @@ impl<T: EtasTransport> EtasClient<T> {
                         return;
                     };
                     self.record_auth_actor(server_tick, actor);
+                    self.record_remote_actor(server_tick, &actor);
                     if actor.entity_id == self.local_entity_id {
                         self.reconcile_local_actor(acked_input_tick, actor);
                     } else {
@@ -3804,6 +3855,7 @@ impl<T: EtasTransport> EtasClient<T> {
                     if let Some(b) = base {
                         let updated = delta.apply(&b);
                         self.record_auth_actor(server_tick, updated);
+                        self.record_remote_actor(server_tick, &updated);
                         if updated.entity_id == self.local_entity_id {
                             self.reconcile_local_actor(acked_input_tick, updated);
                         } else {
@@ -3881,7 +3933,7 @@ impl<T: EtasTransport> EtasClient<T> {
                     }
                 }
             }
-            _ => {}
+            other => self.handle_repl_message(other, payload),
         }
     }
 }
@@ -3954,6 +4006,7 @@ pub struct EtasRuntimeHook<T: EtasTransport = UdpTransport> {
     vehicle_entities: BTreeMap<u32, EntityId>,
     ai_entities: BTreeMap<u32, EntityId>,
     last_weather_revision: u32,
+    repl: HookRepl,
 }
 
 impl EtasRuntimeHook<UdpTransport> {
@@ -4102,6 +4155,7 @@ impl<T: EtasTransport> EtasRuntimeHook<T> {
             vehicle_entities: BTreeMap::new(),
             ai_entities: BTreeMap::new(),
             last_weather_revision: 0,
+            repl: HookRepl::default(),
         }
     }
 
@@ -4144,20 +4198,11 @@ impl<T: EtasTransport> EtasRuntimeHook<T> {
         let mut seeded = 0usize;
         if let EtasRole::ListenServer(s) | EtasRole::DedicatedServer(s) = &mut self.role {
             for ent in scene.entities.values() {
-                if !ent.network.as_ref().is_some_and(|n| n.replicated) {
-                    continue;
+                if ent.network.as_ref().is_some_and(|n| n.replicated) {
+                    seeded += 1;
                 }
-                let pos = Vec3::new(
-                    ent.world_matrix[3][0],
-                    ent.world_matrix[3][1],
-                    ent.world_matrix[3][2],
-                );
-                let obj_id = ent.id.0.max(1);
-                s.world
-                    .world_objects
-                    .insert(obj_id, make_etas_world_object(obj_id, 0, 1, 1, pos));
-                seeded += 1;
             }
+            s.publish_scene(scene);
         }
         seeded
     }
@@ -4168,6 +4213,7 @@ impl<T: EtasTransport> EtasRuntimeHook<T> {
         input: EtasFrameInput,
         scene: &mut UnifiedScene,
     ) -> Result<EtasSceneSyncReport, String> {
+        self.publish_scene(&*scene);
         self.local_input_tick = self.local_input_tick.wrapping_add(1).max(1);
         let cmd = PlayerInputCmd {
             tick: self.local_input_tick,
@@ -4203,11 +4249,11 @@ impl<T: EtasTransport> EtasRuntimeHook<T> {
                     }
                     cli.poll();
                 }
+                cli.advance_view(dt_s);
             }
         }
 
-        let world_snapshot = self.world().clone();
-        self.project_world_to_scene(&world_snapshot, scene);
+        self.project_world(scene);
 
         let report = match &self.role {
             EtasRole::ListenServer(s) => {
@@ -4260,155 +4306,6 @@ impl<T: EtasTransport> EtasRuntimeHook<T> {
             }
         };
         Ok(report)
-    }
-
-    fn project_world_to_scene(&mut self, world: &ReplicatedWorldState, scene: &mut UnifiedScene) {
-        let active_actors: BTreeSet<u32> = world.actors.keys().copied().collect();
-        let stale_actors: Vec<u32> = self
-            .actor_entities
-            .keys()
-            .copied()
-            .filter(|id| !active_actors.contains(id))
-            .collect();
-        for id in stale_actors {
-            if let Some(eid) = self.actor_entities.remove(&id) {
-                scene.delete(eid);
-            }
-        }
-        for (&aid, actor) in &world.actors {
-            let eid = *self.actor_entities.entry(aid).or_insert_with(|| {
-                let mat = scene.alloc_material(format!("EtasActorMat_{aid}"));
-                if let Some(m) = scene.materials.get_mut(&mat) {
-                    m.base_color = [0.20, 0.78, 0.95, 1.0];
-                    m.roughness = 0.3;
-                }
-                let e = scene.spawn(format!("EtasActor_{aid}"));
-                if let Some(ent) = scene.entities.get_mut(&e) {
-                    ent.transform.scale = [0.7, 1.7, 0.7];
-                    ent.mesh = Some(MeshRef {
-                        asset_path: "primitive:cube".to_string(),
-                        ..Default::default()
-                    });
-                    ent.material = Some(mat);
-                }
-                e
-            });
-            if let Some(ent) = scene.entities.get_mut(&eid) {
-                let p = actor.pos_m();
-                ent.transform.translation = [p.x, p.y + 0.85, p.z];
-            }
-        }
-
-        let active_objs: BTreeSet<u64> = world.world_objects.keys().take(256).copied().collect();
-        let stale_objs: Vec<u64> = self
-            .object_entities
-            .keys()
-            .copied()
-            .filter(|id| !active_objs.contains(id))
-            .collect();
-        for id in stale_objs {
-            if let Some(eid) = self.object_entities.remove(&id) {
-                scene.delete(eid);
-            }
-        }
-        for &oid in &active_objs {
-            if let Some(obj) = world.world_objects.get(&oid) {
-                let eid = *self.object_entities.entry(oid).or_insert_with(|| {
-                    let e = scene.spawn(format!("EtasObject_{oid}"));
-                    if let Some(ent) = scene.entities.get_mut(&e) {
-                        ent.transform.scale = [1.0, 1.0, 1.0];
-                        ent.mesh = Some(MeshRef {
-                            asset_path: "primitive:cube".to_string(),
-                            ..Default::default()
-                        });
-                    }
-                    e
-                });
-                if let Some(ent) = scene.entities.get_mut(&eid) {
-                    let p = mm_to_meters(obj.pos_mm);
-                    ent.transform.translation = [p.x, p.y + 0.5, p.z];
-                }
-            }
-        }
-
-        let active_vehs: BTreeSet<u32> = world.vehicles.keys().copied().collect();
-        let stale_vehs: Vec<u32> = self
-            .vehicle_entities
-            .keys()
-            .copied()
-            .filter(|id| !active_vehs.contains(id))
-            .collect();
-        for id in stale_vehs {
-            if let Some(eid) = self.vehicle_entities.remove(&id) {
-                scene.delete(eid);
-            }
-        }
-        for (&vid, v) in &world.vehicles {
-            let eid = *self.vehicle_entities.entry(vid).or_insert_with(|| {
-                let e = scene.spawn(format!("EtasVehicle_{vid}"));
-                if let Some(ent) = scene.entities.get_mut(&e) {
-                    ent.transform.scale = [2.0, 1.2, 3.6];
-                    ent.mesh = Some(MeshRef {
-                        asset_path: "primitive:cube".to_string(),
-                        ..Default::default()
-                    });
-                }
-                e
-            });
-            if let Some(ent) = scene.entities.get_mut(&eid) {
-                let p = mm_to_meters(v.pos_mm);
-                ent.transform.translation = [p.x, p.y + 0.6, p.z];
-            }
-        }
-
-        let active_ai: BTreeSet<u32> = world.ai_entities.keys().copied().collect();
-        let stale_ai: Vec<u32> = self
-            .ai_entities
-            .keys()
-            .copied()
-            .filter(|id| !active_ai.contains(id))
-            .collect();
-        for id in stale_ai {
-            if let Some(eid) = self.ai_entities.remove(&id) {
-                scene.delete(eid);
-            }
-        }
-        for (&ai_id, ai) in &world.ai_entities {
-            let eid = *self.ai_entities.entry(ai_id).or_insert_with(|| {
-                let e = scene.spawn(format!("EtasAi_{ai_id}"));
-                if let Some(ent) = scene.entities.get_mut(&e) {
-                    ent.transform.scale = [0.8, 1.4, 0.8];
-                    ent.mesh = Some(MeshRef {
-                        asset_path: "primitive:orb".to_string(),
-                        ..Default::default()
-                    });
-                }
-                e
-            });
-            if let Some(ent) = scene.entities.get_mut(&eid) {
-                let p = mm_to_meters(ai.pos_mm);
-                ent.transform.translation = [p.x, p.y + 0.7, p.z];
-            }
-        }
-
-        if world.weather.revision != self.last_weather_revision {
-            self.last_weather_revision = world.weather.revision;
-            let preset = match world.weather.preset_id {
-                0 => WeatherPreset::Clear,
-                1 => WeatherPreset::PartlyCloudy,
-                2 => WeatherPreset::Overcast,
-                3 => WeatherPreset::Rain,
-                4 => WeatherPreset::Thunderstorm,
-                5 => WeatherPreset::Snow,
-                6 => WeatherPreset::Blizzard,
-                7 => WeatherPreset::Fog,
-                _ => WeatherPreset::Sandstorm,
-            };
-            let mut ws = scene.weather.to_weather_system();
-            ws.target = preset.target_profile();
-            ws.current = preset.target_profile();
-            scene.weather = WeatherState::from_weather_system(&ws);
-        }
     }
 }
 

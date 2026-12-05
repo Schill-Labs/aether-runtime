@@ -1,6 +1,8 @@
 //! Pure-Rust BC1/BC4/BC6H/BC7 GPU Texture Compression, UDIM Virtual Texture Cooking,
 //! `.apak` Streaming Asset Bundles, and Persistent On-Disk `wgpu::PipelineCache` (PSO Disk Cache).
 
+#[cfg(test)]
+use crate::pso::PsoDeviceExt;
 use chacha20poly1305::aead::{Aead, Generate, KeyInit, Payload};
 use chacha20poly1305::{ChaCha20Poly1305, Key, Nonce};
 use half::f16;
@@ -381,10 +383,25 @@ fn encode_bc7_mode6_block(block: &[[u8; 4]; 16]) -> [u8; 16] {
             }
             let mut err_sum = 0i64;
             let mut cur_idxs = [0usize; 16];
+            // The palette runs along the line f0 -> f1, so the distance to it is (almost) unimodal
+            // in k: project the pixel onto the line and search a window around that guess instead
+            // of all 16 entries (the cooker's hot loop). Degenerate lines fall back to all 16.
+            let axis = [f1[0] - f0[0], f1[1] - f0[1], f1[2] - f0[2], f1[3] - f0[3]];
+            let axis_len2: i64 = axis.iter().map(|&a| i64::from(a) * i64::from(a)).sum();
             for (i, p) in block.iter().enumerate() {
                 let mut b_idx = 0usize;
                 let mut b_err = i32::MAX;
-                for (k, pal) in palette.iter().enumerate() {
+                let (k_lo, k_hi) = if axis_len2 == 0 {
+                    (0usize, 15usize)
+                } else {
+                    let mut dot = 0i64;
+                    for c in 0..4 {
+                        dot += i64::from(i32::from(p[c]) - f0[c]) * i64::from(axis[c]);
+                    }
+                    let guess = ((dot * 15 + axis_len2 / 2).div_euclid(axis_len2)).clamp(0, 15) as usize;
+                    (guess.saturating_sub(2), (guess + 2).min(15))
+                };
+                for (k, pal) in palette.iter().enumerate().take(k_hi + 1).skip(k_lo) {
                     let dr = i32::from(p[0]) - pal[0];
                     let dg = i32::from(p[1]) - pal[1];
                     let db = i32::from(p[2]) - pal[2];
@@ -1339,12 +1356,16 @@ pub struct CookedUdimVirtualTexture {
 }
 
 fn srgb_u8_to_linear(c: u8) -> f32 {
-    let s = f32::from(c) / 255.0;
-    if s <= 0.04045 {
-        s / 12.92
-    } else {
-        ((s + 0.055) / 1.055).powf(2.4)
-    }
+    // 256-entry table: the mip generator calls this four times per output texel.
+    static LUT: std::sync::OnceLock<[f32; 256]> = std::sync::OnceLock::new();
+    LUT.get_or_init(|| {
+        let mut t = [0f32; 256];
+        for (i, v) in t.iter_mut().enumerate() {
+            let s = i as f32 / 255.0;
+            *v = if s <= 0.04045 { s / 12.92 } else { ((s + 0.055) / 1.055).powf(2.4) };
+        }
+        t
+    })[usize::from(c)]
 }
 
 fn linear_to_srgb_u8(l: f32) -> u8 {
@@ -2959,7 +2980,7 @@ mod tests {
             bind_group_layouts: &[Some(&bgl)],
             immediate_size: 0,
         });
-        let pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let pipe = device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
             label: None,
             layout: Some(&pl),
             vertex: wgpu::VertexState {
@@ -3237,7 +3258,7 @@ mod tests {
             bind_group_layouts: &[Some(&bgl)],
             immediate_size: 0,
         });
-        let pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let pipe = device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
             label: None,
             layout: Some(&pl),
             vertex: wgpu::VertexState {
@@ -3851,6 +3872,11 @@ fn try_ffmpeg_loudnorm_wav(
     raw_bytes: &[u8],
     src_ext: &str,
 ) -> Option<(Vec<u8>, u32, u16, Vec<f32>)> {
+    // `AETHER_COOK_FFMPEG=0` (set by `aether-cook` unless `--ffmpeg`) skips the external process:
+    // cooks become independent of what is installed and cache cleanly.
+    if std::env::var_os("AETHER_COOK_FFMPEG").is_some_and(|v| v == "0") {
+        return None;
+    }
     let ext = src_ext.trim().trim_start_matches('.').to_ascii_lowercase();
     if raw_bytes.is_empty() || ext.is_empty() {
         return None;

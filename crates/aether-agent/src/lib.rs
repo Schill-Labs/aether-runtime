@@ -541,6 +541,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "publish_replica", // CAL recovery delta (in-process bus)
     "net_sync",        // CAL production: command batch + checksum + interest delta
     "replay_commands", // CAL agent command replay + fidelity
+    "net_etas_probe",  // real ETAS server + clients: do replicated poses converge
     "net_predict",
     "net_interp_push",
     "net_interp_sample",
@@ -1217,6 +1218,11 @@ mod tests {
         assert_eq!(sync["protocol"], "cal");
         assert!(sync["checksum_ms"].as_f64().unwrap() >= 0.0);
         assert!(sync["bandwidth_bytes"].as_u64().unwrap() > 0);
+        let probe = rt
+            .call("net_etas_probe", json!({ "clients": 2, "ticks": 120 }))
+            .unwrap();
+        assert_eq!(probe["protocol"], "etas");
+        assert!(probe["max_error_m"].as_f64().unwrap() < 0.01);
         assert!(
             sync["bandwidth_bytes"].as_u64().unwrap()
                 <= sync["snapshot_bytes"].as_u64().unwrap()

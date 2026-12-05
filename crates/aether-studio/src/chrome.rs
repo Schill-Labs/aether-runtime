@@ -12,9 +12,9 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 /// Height of the slim top toolbar, in pixels.
-pub const TOOLBAR_H: f32 = 30.0;
+pub const TOOLBAR_H: f32 = 34.0;
 /// Height of the thin bottom strip (panel toggles, tools and the status line).
-pub const STRIP_H: f32 = 24.0;
+pub const STRIP_H: f32 = 28.0;
 /// Seconds the "press F11 to leave" hint stays up after entering focus mode.
 pub const FOCUS_HINT_SECS: f32 = 3.0;
 
@@ -27,16 +27,24 @@ pub enum Drawer {
     Inspector,
     /// The content browser and workspace file list, along the bottom.
     Content,
+    /// Engine log and command line; shares the bottom drawer with the content browser.
+    Console,
 }
 
 impl Drawer {
-    pub const ALL: [Self; 3] = [Self::Outliner, Self::Inspector, Self::Content];
+    pub const ALL: [Self; 4] = [
+        Self::Outliner,
+        Self::Inspector,
+        Self::Content,
+        Self::Console,
+    ];
 
     pub const fn title(self) -> &'static str {
         match self {
             Self::Outliner => "Outliner",
             Self::Inspector => "Details",
             Self::Content => "Content",
+            Self::Console => "Console",
         }
     }
 
@@ -45,7 +53,7 @@ impl Drawer {
         match self {
             Self::Outliner => PanelId::Outliner,
             Self::Inspector => PanelId::Inspector,
-            Self::Content => PanelId::AssetBrowser,
+            Self::Content | Self::Console => PanelId::AssetBrowser,
         }
     }
 
@@ -55,6 +63,7 @@ impl Drawer {
             Self::Outliner => "outliner",
             Self::Inspector => "inspector",
             Self::Content => "content",
+            Self::Console => "console",
         }
     }
 }
@@ -66,11 +75,19 @@ pub struct ChromeState {
     pub outliner_open: bool,
     pub inspector_open: bool,
     pub content_open: bool,
+    /// The bottom drawer shows the console instead of the content browser.
+    pub console_tab: bool,
     /// Hide the toolbar, the strip and every drawer; the viewport takes the whole window.
     pub focus: bool,
     pub left_w: f32,
     pub right_w: f32,
     pub bottom_h: f32,
+    /// The welcome screen was dealt with (a template picked, or skipped).
+    pub welcome_done: bool,
+    /// The first-run hints were finished or dismissed for good.
+    pub hints_done: bool,
+    /// Project folders opened before, newest first.
+    pub recent: Vec<String>,
     /// Seconds left on the focus-mode hint. Not saved.
     #[serde(skip)]
     pub focus_hint: f32,
@@ -82,10 +99,14 @@ impl Default for ChromeState {
             outliner_open: false,
             inspector_open: false,
             content_open: false,
+            console_tab: false,
             focus: false,
             left_w: 260.0,
             right_w: 300.0,
             bottom_h: 210.0,
+            welcome_done: false,
+            hints_done: false,
+            recent: Vec::new(),
             focus_hint: 0.0,
         }
     }
@@ -96,7 +117,8 @@ impl ChromeState {
         match drawer {
             Drawer::Outliner => self.outliner_open,
             Drawer::Inspector => self.inspector_open,
-            Drawer::Content => self.content_open,
+            Drawer::Content => self.content_open && !self.console_tab,
+            Drawer::Console => self.content_open && self.console_tab,
         }
     }
 
@@ -104,7 +126,15 @@ impl ChromeState {
         match drawer {
             Drawer::Outliner => self.outliner_open = open,
             Drawer::Inspector => self.inspector_open = open,
-            Drawer::Content => self.content_open = open,
+            Drawer::Content | Drawer::Console => {
+                let console = drawer == Drawer::Console;
+                if open {
+                    self.content_open = true;
+                    self.console_tab = console;
+                } else if self.is_open(drawer) {
+                    self.content_open = false;
+                }
+            }
         }
         if open {
             // Asking for a panel while the chrome is hidden brings the chrome back.
@@ -128,7 +158,25 @@ impl ChromeState {
 
     /// Back to the default layout: every drawer closed, chrome shown.
     pub fn reset(&mut self) {
-        *self = Self::default();
+        // First-run progress is not part of the layout.
+        let (welcome_done, hints_done, recent) = (
+            self.welcome_done,
+            self.hints_done,
+            std::mem::take(&mut self.recent),
+        );
+        *self = Self {
+            welcome_done,
+            hints_done,
+            recent,
+            ..Self::default()
+        };
+    }
+
+    /// Remember a project folder as the most recent one.
+    pub fn remember_project(&mut self, path: &str) {
+        self.recent.retain(|p| p != path);
+        self.recent.insert(0, path.to_string());
+        self.recent.truncate(6);
     }
 
     /// Restore saved layout state. Unreadable or missing files give `None`.
@@ -204,8 +252,13 @@ impl ChromeState {
         };
         let mid_w = (w - left_w - right_w).max(80.0);
         let mut hidden = Vec::new();
-        for drawer in Drawer::ALL {
-            if !self.is_open(drawer) {
+        for drawer in [Drawer::Outliner, Drawer::Inspector, Drawer::Content] {
+            let open = if drawer == Drawer::Content {
+                self.content_open
+            } else {
+                self.is_open(drawer)
+            };
+            if !open {
                 hidden.push(drawer.panel());
             }
         }
@@ -282,6 +335,7 @@ pub const UI_COMMANDS: &[UiCommand] = &[
     cmd("panel.outliner", "Toggle Outliner (scene hierarchy)", "Panel", "", UiAction::ToggleDrawer(Drawer::Outliner)),
     cmd("panel.inspector", "Toggle Details (inspector)", "Panel", "", UiAction::ToggleDrawer(Drawer::Inspector)),
     cmd("panel.content", "Toggle Content Browser", "Panel", "", UiAction::ToggleDrawer(Drawer::Content)),
+    cmd("panel.console", "Toggle Console (output log)", "Panel", "", UiAction::ToggleDrawer(Drawer::Console)),
     cmd("panel.show_all", "Show All Panels", "Panel", "", UiAction::ShowAllPanels),
     cmd("panel.hide_all", "Hide All Panels", "Panel", "", UiAction::HideAllPanels),
     cmd("tool.material", "Material Graph", "Tool", "", UiAction::ToggleTool(WorkspaceTool::MaterialGraph)),

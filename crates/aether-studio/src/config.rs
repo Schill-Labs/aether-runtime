@@ -251,6 +251,7 @@ impl StudioConfig {
                 "--dx12" => cfg.backend = BackendPreference::Dx12,
                 "--vulkan" => cfg.backend = BackendPreference::Vulkan,
                 "--offline" => cfg.offline = true,
+                "--startup-timing" => aether_render::startup::enable(),
                 "--ray-shadows" => {
                     cfg.ray_traced_shadows = true;
                     cfg.preview_preset = true;
@@ -449,6 +450,7 @@ impl StudioConfig {
             "  --layout-file <path>         Keep the panel layout in this file\n",
             "  --open-panel <name>          Start with outliner, inspector, content or all open\n",
             "  --focus-mode                 Start with all panels hidden (F11 toggles)\n",
+            "  --startup-timing             Print one JSON line of startup milestones (or AETHER_STARTUP_TIMING=1)\n",
             "  --smoke-test                 Run offscreen GPU & UnifiedScene smoke check\n",
             "  --headless-ui-test           Run deterministic UI layout & panel check\n",
             "  -h, --help                   Show this help text\n",
@@ -459,6 +461,13 @@ impl StudioConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cli_accepts_startup_timing_flag() {
+        let cfg = StudioConfig::parse_args(&["--startup-timing".to_string()]).expect("parse");
+        assert!(aether_render::startup::enabled());
+        assert_eq!(cfg.mode, CliMode::Interactive);
+    }
 
     #[test]
     fn cli_parses_all_studio_flags_and_rejects_bad_values() {

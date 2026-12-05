@@ -1,0 +1,150 @@
+{
+  "schema": "aether-bench-reference/1",
+  "description": "Competitor reference numbers. Every entry is an estimate; a measured entry must carry machine, date, command and engine_version.",
+  "references": {
+    "unity.instanced_fill_5k_ms": {
+      "value": 4.0,
+      "unit": "ms",
+      "source": "estimate",
+      "reasoning": "Carried over from the literature_agent_workflow_v1 scorecard table. No run of this engine on this workload is recorded in this repository (no machine, date, command or engine version), so it is an order-of-magnitude guess, not a measurement."
+    },
+    "unity.soa_step_2k_bodies_ms": {
+      "value": 0.5,
+      "unit": "ms",
+      "source": "estimate",
+      "reasoning": "Carried over from the literature_agent_workflow_v1 scorecard table. No run of this engine on this workload is recorded in this repository (no machine, date, command or engine version), so it is an order-of-magnitude guess, not a measurement. Aether's soa_step bench also measures bodies that have already settled and gone to sleep, so it is not the same work as an active physics step."
+    },
+    "unity.density_fps_5k": {
+      "value": 90,
+      "unit": "fps",
+      "source": "estimate",
+      "reasoning": "Carried over from the literature_agent_workflow_v1 scorecard table. No run of this engine on this workload is recorded in this repository (no machine, date, command or engine version), so it is an order-of-magnitude guess, not a measurement. Aether's density bench draws 5,000 unlit procedural markers, which is not comparable to a lit engine scene."
+    },
+    "unity.agent_rtt_ms": {
+      "value": 45.0,
+      "unit": "ms",
+      "source": "estimate",
+      "reasoning": "Carried over from the literature_agent_workflow_v1 scorecard table. No run of this engine on this workload is recorded in this repository (no machine, date, command or engine version), so it is an order-of-magnitude guess, not a measurement."
+    },
+    "unity.observe_tokens": {
+      "value": 4000,
+      "unit": "tokens",
+      "source": "estimate",
+      "reasoning": "Carried over from the literature_agent_workflow_v1 scorecard table. No run of this engine on this workload is recorded in this repository (no machine, date, command or engine version), so it is an order-of-magnitude guess, not a measurement."
+    },
+    "unity.verify_loop_ms": {
+      "value": 120.0,
+      "unit": "ms",
+      "source": "estimate",
+      "reasoning": "Carried over from the literature_agent_workflow_v1 scorecard table. No run of this engine on this workload is recorded in this repository (no machine, date, command or engine version), so it is an order-of-magnitude guess, not a measurement."
+    },
+    "unreal.instanced_fill_5k_ms": {
+      "value": 5.0,
+      "unit": "ms",
+      "source": "estimate",
+      "reasoning": "Carried over from the literature_agent_workflow_v1 scorecard table. No run of this engine on this workload is recorded in this repository (no machine, date, command or engine version), so it is an order-of-magnitude guess, not a measurement."
+    },
+    "unreal.soa_step_2k_bodies_ms": {
+      "value": 0.35,
+      "unit": "ms",
+      "source": "estimate",
+      "reasoning": "Carried over from the literature_agent_workflow_v1 scorecard table. No run of this engine on this workload is recorded in this repository (no machine, date, command or engine version), so it is an order-of-magnitude guess, not a measurement. Aether's soa_step bench also measures bodies that have already settled and gone to sleep, so it is not the same work as an active physics step."
+    },
+    "unreal.density_fps_5k": {
+      "value": 120,
+      "unit": "fps",
+      "source": "estimate",
+      "reasoning": "Carried over from the literature_agent_workflow_v1 scorecard table. No run of this engine on this workload is recorded in this repository (no machine, date, command or engine version), so it is an order-of-magnitude guess, not a measurement. Aether's density bench draws 5,000 unlit procedural markers, which is not comparable to a lit engine scene."
+    },
+    "unreal.agent_rtt_ms": {
+      "value": 55.0,
+      "unit": "ms",
+      "source": "estimate",
+      "reasoning": "Carried over from the literature_agent_workflow_v1 scorecard table. No run of this engine on this workload is recorded in this repository (no machine, date, command or engine version), so it is an order-of-magnitude guess, not a measurement."
+    },
+    "unreal.observe_tokens": {
+      "value": 8000,
+      "unit": "tokens",
+      "source": "estimate",
+      "reasoning": "Carried over from the literature_agent_workflow_v1 scorecard table. No run of this engine on this workload is recorded in this repository (no machine, date, command or engine version), so it is an order-of-magnitude guess, not a measurement."
+    },
+    "unreal.verify_loop_ms": {
+      "value": 150.0,
+      "unit": "ms",
+      "source": "estimate",
+      "reasoning": "Carried over from the literature_agent_workflow_v1 scorecard table. No run of this engine on this workload is recorded in this repository (no machine, date, command or engine version), so it is an order-of-magnitude guess, not a measurement."
+    },
+    "bevy.instanced_fill_5k_ms": {
+      "value": 2.0,
+      "unit": "ms",
+      "source": "estimate",
+      "reasoning": "Carried over from the literature_agent_workflow_v1 scorecard table. No run of this engine on this workload is recorded in this repository (no machine, date, command or engine version), so it is an order-of-magnitude guess, not a measurement."
+    },
+    "bevy.soa_step_2k_bodies_ms": {
+      "value": 0.25,
+      "unit": "ms",
+      "source": "estimate",
+      "reasoning": "Carried over from the literature_agent_workflow_v1 scorecard table. No run of this engine on this workload is recorded in this repository (no machine, date, command or engine version), so it is an order-of-magnitude guess, not a measurement. Aether's soa_step bench also measures bodies that have already settled and gone to sleep, so it is not the same work as an active physics step."
+    },
+    "bevy.density_fps_5k": {
+      "value": 100,
+      "unit": "fps",
+      "source": "estimate",
+      "reasoning": "Carried over from the literature_agent_workflow_v1 scorecard table. No run of this engine on this workload is recorded in this repository (no machine, date, command or engine version), so it is an order-of-magnitude guess, not a measurement. Aether's density bench draws 5,000 unlit procedural markers, which is not comparable to a lit engine scene."
+    },
+    "bevy.agent_rtt_ms": {
+      "value": 30.0,
+      "unit": "ms",
+      "source": "estimate",
+      "reasoning": "Carried over from the literature_agent_workflow_v1 scorecard table. No run of this engine on this workload is recorded in this repository (no machine, date, command or engine version), so it is an order-of-magnitude guess, not a measurement."
+    },
+    "bevy.observe_tokens": {
+      "value": 2500,
+      "unit": "tokens",
+      "source": "estimate",
+      "reasoning": "Carried over from the literature_agent_workflow_v1 scorecard table. No run of this engine on this workload is recorded in this repository (no machine, date, command or engine version), so it is an order-of-magnitude guess, not a measurement."
+    },
+    "bevy.verify_loop_ms": {
+      "value": 200.0,
+      "unit": "ms",
+      "source": "estimate",
+      "reasoning": "Carried over from the literature_agent_workflow_v1 scorecard table. No run of this engine on this workload is recorded in this repository (no machine, date, command or engine version), so it is an order-of-magnitude guess, not a measurement."
+    },
+    "godot.instanced_fill_5k_ms": {
+      "value": 6.0,
+      "unit": "ms",
+      "source": "estimate",
+      "reasoning": "Carried over from the literature_agent_workflow_v1 scorecard table. No run of this engine on this workload is recorded in this repository (no machine, date, command or engine version), so it is an order-of-magnitude guess, not a measurement."
+    },
+    "godot.soa_step_2k_bodies_ms": {
+      "value": 0.7,
+      "unit": "ms",
+      "source": "estimate",
+      "reasoning": "Carried over from the literature_agent_workflow_v1 scorecard table. No run of this engine on this workload is recorded in this repository (no machine, date, command or engine version), so it is an order-of-magnitude guess, not a measurement. Aether's soa_step bench also measures bodies that have already settled and gone to sleep, so it is not the same work as an active physics step."
+    },
+    "godot.density_fps_5k": {
+      "value": 60,
+      "unit": "fps",
+      "source": "estimate",
+      "reasoning": "Carried over from the literature_agent_workflow_v1 scorecard table. No run of this engine on this workload is recorded in this repository (no machine, date, command or engine version), so it is an order-of-magnitude guess, not a measurement. Aether's density bench draws 5,000 unlit procedural markers, which is not comparable to a lit engine scene."
+    },
+    "godot.agent_rtt_ms": {
+      "value": 40.0,
+      "unit": "ms",
+      "source": "estimate",
+      "reasoning": "Carried over from the literature_agent_workflow_v1 scorecard table. No run of this engine on this workload is recorded in this repository (no machine, date, command or engine version), so it is an order-of-magnitude guess, not a measurement."
+    },
+    "godot.observe_tokens": {
+      "value": 3500,
+      "unit": "tokens",
+      "source": "estimate",
+      "reasoning": "Carried over from the literature_agent_workflow_v1 scorecard table. No run of this engine on this workload is recorded in this repository (no machine, date, command or engine version), so it is an order-of-magnitude guess, not a measurement."
+    },
+    "godot.verify_loop_ms": {
+      "value": 100.0,
+      "unit": "ms",
+      "source": "estimate",
+      "reasoning": "Carried over from the literature_agent_workflow_v1 scorecard table. No run of this engine on this workload is recorded in this repository (no machine, date, command or engine version), so it is an order-of-magnitude guess, not a measurement."
+    }
+  }
+}

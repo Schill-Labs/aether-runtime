@@ -1,5 +1,6 @@
 use crate::pak_loader::{CookedHdrEnv, CookedMeshRecord, LoadedPak};
 use aether_core::audio::{synth_sfx, AudioEngine, AudioSource, SfxPreset};
+use aether_core::script_api::ScriptDiagnostic;
 use aether_core::physics_parry::ParryPhysicsWorld;
 use aether_core::scene::LogicAction;
 use aether_core::sim::{
@@ -24,6 +25,9 @@ use glam::{Mat4, Vec3};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
 
+/// Environment variable naming the folder scripts are read from.
+pub const SCRIPTS_DIR_ENV: &str = "AETHER_SCRIPTS_DIR";
+
 pub struct RuntimeState {
     pub scene: UnifiedScene,
     pub parry: ParryPhysicsWorld,
@@ -44,7 +48,13 @@ pub struct RuntimeState {
     cam_yaw: f32,
     cam_pitch: f32,
     cam_fov_deg: f32,
+    one_shot_serial: u32,
 }
+
+/// Audio source ids at or above this belong to one-shot sounds started by scripts.
+const ONE_SHOT_BASE: u32 = 0x4000_0000;
+/// Most one-shot sounds that may play at once; the oldest finished ones are dropped first.
+const MAX_ONE_SHOTS: usize = 32;
 
 impl RuntimeState {
     pub fn from_loaded_pak(pak: Option<&LoadedPak>) -> Self {
@@ -60,7 +70,34 @@ impl RuntimeState {
             .map_err(|e| format!("failed to read '{}': {e}", path.display()))?;
         let scene = UnifiedScene::from_aether_text(&text)
             .map_err(|e| format!("failed to parse '{}': {e}", path.display()))?;
-        Ok(Self::from_unified_scene(scene, None))
+        let mut runtime = Self::from_unified_scene(scene, None);
+        // Script paths in the scene are relative to the folder the scene lives in, unless
+        // AETHER_SCRIPTS_DIR names another one.
+        if std::env::var_os(SCRIPTS_DIR_ENV).is_none() {
+            if let Some(dir) = path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
+                runtime.set_script_root(dir);
+            }
+        }
+        Ok(runtime)
+    }
+
+    /// Folder that attached scripts (`source_path` on a script component) are read from. Every
+    /// `.luau` file below it is loaded and hot-reloads when edited.
+    pub fn set_script_root(&mut self, root: impl Into<std::path::PathBuf>) {
+        self.sim_state.gameplay.set_script_root(root);
+    }
+
+    /// Supply a script from memory, for example from a pak entry.
+    pub fn add_script_source(&mut self, path: &str, source: &str) -> Result<(), String> {
+        self.sim_state
+            .gameplay
+            .add_source(path, source)
+            .map_err(|e| e.to_string())
+    }
+
+    /// Script errors reported so far (newest last), each with its source location.
+    pub fn script_diagnostics(&self) -> Vec<ScriptDiagnostic> {
+        self.sim_state.gameplay.state.diagnostics.iter().cloned().collect()
     }
 
     pub fn from_unified_scene(mut scene: UnifiedScene, pak: Option<&LoadedPak>) -> Self {
@@ -210,6 +247,10 @@ impl RuntimeState {
             }
         }
 
+        if let Some(dir) = std::env::var_os(SCRIPTS_DIR_ENV) {
+            sim_state.gameplay.set_script_root(dir);
+        }
+
         let (cam_eye, cam_target, cam_fov_deg) = resolve_initial_camera(&scene);
         let dir = (cam_target - cam_eye)
             .try_normalize()
@@ -243,6 +284,7 @@ impl RuntimeState {
             cam_yaw,
             cam_pitch,
             cam_fov_deg,
+            one_shot_serial: 0,
         }
     }
 
@@ -251,6 +293,8 @@ impl RuntimeState {
     /// position, and the physics world is rebuilt from the new scene.
     pub fn replace_scene(&mut self, scene: UnifiedScene) {
         self.scene = scene;
+        // Scripts belong to the old scene's entities; they re-attach from the new scene.
+        self.sim_state.gameplay.reset_world_state();
         self.prev_world_matrices.clear();
         self.render_alpha = 1.0;
         let _ = rebuild_parry_from_scene(&self.scene, &mut self.parry, &[]);
@@ -402,12 +446,17 @@ impl RuntimeState {
                             aether_core::world_doc::WeatherState::from_weather_system(&ws);
                     }
                 }
+                if let LogicAction::PlaySound { preset } = action {
+                    self.play_one_shot(preset);
+                }
             }
 
             total.ticks += rep.ticks;
             total.elapsed = rep.elapsed;
             total.contacts += rep.contacts;
             total.scripts_executed += rep.scripts_executed;
+            total.luau_scripts_ticked += rep.luau_scripts_ticked;
+            total.script_errors += rep.script_errors;
             total.logic_graph_nodes_executed += rep.logic_graph_nodes_executed;
             total.player_id = rep.player_id;
             total.player_pos = rep.player_pos;
@@ -436,6 +485,42 @@ impl RuntimeState {
         self.scene.propagate_transforms();
         self.generation += 1;
         Ok(total)
+    }
+
+    /// Start a sound requested by a script (`aether.play_sound`) at the listener.
+    fn play_one_shot(&mut self, preset: &str) {
+        let sfx = match preset.to_ascii_lowercase().as_str() {
+            "impact" => SfxPreset::Impact,
+            "fire" | "fire_crackle" => SfxPreset::FireCrackle,
+            "whoosh" => SfxPreset::Whoosh,
+            "footstep" => SfxPreset::Footstep,
+            _ => SfxPreset::Chime,
+        };
+        let Ok(mut engine) = self.audio.lock() else {
+            return;
+        };
+        let rate = engine.sample_rate;
+        let position = engine.listener.position;
+        let finished: Vec<u32> = engine
+            .sources()
+            .iter()
+            .filter(|s| s.id >= ONE_SHOT_BASE && !s.playing)
+            .map(|s| s.id)
+            .collect();
+        for id in finished {
+            engine.remove_source(id);
+        }
+        let live = engine.sources().iter().filter(|s| s.id >= ONE_SHOT_BASE).count();
+        if live >= MAX_ONE_SHOTS {
+            return;
+        }
+        self.one_shot_serial = (self.one_shot_serial + 1) & 0x3fff_ffff;
+        engine.add_source(AudioSource::new(
+            ONE_SHOT_BASE + self.one_shot_serial,
+            position,
+            synth_sfx(sfx, rate),
+            rate,
+        ));
     }
 
     pub fn build_render_snapshot(&self) -> RenderSceneSnapshot {

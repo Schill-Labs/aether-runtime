@@ -11,6 +11,7 @@
 //! baseline; inside any region and across front boundaries they match, and only differ slightly
 //! for clear-air rays crossing between two regions with different `clear_visibility_m` values.
 
+use crate::pso::PsoDeviceExt;
 use crate::pbr::PointLightBlockGpu;
 use crate::temporal::HDR_FORMAT;
 use bytemuck::{bytes_of, Pod, Zeroable};
@@ -495,7 +496,7 @@ impl FroxelFogPass {
             bind_group_layouts: &[Some(&inject_bgl)],
             immediate_size: 0,
         });
-        let inject_pipe = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        let inject_pipe = device.create_compute_pipeline_cached(&wgpu::ComputePipelineDescriptor {
             label: Some("aether-froxel-inject"),
             layout: Some(&inject_pl),
             module: &cs_mod,
@@ -569,7 +570,7 @@ impl FroxelFogPass {
             bind_group_layouts: &[Some(&integrate_u_bgl), Some(&integrate_tex_bgl)],
             immediate_size: 0,
         });
-        let integrate_pipe = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        let integrate_pipe = device.create_compute_pipeline_cached(&wgpu::ComputePipelineDescriptor {
             label: Some("aether-froxel-integrate"),
             layout: Some(&integrate_pl),
             module: &cs_mod,
@@ -642,7 +643,7 @@ impl FroxelFogPass {
             },
         };
         let make_comp_pipe = |format: wgpu::TextureFormat, entry: &str, label: &str| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&comp_pl),
                 vertex: wgpu::VertexState {

@@ -11,10 +11,67 @@ bindings are available during hooks. `require(\"shared/module\")` loads and cach
 `.luau` source module within the instance. Modules and entry scripts can use local variables during
 initialization.
 
+## Running scripts in a game
+
+The shipped player, the host and playtests all run scripts through the same fixed-step simulation
+(`aether_core::sim::step_sim_tick`, 60 Hz). Nothing else needs to be called.
+
+- **Attach.** Give an entity a script component whose `source_path` names a `.luau` file relative
+  to the script root. The player uses the folder named by the `AETHER_SCRIPTS_DIR` environment
+  variable, else the folder of the `.aether` scene it was started with, else the working directory. A prefab or entity definition can carry a script
+  with a tag `script:enemies/grunt.luau` on its root entity.
+- **Lifecycle.** `on_start` runs once, in the tick the script is attached (for a spawned entity, the tick
+  it was spawned). `on_tick(dt)` runs every tick in ascending entity id order. `on_destroy` runs
+  once while the entity still exists, when it is despawned by any route.
+- **Timers.** `aether.set_timer(ticks, repeating, event)` delivers `event` to this script's
+  `on_event` after that many simulation ticks, with the timer id as payload. Timers are removed when
+  their entity is despawned.
+- **Events.** `aether.listen(name)` subscribes this entity; `aether.emit_event(name, payload)` queues
+  one delivery per subscriber in ascending entity id order. At most 8 delivery rounds run per tick,
+  so an event that keeps re-emitting itself cannot hang a frame; the remainder is delivered next tick.
+- **Overlaps.** When a trigger volume (a non-solid physics body, an entity tagged `trigger` or `zone`)
+  starts or stops touching the player, a dynamic body, or an entity that has a script or the `actor`
+  tag, both entities receive `on_event(\"overlap_begin\", { other = entity })` and
+  `on_event(\"overlap_end\", { other = entity })` in the tick the physics step produced the change.
+- **Spawning.** `aether.spawn_prefab(name, transform)` instantiates a prefab from the scene and returns
+  its root entity; `aether.spawn_definition` does the same for a registered entity template. The
+  spawned entity's script starts in the same tick. A prefab whose root is tagged `pooled` is recycled
+  through a free list instead of being created and deleted. `aether.despawn(entity)` also removes
+  the entity's children and its physics bodies.
+- **Queries.** `aether.raycast` hits solid bodies (triggers are transparent) and reports entity id `0`
+  for geometry that belongs to no entity. `aether.overlap(center, radius)` lists entities whose body
+  touches the sphere. `find_entity` and `entities_with_tag` scan the scene, so call them in
+  `on_start` and keep the handle.
+- **Input.** `aether.input_action(name)` is `1` for a held key or action name, `move_x` and `move_y`
+  report the movement axis in `[-1, 1]`, and `jump` reports the jump button. It is the local
+  player's input whichever entity asks.
+- **Fields.** `read_field` and `write_field` reach `health.current`, `health.max`, `entity.visible`,
+  `entity.name` (read only), `light.intensity`, `audio.volume`, `audio.pitch`, `audio.looping`, and
+  `vars.<name>` (the script component's numeric variables).
+- **Errors.** A script error never stops the game. It is recorded with its source file and line
+  (`SimRuntimeState::gameplay.state.diagnostics`, a `script_error` sim event, and stderr), the
+  failing script stops running, and every other script keeps going. Saving the file again resumes
+  it. Each hook call has an instruction budget and a heap allowance; exceeding either is such an
+  error.
+- **Hot reload.** The player checks the script folder for edits a few times a second. A changed file
+  is recompiled and every instance that loaded it is restaged without restarting anything. See the
+  next section for what is kept.
+- **Systems.** Rust game systems (AI, abilities, audio) register into fixed slots of the same tick;
+  see `docs/scripting/SYSTEMS.md`.
+
+Scripts share one Luau state per simulation. Each instance still has its own module table,
+`require` cache and environment, and the standard library and `aether` API are read-only, so one
+script cannot change what another sees.
+
+## Hot reload and state
+
 For hot reload, read and write state through the returned table's `state` field. The existing state
 table is reused by default. Set `preserve_state = false` on the new module to start with its new
 defaults. Top-level locals and required modules are reinitialized on a successful reload.
-Lifecycle hooks are optional and are not replayed on reload.
+Lifecycle hooks are optional and are not replayed on reload. A reload that fails to compile leaves
+the previous code running and reports the error with its location.
+
+## Values
 
 Entity handles retain their full ID and expose a decimal string in `.id`. Vectors use Luau's
 native `vector`. Rotations returned by `aether.quat` expose read-only XYZW fields. Integral numbers
@@ -27,11 +84,16 @@ Values may also be booleans, strings, nil, dense lists, or string-keyed maps. Ne
 received from the world are represented by an opaque sentinel so they retain their list slot or
 map key when passed back. Plain empty Luau tables are maps. Conversions reject unsupported values,
 non-finite numbers, and oversized or deeply nested values. A transform holds `translation: vector`,
-`rotation: Quat`, and `scale: vector`.
+`rotation: Quat`, and `scale: vector`. Game variables are booleans, numbers (stored as `f32`) or
+strings.
 
-The visual LogicGraph compiles to the original VM's bytecode. Run that bytecode with
-`ScriptWorldHost` to invoke these same bindings. The VM keeps its existing numeric variables.
-Existing graph action argument shapes are translated by the host.
+## The older script language
+
+Scenes written for the original script VM (`SceneScript`, `on tick { ... }`) and the visual
+LogicGraph still run, in the same tick, and are kept for existing content. Their `spawn_prefab`
+requests now spawn through the same path as Luau scripts. New content should use Luau: the VM keeps
+numeric-only variables and does not receive overlap or named events. A LogicGraph compiles to the
+VM's bytecode and can be run against these same bindings with `ScriptWorldHost`.
 
 ## Bindings
 

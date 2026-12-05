@@ -9,6 +9,9 @@ members = [
   "crates/aether-player",
   "crates/aether-studio",
   "crates/aether-plugin-sdk",
+  "crates/aether-pak",
+  "crates/aether-crash",
+  "crates/aether-server",
   "platforms/apple/macos/metal/bridge",
 ]
 
@@ -59,6 +62,8 @@ aether-agent = { path = "crates/aether-agent" }
 aether-render = { path = "crates/aether-render" }
 aether-editor = { path = "crates/aether-editor" }
 aether-player = { path = "crates/aether-player" }
+aether-pak = { path = "crates/aether-pak" }
+aether-crash = { path = "crates/aether-crash" }
 
 [profile.dev.package.wgpu]
 opt-level = 2
@@ -74,3 +79,38 @@ opt-level = 3
 lto = "thin"
 strip = "symbols"
 codegen-units = 1
+
+# ---- Build configurations ------------------------------------------------------------------
+# debug        = `cargo build`            (dev profile: no optimisation, all assertions)
+# development  = `--profile development`  (optimised, assertions + line tables, dev-tools on)
+# test         = `--profile test-config`   (shipping speed with assertions on, for soak/CI)
+# shipping     = `--profile shipping`      (no dev-tools, no assertions, separate symbol files)
+# Build the player for shipping with `--no-default-features` so the `dev-tools` feature (auto
+# scripts, freeze-at-tick, demo and benchmark flags) is compiled out.
+[profile.development]
+inherits = "release"
+opt-level = 2
+debug = "line-tables-only"
+debug-assertions = true
+overflow-checks = true
+strip = "none"
+lto = false
+codegen-units = 16
+
+[profile.test-config]
+inherits = "release"
+debug = "line-tables-only"
+debug-assertions = true
+overflow-checks = true
+strip = "none"
+
+# Shipping keeps line tables but never inside the executable: MSVC writes a .pdb, ELF/Mach-O use
+# split-debuginfo into a .dwp/.dSYM. `aether-cook package` collects those into <name>-symbols/.
+[profile.shipping]
+inherits = "release"
+debug = "line-tables-only"
+split-debuginfo = "packed"
+strip = "none"
+debug-assertions = false
+overflow-checks = false
+panic = "unwind"

@@ -795,20 +795,8 @@ impl EditorSubsystem for PieSubsystem {
         }
 
         let mut bx = bounds.x + 8.0;
-        if !ctx.pie.active {
-            let bw = 64.0;
-            if bx + bw <= bounds.right()
-                && ui.button(
-                    PanelId::Viewport,
-                    "pie.play",
-                    Rect::new(bx, strip_y, bw, btn_h),
-                    "Play",
-                    false,
-                )
-            {
-                *ctx.pie_command = Some(PieCommand::Enter);
-            }
-        } else {
+        // Play lives in the toolbar; these controls appear while playing.
+        if ctx.pie.active {
             let pause_label = if ctx.pie.paused { "Resume" } else { "Pause" };
             let controls = [
                 ("pie.pause", pause_label, 68.0, ctx.pie.paused, PieCommand::TogglePause),

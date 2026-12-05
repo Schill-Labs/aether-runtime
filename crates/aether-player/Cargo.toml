@@ -13,12 +13,23 @@ path = "src/main.rs"
 [dependencies]
 aether-core.workspace = true
 aether-render.workspace = true
+aether-pak.workspace = true
+aether-crash.workspace = true
 glam.workspace = true
 pollster.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 uuid.workspace = true
 wgpu.workspace = true
+
+[features]
+# Development conveniences: auto scripts, freeze-at-tick, demo/benchmark/capture flags. Shipping
+# builds use `--no-default-features` so none of it exists in the binary.
+default = ["dev-tools"]
+dev-tools = []
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libloading = "0.8"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62.2", features = [

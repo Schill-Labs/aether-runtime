@@ -32,7 +32,10 @@ fn app_at(w: u32, h: u32, dir: &std::path::Path, layout_file: Option<PathBuf>) -
         layout_path: layout_file,
         ..Default::default()
     };
-    StudioApp::new(cfg).expect("StudioApp::new")
+    let mut app = StudioApp::new(cfg).expect("StudioApp::new");
+    // These tests are about the chrome, not the first-run screens.
+    app.onboarding = false;
+    app
 }
 
 fn frame(app: &mut StudioApp, input: UiInputState) {

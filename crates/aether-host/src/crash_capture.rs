@@ -1,11 +1,12 @@
-//! Crash capture (`sentry` + `sentry-minidump` + `std::panic::set_hook` + offline `.json`/`.dmp`
-//! writer) and spatial JSONL telemetry logger for `aether-host`.
+//! Crash capture (`std::panic::set_hook` + offline `.json`/`.dmp` writer, local-first; the optional
+//! `vendor-sentry` feature adds a `sentry` uploader behind the [`CrashUploader`] trait) and spatial JSONL telemetry logger for `aether-host`.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::fs::{self, File, OpenOptions};
 use std::io::{Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+#[cfg(feature = "vendor-sentry")]
 use std::str::FromStr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, Once, OnceLock, RwLock};
@@ -15,6 +16,35 @@ pub const ENV_CRASH_DIR: &str = "AETHER_CRASH_DIR";
 pub const ENV_TELEMETRY_JSONL: &str = "AETHER_TELEMETRY_JSONL";
 pub const ENV_SENTRY_DSN: &str = "SENTRY_DSN";
 pub const DEFAULT_SEED: u64 = 0x00AE_74E4;
+
+/// Optional off-machine crash upload. Nothing is registered by default, so nothing leaves the
+/// machine; reports are always written to disk first. A vendor implementation (see the
+/// `vendor-sentry` feature) or the owner's own service can register one with [`set_uploader`].
+pub trait CrashUploader: Send + Sync {
+    fn name(&self) -> &str;
+    /// Called after the local report is written. `fatal` is false for informational events.
+    fn upload(&self, message: &str, fatal: bool);
+    /// Called when the shared crash context changes.
+    fn context_changed(&self, _snapshot: &CrashContextSnapshot) {}
+}
+
+static UPLOADER: OnceLock<Box<dyn CrashUploader>> = OnceLock::new();
+
+/// Register the process-wide uploader. Returns false if one is already registered.
+pub fn set_uploader(u: Box<dyn CrashUploader>) -> bool {
+    UPLOADER.set(u).is_ok()
+}
+
+/// Name of the registered uploader, if any (None means nothing is ever sent).
+pub fn uploader_name() -> Option<String> {
+    UPLOADER.get().map(|u| u.name().to_string())
+}
+
+fn notify_uploader(message: &str, fatal: bool) {
+    if let Some(u) = UPLOADER.get() {
+        u.upload(message, fatal);
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InitOutcome {
@@ -42,6 +72,7 @@ impl Default for CrashContextSnapshot {
 }
 
 static CRASH_CONTEXT: OnceLock<RwLock<CrashContextSnapshot>> = OnceLock::new();
+#[cfg(feature = "vendor-sentry")]
 static SENTRY_GUARD: OnceLock<Mutex<Option<sentry::ClientInitGuard>>> = OnceLock::new();
 static INIT_OUTCOME: OnceLock<InitOutcome> = OnceLock::new();
 static PANIC_HOOK_ONCE: Once = Once::new();
@@ -113,6 +144,7 @@ fn sanitize_coord(v: f32) -> f64 {
     }
 }
 
+#[cfg(feature = "vendor-sentry")]
 /// Parse an optional raw `SENTRY_DSN` value without panicking on malformed syntax.
 pub fn parse_sentry_dsn(raw: Option<&str>) -> Result<Option<sentry::types::Dsn>, String> {
     let Some(trimmed) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
@@ -123,7 +155,7 @@ pub fn parse_sentry_dsn(raw: Option<&str>) -> Result<Option<sentry::types::Dsn>,
         .map_err(|err| format!("{err}"))
 }
 
-/// Initialize crash capture (`sentry` + `sentry_minidump` + `std::panic::set_hook`).
+/// Initialize crash capture (local `std::panic::set_hook` report; optional vendor uploader).
 ///
 /// Must be called near the start of `main()` before `maybe_run_agent_mode()`.
 /// If `MinidumpIntegration::is_crash_reporter_process()` returns `true`, returns
@@ -146,40 +178,13 @@ pub fn init() -> InitOutcome {
             }
         }
 
-        let mut minidump = sentry_minidump::MinidumpIntegration::new()
-            .inherit_args(false)
-            .on_process(|cmd| {
-                cmd.stdin(std::process::Stdio::null())
-                    .stdout(std::process::Stdio::null())
-                    .stderr(std::process::Stdio::null());
-            });
-        let is_reporter = minidump.is_crash_reporter_process();
-        if let Some(ref dir) = valid_crash_dir {
-            minidump = minidump.crashes_dir(dir);
-        }
-
-        let raw_dsn = std::env::var(ENV_SENTRY_DSN).ok();
-        let parsed_dsn = match parse_sentry_dsn(raw_dsn.as_deref()) {
-            Ok(dsn) => dsn,
-            Err(err) => {
-                eprintln!("[aether-host] invalid {ENV_SENTRY_DSN} ignored: {err}");
-                None
-            }
+        #[cfg(feature = "vendor-sentry")]
+        let is_reporter = vendor_sentry::init(dir_is_file, valid_crash_dir.as_deref());
+        #[cfg(not(feature = "vendor-sentry"))]
+        let is_reporter = {
+            let _ = (dir_is_file, &valid_crash_dir);
+            false
         };
-
-        let mut opts = sentry::ClientOptions::new();
-        opts.release = Some(std::borrow::Cow::Borrowed(build_sha()));
-        opts.dsn = parsed_dsn;
-        if !dir_is_file {
-            opts = opts.add_integration(minidump);
-            MINIDUMP_ACTIVE.store(true, Ordering::SeqCst);
-        }
-
-        let guard = sentry::init(opts);
-        let guard_slot = SENTRY_GUARD.get_or_init(|| Mutex::new(None));
-        if let Ok(mut slot) = guard_slot.lock() {
-            *slot = Some(guard);
-        }
 
         if is_reporter {
             return InitOutcome::CrashReporterChildExit;
@@ -202,7 +207,7 @@ fn install_panic_hook_once() {
                     let _ = write_crash_artifacts(&dir, &reason);
                 }
             }
-            sentry::capture_message(&reason, sentry::Level::Fatal);
+            notify_uploader(&reason, true);
             prev_hook(info);
         }));
         PANIC_HOOK_INSTALLED.store(true, Ordering::SeqCst);
@@ -236,7 +241,72 @@ pub fn update_crash_context(world_hash: impl Into<String>, tx_id: u64, seed: u64
         guard.build_sha = bsha.clone();
     }
 
-    let wh_tag = wh.clone();
+    #[cfg(feature = "vendor-sentry")]
+    vendor_sentry::sync_context(&wh, tx_id, seed, &bsha);
+    if let Some(u) = UPLOADER.get() {
+        u.context_changed(&current_crash_context());
+    }
+}
+
+#[cfg(feature = "vendor-sentry")]
+mod vendor_sentry {
+    use super::*;
+
+    struct SentryUploader;
+    impl CrashUploader for SentryUploader {
+        fn name(&self) -> &str {
+            "sentry"
+        }
+        fn upload(&self, message: &str, fatal: bool) {
+            let level = if fatal { sentry::Level::Fatal } else { sentry::Level::Info };
+            sentry::capture_message(message, level);
+        }
+    }
+
+    /// Returns true when this process is the minidump crash-reporter child.
+    pub fn init(dir_is_file: bool, valid_crash_dir: Option<&Path>) -> bool {
+        let mut minidump = sentry_minidump::MinidumpIntegration::new()
+            .inherit_args(false)
+            .on_process(|cmd| {
+                cmd.stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null());
+            });
+        let is_reporter = minidump.is_crash_reporter_process();
+        if let Some(dir) = valid_crash_dir {
+            minidump = minidump.crashes_dir(dir);
+        }
+        // Upload only happens when the owner explicitly sets SENTRY_DSN.
+        let raw_dsn = std::env::var(ENV_SENTRY_DSN).ok();
+        let parsed_dsn = match parse_sentry_dsn(raw_dsn.as_deref()) {
+            Ok(dsn) => dsn,
+            Err(err) => {
+                eprintln!("[aether-host] invalid {ENV_SENTRY_DSN} ignored: {err}");
+                None
+            }
+        };
+        let mut opts = sentry::ClientOptions::new();
+        opts.release = Some(std::borrow::Cow::Borrowed(build_sha()));
+        let has_dsn = parsed_dsn.is_some();
+        opts.dsn = parsed_dsn;
+        if !dir_is_file {
+            opts = opts.add_integration(minidump);
+            MINIDUMP_ACTIVE.store(true, Ordering::SeqCst);
+        }
+        let guard = sentry::init(opts);
+        let guard_slot = SENTRY_GUARD.get_or_init(|| Mutex::new(None));
+        if let Ok(mut slot) = guard_slot.lock() {
+            *slot = Some(guard);
+        }
+        if has_dsn {
+            let _ = set_uploader(Box::new(SentryUploader));
+        }
+        is_reporter
+    }
+
+    pub fn sync_context(wh: &str, tx_id: u64, seed: u64, bsha: &str) {
+        let (wh, bsha) = (wh.to_string(), bsha.to_string());
+        let wh_tag = wh.clone();
     let tx_str = tx_id.to_string();
     let seed_str = format!("{seed:#018x}");
     let bsha_tag = bsha.clone();
@@ -261,6 +331,7 @@ pub fn update_crash_context(world_hash: impl Into<String>, tx_id: u64, seed: u64
         minidump.set_extra("seed".to_string(), Some(json!(seed)));
         minidump.set_extra("build_sha".to_string(), Some(Value::String(bsha.clone())));
     });
+    }
 }
 
 /// Return a snapshot of the current crash context.
@@ -397,7 +468,12 @@ pub fn write_crash_artifacts(dir: &Path, reason: &str) -> Result<CrashArtifactPa
     let json_path = dir.join(format!("{stem}.json"));
     let dmp_path = dir.join(format!("{stem}.dmp"));
 
+    // Local stack report with module-relative frames, symbolicated when symbols are reachable
+    // (see the `aether-crash` crate; `aether-cook symbolicate` resolves it later from a .pdb).
+    let native_report = aether_crash::write_report_in(dir, "host", reason, None)
+        .map(|p| p.display().to_string());
     let payload = json!({
+        "native_report": native_report,
         "world_hash": snapshot.world_hash,
         "tx_id": snapshot.tx_id,
         "seed": snapshot.seed,
@@ -500,12 +576,12 @@ pub fn trigger_crash_test(dump_dir: Option<&Path>, dry_run: bool) -> Result<Valu
         }
     };
 
-    sentry::capture_message(
+    notify_uploader(
         &format!(
             "native_crash_test world_hash={} tx_id={} seed={}",
             artifacts.snapshot.world_hash, artifacts.snapshot.tx_id, artifacts.snapshot.seed
         ),
-        sentry::Level::Info,
+        false,
     );
 
     Ok(json!({
@@ -638,8 +714,10 @@ pub fn introspect_json() -> Value {
     let telem = global_telemetry();
 
     json!({
-        "sentry": true,
-        "sentry_minidump": true,
+        "sentry": cfg!(feature = "vendor-sentry"),
+        "sentry_minidump": cfg!(feature = "vendor-sentry"),
+        "uploader": uploader_name(),
+        "off_machine_upload": UPLOADER.get().is_some(),
         "minidump": true,
         "minidump_active": MINIDUMP_ACTIVE.load(Ordering::SeqCst),
         "panic_hook": PANIC_HOOK_INSTALLED.load(Ordering::SeqCst) && INIT_OUTCOME.get().is_some(),
@@ -806,13 +884,14 @@ mod tests {
     #[test]
     fn introspect_json_reports_minidump_and_sentry_capabilities() {
         let info = introspect_json();
-        assert_eq!(info["sentry"], true);
+        assert_eq!(info["sentry"], cfg!(feature = "vendor-sentry"));
         assert_eq!(info["minidump"], true);
-        assert_eq!(info["sentry_minidump"], true);
+        assert_eq!(info["off_machine_upload"], cfg!(feature = "vendor-sentry") && std::env::var_os(ENV_SENTRY_DSN).is_some());
         assert_eq!(info["panic_hook"], INIT_OUTCOME.get().is_some());
         assert!(!info["build_sha"].as_str().unwrap().is_empty());
     }
 
+    #[cfg(feature = "vendor-sentry")]
     #[test]
     fn parse_sentry_dsn_handles_none_empty_invalid_and_valid() {
         assert_eq!(parse_sentry_dsn(None), Ok(None));

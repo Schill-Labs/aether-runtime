@@ -6,6 +6,7 @@
 //! secondary HW RT hemisphere bounce + Jacobian solid-angle resampling), and a 262,144-cell
 //! decaying normal-aware 4-cascade World-Space Spatial Hash Radiance Cache.
 
+use crate::pso::PsoDeviceExt;
 use crate::{temporal::HDR_FORMAT, RenderError};
 use bytemuck::{bytes_of, cast_slice, Pod, Zeroable};
 use glam::Mat4;
@@ -1067,7 +1068,7 @@ impl RestirGiEngine {
             bind_group_layouts: &[Some(&bgl)],
             immediate_size: 0,
         });
-        let decay_pipe = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        let decay_pipe = device.create_compute_pipeline_cached(&wgpu::ComputePipelineDescriptor {
             label: Some("aether-restir-cache-decay"),
             layout: Some(&pl),
             module: &shader,
@@ -1075,7 +1076,7 @@ impl RestirGiEngine {
             compilation_options: Default::default(),
             cache: None,
         });
-        let init_temporal_pipe = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        let init_temporal_pipe = device.create_compute_pipeline_cached(&wgpu::ComputePipelineDescriptor {
             label: Some("aether-restir-init-temporal"),
             layout: Some(&pl),
             module: &shader,
@@ -1083,7 +1084,7 @@ impl RestirGiEngine {
             compilation_options: Default::default(),
             cache: None,
         });
-        let spatial_resolve_pipe = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        let spatial_resolve_pipe = device.create_compute_pipeline_cached(&wgpu::ComputePipelineDescriptor {
             label: Some("aether-restir-spatial-resolve"),
             layout: Some(&pl),
             module: &shader,
@@ -1480,7 +1481,7 @@ impl RestirScreenPass {
             bind_group_layouts: &layouts,
             immediate_size: 0,
         });
-        let decay_pipe = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        let decay_pipe = device.create_compute_pipeline_cached(&wgpu::ComputePipelineDescriptor {
             label: Some("aether-restir-scr-decay"),
             layout: Some(&pl),
             module: &shader,
@@ -1488,7 +1489,7 @@ impl RestirScreenPass {
             compilation_options: Default::default(),
             cache: None,
         });
-        let init_pipe = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        let init_pipe = device.create_compute_pipeline_cached(&wgpu::ComputePipelineDescriptor {
             label: Some("aether-restir-scr-init"),
             layout: Some(&pl),
             module: &shader,
@@ -1496,7 +1497,7 @@ impl RestirScreenPass {
             compilation_options: Default::default(),
             cache: None,
         });
-        let spatial_pipe = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        let spatial_pipe = device.create_compute_pipeline_cached(&wgpu::ComputePipelineDescriptor {
             label: Some("aether-restir-scr-spatial"),
             layout: Some(&pl),
             module: &shader,
@@ -1574,7 +1575,7 @@ impl RestirScreenPass {
             alpha: wgpu::BlendComponent::OVER,
         };
         let make_comp_pipe = |label: &str, entry: &str, format: wgpu::TextureFormat| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&comp_pl),
                 vertex: wgpu::VertexState {

@@ -177,6 +177,196 @@ pub fn export_standalone_game(
     })
 }
 
+// ---------------------------------------------------------------------------------------------
+// Multiplayer play-in-editor: one headless dedicated server plus N windowed clients, all real
+// `aether-player` processes speaking ETAS over loopback, optionally through the network emulator.
+// ---------------------------------------------------------------------------------------------
+
+/// Everything needed to build the server and client command lines.
+#[derive(Clone, Debug)]
+pub struct PieLaunchConfig {
+    pub player_exe: PathBuf,
+    pub pak_path: PathBuf,
+    pub port: u16,
+    pub clients: u32,
+    /// `--net-profile` value (`off`, `lan`, `wan`, `mobile`, `harsh` or a `lag=..` list).
+    pub net_profile: String,
+    pub session_key_hex: String,
+}
+
+/// Environment variable carrying the session secret to the child processes (kept off the
+/// command line, which other local users can read).
+pub const PIE_SESSION_ENV: &str = "AETHER_SESSION_KEY";
+
+fn pie_profile_args(cfg: &PieLaunchConfig, args: &mut Vec<String>) {
+    let p = cfg.net_profile.trim();
+    if !p.is_empty() && !p.eq_ignore_ascii_case("off") {
+        args.push("--net-profile".to_string());
+        args.push(p.to_string());
+    }
+}
+
+/// Command-line arguments of the headless PIE server.
+pub fn pie_server_args(cfg: &PieLaunchConfig) -> Vec<String> {
+    let mut args = vec![
+        "--pak".to_string(),
+        cfg.pak_path.to_string_lossy().into_owned(),
+        "--dedicated-server".to_string(),
+        format!("127.0.0.1:{}", cfg.port),
+    ];
+    pie_profile_args(cfg, &mut args);
+    args
+}
+
+/// Command-line arguments of PIE client `index` (0-based), pinned to the server's identity key.
+pub fn pie_client_args(cfg: &PieLaunchConfig, index: u32, server_pub_hex: &str) -> Vec<String> {
+    let mut args = vec![
+        "--pak".to_string(),
+        cfg.pak_path.to_string_lossy().into_owned(),
+        "--connect".to_string(),
+        format!("127.0.0.1:{}", cfg.port),
+        "--server-pub-hex".to_string(),
+        server_pub_hex.to_string(),
+        "--player-name".to_string(),
+        format!("PIE_Client_{}", index + 1),
+    ];
+    pie_profile_args(cfg, &mut args);
+    args
+}
+
+/// Extract the server identity key the dedicated server prints once at start-up.
+pub fn find_server_pub_hex(server_log: &str) -> Option<String> {
+    for line in server_log.lines() {
+        if let Some(rest) = line.split("--server-pub-hex ").nth(1) {
+            let hex: String = rest.chars().take_while(char::is_ascii_hexdigit).collect();
+            if hex.len() == 64 {
+                return Some(hex);
+            }
+        }
+    }
+    None
+}
+
+/// A running multiplayer PIE: owns the child processes and kills them on drop.
+pub struct PieSession {
+    cfg: PieLaunchConfig,
+    log_dir: PathBuf,
+    server: std::process::Child,
+    clients: Vec<std::process::Child>,
+    clients_launched: bool,
+}
+
+impl PieSession {
+    pub fn start(cfg: PieLaunchConfig, log_dir: &Path) -> Result<Self, String> {
+        std::fs::create_dir_all(log_dir).map_err(|e| format!("create PIE log dir: {e}"))?;
+        let log = std::fs::File::create(log_dir.join("server.log"))
+            .map_err(|e| format!("create server log: {e}"))?;
+        let log_err = log.try_clone().map_err(|e| format!("clone server log: {e}"))?;
+        let server = std::process::Command::new(&cfg.player_exe)
+            .args(pie_server_args(&cfg))
+            .env(PIE_SESSION_ENV, &cfg.session_key_hex)
+            .stdin(std::process::Stdio::null())
+            .stdout(log)
+            .stderr(log_err)
+            .spawn()
+            .map_err(|e| format!("start PIE server '{}': {e}", cfg.player_exe.display()))?;
+        Ok(Self {
+            cfg,
+            log_dir: log_dir.to_path_buf(),
+            server,
+            clients: Vec::new(),
+            clients_launched: false,
+        })
+    }
+
+    /// Advance the session: once the server has printed its identity key, launch the clients.
+    /// Returns a status line for the panel.
+    pub fn poll(&mut self) -> String {
+        if let Ok(Some(code)) = self.server.try_wait() {
+            return format!("PIE server exited ({code}); see {}", self.log_dir.join("server.log").display());
+        }
+        if !self.clients_launched {
+            let log = std::fs::read_to_string(self.log_dir.join("server.log")).unwrap_or_default();
+            let Some(pub_hex) = find_server_pub_hex(&log) else {
+                return "PIE: server starting".to_string();
+            };
+            self.clients_launched = true;
+            for i in 0..self.cfg.clients {
+                let spawned = std::fs::File::create(self.log_dir.join(format!("client{}.log", i + 1)))
+                    .map_err(|e| e.to_string())
+                    .and_then(|f| {
+                        let f2 = f.try_clone().map_err(|e| e.to_string())?;
+                        std::process::Command::new(&self.cfg.player_exe)
+                            .args(pie_client_args(&self.cfg, i, &pub_hex))
+                            .env(PIE_SESSION_ENV, &self.cfg.session_key_hex)
+                            .stdin(std::process::Stdio::null())
+                            .stdout(f)
+                            .stderr(f2)
+                            .spawn()
+                            .map_err(|e| e.to_string())
+                    });
+                match spawned {
+                    Ok(child) => self.clients.push(child),
+                    Err(e) => return format!("PIE client {} failed to start: {e}", i + 1),
+                }
+            }
+        }
+        let alive = self
+            .clients
+            .iter_mut()
+            .map(|c| c.try_wait())
+            .filter(|r| matches!(r, Ok(None)))
+            .count();
+        format!(
+            "PIE running: 1 server + {alive}/{} clients on 127.0.0.1:{} (net {})",
+            self.cfg.clients,
+            self.cfg.port,
+            if self.cfg.net_profile.is_empty() { "off" } else { &self.cfg.net_profile }
+        )
+    }
+
+    pub fn client_count(&self) -> usize {
+        self.clients.len()
+    }
+
+    pub fn stop(&mut self) {
+        for c in &mut self.clients {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+        self.clients.clear();
+        let _ = self.server.kill();
+        let _ = self.server.wait();
+    }
+}
+
+impl Drop for PieSession {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+/// Network-emulation presets the panel cycles through.
+pub const PIE_NET_PRESETS: [&str; 5] = ["off", "lan", "wan", "mobile", "harsh"];
+
+fn free_udp_port() -> Result<u16, String> {
+    let s = std::net::UdpSocket::bind("127.0.0.1:0").map_err(|e| format!("no free UDP port: {e}"))?;
+    s.local_addr().map(|a| a.port()).map_err(|e| e.to_string())
+}
+
+fn sibling_player_exe() -> Result<PathBuf, String> {
+    let cur = std::env::current_exe().map_err(|e| format!("current_exe: {e}"))?;
+    let exe = cur
+        .parent()
+        .ok_or_else(|| "no exe directory".to_string())?
+        .join(if cfg!(windows) { "aether-player.exe" } else { "aether-player" });
+    if exe.is_file() {
+        Ok(exe)
+    } else {
+        Err(format!("aether-player not found beside the editor ({})", exe.display()))
+    }
+}
+
 pub struct ShipPorterPanel {
     pub active_template: GameTemplate,
     pub export_dir: PathBuf,
@@ -186,6 +376,10 @@ pub struct ShipPorterPanel {
     /// Plugins panel (list, enable/disable, reload) shown under the Ship toolbar when toggled.
     pub plugins_panel: crate::plugins_panel::PluginsPanel,
     pub show_plugins: bool,
+    /// Index into [`PIE_NET_PRESETS`] applied to the PIE server and clients.
+    pub pie_net_preset: usize,
+    pub pie_session: Option<PieSession>,
+    pub plugins: aether_core::PluginRegistry,
     pub pipeline: PipelineBridgeState,
     pub status: String,
 }
@@ -200,9 +394,30 @@ impl Default for ShipPorterPanel {
             multiplayer_clients: 2,
             plugins_panel: crate::plugins_panel::PluginsPanel::default(),
             show_plugins: false,
+            pie_net_preset: 0,
+            pie_session: None,
+            plugins: aether_core::PluginRegistry::new(),
             pipeline: PipelineBridgeState::default(),
             status: "Ready to Port, Export, or Launch Multiplayer PIE".to_string(),
         }
+    }
+}
+
+impl ShipPorterPanel {
+    /// Export the open scene unencrypted and launch the PIE server and clients against it.
+    fn start_pie(&mut self, host: &mut HostCore) -> Result<PieSession, String> {
+        let player_exe = sibling_player_exe()?;
+        let dir = self.export_dir.join("pie");
+        let rep = export_standalone_game(host, &dir, "PieGame", false)?;
+        let cfg = PieLaunchConfig {
+            player_exe,
+            pak_path: PathBuf::from(rep.pak_path),
+            port: free_udp_port()?,
+            clients: self.multiplayer_clients.clamp(1, 4),
+            net_profile: PIE_NET_PRESETS[self.pie_net_preset % PIE_NET_PRESETS.len()].to_string(),
+            session_key_hex: key_to_hex(&generate_title_key()),
+        };
+        PieSession::start(cfg, &dir.join("logs"))
     }
 }
 
@@ -215,6 +430,9 @@ impl ShipPorterPanel {
         workspace_dir: &Path,
         bounds: Rect,
     ) -> bool {
+        if let Some(sess) = self.pie_session.as_mut() {
+            self.status = sess.poll();
+        }
         if let Some(done_msg) = self.pipeline.poll_completion() {
             self.status = done_msg;
         }
@@ -351,21 +569,60 @@ impl ShipPorterPanel {
             }
         }
         ex += 134.0;
+        let pie_running = self.pie_session.is_some();
         if ex + 150.0 <= bounds.right() - pad
             && ui.button(
                 PanelId::Viewport,
                 "ship.net.mp_pie",
                 Rect::new(ex, y, 150.0, 26.0),
-                "MP PIE (1S + 2C)",
-                false,
+                if pie_running {
+                    "Stop MP PIE"
+                } else {
+                    "MP PIE (1S + N)"
+                },
+                pie_running,
             )
         {
-            self.status = format!(
-                "MP PIE ready: aether-player --dedicated-server 127.0.0.1:7777 + {} clients",
-                self.multiplayer_clients
-            );
+            if let Some(mut session) = self.pie_session.take() {
+                session.stop();
+                self.status = "MP PIE stopped".to_string();
+            } else {
+                match self.start_pie(host) {
+                    Ok(sess) => {
+                        self.status = format!("MP PIE launched with {} clients", self.multiplayer_clients);
+                        self.pie_session = Some(sess);
+                    }
+                    Err(e) => self.status = format!("MP PIE failed: {e}"),
+                }
+            }
         }
         ex += 156.0;
+        if ex + 96.0 <= bounds.right() - pad
+            && ui.button(
+                PanelId::Viewport,
+                "ship.net.pie_clients",
+                Rect::new(ex, y, 96.0, 26.0),
+                &format!("Clients: {}", self.multiplayer_clients),
+                false,
+            )
+            && !pie_running
+        {
+            self.multiplayer_clients = self.multiplayer_clients % 4 + 1;
+        }
+        ex += 100.0;
+        if ex + 110.0 <= bounds.right() - pad
+            && ui.button(
+                PanelId::Viewport,
+                "ship.net.pie_profile",
+                Rect::new(ex, y, 110.0, 26.0),
+                &format!("Net: {}", PIE_NET_PRESETS[self.pie_net_preset % PIE_NET_PRESETS.len()]),
+                false,
+            )
+            && !pie_running
+        {
+            self.pie_net_preset = (self.pie_net_preset + 1) % PIE_NET_PRESETS.len();
+        }
+        ex += 114.0;
         if ex + 130.0 <= bounds.right() - pad
             && ui.button(
                 PanelId::Viewport,
@@ -486,6 +743,63 @@ mod tests {
     use super::*;
     use aether_core::world_doc::UnifiedScene;
     use aether_render::ApakReader;
+
+    fn pie_cfg(profile: &str) -> PieLaunchConfig {
+        PieLaunchConfig {
+            player_exe: PathBuf::from("aether-player"),
+            pak_path: PathBuf::from("game.apak"),
+            port: 4711,
+            clients: 3,
+            net_profile: profile.to_string(),
+            session_key_hex: "ab".repeat(32),
+        }
+    }
+
+    #[test]
+    fn pie_command_lines_cover_server_clients_and_emulation() {
+        let cfg = pie_cfg("wan");
+        let server = pie_server_args(&cfg);
+        assert!(server.windows(2).any(|w| w == ["--dedicated-server", "127.0.0.1:4711"]));
+        assert!(server.windows(2).any(|w| w == ["--net-profile", "wan"]));
+        let pub_hex = "cd".repeat(32);
+        let c2 = pie_client_args(&cfg, 1, &pub_hex);
+        assert!(c2.windows(2).any(|w| w == ["--connect", "127.0.0.1:4711"]));
+        assert!(c2.windows(2).any(|w| w == ["--server-pub-hex", pub_hex.as_str()]));
+        assert!(c2.windows(2).any(|w| w == ["--player-name", "PIE_Client_2"]));
+        assert!(c2.windows(2).any(|w| w == ["--net-profile", "wan"]));
+        // The session secret never appears on a command line.
+        assert!(!server.iter().chain(c2.iter()).any(|a| a.contains(&cfg.session_key_hex)));
+        // "off" and empty add no emulation flag.
+        assert!(!pie_server_args(&pie_cfg("off")).iter().any(|a| a == "--net-profile"));
+        assert!(!pie_client_args(&pie_cfg(""), 0, &pub_hex).iter().any(|a| a == "--net-profile"));
+        // Every preset the panel offers is accepted by the player's own parser.
+        for preset in PIE_NET_PRESETS {
+            assert!(aether_core::net_sim::NetConditionProfile::parse(preset).is_ok());
+        }
+    }
+
+    #[test]
+    fn server_identity_is_read_from_the_server_log() {
+        let key = "0f".repeat(32);
+        let log = format!(
+            "noise
+aether-player dedicated-server: ETAS v12 listening on 127.0.0.1:4711 --server-pub-hex {key}
+more"
+        );
+        assert_eq!(find_server_pub_hex(&log), Some(key));
+        assert_eq!(find_server_pub_hex("--server-pub-hex abc"), None);
+        assert_eq!(find_server_pub_hex(""), None);
+    }
+
+    #[test]
+    fn pie_start_reports_a_missing_player_binary() {
+        let tmp = std::env::temp_dir().join(format!("aether_pie_missing_{}", std::process::id()));
+        let mut cfg = pie_cfg("off");
+        cfg.player_exe = tmp.join("no_such_player");
+        let err = PieSession::start(cfg, &tmp.join("logs")).err().expect("must fail");
+        assert!(err.contains("start PIE server"), "{err}");
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
 
     fn open_host(tmp: &Path) -> HostCore {
         let cfg = aether_host::AppConfig {

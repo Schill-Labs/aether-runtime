@@ -75,12 +75,18 @@ impl StudioApp {
         }
         self.push_selection();
         self.record_panel_edits();
+        let opened = (name == "project_open")
+            .then(|| args.get("path").and_then(|p| p.as_str()).map(str::to_string))
+            .flatten();
         let result = self.host.user_editor_command(name, args);
         // The command (an undo, say) may have changed the weather; that is not a new change
         // made through the session.
         self.forget_session_weather();
         self.pull_selection();
         self.outliner.sync_from_host(&self.host);
+        if let (Some(path), true) = (opened, result.is_ok()) {
+            self.chrome.remember_project(&path);
+        }
         self.current_scene_path = match name {
             "scene_new" | "scene_open" | "scene_save" if result.is_ok() => {
                 self.host.unified().scene_path.clone()
@@ -209,7 +215,9 @@ impl StudioApp {
     }
 
     fn escape(&mut self) {
-        if self.palette.open {
+        if self.welcome_open() {
+            self.chrome.welcome_done = true;
+        } else if self.palette.open {
             self.palette.close();
         } else if self.chrome.focus {
             self.chrome.set_focus(false);
@@ -438,6 +446,7 @@ impl StudioApp {
     pub(crate) fn content_action(&mut self, layout: &StudioLayout, action: BrowserAction) {
         self.content.last_status.clear();
         match action {
+            BrowserAction::Noop => {}
             BrowserAction::ShowFiles => self.content.active = false,
             BrowserAction::OpenProject => {
                 let hwnd = self.window_handle();

@@ -3,6 +3,7 @@
 //!
 //! Zero GPU cost when disabled (`configure_gpu_particles(None)`).
 
+use crate::pso::PsoDeviceExt;
 use crate::temporal::HDR_FORMAT;
 use bytemuck::{bytes_of, cast_slice, Pod, Zeroable};
 use glam::{Mat4, Vec3};
@@ -172,7 +173,7 @@ impl GpuParticleEngine {
             bind_group_layouts: &[Some(&compute_bgl)],
             immediate_size: 0,
         });
-        let compute_pipe = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        let compute_pipe = device.create_compute_pipeline_cached(&wgpu::ComputePipelineDescriptor {
             label: Some("aether-gpuparticles-cpipe"),
             layout: Some(&compute_pl),
             module: &shader,
@@ -234,7 +235,7 @@ impl GpuParticleEngine {
             alpha: wgpu::BlendComponent::OVER,
         };
         let make_render_pipe = |label: &str, format: wgpu::TextureFormat| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&render_pl),
                 vertex: wgpu::VertexState {

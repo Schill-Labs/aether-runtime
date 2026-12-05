@@ -34,6 +34,8 @@ jobs:
         run: |
           cargo test --locked -p aether-core --lib plugin_abi
           cargo test --locked -p aether-player
+          cargo test --locked -p aether-pak -p aether-crash -p aether-server
+          cargo test --locked -p aether-host --bin aether-cook
           cargo test --locked -p aether-studio --lib
           cargo test --locked -p aether-host --lib mcp_schemas
 
@@ -45,16 +47,34 @@ jobs:
       - name: Build Portable Windows x64 Release Binaries
         env:
           RUSTFLAGS: "-C target-cpu=x86-64-v2"
-        run: cargo build --release --locked --bin aether-studio --bin aether-host --bin aether-player --bin aether-cook --bin aether-bench
+        run: |
+          cargo build --release --locked --bin aether-studio --bin aether-host --bin aether-cook --bin aether-bench
+          cargo build --profile shipping --locked -p aether-player --no-default-features --bin aether-player
+          cargo build --profile shipping --locked -p aether-server --bin aether-server
+
+      - name: Cook and package smoke (server target)
+        shell: pwsh
+        run: |
+          target/release/aether-cook.exe synth --output ci-synth --mb 40 | Out-Null
+          target/release/aether-cook.exe package --target server --input ci-synth --output ci-package --name CiGame --bin-dir target/shipping --smoke
+          if ($LASTEXITCODE -ne 0) { throw "package smoke failed" }
 
       - name: Package Portable Windows x64 Suite Zip
         shell: pwsh
         run: |
           $stage = "dist-release/AetherEngine-windows-x64"
           New-Item -ItemType Directory -Force -Path "$stage/examples/plugins", "$stage/scripts" | Out-Null
-          foreach ($exe in @("aether-studio.exe", "aether-host.exe", "aether-player.exe", "aether-cook.exe", "aether-bench.exe")) {
+          foreach ($exe in @("aether-studio.exe", "aether-host.exe", "aether-cook.exe", "aether-bench.exe")) {
             Copy-Item "target/release/$exe" "$stage/$exe"
           }
+          foreach ($exe in @("aether-player.exe", "aether-server.exe")) {
+            Copy-Item "target/shipping/$exe" "$stage/$exe"
+          }
+          # Symbols ship separately so the player stays stripped; crash reports symbolicate against them.
+          $sym = "dist-release/AetherEngine-windows-x64-symbols"
+          New-Item -ItemType Directory -Force -Path $sym | Out-Null
+          Copy-Item "target/shipping/aether_player.pdb", "target/shipping/aether_server.pdb" $sym -ErrorAction SilentlyContinue
+          Compress-Archive -Path "$sym/*" -DestinationPath "dist-release/AetherEngine-windows-x64-symbols.zip" -Force
           Copy-Item "pipeline" "$stage/pipeline" -Recurse -Force
           Remove-Item "$stage/pipeline/tool_manifest.json" -Force -ErrorAction SilentlyContinue
           Get-ChildItem "$stage/pipeline" -Recurse -Directory -Filter "__pycache__" -ErrorAction SilentlyContinue |

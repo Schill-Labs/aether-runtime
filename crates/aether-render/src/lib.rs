@@ -4,6 +4,7 @@
 //! 5k density bench, and Intent Weave presents (not DLSS/FSR FG). **Not** Lumen / Nanite.
 //! Stub fallback when no adapter. MSRV: rustc ≥1.90 (`docs/msrv.md`).
 
+use crate::pso::PsoDeviceExt;
 #[cfg(all(windows, feature = "amd-fsr-framegen"))]
 pub mod amd_framegen;
 pub mod aether_fg;
@@ -50,10 +51,12 @@ pub mod openxr_loader;
 mod particles;
 pub mod path_tracer;
 mod pbr;
+pub mod pso;
 pub mod pbr_materials;
 pub mod picking;
 pub mod platform;
 mod post;
+pub mod startup;
 mod quality;
 mod ray_shadows;
 pub mod reference_pt;
@@ -455,6 +458,8 @@ struct VrEyeTarget {
 }
 
 struct GpuState {
+    /// Unregisters the device from the PSO cache/metrics registry (and saves the cache) on drop.
+    _pso_guard: pso::DeviceGuard,
     device: wgpu::Device,
     queue: wgpu::Queue,
     output_format: wgpu::TextureFormat,
@@ -975,7 +980,8 @@ impl Renderer {
         };
         let multi_draw = adapter_features & wgpu::Features::MULTI_DRAW_INDIRECT_COUNT;
         let bc_compression = adapter_features & wgpu::Features::TEXTURE_COMPRESSION_BC;
-        adapter
+        let pipeline_cache = adapter_features & wgpu::Features::PIPELINE_CACHE;
+        let device_result = adapter
             .request_device(&wgpu::DeviceDescriptor {
                 label: Some("aether-render"),
                 required_features: features
@@ -983,14 +989,17 @@ impl Renderer {
                     | wireframe
                     | timestamps
                     | multi_draw
-                    | bc_compression,
+                    | bc_compression
+                    | pipeline_cache,
                 required_limits: limits,
                 memory_hints: wgpu::MemoryHints::MemoryUsage,
                 trace: wgpu::Trace::Off,
                 experimental_features,
             })
             .await
-            .map_err(|e| RenderError::RequestDevice(e.to_string()))
+            .map_err(|e| RenderError::RequestDevice(e.to_string()));
+        startup::mark("device_ready");
+        device_result
     }
 
     fn on_device(
@@ -1001,6 +1010,20 @@ impl Renderer {
         output_format: wgpu::TextureFormat,
         temporal: bool,
     ) -> Result<Self, RenderError> {
+        let renderer = Self::on_device_inner(width, height, device, queue, output_format, temporal)?;
+        startup::mark("pipelines_ready");
+        Ok(renderer)
+    }
+
+    fn on_device_inner(
+        width: u32,
+        height: u32,
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+        output_format: wgpu::TextureFormat,
+        temporal: bool,
+    ) -> Result<Self, RenderError> {
+        pso::register(&device);
         let width = width.max(1);
         let height = height.max(1);
         let bytes_per_row = aligned_bytes_per_row(width);
@@ -1251,7 +1274,7 @@ impl Renderer {
                     (true, false) => "fs_temporal",
                     (true, true) => "fs_temporal_blend",
                 };
-                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
                     label: Some(label),
                     layout: Some(&pipeline_layout),
                     vertex: wgpu::VertexState {
@@ -1301,7 +1324,7 @@ impl Renderer {
         let depth_vertex_buffers = [Some(vertex_layout()), Some(instance_layout())];
         let make_depth_pipeline =
             |label: &str, cull_mode: Option<wgpu::Face>, masked: bool| {
-                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
                     label: Some(label),
                     layout: Some(&depth_pipeline_layout),
                     vertex: wgpu::VertexState {
@@ -1343,7 +1366,7 @@ impl Renderer {
             make_depth_pipeline("aether-depth-pipeline-masked-ds", None, true);
 
         let make_earlyz_pipeline = |label: &str, cull_mode: Option<wgpu::Face>| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&pipeline_layout),
                 vertex: wgpu::VertexState {
@@ -1621,7 +1644,7 @@ impl Renderer {
             bind_group_layouts: &[Some(&post_bgl), Some(&atmosphere.post_bgl)],
             immediate_size: 0,
         });
-        let post_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let post_pipeline = device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
             label: Some("aether-post-pipeline"),
             layout: Some(&post_pl),
             vertex: wgpu::VertexState {
@@ -1649,7 +1672,7 @@ impl Renderer {
             multiview_mask: None,
             cache: None,
         });
-        let post_pipeline_lean = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let post_pipeline_lean = device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
             label: Some("aether-post-pipeline-lean"),
             layout: Some(&post_pl),
             vertex: wgpu::VertexState {
@@ -1786,6 +1809,7 @@ impl Renderer {
             openxr_state: None,
             meshlet_streamer: meshlet::MeshletPageStreamer::default(),
             gpu: Some(GpuState {
+                _pso_guard: pso::DeviceGuard(device.clone()),
                 device,
                 queue,
                 output_format,
@@ -4107,7 +4131,7 @@ impl Renderer {
                     (true, true) => "fs_temporal_restir_blend",
                 };
                 gpu.device
-                    .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    .create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
                         label: Some(label),
                         layout: Some(&gpu.pbr.pipeline_layout),
                         vertex: wgpu::VertexState {
@@ -4146,7 +4170,7 @@ impl Renderer {
             };
             let make_earlyz = |label: &str, cull_mode: Option<wgpu::Face>| {
                 gpu.device
-                    .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    .create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
                         label: Some(label),
                         layout: Some(&gpu.pbr.pipeline_layout),
                         vertex: wgpu::VertexState {
@@ -5458,6 +5482,32 @@ impl Renderer {
     }
 
     fn draw_timed_ex(
+        &mut self,
+        output_view: Option<&wgpu::TextureView>,
+        draw_post: bool,
+        force_albedo_mrt: bool,
+        queries: Option<gpu_timing::FrameQueries<'_>>,
+    ) {
+        self.draw_timed_ex_inner(output_view, draw_post, force_albedo_mrt, queries);
+        if let Some(gpu) = self.gpu.as_ref() {
+            pso::mark_first_frame(&gpu.device);
+        }
+        startup::mark("first_frame_rendered");
+    }
+
+    /// Pipeline-creation metrics (startup vs. after-first-frame hitches) for this renderer's device.
+    pub fn pipeline_metrics(&self) -> Option<pso::PipelineMetrics> {
+        self.gpu.as_ref().and_then(|gpu| pso::metrics(&gpu.device))
+    }
+
+    /// Save the driver pipeline cache to disk now (also happens at first frame and on drop).
+    pub fn flush_pipeline_cache(&self) {
+        if let Some(gpu) = self.gpu.as_ref() {
+            pso::persist(&gpu.device);
+        }
+    }
+
+    fn draw_timed_ex_inner(
         &mut self,
         output_view: Option<&wgpu::TextureView>,
         draw_post: bool,
@@ -9015,7 +9065,7 @@ impl DiagnosticGpu {
             source: wgpu::ShaderSource::Wgsl(DIAG_WIREFRAME_WGSL.into()),
         });
         let make_wire_pipe = |label: &str, topology: wgpu::PrimitiveTopology, polygon_mode: wgpu::PolygonMode| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&wire_pl),
                 vertex: wgpu::VertexState {
@@ -9146,7 +9196,7 @@ impl DiagnosticGpu {
         shader: &wgpu::ShaderModule,
         format: wgpu::TextureFormat,
     ) -> wgpu::RenderPipeline {
-        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
             label: Some(label),
             layout: Some(layout),
             vertex: wgpu::VertexState {
@@ -10431,7 +10481,7 @@ impl Renderer {
                 (true, true) => "fs_temporal_blend",
             };
             gpu.device
-                .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                .create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
                     label: Some(label),
                     layout: Some(&gpu.pbr.pipeline_layout),
                     vertex: wgpu::VertexState {
@@ -10485,7 +10535,7 @@ impl Renderer {
         let make_depth_pipeline =
             |label: &str, cull_mode: Option<wgpu::Face>, masked: bool| {
                 gpu.device
-                    .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    .create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
                         label: Some(label),
                         layout: Some(&depth_pipeline_layout),
                         vertex: wgpu::VertexState {
@@ -10528,7 +10578,7 @@ impl Renderer {
 
         let make_earlyz_pipeline = |label: &str, cull_mode: Option<wgpu::Face>| {
             gpu.device
-                .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                .create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
                     label: Some(label),
                     layout: Some(&gpu.pbr.pipeline_layout),
                     vertex: wgpu::VertexState {
@@ -10759,6 +10809,64 @@ mod tests {
                 "expected shaded variation on GPU PBR frame, got {uniq:?}"
             );
         }
+    }
+
+    fn assert_no_pipeline_hitches(r: &Renderer, label: &str) {
+        let m = r.pipeline_metrics().expect("pipeline metrics on a GPU renderer");
+        eprintln!("{label}: {m:?}");
+        assert!(m.first_frame_done, "{label}: first frame never marked");
+        assert!(m.startup.count > 0, "{label}: no startup pipelines recorded: {m:?}");
+        assert_eq!(
+            m.after_first_frame.count, 0,
+            "{label}: pipelines were created after the first frame (hitches): {m:?}"
+        );
+    }
+
+    #[test]
+    fn standard_scene_creates_no_pipelines_after_first_frame() {
+        let mut r = pollster::block_on(Renderer::open(128, 128, false));
+        if r.backend() == RenderBackend::Stub {
+            return;
+        }
+        r.set_instances(&neon_grid(64));
+        r.set_camera(Camera {
+            eye: [10.0, 8.0, 12.0],
+            target: [0.0, 0.5, 0.0],
+            ..Camera::default()
+        });
+        for _ in 0..8 {
+            assert!(r.frame_stats().gpu);
+        }
+        let _ = pollster::block_on(r.capture_rgba()).expect("capture");
+        assert_no_pipeline_hitches(&r, "headless standard scene");
+    }
+
+    #[test]
+    fn editor_style_taa_scene_creates_no_pipelines_after_first_frame() {
+        let instance = wgpu::Instance::new(preferred_instance_descriptor(wgpu::Backends::PRIMARY));
+        let Ok(adapter) = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            force_fallback_adapter: false,
+            compatible_surface: None,
+            apply_limit_buckets: false,
+        })) else {
+            return;
+        };
+        let mut r = pollster::block_on(Renderer::open_offscreen_taa_on_adapter(
+            256, 144, &adapter, false,
+        ))
+        .expect("taa renderer");
+        r.set_instances(&neon_grid(64));
+        r.set_camera(Camera {
+            eye: [10.0, 8.0, 12.0],
+            target: [0.0, 0.5, 0.0],
+            ..Camera::default()
+        });
+        for _ in 0..8 {
+            r.frame_stats();
+        }
+        let _ = pollster::block_on(r.capture_rgba()).expect("capture");
+        assert_no_pipeline_hitches(&r, "editor-style TAA scene");
     }
 
     #[test]

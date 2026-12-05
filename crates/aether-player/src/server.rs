@@ -37,6 +37,12 @@ pub struct DedicatedServerReport {
     pub world_hash_hex: String,
     pub tick_cost_us_mean: f64,
     pub tick_cost_us_p95: f64,
+    /// Mean cost of the headless gameplay simulation step per tick (microseconds).
+    pub sim_cost_us_mean: f64,
+    /// Wall time from process request to the server accepting connections.
+    pub boot_ms: f64,
+    pub rss_bytes: u64,
+    pub peak_rss_bytes: u64,
 }
 
 #[derive(Clone, Debug)]
@@ -53,7 +59,135 @@ pub struct ClientSyncReport {
     pub rx_bps: f64,
 }
 
+/// Resident memory of this process in bytes: `(current, peak)`. `(0, 0)` where the platform has
+/// no cheap query. Used by the dedicated server to report what a headless instance costs.
+pub fn process_memory_bytes() -> (u64, u64) {
+    #[cfg(windows)]
+    {
+        #[repr(C)]
+        #[derive(Default)]
+        struct ProcessMemoryCounters {
+            cb: u32,
+            page_fault_count: u32,
+            peak_working_set_size: usize,
+            working_set_size: usize,
+            quota_peak_paged_pool_usage: usize,
+            quota_paged_pool_usage: usize,
+            quota_peak_non_paged_pool_usage: usize,
+            quota_non_paged_pool_usage: usize,
+            pagefile_usage: usize,
+            peak_pagefile_usage: usize,
+        }
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GetCurrentProcess() -> *mut core::ffi::c_void;
+            fn K32GetProcessMemoryInfo(
+                process: *mut core::ffi::c_void,
+                counters: *mut ProcessMemoryCounters,
+                cb: u32,
+            ) -> i32;
+        }
+        let mut c = ProcessMemoryCounters {
+            cb: std::mem::size_of::<ProcessMemoryCounters>() as u32,
+            ..Default::default()
+        };
+        // SAFETY: `c` is a correctly sized, initialised PROCESS_MEMORY_COUNTERS and the
+        // pseudo-handle from GetCurrentProcess is always valid for the calling process.
+        let ok = unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &mut c, c.cb) };
+        if ok != 0 {
+            return (c.working_set_size as u64, c.peak_working_set_size as u64);
+        }
+        (0, 0)
+    }
+    #[cfg(not(windows))]
+    {
+        let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+        let field = |name: &str| -> u64 {
+            status
+                .lines()
+                .find_map(|l| l.strip_prefix(name))
+                .and_then(|r| r.trim().trim_end_matches("kB").trim().parse::<u64>().ok())
+                .map_or(0, |kb| kb * 1024)
+        };
+        (field("VmRSS:"), field("VmHWM:"))
+    }
+}
+
+/// The real simulation a dedicated server runs: the same canonical fixed step the shipped
+/// player and the editor use, with no window, renderer, audio device or GPU.
+struct HeadlessSim {
+    scene: aether_core::world_doc::UnifiedScene,
+    parry: aether_core::physics_parry::ParryPhysicsWorld,
+    state: aether_core::sim::SimRuntimeState,
+}
+
+impl HeadlessSim {
+    fn from_pak(pak: Option<&LoadedPak>) -> Self {
+        let mut scene = pak.map_or_else(
+            || aether_core::world_doc::UnifiedScene::new("dedicated"),
+            |p| p.scene.clone(),
+        );
+        scene.propagate_transforms();
+        let mut parry = aether_core::physics_parry::ParryPhysicsWorld::new([0.0, -9.81, 0.0]);
+        let _ = aether_core::sim::rebuild_parry_from_scene(&scene, &mut parry, &[]);
+        let mut state = match &scene.sim_state {
+            Some(ps) => aether_core::sim::SimRuntimeState::from_persisted(ps),
+            None => aether_core::sim::SimRuntimeState::new(0),
+        };
+        state.parry_dirty = false;
+        Self { scene, parry, state }
+    }
+
+    /// One fixed simulation step (physics, scripts, logic graphs).
+    fn step(&mut self) {
+        let input = aether_core::sim::SimInput::default();
+        let _ = aether_core::sim::step_sim_tick(
+            &mut self.scene,
+            &mut self.parry,
+            &[],
+            &mut self.state,
+            &input,
+            aether_core::sim::FIXED_DT,
+        );
+        self.scene.propagate_transforms();
+    }
+}
+
+fn server_json(
+    report: &DedicatedServerReport,
+    server: &EtasServer<UdpTransport>,
+    role: &str,
+) -> serde_json::Value {
+    let perf = server.perf_stats();
+    let bw = server.bandwidth_stats();
+    json!({
+        "role": role,
+        "protocol": format!("ETAS v{ETAS_PROTOCOL_VERSION}"),
+        "ticks_executed": report.ticks_executed,
+        "spawned_entities": report.spawned_entities,
+        "replicated_entities": server.world.entities.len(),
+        "actor_count": server.world.actors.len(),
+        "object_count": server.world.world_objects.len(),
+        "world_hash_hex": report.world_hash_hex,
+        "replay_digest_hex": server.replay_digest_hex(),
+        "tick_cost_us_mean": perf.tick_cost_us_mean,
+        "tick_cost_us_p95": perf.tick_cost_us_p95,
+        "tick_cost_us_max": perf.tick_cost_us_max,
+        "sim_cost_us_mean": report.sim_cost_us_mean,
+        "boot_ms": report.boot_ms,
+        "rss_bytes": report.rss_bytes,
+        "peak_rss_bytes": report.peak_rss_bytes,
+        "tx_bps": bw.tx_bytes_per_sec(),
+        "rx_bps": bw.rx_bytes_per_sec(),
+    })
+}
+
 /// Run the authoritative ETAS v12 dedicated server over `UdpTransport`.
+///
+/// The server runs the real simulation headless every 60 Hz tick (`step_sim_tick` over the pak's
+/// scene), publishes the replicated scene entities into the world state, and lets the
+/// replication graph decide per client what to send. Boot time and resident memory are measured
+/// and returned (and written to `report_json`).
 /// `session_key` of `None` generates a random CSPRNG key and prints it once to stdout.
 /// Server authority is ON by default (`allow_client_world_rpcs == false`).
 pub fn run_dedicated_server(
@@ -65,6 +199,7 @@ pub fn run_dedicated_server(
     freeze_at_tick: Option<u32>,
     report_json: Option<&Path>,
 ) -> Result<DedicatedServerReport, String> {
+    let boot_start = Instant::now();
     let session_key = match session_key {
         Some(k) => k,
         None => {
@@ -93,40 +228,45 @@ pub fn run_dedicated_server(
         .world
         .inventories
         .insert(1, ReplicatedInventory::new_shared(1, 24));
-    // Seed starting shared container supply authoritatively on the server.
-    let _ = server.submit_authoritative_rpc(ClientRpc::InventoryTransaction(InventoryTx::AddItem {
-        container_id: 1,
-        slot: 0,
-        item_def_id: 101,
-        count: 50,
-        durability_q: 1000,
-    }));
 
-    let mut spawned_entities = 0usize;
-    if let Some(loaded) = pak {
-        for ent in loaded.scene.entities.values() {
-            let explicit_rep = ent.network.as_ref().is_some_and(|r| r.replicated);
-            if !explicit_rep && ent.mesh.is_none() && ent.parent.is_none() {
-                continue;
-            }
-            let obj_id = ent.id.0.max(1);
-            let pos = Vec3::new(
-                ent.world_matrix[3][0],
-                ent.world_matrix[3][1],
-                ent.world_matrix[3][2],
-            );
-            server
-                .world
-                .world_objects
-                .insert(obj_id, make_etas_world_object(obj_id, 0, 1, 1, pos));
-            spawned_entities += 1;
+    let mut sim = HeadlessSim::from_pak(pak);
+    let scene_entities = sim.scene.entities.len();
+    server.publish_scene(&sim.scene);
+    let boot_ms = boot_start.elapsed().as_secs_f64() * 1000.0;
+    let (rss_boot, _) = process_memory_bytes();
+    println!(
+        "aether-player dedicated-server ready: boot_ms={boot_ms:.1} rss_mb={:.1} sim_entities={scene_entities} replicated={}",
+        rss_boot as f64 / 1_048_576.0,
+        server.world.entities.len()
+    );
+
+    let mut sim_cost_total_us = 0.0f64;
+    let mut sim_ticks = 0u64;
+    let make_report = |server: &EtasServer<UdpTransport>, ticks: u32, sim_total_us: f64, sim_n: u64| {
+        let perf = server.perf_stats();
+        let (rss, peak) = process_memory_bytes();
+        DedicatedServerReport {
+            local_addr,
+            spawned_entities: scene_entities,
+            ticks_executed: ticks,
+            world_hash_hex: server.world.world_hash_hex(),
+            tick_cost_us_mean: perf.tick_cost_us_mean,
+            tick_cost_us_p95: perf.tick_cost_us_p95,
+            sim_cost_us_mean: if sim_n == 0 { 0.0 } else { sim_total_us / sim_n as f64 },
+            boot_ms,
+            rss_bytes: rss,
+            peak_rss_bytes: peak,
         }
-    }
+    };
 
     if let Some(target_ticks) = smoke_frames {
         let tick_dur = Duration::from_secs_f64(1.0 / 60.0);
         for _ in 0..target_ticks {
             let t0 = Instant::now();
+            sim.step();
+            sim_cost_total_us += t0.elapsed().as_secs_f64() * 1.0e6;
+            sim_ticks += 1;
+            server.publish_scene(&sim.scene);
             server.tick_once();
             if let Some(rem) = tick_dur.checked_sub(t0.elapsed()) {
                 thread::sleep(rem.min(Duration::from_millis(8)));
@@ -137,66 +277,47 @@ pub fn run_dedicated_server(
             server.pump_network_only();
             thread::sleep(Duration::from_millis(2));
         }
-        let perf = server.perf_stats();
-        let report = DedicatedServerReport {
-            local_addr,
-            spawned_entities,
-            ticks_executed: target_ticks,
-            world_hash_hex: server.world.world_hash_hex(),
-            tick_cost_us_mean: perf.tick_cost_us_mean,
-            tick_cost_us_p95: perf.tick_cost_us_p95,
-        };
+        let report = make_report(&server, target_ticks, sim_cost_total_us, sim_ticks);
         if let Some(path) = report_json {
-            let bw = server.bandwidth_stats();
-            let payload = json!({
-                "role": "dedicated_server",
-                "protocol": format!("ETAS v{ETAS_PROTOCOL_VERSION}"),
-                "ticks_executed": report.ticks_executed,
-                "spawned_entities": report.spawned_entities,
-                "actor_count": server.world.actors.len(),
-                "object_count": server.world.world_objects.len(),
-                "world_hash_hex": report.world_hash_hex,
-                "replay_digest_hex": server.replay_digest_hex(),
-                "tick_cost_us_mean": perf.tick_cost_us_mean,
-                "tick_cost_us_p95": perf.tick_cost_us_p95,
-                "tick_cost_us_max": perf.tick_cost_us_max,
-                "tx_bps": bw.tx_bytes_per_sec(),
-                "rx_bps": bw.rx_bytes_per_sec(),
-            });
+            let payload = server_json(&report, &server, "dedicated_server");
             let _ = std::fs::write(path, serde_json::to_string_pretty(&payload).unwrap_or_default());
         }
         return Ok(report);
     }
 
+    if let Some(path) = report_json {
+        let boot = make_report(&server, 0, 0.0, 0);
+        let payload = server_json(&boot, &server, "dedicated_server_boot");
+        let _ = std::fs::write(path, serde_json::to_string_pretty(&payload).unwrap_or_default());
+    }
     println!(
-        "aether-player ETAS v{ETAS_PROTOCOL_VERSION} encrypted dedicated server listening on {} (60 Hz tick, authority={}, server_pub={}, seeded_objects={})",
+        "aether-player ETAS v{ETAS_PROTOCOL_VERSION} encrypted dedicated server listening on {} (60 Hz tick, authority={}, server_pub={}, sim_entities={})",
         local_addr,
         !allow_client_world_rpcs,
         key_to_hex(&server.static_public_key()),
-        spawned_entities
+        scene_entities
     );
     let tick_dur = Duration::from_secs_f64(1.0 / 60.0);
     let mut frozen = false;
     let mut last_resend = Instant::now();
     loop {
         let t0 = Instant::now();
-        if let Some(target_tick) = freeze_at_tick {
-            if server.server_tick >= target_tick {
-                if !frozen {
-                    server.flush_weather_now();
-                    frozen = true;
-                    last_resend = Instant::now();
-                } else {
-                    server.pump_network_only();
-                    if last_resend.elapsed() >= Duration::from_millis(150) {
-                        server.resend_actor_snapshots();
-                        last_resend = Instant::now();
-                    }
-                }
+        let at_freeze = freeze_at_tick.is_some_and(|t| server.server_tick >= t);
+        if at_freeze {
+            if !frozen {
+                server.flush_weather_now();
+                frozen = true;
+                last_resend = Instant::now();
             } else {
-                server.tick_once();
+                server.pump_network_only();
+                if last_resend.elapsed() >= Duration::from_millis(150) {
+                    server.resend_actor_snapshots();
+                    last_resend = Instant::now();
+                }
             }
         } else {
+            sim.step();
+            server.publish_scene(&sim.scene);
             server.tick_once();
         }
         if let Some(rem) = tick_dur.checked_sub(t0.elapsed()) {
@@ -450,6 +571,118 @@ mod tests {
         assert!(good.is_connected(), "client with right key must join");
         assert!(!bad.is_connected(), "client with wrong key must be rejected");
         assert!(srv.perf_stats().handshake_rejections >= 1);
+    }
+
+    fn falling_crate_pak() -> LoadedPak {
+        use aether_core::world_doc::{PhysicsComponentRef, Transform, UnifiedScene};
+        let mut scene = UnifiedScene::new("dedicated_sim");
+        let id = scene.spawn("Crate");
+        let ent = scene.entities.get_mut(&id).unwrap();
+        ent.transform = Transform {
+            translation: [0.0, 20.0, 0.0],
+            ..Default::default()
+        };
+        ent.physics = Some(PhysicsComponentRef {
+            body_type: "Dynamic".to_string(),
+            mass: 10.0,
+            ..Default::default()
+        });
+        scene.propagate_transforms();
+        LoadedPak {
+            encrypted: false,
+            version: 0,
+            entry_count: 1,
+            scene,
+            shader_bundle: None,
+            meshes: Vec::new(),
+            textures: Vec::new(),
+            hdr_env: None,
+            manifest: None,
+        }
+    }
+
+    #[test]
+    fn dedicated_server_runs_the_real_simulation_and_replicates_its_result() {
+        let pak = falling_crate_pak();
+        let mut sim = HeadlessSim::from_pak(Some(&pak));
+        let id = *sim.scene.entities.keys().next().unwrap();
+        let y0 = sim.scene.entities[&id].world_matrix[3][1];
+        let transport = UdpTransport::bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        let mut server = EtasServer::new(transport, EtasServerConfig::dedicated(TEST_KEY));
+        for _ in 0..90 {
+            sim.step();
+            server.publish_scene(&sim.scene);
+        }
+        let y1 = sim.scene.entities[&id].world_matrix[3][1];
+        assert!(y1 < y0 - 1.0, "gravity must act on the server: {y0} -> {y1}");
+        let rep = server
+            .world
+            .entities
+            .get(&(id.0 as u32))
+            .expect("dynamic body is published as a replicated entity");
+        let replicated_y = rep.pos_mm[1] as f32 / 1000.0;
+        assert!(
+            (replicated_y - y1).abs() < 0.01,
+            "clients are sent the simulated position: {replicated_y} vs {y1}"
+        );
+    }
+
+    #[test]
+    fn dedicated_server_smoke_reports_boot_memory_and_sim_cost() {
+        let pak = falling_crate_pak();
+        let path = std::env::temp_dir().join(format!("aether_dedicated_report_{}.json", std::process::id()));
+        let report = run_dedicated_server(
+            "127.0.0.1:0".parse().unwrap(),
+            Some(TEST_KEY),
+            false,
+            Some(&pak),
+            Some(20),
+            None,
+            Some(&path),
+        )
+        .expect("dedicated server");
+        assert_eq!(report.ticks_executed, 20);
+        assert_eq!(report.spawned_entities, pak.scene.entities.len());
+        assert!(report.boot_ms > 0.0);
+        assert!(report.sim_cost_us_mean > 0.0, "the simulation step is timed");
+        #[cfg(any(windows, target_os = "linux"))]
+        assert!(report.rss_bytes > 1_000_000, "resident memory is measured");
+        let json: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(json["role"], "dedicated_server");
+        assert_eq!(json["replicated_entities"], 1);
+        assert!(json["boot_ms"].as_f64().unwrap() > 0.0);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn net_profile_flag_parses_presets_and_rejects_nonsense() {
+        use crate::cli::{parse_args_with_env, CliAction};
+        let run = |args: &[&str]| {
+            parse_args_with_env(args.iter().map(|s| (*s).to_string()), |_| None)
+        };
+        let CliAction::Run(cfg) = run(&["--ui-demo", "--net-profile", "wan"]).unwrap() else {
+            panic!("expected a run config");
+        };
+        let p = cfg.net_profile.expect("wan preset");
+        assert!(p.one_way_latency_ms > 0.0 && p.loss_rate > 0.0);
+        let CliAction::Run(cfg) = run(&["--ui-demo", "--net-profile", "lag=40,loss=2"]).unwrap() else {
+            panic!("expected a run config");
+        };
+        assert_eq!(cfg.net_profile.unwrap().one_way_latency_ms, 40.0);
+        let CliAction::Run(cfg) = run(&["--ui-demo", "--net-profile", "off"]).unwrap() else {
+            panic!("expected a run config");
+        };
+        assert!(cfg.net_profile.is_none());
+        assert!(run(&["--ui-demo", "--net-profile", "warp9"]).is_err());
+        assert!(run(&["--ui-demo", "--net-profile"]).is_err());
+    }
+
+    #[test]
+    fn emulated_transport_binds_with_a_profile() {
+        let profile = aether_core::net_sim::NetConditionProfile::parse("lag=30,seed=7").unwrap();
+        let t = UdpTransport::bind_with_profile("127.0.0.1:0".parse().unwrap(), profile).unwrap();
+        assert!(t.net_profile().is_some());
     }
 
     #[test]
