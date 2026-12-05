@@ -8,6 +8,7 @@ members = [
   "crates/aether-host",
   "crates/aether-player",
   "crates/aether-studio",
+  "crates/aether-plugin-sdk",
   "platforms/apple/macos/metal/bridge",
 ]
 

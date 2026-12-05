@@ -1,0 +1,12 @@
+{
+  "id": "aether.sample.native",
+  "version": "1.0.0",
+  "display_name": "Sample Native Plugin",
+  "engine": ">=0.1, <1",
+  "kind": "native",
+  "authors": ["Aether"],
+  "modules": [
+    { "name": "runtime", "kind": "runtime", "entry": "bin/{platform}/sample_native" }
+  ],
+  "capabilities": ["systems.register", "tools.register", "assets.import", "world.read", "world.write"]
+}

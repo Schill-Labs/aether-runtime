@@ -19,6 +19,7 @@ pub mod resolve;
 pub mod sched;
 pub mod semver;
 pub mod sign;
+pub mod stats;
 
 pub use abi::{AetherHostApiV1, AetherHostV2, AetherPluginDescriptor, AetherPluginV2, AETHER_PLUGIN_ABI_VERSION};
 pub use host::{AetherPlugin, ImporterInfo, LogEntry, PluginContext, PluginWorld, SystemCtx, SystemInfo, ToolInfo};
