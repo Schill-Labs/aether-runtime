@@ -991,6 +991,25 @@ impl ContentLibrary {
             .collect()
     }
 
+    /// Upload an asset's geometry, textures or sky unless the bridge already holds them.
+    pub fn ensure_loaded(&mut self, bridge: &mut UnifiedBridge, id: &str) -> Result<(), String> {
+        let e = self
+            .entries
+            .get(id)
+            .ok_or_else(|| format!("no asset '{id}' in the content library"))?;
+        let loaded = match e.kind {
+            ContentKind::Mesh => bridge.has_mesh_asset(&mesh_key(id, 0)),
+            ContentKind::Texture => bridge.cached_texture(&texture_key(id, "base_color")).is_some(),
+            ContentKind::Environment => self.environments.contains_key(id),
+        };
+        if loaded {
+            return Ok(());
+        }
+        let payload = decode(e.kind, &self.content_dir()?.join(&e.id))?;
+        self.upload(bridge, id, payload);
+        Ok(())
+    }
+
     pub fn environment(&self, id: &str) -> Option<&EnvImage> {
         self.environments.get(id)
     }

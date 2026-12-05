@@ -309,3 +309,28 @@ fn background_queue_reports_progress_and_failures() {
     }
     assert_eq!(bridge.content.len(), 1);
 }
+
+/// Catches: an asset placed after reopening a project (when no scene refers to it yet) drawing
+/// as nothing because its geometry was never loaded.
+#[test]
+fn placing_after_reopening_a_project_loads_the_asset() {
+    let tmp = Temp::new("lazy");
+    let source = tmp.0.join("grid.glb");
+    content::write_test_glb(&source, 8, 64).unwrap();
+    let id = {
+        let mut bridge = project(&tmp.0);
+        import(&mut bridge, &source).id
+    };
+    let mut fresh = project(&tmp.0);
+    let key = content::mesh_key(&id, 0);
+    assert!(!fresh.has_mesh_asset(&key), "nothing refers to it yet");
+    let mut renderer = aether_render::Renderer::stub(64, 64);
+    aether_host::editor_commands::execute(
+        &mut fresh,
+        &mut renderer,
+        "asset_place",
+        &serde_json::json!({"asset": id}),
+    )
+    .unwrap();
+    assert!(fresh.has_mesh_asset(&key));
+}

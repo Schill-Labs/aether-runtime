@@ -1,7 +1,8 @@
 use bytemuck::{bytes_of, cast_slice, Pod, Zeroable};
 use std::collections::HashMap;
 use std::ops::Range;
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock};
 
 pub const GLYPH_W: u32 = 8;
 pub const GLYPH_H: u32 = 16;
@@ -253,6 +254,27 @@ fn build_studio_font_atlas() -> FontAtlasData {
     }
 }
 
+/// Side length of one thumbnail in the image atlas.
+pub const THUMB_PX: u32 = 128;
+/// Thumbnails along one side of the atlas.
+const THUMB_GRID: u32 = 8;
+/// How many different thumbnails can be on screen at once.
+pub const THUMB_SLOTS: usize = (THUMB_GRID * THUMB_GRID) as usize;
+const THUMB_ATLAS: u32 = THUMB_GRID * THUMB_PX;
+
+/// The pixels of one thumbnail slot. A new `version` makes the renderer upload them again.
+#[derive(Clone, Debug)]
+pub struct ThumbImage {
+    pub version: u64,
+    /// `THUMB_PX`² RGBA8.
+    pub rgba: Arc<Vec<u8>>,
+}
+
+fn next_thumb_version() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
 /// Analytical SDF vector icons rendered cleanly at any DPI inside `UI_WGSL`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UiIcon {
@@ -293,6 +315,8 @@ pub struct UiDrawList {
     pub batches: Vec<UiDrawBatch>,
     pub current_clip: Option<[u32; 4]>,
     pub text_runs: usize,
+    /// Thumbnail slots; they stay across frames.
+    pub thumbs: Vec<Option<ThumbImage>>,
 }
 
 impl UiDrawList {
@@ -339,6 +363,41 @@ impl UiDrawList {
             color,
             border_color,
             params: [corner_radius, border_width, 0.0, 0.0],
+        });
+    }
+
+    /// Put a `THUMB_PX`² RGBA8 image into `slot`.
+    pub fn set_thumbnail(&mut self, slot: usize, rgba: Vec<u8>) {
+        assert!(slot < THUMB_SLOTS && rgba.len() == (THUMB_PX * THUMB_PX * 4) as usize);
+        if self.thumbs.len() < THUMB_SLOTS {
+            self.thumbs.resize(THUMB_SLOTS, None);
+        }
+        self.thumbs[slot] = Some(ThumbImage {
+            version: next_thumb_version(),
+            rgba: Arc::new(rgba),
+        });
+    }
+
+    /// Draw the thumbnail held in `slot`.
+    pub fn push_thumbnail(&mut self, rect: [f32; 4], slot: usize) {
+        if rect[2] <= 0.0 || rect[3] <= 0.0 || slot >= THUMB_SLOTS {
+            return;
+        }
+        let cell = 1.0 / THUMB_GRID as f32;
+        let (col, row) = (slot as u32 % THUMB_GRID, slot as u32 / THUMB_GRID);
+        // Half a texel in, so neighbouring slots never bleed into each other.
+        let inset = 0.5 / THUMB_ATLAS as f32;
+        self.push_instance(UiQuadInstance {
+            rect,
+            uv_rect: [
+                col as f32 * cell + inset,
+                row as f32 * cell + inset,
+                (col + 1) as f32 * cell - inset,
+                (row + 1) as f32 * cell - inset,
+            ],
+            color: [1.0; 4],
+            border_color: [0.0; 4],
+            params: [0.0, 0.0, 3.0, 0.0],
         });
     }
 
@@ -431,6 +490,8 @@ pub struct UiRenderer {
     pipeline_layout: wgpu::PipelineLayout,
     instance_buf: wgpu::Buffer,
     instance_capacity: usize,
+    thumb_tex: wgpu::Texture,
+    thumb_versions: [u64; THUMB_SLOTS],
 }
 
 impl UiRenderer {
@@ -483,6 +544,28 @@ impl UiRenderer {
             ..Default::default()
         });
 
+        let thumb_tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("aether-studio-thumbnail-atlas"),
+            size: wgpu::Extent3d {
+                width: THUMB_ATLAS,
+                height: THUMB_ATLAS,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let thumb_view = thumb_tex.create_view(&Default::default());
+        let thumb_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("aether-studio-thumbnail-sampler"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+
         let uniform_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("aether-studio-ui-uniforms"),
             size: std::mem::size_of::<UiUniforms>() as u64,
@@ -519,6 +602,22 @@ impl UiRenderer {
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None,
                 },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 4,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
             ],
         });
 
@@ -537,6 +636,14 @@ impl UiRenderer {
                 wgpu::BindGroupEntry {
                     binding: 2,
                     resource: wgpu::BindingResource::Sampler(&sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(&thumb_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::Sampler(&thumb_sampler),
                 },
             ],
         });
@@ -569,6 +676,8 @@ impl UiRenderer {
             pipeline_layout,
             instance_buf,
             instance_capacity,
+            thumb_tex,
+            thumb_versions: [0; THUMB_SLOTS],
         };
         this.ensure_pipeline(device, initial_format);
         this
@@ -642,6 +751,39 @@ impl UiRenderer {
         self.pipelines.insert(format, pipeline);
     }
 
+    fn upload_thumbnails(&mut self, queue: &wgpu::Queue, draw_list: &UiDrawList) {
+        for (slot, image) in draw_list.thumbs.iter().enumerate() {
+            let Some(image) = image else { continue };
+            if self.thumb_versions[slot] == image.version {
+                continue;
+            }
+            self.thumb_versions[slot] = image.version;
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &self.thumb_tex,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d {
+                        x: (slot as u32 % THUMB_GRID) * THUMB_PX,
+                        y: (slot as u32 / THUMB_GRID) * THUMB_PX,
+                        z: 0,
+                    },
+                    aspect: wgpu::TextureAspect::All,
+                },
+                &image.rgba,
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(THUMB_PX * 4),
+                    rows_per_image: Some(THUMB_PX),
+                },
+                wgpu::Extent3d {
+                    width: THUMB_PX,
+                    height: THUMB_PX,
+                    depth_or_array_layers: 1,
+                },
+            );
+        }
+    }
+
     pub fn render(
         &mut self,
         device: &wgpu::Device,
@@ -656,6 +798,7 @@ impl UiRenderer {
             return;
         }
         self.ensure_pipeline(device, format);
+        self.upload_thumbnails(queue, draw_list);
         let pipeline = &self.pipelines[&format];
 
         if draw_list.instances.len() > self.instance_capacity {
@@ -730,6 +873,8 @@ struct UiUniforms {
 @group(0) @binding(0) var<uniform> u_ui: UiUniforms;
 @group(0) @binding(1) var u_font_tex: texture_2d<f32>;
 @group(0) @binding(2) var u_font_samp: sampler;
+@group(0) @binding(3) var u_thumb_tex: texture_2d<f32>;
+@group(0) @binding(4) var u_thumb_samp: sampler;
 
 struct InstIn {
     @location(0) rect: vec4<f32>,
@@ -803,6 +948,10 @@ fn eval_sdf_icon(uv: vec2<f32>, icon_id: i32) -> f32 {
 
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
+    if (in.params.z > 2.5) {
+        let t = textureSampleLevel(u_thumb_tex, u_thumb_samp, in.uv, 0.0);
+        return vec4<f32>(t.rgb, t.a * in.color.a);
+    }
     if (in.params.z > 1.5) {
         let a = eval_sdf_icon(in.uv, i32(in.params.x + 0.5));
         if (a <= 0.01) {

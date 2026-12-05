@@ -6,6 +6,7 @@ pub mod blueprint_editor;
 pub mod cinema_audio_panel;
 pub mod command_palette;
 pub mod details_panel;
+pub mod content_browser;
 mod editing;
 pub mod config;
 pub mod dock_layout;

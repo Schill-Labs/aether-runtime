@@ -36,6 +36,7 @@ use crate::world_vfx_panel::WorldVfxPanel;
 use aether_core::world_doc::EntityId;
 use aether_host::{AppConfig, HostCore};
 use crate::command_palette::CommandPalette;
+use crate::content_browser::ContentBrowser;
 use crate::details_panel::DetailsPanel;
 use crate::shipped_view::ShippedView;
 use aether_core::world_doc::WeatherState;
@@ -133,6 +134,7 @@ pub struct StudioApp {
     pub shipped_view: ShippedView,
     pub details: DetailsPanel,
     pub palette: CommandPalette,
+    pub content: ContentBrowser,
     /// Start of a box selection drag, window pixels.
     pub box_select: Option<[f32; 2]>,
     pub(crate) discard_armed: Option<&'static str>,
@@ -308,6 +310,7 @@ impl StudioApp {
             shipped_view: ShippedView::new(),
             details: DetailsPanel::default(),
             palette: CommandPalette::default(),
+            content: ContentBrowser::default(),
             box_select: None,
             discard_armed: None,
             session_weather: None,
@@ -670,6 +673,10 @@ impl StudioApp {
             .primary_window
             .as_ref()
             .map_or(0, Win32Window::hwnd_raw);
+        if self.host.unified().content.root().is_some() {
+            self.import_content_dialog()?;
+            return Ok(Vec::new());
+        }
         let Some(path) = self.dialogs.open_file(
             hwnd,
             "Import 3D Asset",
@@ -720,6 +727,11 @@ impl StudioApp {
         let mut results = Vec::with_capacity(dropped.len());
         for path in dropped {
             let kind = DroppedAssetKind::classify(&path);
+            if let Some(res) = self.drop_into_project(&path, kind) {
+                self.status_message = res.message.clone();
+                results.push(res);
+                continue;
+            }
             let res = match kind {
                 DroppedAssetKind::AetherScene => match self.open_aether_path(&path) {
                     Ok(()) => DropDispatchResult {
@@ -812,6 +824,19 @@ impl StudioApp {
                 1.0,
                 0.0,
             );
+        }
+        if let Some(drag) = self.content.drag.as_ref().filter(|d| d.moved(mouse)) {
+            self.ui.draw.set_clip(None);
+            let r = Rect::new(mouse[0] + 12.0, mouse[1] + 8.0, 160.0, 20.0);
+            self.ui.draw.push_rect(
+                [r.x, r.y, r.w, r.h],
+                self.ui.palette.bg_panel,
+                self.ui.palette.accent_cyan,
+                1.0,
+                3.0,
+            );
+            self.ui
+                .label(r.x + 6.0, r.y + 3.0, self.ui.palette.text_primary, &drag.name);
         }
         if self.active_tab == StudioTab::SceneViewport && !self.pie.active {
             // The viewport's own clip again: tool panels may have changed it.
@@ -935,11 +960,19 @@ impl StudioApp {
         let (effective_input, gamepad) = self.input_bridge.effective_ui_input(&input);
         self.record_panel_edits();
         let mouse = [effective_input.mouse_x, effective_input.mouse_y];
+        self.tick_content(dt_sec);
         if effective_input.left_released {
+            self.finish_asset_drag(&layout, mouse);
             self.finish_box(mouse, effective_input.shift);
         }
         self.handle_shortcuts(&effective_input);
         self.fly_camera(&effective_input, dt_sec);
+        if self.content.active
+            && effective_input.wheel_delta != 0.0
+            && layout.asset_browser.contains(mouse[0], mouse[1])
+        {
+            self.content.wheel(effective_input.wheel_delta);
+        }
         if effective_input.wheel_delta != 0.0 && layout.inspector.contains(mouse[0], mouse[1]) {
             self.details.wheel(effective_input.wheel_delta);
         }
@@ -1522,29 +1555,57 @@ impl StudioApp {
             }
         }
 
-        // 5. Bottom: Asset Browser (mutations locked during active PIE)
-        let mut fallback: Option<Box<Renderer>> = None;
-        let open_req = {
-            let renderer = if let Some(sr) = &mut self.viewport.surface_renderer {
-                sr.renderer_mut()
-            } else if let Some(off) = &mut self.viewport.offscreen_renderer {
-                off
-            } else {
-                fallback
-                    .get_or_insert_with(|| Box::new(Renderer::stub(64, 64)))
-                    .as_mut()
-            };
-            self.asset_browser.render_panel_with_lock(
+        // 5. Bottom: project content, or the workspace file list (read only during PIE)
+        if self.content.active {
+            let action = self.content.render(
                 &mut self.ui,
-                &mut self.host,
-                renderer,
+                self.host.unified(),
                 layout.asset_browser,
                 self.pie.active,
-            )
-        };
-        if !self.pie.active {
-            if let Some(aether_path) = open_req {
-                let _ = self.open_aether_path(&aether_path);
+            );
+            self.text_input_focused |= self.content.typing;
+            if let Some(action) = action {
+                self.content_action(&layout, action);
+            }
+        } else {
+            let mut fallback: Option<Box<Renderer>> = None;
+            let open_req = {
+                let renderer = if let Some(sr) = &mut self.viewport.surface_renderer {
+                    sr.renderer_mut()
+                } else if let Some(off) = &mut self.viewport.offscreen_renderer {
+                    off
+                } else {
+                    fallback
+                        .get_or_insert_with(|| Box::new(Renderer::stub(64, 64)))
+                        .as_mut()
+                };
+                self.asset_browser.render_panel_with_lock(
+                    &mut self.ui,
+                    &mut self.host,
+                    renderer,
+                    layout.asset_browser,
+                    self.pie.active,
+                )
+            };
+            if !self.pie.active {
+                if let Some(aether_path) = open_req {
+                    let _ = self.open_aether_path(&aether_path);
+                }
+            }
+            let tab = Rect::new(
+                layout.asset_browser.right() - 82.0,
+                layout.asset_browser.y + 2.0,
+                76.0,
+                18.0,
+            );
+            if tab.x > layout.asset_browser.x && self.is_free(tab) {
+                self.ui.draw.set_clip(Some(layout.asset_browser.clip_u32()));
+                if self
+                    .ui
+                    .button(PanelId::AssetBrowser, "assets.tab_content", tab, "Content", false)
+                {
+                    self.content.active = true;
+                }
             }
         }
 
@@ -1573,6 +1634,140 @@ impl StudioApp {
         self.ui.draw.set_clip(None);
 
         layout
+    }
+
+    /// The whole Studio window as shown: the viewport image with the interface drawn over it.
+    pub fn capture_window(&mut self) -> Result<(u32, u32, Vec<u8>), String> {
+        let (w, h) = self.viewport.current_size;
+        let r = self
+            .viewport
+            .offscreen_renderer
+            .as_mut()
+            .ok_or("capture needs the offscreen viewport")?;
+        r.frame();
+        let base = pollster::block_on(r.capture_rgba()).map_err(|e| e.to_string())?;
+        Ok((w, h, self.composite_ui(base)?))
+    }
+
+    /// Draw the current interface over `base_rgba`, a picture the size of the viewport output.
+    fn composite_ui(&mut self, base_rgba: Vec<u8>) -> Result<Vec<u8>, String> {
+        let (w, h) = self.viewport.current_size;
+        if let (Some(r), Some(ui_ren)) = (
+            self.viewport.offscreen_renderer.as_ref(),
+            self.viewport.ui_renderer.as_mut(),
+        ) {
+            if let Some((dev, queue)) = r.device_queue() {
+                let comp_tex = dev.create_texture(&wgpu::TextureDescriptor {
+                    label: Some("aether-studio-capture-comp"),
+                    size: wgpu::Extent3d {
+                        width: w,
+                        height: h,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: wgpu::TextureFormat::Rgba8Unorm,
+                    usage: wgpu::TextureUsages::COPY_DST
+                        | wgpu::TextureUsages::COPY_SRC
+                        | wgpu::TextureUsages::RENDER_ATTACHMENT,
+                    view_formats: &[],
+                });
+                queue.write_texture(
+                    wgpu::TexelCopyTextureInfo {
+                        texture: &comp_tex,
+                        mip_level: 0,
+                        origin: wgpu::Origin3d::ZERO,
+                        aspect: wgpu::TextureAspect::All,
+                    },
+                    &base_rgba,
+                    wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(w * 4),
+                        rows_per_image: Some(h),
+                    },
+                    wgpu::Extent3d {
+                        width: w,
+                        height: h,
+                        depth_or_array_layers: 1,
+                    },
+                );
+                let comp_view = comp_tex.create_view(&Default::default());
+                ui_ren.render(
+                    dev,
+                    queue,
+                    &comp_view,
+                    wgpu::TextureFormat::Rgba8Unorm,
+                    (w, h),
+                    &self.ui.draw,
+                );
+
+                let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+                let unpadded_row = w * 4;
+                let padded_row = unpadded_row.div_ceil(align) * align;
+                let readback = dev.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("aether-studio-capture-readback"),
+                    size: (padded_row as u64) * (h as u64),
+                    usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                    mapped_at_creation: false,
+                });
+                let mut enc = dev.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("aether-studio-capture-copy"),
+                });
+                enc.copy_texture_to_buffer(
+                    wgpu::TexelCopyTextureInfo {
+                        texture: &comp_tex,
+                        mip_level: 0,
+                        origin: wgpu::Origin3d::ZERO,
+                        aspect: wgpu::TextureAspect::All,
+                    },
+                    wgpu::TexelCopyBufferInfo {
+                        buffer: &readback,
+                        layout: wgpu::TexelCopyBufferLayout {
+                            offset: 0,
+                            bytes_per_row: Some(padded_row),
+                            rows_per_image: Some(h),
+                        },
+                    },
+                    wgpu::Extent3d {
+                        width: w,
+                        height: h,
+                        depth_or_array_layers: 1,
+                    },
+                );
+                queue.submit([enc.finish()]);
+
+                let slice = readback.slice(..);
+                let (tx, rx) = std::sync::mpsc::channel();
+                slice.map_async(wgpu::MapMode::Read, move |res| {
+                    let _ = tx.send(res);
+                });
+                let _ = dev.poll(wgpu::PollType::Wait {
+                    submission_index: None,
+                    timeout: Some(Duration::from_secs(5)),
+                });
+                rx.recv()
+                    .map_err(|_| "capture readback channel dropped".to_string())?
+                    .map_err(|e| format!("capture readback map failed: {e:?}"))?;
+                let mapped = slice
+                    .get_mapped_range()
+                    .map_err(|e| format!("capture get_mapped_range failed: {e:?}"))?;
+                let mut out = vec![0u8; (w * h * 4) as usize];
+                for row in 0..h as usize {
+                    let src_off = row * padded_row as usize;
+                    let dst_off = row * unpadded_row as usize;
+                    out[dst_off..dst_off + unpadded_row as usize]
+                        .copy_from_slice(&mapped[src_off..src_off + unpadded_row as usize]);
+                }
+                drop(mapped);
+                readback.unmap();
+                Ok(out)
+            } else {
+                Ok(base_rgba)
+            }
+        } else {
+            Ok(base_rgba)
+        }
     }
 
     /// Execute one deterministic headless frame (used by `--headless-ui-test` and integration tests).
@@ -2559,123 +2754,7 @@ fn run_capture_png_inner(mut config: StudioConfig) -> Result<PathBuf, String> {
         pollster::block_on(r.capture_rgba()).map_err(|e| format!("capture_rgba failed: {e}"))?
     };
 
-    // Composite native Studio Segoe UI chrome over the 3D Ultra Cinema framebuffer on the GPU.
-    let final_rgba = if let (Some(r), Some(ui_ren)) = (
-        app.viewport.offscreen_renderer.as_ref(),
-        app.viewport.ui_renderer.as_mut(),
-    ) {
-        if let Some((dev, queue)) = r.device_queue() {
-            let comp_tex = dev.create_texture(&wgpu::TextureDescriptor {
-                label: Some("aether-studio-capture-comp"),
-                size: wgpu::Extent3d {
-                    width: w,
-                    height: h,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                usage: wgpu::TextureUsages::COPY_DST
-                    | wgpu::TextureUsages::COPY_SRC
-                    | wgpu::TextureUsages::RENDER_ATTACHMENT,
-                view_formats: &[],
-            });
-            queue.write_texture(
-                wgpu::TexelCopyTextureInfo {
-                    texture: &comp_tex,
-                    mip_level: 0,
-                    origin: wgpu::Origin3d::ZERO,
-                    aspect: wgpu::TextureAspect::All,
-                },
-                &base_rgba,
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(w * 4),
-                    rows_per_image: Some(h),
-                },
-                wgpu::Extent3d {
-                    width: w,
-                    height: h,
-                    depth_or_array_layers: 1,
-                },
-            );
-            let comp_view = comp_tex.create_view(&Default::default());
-            ui_ren.render(
-                dev,
-                queue,
-                &comp_view,
-                wgpu::TextureFormat::Rgba8Unorm,
-                (w, h),
-                &app.ui.draw,
-            );
-
-            let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
-            let unpadded_row = w * 4;
-            let padded_row = unpadded_row.div_ceil(align) * align;
-            let readback = dev.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("aether-studio-capture-readback"),
-                size: (padded_row as u64) * (h as u64),
-                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-                mapped_at_creation: false,
-            });
-            let mut enc = dev.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("aether-studio-capture-copy"),
-            });
-            enc.copy_texture_to_buffer(
-                wgpu::TexelCopyTextureInfo {
-                    texture: &comp_tex,
-                    mip_level: 0,
-                    origin: wgpu::Origin3d::ZERO,
-                    aspect: wgpu::TextureAspect::All,
-                },
-                wgpu::TexelCopyBufferInfo {
-                    buffer: &readback,
-                    layout: wgpu::TexelCopyBufferLayout {
-                        offset: 0,
-                        bytes_per_row: Some(padded_row),
-                        rows_per_image: Some(h),
-                    },
-                },
-                wgpu::Extent3d {
-                    width: w,
-                    height: h,
-                    depth_or_array_layers: 1,
-                },
-            );
-            queue.submit([enc.finish()]);
-
-            let slice = readback.slice(..);
-            let (tx, rx) = std::sync::mpsc::channel();
-            slice.map_async(wgpu::MapMode::Read, move |res| {
-                let _ = tx.send(res);
-            });
-            let _ = dev.poll(wgpu::PollType::Wait {
-                submission_index: None,
-                timeout: Some(Duration::from_secs(5)),
-            });
-            rx.recv()
-                .map_err(|_| "capture readback channel dropped".to_string())?
-                .map_err(|e| format!("capture readback map failed: {e:?}"))?;
-            let mapped = slice
-                .get_mapped_range()
-                .map_err(|e| format!("capture get_mapped_range failed: {e:?}"))?;
-            let mut out = vec![0u8; (w * h * 4) as usize];
-            for row in 0..h as usize {
-                let src_off = row * padded_row as usize;
-                let dst_off = row * unpadded_row as usize;
-                out[dst_off..dst_off + unpadded_row as usize]
-                    .copy_from_slice(&mapped[src_off..src_off + unpadded_row as usize]);
-            }
-            drop(mapped);
-            readback.unmap();
-            out
-        } else {
-            base_rgba
-        }
-    } else {
-        base_rgba
-    };
+    let final_rgba = app.composite_ui(base_rgba)?;
 
     aether_host::write_rgba8_png(&out_path, w, h, &final_rgba)?;
     drop(app);

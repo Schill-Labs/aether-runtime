@@ -248,8 +248,13 @@ fn text<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
     args.get(key).and_then(Value::as_str)
 }
 
-fn entry(bridge: &UnifiedBridge, what: &str) -> Result<ContentEntry, String> {
+/// Look an asset up and make sure its data is loaded.
+fn entry(bridge: &mut UnifiedBridge, what: &str) -> Result<ContentEntry, String> {
     let id = bridge.content.resolve(what)?;
+    let mut library = std::mem::take(&mut bridge.content);
+    let loaded = library.ensure_loaded(bridge, &id);
+    bridge.content = library;
+    loaded?;
     bridge
         .content
         .get(&id)

@@ -2,17 +2,26 @@
 //! what older panels write directly, keyboard shortcuts and box selection.
 
 use crate::app::StudioApp;
-use crate::ui::{Rect, UiInputState};
+use crate::content_browser::BrowserAction;
+use crate::os_integration::{DropDispatchResult, DroppedAssetKind, FileFilter};
+use crate::ui::{Rect, StudioLayout, UiInputState};
+use crate::viewport::window_to_output_pixel;
 use aether_core::world_doc::EntityId;
+use aether_host::content::ContentKind;
 use aether_editor::Space;
 use aether_render::GizmoMode;
+use glam::Vec3;
 use serde_json::{json, Value};
+use std::path::Path;
 
 const VK_ESCAPE: u32 = 0x1B;
 const VK_DELETE: u32 = 0x2E;
 const VK_CONTROL: u32 = 0x11;
 const VK_SHIFT: u32 = 0x10;
 const BOX_THRESHOLD_PX: f32 = 4.0;
+/// How far in front of the camera an asset lands when the pointer is not over the ground.
+const PLACE_DISTANCE_M: f32 = 5.0;
+const MAX_GROUND_DISTANCE_M: f32 = 200.0;
 
 const fn key(c: char) -> u32 {
     c as u32
@@ -192,6 +201,8 @@ impl StudioApp {
     fn escape(&mut self) {
         if self.palette.open {
             self.palette.close();
+        } else if self.content.typing {
+            self.content.typing = false;
         } else if self.details.is_typing() {
             self.details.cancel();
         } else if self.pie.active {
@@ -336,5 +347,191 @@ impl StudioApp {
             }),
         );
         self.status_message = format!("Selected {}", self.outliner.selection.len());
+    }
+
+    fn window_handle(&self) -> isize {
+        self.viewport
+            .primary_window
+            .as_ref()
+            .map_or(0, crate::win32_shell::Win32Window::hwnd_raw)
+    }
+
+    /// Queue a background import into the open project.
+    pub fn import_content(&mut self, source: &Path) -> Result<(), String> {
+        self.content.submit(self.host.unified_mut(), source)?;
+        self.content.active = true;
+        self.content.last_status.clear();
+        self.status_message = format!("Importing {}", source.display());
+        Ok(())
+    }
+
+    pub(crate) fn import_content_dialog(&mut self) -> Result<(), String> {
+        let hwnd = self.window_handle();
+        match self
+            .dialogs
+            .open_file(hwnd, "Import into project", &FileFilter::content_files())?
+        {
+            Some(path) => self.import_content(&path),
+            None => Ok(()),
+        }
+    }
+
+    /// A file dropped on the window goes into the open project, if there is one.
+    pub(crate) fn drop_into_project(
+        &mut self,
+        path: &Path,
+        kind: DroppedAssetKind,
+    ) -> Option<DropDispatchResult> {
+        self.host.unified().content.root()?;
+        ContentKind::of_path(path)?;
+        let (ok, message) = match self.import_content(path) {
+            Ok(()) => (true, self.status_message.clone()),
+            Err(e) => (false, e),
+        };
+        Some(DropDispatchResult {
+            path: path.display().to_string(),
+            kind,
+            imported_entities: 0,
+            ok,
+            message,
+        })
+    }
+
+    pub(crate) fn tick_content(&mut self, dt: f32) {
+        if self.pie.active {
+            return;
+        }
+        for result in self.content.tick(self.host.unified_mut(), dt) {
+            match result {
+                Ok(entry) => {
+                    self.status_message = format!("Imported {}", entry.name);
+                    self.content.last_status = self.status_message.clone();
+                    self.shipped_view.mark_dirty();
+                    self.mark_force_resync();
+                }
+                Err(e) => {
+                    self.status_message = format!("Import failed: {e}");
+                    self.content.last_status = self.status_message.clone();
+                }
+            }
+        }
+    }
+
+    pub(crate) fn content_action(&mut self, layout: &StudioLayout, action: BrowserAction) {
+        self.content.last_status.clear();
+        match action {
+            BrowserAction::ShowFiles => self.content.active = false,
+            BrowserAction::OpenProject => {
+                let hwnd = self.window_handle();
+                match self.dialogs.pick_folder(hwnd, "Open project folder") {
+                    Ok(Some(path)) => {
+                        self.command("project_open", json!({"path": path}));
+                    }
+                    Ok(None) => {}
+                    Err(e) => self.status_message = e,
+                }
+            }
+            BrowserAction::Import => {
+                if let Err(e) = self.import_content_dialog() {
+                    self.status_message = e;
+                }
+            }
+            BrowserAction::Reimport => {
+                let stale = self.host.unified().content.stale();
+                for id in &stale {
+                    let source = self
+                        .host
+                        .unified()
+                        .content
+                        .get(id)
+                        .map(|e| std::path::PathBuf::from(&e.source));
+                    if let Some(Err(e)) = source.map(|s| self.import_content(&s)) {
+                        self.status_message = e;
+                    }
+                }
+                if stale.is_empty() {
+                    self.status_message = "No source file has changed".to_string();
+                }
+            }
+            BrowserAction::Place(asset) => {
+                let v = layout.viewport;
+                self.use_asset(layout, &asset, [v.x + v.w * 0.5, v.y + v.h * 0.5]);
+            }
+        }
+    }
+
+    /// Finish a drag out of the content browser at `mouse` in window pixels.
+    pub(crate) fn finish_asset_drag(&mut self, layout: &StudioLayout, mouse: [f32; 2]) {
+        let Some(drag) = self.content.drag.take() else {
+            return;
+        };
+        if drag.moved(mouse) && layout.viewport.contains(mouse[0], mouse[1]) && !self.pie.active {
+            self.use_asset(layout, &drag.asset, mouse);
+        }
+    }
+
+    /// Where the ray through a viewport pixel meets the ground, or a point in front of the
+    /// camera when it does not.
+    pub fn drop_point(&self, viewport: Rect, mouse: [f32; 2]) -> [f32; 3] {
+        let camera = self.viewport.camera.to_render_camera();
+        let eye = Vec3::from(camera.eye);
+        let forward = (Vec3::from(camera.target) - eye).normalize_or_zero();
+        let right = forward.cross(Vec3::from(camera.up)).normalize_or_zero();
+        let up = right.cross(forward);
+        let x = (mouse[0] - viewport.x) / viewport.w.max(1.0) * 2.0 - 1.0;
+        let y = 1.0 - (mouse[1] - viewport.y) / viewport.h.max(1.0) * 2.0;
+        // The picture is the output stretched over the viewport, so use the output's aspect.
+        let (w, h) = self.viewport.current_size;
+        let tan = (camera.fovy_deg.to_radians() * 0.5).tan();
+        let ray = (forward + right * x * tan * (w as f32 / h.max(1) as f32) + up * y * tan)
+            .normalize_or_zero();
+        if ray.y < -1e-3 && eye.y > 0.0 {
+            let t = -eye.y / ray.y;
+            if t < MAX_GROUND_DISTANCE_M {
+                let p = eye + ray * t;
+                return [p.x, 0.0, p.z];
+            }
+        }
+        (eye + ray * PLACE_DISTANCE_M).into()
+    }
+
+    /// Place a mesh, put a texture on the object under the pointer, or set the sky.
+    fn use_asset(&mut self, layout: &StudioLayout, asset: &str, mouse: [f32; 2]) {
+        let Some(kind) = self.host.unified().content.get(asset).map(|e| e.kind) else {
+            return;
+        };
+        match kind {
+            ContentKind::Mesh => {
+                let position = self.drop_point(layout.viewport, mouse);
+                self.command("asset_place", json!({"asset": asset, "position": position}));
+            }
+            ContentKind::Environment => {
+                self.command("asset_environment", json!({"asset": asset}));
+            }
+            ContentKind::Texture => {
+                let size = self.viewport.current_size;
+                let picked = window_to_output_pixel(mouse[0], mouse[1], layout.viewport, size, size)
+                    .and_then(|[x, y]| {
+                        let renderer = self.viewport.active_renderer_mut()?;
+                        self.gizmo.pick_entity_at_pixel(renderer, x, y)
+                    })
+                    .or(self.outliner.primary_selection);
+                let material = picked
+                    .and_then(|id| self.host.unified().scene.get(id))
+                    .and_then(|e| e.material);
+                match material {
+                    Some(m) => {
+                        self.command(
+                            "asset_texture",
+                            json!({"material": m.0, "slot": "base_color", "asset": asset}),
+                        );
+                    }
+                    None => {
+                        self.status_message =
+                            "Drop a texture on an object that has a material".to_string();
+                    }
+                }
+            }
+        }
     }
 }
