@@ -231,11 +231,21 @@ codes! {
     (GEN_ZERO_WEIGHT, "AE-GEN-0603", Severity::Warning, "A rig has vertices with zero skin weights.", Some("paint_weights"), false, false),
 }
 
-/// Every registered code: the shared table, the C4 preset block, then the C5 game-ready block.
+// Native binary FBX (7.1–7.7). Own block so these rows stay out of BASE_CODES.
+codes! {
+    FBX_BINARY_CODES;
+    (FBX_TRUNCATED, "AE-IMP-0610", Severity::Error, "A binary FBX file ended before its node table was complete.", Some("reexport_mesh"), false, false),
+    (FBX_CORRUPT, "AE-IMP-0611", Severity::Error, "A binary FBX node record or array is inconsistent.", Some("reexport_mesh"), false, false),
+    (FBX_UNSUPPORTED, "AE-IMP-0612", Severity::Error, "This binary FBX version is outside 7.1 through 7.7. Import falls back to Blender.", Some("install_blender"), false, false),
+    (FBX_INFLATE, "AE-IMP-0613", Severity::Error, "A zlib-compressed FBX array could not be inflated.", Some("reexport_mesh"), false, false),
+}
+
+/// Every registered code: the shared table, preset rows, binary FBX, then game-ready.
 pub fn iter_codes() -> impl Iterator<Item = &'static CodeInfo> {
     CODES
         .iter()
         .chain(IMPORT_PRESET_CODES.iter())
+        .chain(FBX_BINARY_CODES.iter())
         .chain(GAMEREADY_CODES.iter())
 }
 

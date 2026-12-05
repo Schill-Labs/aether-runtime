@@ -144,6 +144,15 @@ pub fn reimport_asset_with(path: &Path, request: &ImportRequest) -> Result<Reimp
 /// shortcut: bind pose and joint rotations are left alone; rotate those when a skinned
 /// X-up or Z-up asset is imported.
 pub fn apply_up_axis(scene: &mut ImportedScene, up: UpAxis) {
+    // Native binary FBX is already metres and Y-up. A Z-up preset must not rotate it again.
+    if scene.format == "fbx_binary" {
+        if up != UpAxis::Y {
+            scene
+                .conversions_applied
+                .push("fbx_preset_up_axis_skipped".into());
+        }
+        return;
+    }
     let rot = match up {
         UpAxis::Y => return,
         UpAxis::Z => Mat3::from_rotation_x(-std::f32::consts::FRAC_PI_2),
