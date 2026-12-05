@@ -5317,5 +5317,101 @@
     "handler": "app.rs:1370 call_validated -> unified_redo_cmd (10782)",
     "note": "redo with scene/aux restore",
     "surface": "aether-host"
+  },
+  {
+    "tool": "quest_load",
+    "class": "real",
+    "module": "crates/aether-host/src/quest_tools.rs",
+    "handler": "crates/aether-host/src/quest_tools.rs:276 QuestToolState::call arm \"quest_load\"",
+    "note": "loads quest packs and Director tuning (inline or project-relative files) into the session quest world, validated together; session state only, outside scene undo and project files",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "quest_reload",
+    "class": "real",
+    "module": "crates/aether-host/src/quest_tools.rs",
+    "handler": "crates/aether-host/src/quest_tools.rs:277 QuestToolState::call arm \"quest_reload\"",
+    "note": "re-reads watched definition files; takes a change only when all of it is valid; session state only, outside scene undo and project files",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "quest_inspect",
+    "class": "real",
+    "module": "crates/aether-host/src/quest_tools.rs",
+    "handler": "crates/aether-host/src/quest_tools.rs:278 QuestToolState::call arm \"quest_inspect\"",
+    "note": "quest instances, objective progress, players, definition of one quest; session state only, outside scene undo and project files",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "quest_advance",
+    "class": "real",
+    "module": "crates/aether-host/src/quest_tools.rs",
+    "handler": "crates/aether-host/src/quest_tools.rs:279 QuestToolState::call arm \"quest_advance\"",
+    "note": "applies gameplay events to a simulated world and advances quests and Director; not scene entities; session state only, outside scene undo and project files",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "quest_control",
+    "class": "real",
+    "module": "crates/aether-host/src/quest_tools.rs",
+    "handler": "crates/aether-host/src/quest_tools.rs:280 QuestToolState::call arm \"quest_control\"",
+    "note": "start/complete objective/skip step/fail/reset on a quest instance; session state only, outside scene undo and project files",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "world_flags",
+    "class": "real",
+    "module": "crates/aether-host/src/quest_tools.rs",
+    "handler": "crates/aether-host/src/quest_tools.rs:281 QuestToolState::call arm \"world_flags\"",
+    "note": "typed flags and counters: read, write, replication delta; session state only, outside scene undo and project files",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "director_inspect",
+    "class": "real",
+    "module": "crates/aether-host/src/quest_tools.rs",
+    "handler": "crates/aether-host/src/quest_tools.rs:282 QuestToolState::call arm \"director_inspect\"",
+    "note": "Director groups, tension, events, tracked agents; session state only, outside scene undo and project files",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "director_control",
+    "class": "real",
+    "module": "crates/aether-host/src/quest_tools.rs",
+    "handler": "crates/aether-host/src/quest_tools.rs:283 QuestToolState::call arm \"director_control\"",
+    "note": "request an encounter, set tier, difficulty or tension; session state only, outside scene undo and project files",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "quest_save",
+    "class": "real",
+    "module": "crates/aether-host/src/quest_tools.rs",
+    "handler": "crates/aether-host/src/quest_tools.rs:284 QuestToolState::call arm \"quest_save\"",
+    "note": "writes flags, quests and Director state to a .questsave file inside the project folder; session state only, outside scene undo and project files",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "quest_restore",
+    "class": "real",
+    "module": "crates/aether-host/src/quest_tools.rs",
+    "handler": "crates/aether-host/src/quest_tools.rs:293 QuestToolState::call arm \"quest_restore\"",
+    "note": "restores a quest_save file (project-relative) into the loaded definitions; session state only, outside scene undo and project files",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "quest_snapshot",
+    "class": "real",
+    "module": "crates/aether-host/src/quest_tools.rs",
+    "handler": "crates/aether-host/src/quest_tools.rs:304 QuestToolState::call arm \"quest_snapshot\"",
+    "note": "whole live quest world, with definitions and edit schema on request; session state only, outside scene undo and project files",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "quest_edit",
+    "class": "real",
+    "module": "crates/aether-host/src/quest_tools.rs",
+    "handler": "crates/aether-host/src/quest_tools.rs:305 QuestToolState::call arm \"quest_edit\"",
+    "note": "one live edit to flags, quests, Director or definitions; optional save of definitions to files; session state only, outside scene undo and project files",
+    "surface": "aether-host"
   }
 ]

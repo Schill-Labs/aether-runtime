@@ -2957,6 +2957,79 @@ impl McpDispatcher {
             strict_schema_for::<EmptyArgs>(true),
         );
 
+        // QUEST HOOK: see quest_tools.rs
+        push(
+            "quest_snapshot",
+            "Read the whole live quest world: flags, players, quests and Director, optionally with definitions and the edit schema.",
+            strict_schema_for::<crate::quest_tools::QuestSnapshotArgs>(false),
+        );
+
+        push(
+            "quest_edit",
+            "Apply one live edit to flags, quests, the Director or the definitions of the session quest world, and optionally save definitions to files.",
+            strict_schema_for::<crate::quest_tools::QuestEditArgs>(false),
+        );
+
+        push(
+            "quest_load",
+            "Load quest packs and Director tuning (project-relative .json files or inline JSON) into the session quest world; validated as a whole.",
+            strict_schema_for::<crate::quest_tools::QuestLoadArgs>(false),
+        );
+
+        push(
+            "quest_reload",
+            "Re-read watched quest and Director files that changed; invalid files leave the running definitions untouched.",
+            strict_schema_for::<EmptyArgs>(true),
+        );
+
+        push(
+            "quest_inspect",
+            "Read loaded quests, running instances with objective progress, and players of the session quest world.",
+            strict_schema_for::<crate::quest_tools::QuestInspectArgs>(false),
+        );
+
+        push(
+            "quest_advance",
+            "Feed gameplay events and a simulated world into the session quest world and let time pass; returns quest, Director and flag changes.",
+            strict_schema_for::<crate::quest_tools::QuestAdvanceArgs>(false),
+        );
+
+        push(
+            "quest_control",
+            "Start, advance, fail or reset a quest instance of the session quest world.",
+            strict_schema_for::<crate::quest_tools::QuestControlArgs>(false),
+        );
+
+        push(
+            "world_flags",
+            "Read, write and diff typed world flags and counters of the session quest world.",
+            strict_schema_for::<crate::quest_tools::WorldFlagsArgs>(false),
+        );
+
+        push(
+            "director_inspect",
+            "Read the encounter Director: tension groups, events, tracked agents.",
+            strict_schema_for::<EmptyArgs>(true),
+        );
+
+        push(
+            "director_control",
+            "Request an encounter or set the Director tier, difficulty or tension.",
+            strict_schema_for::<crate::quest_tools::DirectorControlArgs>(false),
+        );
+
+        push(
+            "quest_save",
+            "Save flags, quest progress and Director state of the session quest world to a .questsave file inside the project folder.",
+            strict_schema_for::<crate::quest_tools::QuestFileArgs>(false),
+        );
+
+        push(
+            "quest_restore",
+            "Restore a .questsave file written by quest_save; the same definitions must be loaded first.",
+            strict_schema_for::<crate::quest_tools::QuestFileArgs>(false),
+        );
+
         // 5. All remaining unique `ToolRuntime` tools from `aether_agent::NATIVE_DONE`
         for &tool_name in NATIVE_DONE {
             push(
