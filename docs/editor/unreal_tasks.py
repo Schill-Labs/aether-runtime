@@ -33,8 +33,17 @@ def check(condition, why):
         raise RuntimeError(why)
 
 
+def spawn_mesh(mesh, location):
+    # spawn_actor_from_object returns nothing in a commandlet, so spawn the actor and set its mesh.
+    actor = actors.spawn_actor_from_class(unreal.StaticMeshActor, location)
+    check(actor, "spawn failed")
+    actor.static_mesh_component.set_mobility(unreal.ComponentMobility.MOVABLE)
+    check(actor.static_mesh_component.set_static_mesh(mesh), "mesh not set")
+    return actor
+
+
 def spawn_cube(x, y, z):
-    return actors.spawn_actor_from_object(CUBE, unreal.Vector(x, y, z))
+    return spawn_mesh(CUBE, unreal.Vector(x, y, z))
 
 
 def import_file(name, folder="/Game/Tasks"):
@@ -63,8 +72,8 @@ def place_fifty():
 
 def transform_selection():
     group = [spawn_cube(100, 0, 0), spawn_cube(300, 0, 0)]
-    actors.set_selected_level_actors(group)
-    for a in actors.get_selected_level_actors():
+    actors.set_selected_level_actors(group)  # reads back empty in a commandlet
+    for a in group:
         a.add_actor_world_offset(unreal.Vector(0, 0, 200), False, False)
         a.add_actor_world_rotation(unreal.Rotator(0, 0, 90), False, False)
         a.set_actor_scale3d(unreal.Vector(2, 2, 2))
@@ -111,7 +120,7 @@ def place_asset():
     if mesh is None:
         found = assets.list_assets("/Game/Placed", recursive=True)
         mesh = next(m for m in (unreal.load_asset(p) for p in found) if isinstance(m, unreal.StaticMesh))
-    check(actors.spawn_actor_from_object(mesh, unreal.Vector(700, -300, 100)), "not placed")
+    spawn_mesh(mesh, unreal.Vector(700, -300, 100))
 
 
 def lights():

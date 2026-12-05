@@ -46,9 +46,27 @@ AETHER_EVIDENCE_DIR=<repo>/evidence/editor/<date>/tasks cargo test --release --l
 Results of 2026-12-04 are in `evidence/editor/2026-12-04/`. They were taken offscreen on a shared
 16-thread PC while other builds could be running.
 
+## Compared with the Unreal Editor
+
+`docs/editor/unreal_tasks.py` times the tasks Unreal 5.8 can run headless. The table is in
+`evidence/editor/<date>/tasks/comparison.md`. It is not like for like: Unreal drew no frames there
+and several tasks differ in scope. It does not show that Aether is faster on each task, and nobody
+was timed by hand in either editor.
+
+## Swapping the play-in-editor runtime
+
+Entering, stepping and leaving play mode go through the `PlaySession` trait in `pie.rs`. Another
+runtime implements it, advances itself from its own subsystem hook, and is returned by
+`StudioApp::play_session`.
+
 ## Not done
 
 - Play in editor is still the older preview in `pie.rs`, not the shipped runtime.
+- The first mesh or material kind of its type in a viewport causes a rebuild hitch of about 65 ms,
+  and new textures are compressed the first time on the interface thread.
+- A cooked export made by the older `native_cook_and_package` tool still uses its own cook path.
+- A custom sky loaded through the older session tool does not show in the Game view.
+- 20 tasks are timed as scripts only. No human timings exist.
 - No terrain sculpting or painting; foliage scatter is a flat disc.
 - No outliner drag and drop, light or camera gizmos, sequencer, or node graph editing by command.
 - Binary FBX needs Blender installed. Skinned meshes import as static.
