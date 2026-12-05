@@ -49,6 +49,8 @@ pub const CODES: &[&str] = &[
     "AE-JIG-0013",
     "AE-JIG-0014",
     "AE-JIG-0015",
+    "AE-JIG-0016",
+    "AE-JIG-0017",
 ];
 
 /// Editor and agent ranges. Validation reads this table, so the UI and the
@@ -404,6 +406,37 @@ pub enum JiggleCollider {
     },
 }
 
+fn default_link_stiffness() -> f32 {
+    0.5
+}
+
+fn default_link_slack() -> f32 {
+    0.02
+}
+
+fn default_link_start() -> usize {
+    1
+}
+
+/// Cloth-strip cross constraint: bone `k` of `chain_a` keeps its rest distance to bone `k` of
+/// `chain_b` (from `start`), so neighbouring strips of a cape, skirt or banner move together
+/// instead of tearing apart. Rest distances are captured from the first animated pose.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct JiggleCrossLink {
+    pub chain_a: usize,
+    pub chain_b: usize,
+    /// 0 = no coupling, 1 = rigid.
+    #[serde(default = "default_link_stiffness")]
+    pub stiffness: f32,
+    /// Fraction the distance may stretch or shrink around the rest distance.
+    #[serde(default = "default_link_slack")]
+    pub slack: f32,
+    /// First bone index along the chains that is linked (0 is the pinned root).
+    #[serde(default = "default_link_start")]
+    pub start: usize,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct JiggleChainDocument {
@@ -476,6 +509,8 @@ pub struct JiggleDocument {
     pub chains: Vec<JiggleChainDocument>,
     #[serde(default)]
     pub colliders: Vec<JiggleCollider>,
+    #[serde(default)]
+    pub cross_links: Vec<JiggleCrossLink>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -489,6 +524,8 @@ pub struct JiggleConfig {
     pub max_speed: f32,
     pub chains: Vec<JiggleChain>,
     pub colliders: Vec<JiggleCollider>,
+    #[serde(default)]
+    pub cross_links: Vec<JiggleCrossLink>,
 }
 
 impl Default for JiggleConfig {
@@ -503,6 +540,7 @@ impl Default for JiggleConfig {
             max_speed: 24.0,
             chains: Vec::new(),
             colliders: Vec::new(),
+            cross_links: Vec::new(),
         }
     }
 }
@@ -548,6 +586,7 @@ impl JiggleConfig {
             "max_speed": self.max_speed,
             "chains": chains,
             "colliders": self.colliders,
+            "cross_links": self.cross_links,
         });
         serde_json::to_string(&value).unwrap_or_else(|_| "{}".to_string())
     }
@@ -691,6 +730,43 @@ impl JiggleConfig {
         for (i, col) in self.colliders.iter().enumerate() {
             check_collider(&mut diags, i, col);
         }
+        for (i, link) in self.cross_links.iter().enumerate() {
+            let span = format!("cross_links[{i}]");
+            let n = self.chains.len();
+            if link.chain_a >= n || link.chain_b >= n || link.chain_a == link.chain_b {
+                diags.push(diag(
+                    "AE-JIG-0016",
+                    format!(
+                        "{span} needs two different chains below {n}, got {} and {}",
+                        link.chain_a, link.chain_b
+                    ),
+                    Some(span.clone()),
+                    Some(fix("set_link_chains", json!({"chains": n}), false)),
+                ));
+            }
+            check_range(
+                &mut diags,
+                &format!("{span}.stiffness"),
+                "stiffness",
+                link.stiffness,
+                "AE-JIG-0016",
+            );
+            if !link.slack.is_finite() || !(0.0..=1.0).contains(&link.slack) {
+                diags.push(diag(
+                    "AE-JIG-0016",
+                    format!("{span}.slack {} is outside 0..=1", link.slack),
+                    Some(format!("{span}.slack")),
+                    Some(fix("set_link_slack", json!({"min": 0.0, "max": 1.0}), false)),
+                ));
+            }
+        }
+        if self.cross_links.len() > MAX_CHAINS * 2 {
+            diags.push(limit_diag(
+                "cross_links",
+                self.cross_links.len(),
+                MAX_CHAINS * 2,
+            ));
+        }
         JiggleReport::from_diags(diags)
     }
 
@@ -765,6 +841,7 @@ impl JiggleDocument {
             max_speed: self.max_speed.unwrap_or(24.0),
             chains: Vec::with_capacity(self.chains.len()),
             colliders: self.colliders.clone(),
+            cross_links: self.cross_links.clone(),
         };
         for (ci, chain) in self.chains.iter().enumerate() {
             let mut params = JiggleBoneParams::default();
@@ -916,9 +993,23 @@ struct Col {
     kind: ColKind,
 }
 
+struct LinkRt {
+    a: usize,
+    b: usize,
+    stiffness: f32,
+    slack: f32,
+    start: usize,
+    /// Offset of this link's rest distances in `JiggleSim::link_rest`.
+    rest_off: usize,
+    count: usize,
+}
+
 pub struct JiggleSim {
     cfg: JiggleConfig,
     chains: Vec<ChainRt>,
+    links: Vec<LinkRt>,
+    link_rest: Vec<f32>,
+    link_rest_ready: bool,
     particles: Vec<Particle>,
     colliders: Vec<Col>,
     lod: Vec<bool>,
@@ -965,6 +1056,23 @@ impl JiggleSim {
                 lod_distance: chain.lod_distance,
             });
         }
+        let mut links = Vec::with_capacity(cfg.cross_links.len());
+        let mut link_total = 0usize;
+        for l in &cfg.cross_links {
+            let na = chains[l.chain_a].bones.len();
+            let nb = chains[l.chain_b].bones.len();
+            let count = na.min(nb).saturating_sub(l.start);
+            links.push(LinkRt {
+                a: l.chain_a,
+                b: l.chain_b,
+                stiffness: l.stiffness.clamp(0.0, 1.0),
+                slack: l.slack.clamp(0.0, 1.0),
+                start: l.start,
+                rest_off: link_total,
+                count,
+            });
+            link_total += count;
+        }
         let slots = max_bone + 1;
         let colliders = cfg
             .colliders
@@ -978,6 +1086,9 @@ impl JiggleSim {
             world_rot: vec![Quat::IDENTITY; slots],
             blended: vec![Vec3::ZERO; slots],
             chains,
+            links,
+            link_rest: vec![0.0; link_total],
+            link_rest_ready: false,
             particles,
             colliders,
             cfg,
@@ -994,6 +1105,18 @@ impl JiggleSim {
     pub fn set_wind(&mut self, wind: [f32; 3], variation: f32) {
         self.cfg.wind = wind;
         self.cfg.wind_variation = variation;
+    }
+
+    /// Forget the simulated state: the next [`Self::step`] snaps every chain to the animated
+    /// pose (teleports, respawns, scene loads).
+    pub fn reset(&mut self) {
+        self.ready = false;
+        self.accum = 0.0;
+    }
+
+    /// True once the first step has captured the rest lengths.
+    pub fn is_ready(&self) -> bool {
+        self.ready
     }
 
     pub fn bone_position(&self, chain: usize, index: usize) -> Option<Vec3> {
@@ -1130,6 +1253,18 @@ impl JiggleSim {
                 }
             }
         }
+        for link in &self.links {
+            for i in 0..link.count {
+                let k = link.start + i;
+                let (ba, bb) = (self.chains[link.a].bones[k], self.chains[link.b].bones[k]);
+                if ba < self.blended.len() && bb < self.blended.len() {
+                    out.push(JiggleDebugPrim::Line {
+                        a: self.blended[ba],
+                        b: self.blended[bb],
+                    });
+                }
+            }
+        }
         for col in &self.colliders {
             if col.bone >= animated.len() {
                 continue;
@@ -1165,7 +1300,62 @@ impl JiggleSim {
         for ci in 0..self.chains.len() {
             self.snap_chain(ci, animated);
         }
+        if !self.link_rest_ready {
+            self.capture_link_rests();
+            self.link_rest_ready = true;
+        }
         self.finalize(animated);
+    }
+
+    fn capture_link_rests(&mut self) {
+        for li in 0..self.links.len() {
+            let l = &self.links[li];
+            let (fa, fb) = (self.chains[l.a].first, self.chains[l.b].first);
+            for i in 0..l.count {
+                let k = l.start + i;
+                self.link_rest[l.rest_off + i] = self.particles[fa + k]
+                    .pos
+                    .distance(self.particles[fb + k].pos)
+                    .max(1.0e-4);
+            }
+        }
+    }
+
+    /// Pull linked strip particles toward their rest spacing, then restore the chain lengths.
+    fn solve_links(&mut self, animated: &[BoneWorld]) {
+        for li in 0..self.links.len() {
+            let (a, b, stiffness, slack, start, rest_off, count) = {
+                let l = &self.links[li];
+                (l.a, l.b, l.stiffness, l.slack, l.start, l.rest_off, l.count)
+            };
+            if self.lod[a] || self.lod[b] || stiffness <= 0.0 {
+                continue;
+            }
+            let (fa, fb) = (self.chains[a].first, self.chains[b].first);
+            for i in 0..count {
+                let k = start + i;
+                let rest = self.link_rest[rest_off + i];
+                let delta = self.particles[fb + k].pos - self.particles[fa + k].pos;
+                let dist = delta.length().max(1.0e-6);
+                let target = dist.clamp(rest * (1.0 - slack), rest * (1.0 + slack));
+                let corr = delta / dist * ((dist - target) * 0.5 * stiffness);
+                self.particles[fa + k].pos += corr;
+                self.particles[fb + k].pos -= corr;
+            }
+            for ci in [a, b] {
+                let first = self.chains[ci].first;
+                for k in start.max(1)..self.chains[ci].bones.len() {
+                    let bone = self.chains[ci].bones[k];
+                    let parent = self.chains[ci].bones[k - 1];
+                    self.project_one(
+                        first,
+                        k,
+                        animated[bone].translation,
+                        animated[parent].translation,
+                    );
+                }
+            }
+        }
     }
 
     fn snap_chain(&mut self, ci: usize, animated: &[BoneWorld]) {
@@ -1275,6 +1465,9 @@ impl JiggleSim {
                     self.collide_one(first + k, animated);
                 }
             }
+        }
+        if !self.links.is_empty() {
+            self.solve_links(animated);
         }
     }
 
@@ -1433,6 +1626,12 @@ pub fn simulate_demo(frames: u32) -> Result<DemoSample, JiggleReport> {
         }
     }
     Ok(sample)
+}
+
+/// One-diagnostic error report, for callers (components, tools) that fail before a document
+/// exists. `code` must be one of [`CODES`].
+pub fn error_report(code: &'static str, message: impl Into<String>, span: Option<String>) -> JiggleReport {
+    JiggleReport::from_diags(vec![diag(code, message, span, None)])
 }
 
 fn bone_json(p: &JiggleBoneParams) -> Value {
@@ -2018,6 +2217,7 @@ mod tests {
             max_speed: None,
             chains: Vec::new(),
             colliders: Vec::new(),
+            cross_links: Vec::new(),
         };
         for i in 0..MAX_CHAINS + 1 {
             doc.chains.push(JiggleChainDocument {
@@ -2408,5 +2608,77 @@ mod tests {
                 assert!(sim.particles.iter().all(|p| p.pos.is_finite()));
             }
         }
+    }
+
+    fn strip_cfg(link: bool) -> JiggleConfig {
+        let bp = params();
+        let chain = |name: &str, first: usize| JiggleChain {
+            name: name.into(),
+            bones: (first..first + 5).collect(),
+            weight: 1.0,
+            lod_distance: 0.0,
+            per_bone: vec![bp; 5],
+            params: bp,
+        };
+        JiggleConfig {
+            chains: vec![chain("a", 0), chain("b", 5)],
+            cross_links: if link {
+                vec![JiggleCrossLink {
+                    chain_a: 0,
+                    chain_b: 1,
+                    stiffness: 1.0,
+                    slack: 0.02,
+                    start: 1,
+                }]
+            } else {
+                Vec::new()
+            },
+            ..JiggleConfig::default()
+        }
+    }
+
+    fn strip_pose(x: f32) -> Vec<BoneWorld> {
+        let mut pose = pose_along(Vec3::new(x, 1.0, 0.0), Vec3::NEG_Y, 5, 0.1);
+        pose.extend(pose_along(Vec3::new(x + 0.2, 1.0, 0.0), Vec3::NEG_Y, 5, 0.1));
+        pose
+    }
+
+    #[test]
+    fn cross_links_keep_neighbouring_strips_together() {
+        let mut spread = [0.0f32; 2];
+        for (slot, link) in [false, true].into_iter().enumerate() {
+            let mut sim = JiggleSim::new(strip_cfg(link)).unwrap();
+            // strip a is shoved sideways by a different wind than strip b would see: use a pose
+            // jerk on the whole rig, then compare how far the tips drift apart
+            for frame in 0..90 {
+                let x = if frame < 30 { 0.0 } else { 0.4 };
+                step(&mut sim, &strip_pose(x), 1.0 / 60.0, Vec3::ZERO, 0.0);
+            }
+            let a = sim.bone_position(0, 4).unwrap();
+            let b = sim.bone_position(1, 4).unwrap();
+            spread[slot] = (a.distance(b) - 0.2).abs();
+            assert!(a.is_finite() && b.is_finite());
+        }
+        assert!(
+            spread[1] <= spread[0] + 1.0e-5,
+            "links must not loosen the strips: {spread:?}"
+        );
+        assert!(spread[1] < 0.05, "linked tips keep their spacing: {spread:?}");
+    }
+
+    #[test]
+    fn cross_link_validation_reports_bad_chain_indices() {
+        let mut cfg = strip_cfg(true);
+        cfg.cross_links[0].chain_b = 0;
+        assert!(cfg
+            .validate()
+            .diagnostics
+            .iter()
+            .any(|d| d.code == "AE-JIG-0016"));
+        cfg.cross_links[0].chain_b = 9;
+        assert!(!cfg.validate().ok);
+        let text = strip_cfg(true).to_json();
+        let back = JiggleConfig::from_json(&text).unwrap();
+        assert_eq!(back.cross_links, strip_cfg(true).cross_links);
     }
 }

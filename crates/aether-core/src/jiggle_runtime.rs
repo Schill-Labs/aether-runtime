@@ -1,0 +1,566 @@
+//! Jiggle physics in the running character: the scene component, the per-character rig that
+//! sits between the animation graph and skinning, and the helpers the player, the editor and the
+//! agent tools share.
+//!
+//! The pose pipeline is: animation graph (or procedural controller) -> animated local pose ->
+//! [`JiggleRig::apply_pose`] / [`JiggleRig::apply_joint_poses`] (build the world-space
+//! [`BoneWorld`] array, [`JiggleSim::step`], write the simulated local rotations back) -> skin
+//! matrices. The rig never allocates after construction: every scratch buffer is sized for the
+//! skeleton once and reused.
+//!
+//! * Wind: [`JiggleEnv::wind`] carries the weather system's wind at the character; `None` uses the
+//!   document's own wind.
+//! * LOD: [`JiggleEnv::viewer_distance`] feeds the per-chain `lod_distance`; a rig whose chains are
+//!   all culled does no per-bone work beyond the distance check and leaves the pose untouched.
+//! * Pause and time dilation: the caller passes the simulation dt (0 while paused, scaled by the
+//!   global time scale); [`JiggleComponent::time_scale`] scales it per character.
+//! * Teleports: [`JiggleRig::teleport`] (or a root jump past the document's `teleport_distance`)
+//!   re-snaps the chains to the animated pose so nothing whips across the map.
+
+use crate::anim_clip::Pose;
+use crate::animation::{JointPose, Skeleton};
+use crate::jiggle::{
+    error_report, BoneWorld, JiggleCollider, JiggleConfig, JiggleDebugPrim, JiggleReport,
+    JiggleSim, JiggleStep, StepStatus,
+};
+use glam::{Mat4, Quat, Vec3};
+use serde::{Deserialize, Serialize};
+
+/// Scene component: the `aether.jiggle.v1` document an entity's skeleton is simulated with.
+///
+/// `document` holds the JSON inline (what the editor and the agent tools write); `asset` names a
+/// document file instead (cooked as `anim/<name>`, resolved by the loader). Inline wins when both
+/// are set.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct JiggleComponent {
+    pub enabled: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub document: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub asset: Option<String>,
+    /// Per-character simulation speed (0 freezes the secondary motion).
+    pub time_scale: f32,
+    /// Multiplier on the weather wind the character feels.
+    pub wind_scale: f32,
+}
+
+impl Default for JiggleComponent {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            document: None,
+            asset: None,
+            time_scale: 1.0,
+            wind_scale: 1.0,
+        }
+    }
+}
+
+impl JiggleComponent {
+    /// Component carrying `config` as an inline document.
+    pub fn from_config(config: &JiggleConfig) -> Self {
+        Self {
+            document: Some(config.to_json()),
+            ..Self::default()
+        }
+    }
+
+    /// Parse the component's document. `load_asset` resolves `asset` names to JSON text.
+    pub fn resolve(
+        &self,
+        load_asset: &dyn Fn(&str) -> Option<String>,
+    ) -> Result<JiggleConfig, JiggleReport> {
+        let text = match (&self.document, &self.asset) {
+            (Some(doc), _) => doc.clone(),
+            (None, Some(name)) => load_asset(name).ok_or_else(|| {
+                error_report(
+                    "AE-JIG-0017",
+                    format!("jiggle asset '{name}' could not be read"),
+                    Some("asset".into()),
+                )
+            })?,
+            (None, None) => {
+                return Err(error_report(
+                    "AE-JIG-0017",
+                    "jiggle component has neither an inline document nor an asset",
+                    Some("document".into()),
+                ))
+            }
+        };
+        let cfg = JiggleConfig::from_json(&text)?;
+        let ranges = [
+            ("time_scale", self.time_scale, 0.0, 16.0),
+            ("wind_scale", self.wind_scale, 0.0, 16.0),
+        ];
+        for (field, v, lo, hi) in ranges {
+            if !v.is_finite() || v < lo || v > hi {
+                return Err(error_report(
+                    "AE-JIG-0014",
+                    format!("{field} {v} is outside {lo}..={hi}"),
+                    Some(field.into()),
+                ));
+            }
+        }
+        Ok(cfg)
+    }
+
+    /// Resolve and check the document against a skeleton (bone counts and chain parentage).
+    /// Errors come back as a report, never a panic.
+    pub fn resolve_for_skeleton(
+        &self,
+        skeleton: &Skeleton,
+        load_asset: &dyn Fn(&str) -> Option<String>,
+    ) -> Result<JiggleConfig, JiggleReport> {
+        let cfg = self.resolve(load_asset)?;
+        let report = validate_for_skeleton(&cfg, skeleton);
+        if report.ok {
+            Ok(cfg)
+        } else {
+            Err(report)
+        }
+    }
+}
+
+/// Parent indices of every joint, in skeleton order.
+pub fn skeleton_parents(skeleton: &Skeleton) -> Vec<Option<usize>> {
+    skeleton.joints.iter().map(|j| j.parent).collect()
+}
+
+/// `validate_bone_count` plus `validate_hierarchy` for `cfg` against `skeleton`.
+pub fn validate_for_skeleton(cfg: &JiggleConfig, skeleton: &Skeleton) -> JiggleReport {
+    let parents = skeleton_parents(skeleton);
+    let mut report = cfg.validate_bone_count(parents.len());
+    if report.ok {
+        let h = cfg.validate_hierarchy(&parents);
+        report.ok &= h.ok;
+        report.diagnostics.extend(h.diagnostics);
+    }
+    report
+}
+
+/// Per-frame inputs from the world: weather wind, camera distance and flags.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct JiggleEnv {
+    /// World wind velocity (m/s) at the character. `None` keeps the document's wind.
+    pub wind: Option<[f32; 3]>,
+    /// Distance from the viewer, compared with each chain's `lod_distance`.
+    pub viewer_distance: f32,
+}
+
+impl Default for JiggleEnv {
+    fn default() -> Self {
+        Self {
+            wind: None,
+            viewer_distance: 0.0,
+        }
+    }
+}
+
+/// Where the character is in the world this frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct JiggleActor {
+    pub position: Vec3,
+    pub rotation: Quat,
+}
+
+impl JiggleActor {
+    pub const IDENTITY: Self = Self {
+        position: Vec3::ZERO,
+        rotation: Quat::IDENTITY,
+    };
+
+    /// Actor facing `yaw` radians about +Y at `position`.
+    pub fn from_yaw(position: Vec3, yaw: f32) -> Self {
+        Self {
+            position,
+            rotation: Quat::from_rotation_y(yaw),
+        }
+    }
+}
+
+/// One character's jiggle simulation plus the scratch buffers that connect it to a pose.
+pub struct JiggleRig {
+    sim: JiggleSim,
+    parents: Vec<Option<usize>>,
+    /// Joints the sim needs world transforms for (chain bones, colliders, their ancestors), parent first.
+    needed: Vec<usize>,
+    chain_bones: Vec<usize>,
+    anim: Vec<BoneWorld>,
+    rot_out: Vec<Quat>,
+    world: Vec<Mat4>,
+    world_rot: Vec<Quat>,
+    base_wind: [f32; 3],
+    base_variation: f32,
+    time_scale: f32,
+    wind_scale: f32,
+    prev_actor: Option<Vec3>,
+    teleport: bool,
+    pub env: JiggleEnv,
+    pub last_status: StepStatus,
+    steps: u64,
+    debug: Vec<JiggleDebugPrim>,
+}
+
+impl JiggleRig {
+    /// Build a rig for a skeleton given as parent indices (`parents[i] < i` is not required).
+    pub fn new(cfg: JiggleConfig, parents: Vec<Option<usize>>) -> Result<Self, JiggleReport> {
+        let bone_report = cfg.validate_bone_count(parents.len());
+        if !bone_report.ok {
+            return Err(bone_report);
+        }
+        let hier = cfg.validate_hierarchy(&parents);
+        if !hier.ok {
+            return Err(hier);
+        }
+        let n = parents.len();
+        let mut chain_bones = Vec::new();
+        let mut want = vec![false; n];
+        for c in &cfg.chains {
+            for &b in &c.bones {
+                if !want[b] {
+                    chain_bones.push(b);
+                }
+                mark_ancestors(&parents, b, &mut want);
+            }
+        }
+        for col in &cfg.colliders {
+            mark_ancestors(&parents, collider_bone(col), &mut want);
+        }
+        // the parent of a chain root supplies the reference rotation when writing back
+        let mut needed = parent_first_order(&parents, &want);
+        needed.shrink_to_fit();
+        let base_wind = cfg.wind;
+        let base_variation = cfg.wind_variation;
+        let sim = JiggleSim::new(cfg)?;
+        Ok(Self {
+            sim,
+            needed,
+            chain_bones,
+            anim: vec![BoneWorld::default(); n],
+            rot_out: vec![Quat::IDENTITY; n],
+            world: vec![Mat4::IDENTITY; n],
+            world_rot: vec![Quat::IDENTITY; n],
+            parents,
+            base_wind,
+            base_variation,
+            time_scale: 1.0,
+            wind_scale: 1.0,
+            prev_actor: None,
+            teleport: false,
+            env: JiggleEnv::default(),
+            last_status: StepStatus::IgnoredDt,
+            steps: 0,
+            debug: Vec::new(),
+        })
+    }
+
+    /// Build a rig straight from a component and the character's skeleton.
+    pub fn from_component(
+        component: &JiggleComponent,
+        skeleton: &Skeleton,
+        load_asset: &dyn Fn(&str) -> Option<String>,
+    ) -> Result<Self, JiggleReport> {
+        let cfg = component.resolve_for_skeleton(skeleton, load_asset)?;
+        let mut rig = Self::new(cfg, skeleton_parents(skeleton))?;
+        rig.time_scale = component.time_scale;
+        rig.wind_scale = component.wind_scale;
+        Ok(rig)
+    }
+
+    pub fn sim(&self) -> &JiggleSim {
+        &self.sim
+    }
+
+    /// Joints the sim rotates, in chain order.
+    pub fn chain_bones(&self) -> &[usize] {
+        &self.chain_bones
+    }
+
+    pub fn config(&self) -> &JiggleConfig {
+        self.sim.config()
+    }
+
+    pub fn set_time_scale(&mut self, scale: f32) {
+        self.time_scale = if scale.is_finite() { scale.max(0.0) } else { 1.0 };
+    }
+
+    pub fn set_wind_scale(&mut self, scale: f32) {
+        self.wind_scale = if scale.is_finite() { scale.max(0.0) } else { 1.0 };
+    }
+
+    /// Joint count this rig was built for.
+    pub fn joint_count(&self) -> usize {
+        self.parents.len()
+    }
+
+    /// Number of simulation frames that advanced the chains.
+    pub fn steps_advanced(&self) -> u64 {
+        self.steps
+    }
+
+    /// Re-snap the chains to the animated pose on the next frame.
+    pub fn teleport(&mut self) {
+        self.teleport = true;
+    }
+
+    /// World positions of the simulated (blended) chain bones, for tests and debug draw.
+    pub fn bone_position(&self, chain: usize, index: usize) -> Option<Vec3> {
+        self.sim.bone_position(chain, index)
+    }
+
+    /// Debug primitives for the last frame (chain lines, colliders). Reuses an internal buffer.
+    pub fn debug_prims(&mut self) -> &[JiggleDebugPrim] {
+        self.sim.push_debug(&self.anim, &mut self.debug);
+        &self.debug
+    }
+
+    /// Advance the sim for a pose given as a glTF-style local pose and write the result back.
+    pub fn apply_pose(&mut self, pose: &mut Pose, actor: JiggleActor, dt: f32) -> StepStatus {
+        let n = self.parents.len().min(pose.t.len());
+        if n != self.parents.len() {
+            return StepStatus::BoneCount;
+        }
+        let status = self.step_from(
+            |i| (pose.s[i], pose.r[i], pose.t[i]),
+            actor,
+            dt,
+        );
+        if self.writes_back(status) {
+            for &b in &self.chain_bones {
+                pose.r[b] = self.rot_out[b];
+            }
+        }
+        status
+    }
+
+    /// Same as [`Self::apply_pose`] for the editor / procedural controller pose type.
+    pub fn apply_joint_poses(
+        &mut self,
+        poses: &mut [JointPose],
+        actor: JiggleActor,
+        dt: f32,
+    ) -> StepStatus {
+        if poses.len() != self.parents.len() {
+            return StepStatus::BoneCount;
+        }
+        let status = self.step_from(
+            |i| (poses[i].scale, poses[i].rotation, poses[i].translation),
+            actor,
+            dt,
+        );
+        if self.writes_back(status) {
+            for &b in &self.chain_bones {
+                poses[b].rotation = self.rot_out[b];
+            }
+        }
+        status
+    }
+
+    fn writes_back(&self, status: StepStatus) -> bool {
+        matches!(status, StepStatus::Advanced | StepStatus::IgnoredDt) && self.sim.is_ready()
+    }
+
+    fn step_from(
+        &mut self,
+        local: impl Fn(usize) -> (Vec3, Quat, Vec3),
+        actor: JiggleActor,
+        dt: f32,
+    ) -> StepStatus {
+        let a_rot = if actor.rotation.is_finite() && actor.rotation.length_squared() > 1.0e-8 {
+            actor.rotation.normalize()
+        } else {
+            Quat::IDENTITY
+        };
+        let a_pos = if actor.position.is_finite() {
+            actor.position
+        } else {
+            Vec3::ZERO
+        };
+        // world transforms for the joints the sim reads, parent first
+        for &i in &self.needed {
+            let (s, r, t) = local(i);
+            let lm = Mat4::from_scale_rotation_translation(s, r, t);
+            match self.parents[i] {
+                Some(p) => {
+                    self.world[i] = self.world[p] * lm;
+                    self.world_rot[i] = self.world_rot[p] * r;
+                }
+                None => {
+                    self.world[i] = lm;
+                    self.world_rot[i] = r;
+                }
+            }
+            self.anim[i] = BoneWorld {
+                translation: a_pos + a_rot * self.world[i].w_axis.truncate(),
+                rotation: (a_rot * self.world_rot[i]).normalize(),
+            };
+        }
+        let sim_dt = dt * self.time_scale;
+        let velocity = match self.prev_actor {
+            Some(prev) if dt > 1.0e-6 => (a_pos - prev) / dt,
+            _ => Vec3::ZERO,
+        };
+        if dt > 1.0e-6 {
+            self.prev_actor = Some(a_pos);
+        }
+        if self.teleport {
+            self.teleport = false;
+            self.sim.reset();
+        }
+        match self.env.wind {
+            Some(w) => {
+                let s = self.wind_scale;
+                self.sim
+                    .set_wind([w[0] * s, w[1] * s, w[2] * s], self.base_variation);
+            }
+            None => self.sim.set_wind(self.base_wind, self.base_variation),
+        }
+        let status = self.sim.step(&JiggleStep {
+            animated: &self.anim,
+            dt: sim_dt,
+            character_velocity: velocity,
+            viewer_distance: self.env.viewer_distance,
+        });
+        if status == StepStatus::Advanced {
+            self.steps += 1;
+        }
+        self.last_status = status;
+        if matches!(status, StepStatus::Advanced | StepStatus::IgnoredDt) && self.sim.is_ready() {
+            self.sim
+                .write_local_rotations(&self.anim, &self.parents, &mut self.rot_out);
+        }
+        status
+    }
+
+    /// Stable FNV-1a hash of the simulated chain bone positions (determinism checks).
+    pub fn state_hash(&self) -> u64 {
+        let mut h = 0xcbf2_9ce4_8422_2325u64;
+        let mut mix = |bytes: &[u8]| {
+            for b in bytes {
+                h ^= u64::from(*b);
+                h = h.wrapping_mul(0x0000_0100_0000_01b3);
+            }
+        };
+        for (ci, c) in self.sim.config().chains.iter().enumerate() {
+            for k in 0..c.bones.len() {
+                if let Some(p) = self.sim.bone_position(ci, k) {
+                    for f in p.to_array() {
+                        mix(&f.to_bits().to_le_bytes());
+                    }
+                }
+            }
+        }
+        h
+    }
+}
+
+fn collider_bone(c: &JiggleCollider) -> usize {
+    match c {
+        JiggleCollider::Sphere { bone, .. }
+        | JiggleCollider::Capsule { bone, .. }
+        | JiggleCollider::Plane { bone, .. } => *bone,
+    }
+}
+
+fn mark_ancestors(parents: &[Option<usize>], bone: usize, want: &mut [bool]) {
+    let mut cur = Some(bone);
+    let mut guard = 0;
+    while let Some(b) = cur {
+        if b >= want.len() || guard > parents.len() {
+            break;
+        }
+        if want[b] && b != bone {
+            break;
+        }
+        want[b] = true;
+        cur = parents[b];
+        guard += 1;
+    }
+}
+
+fn parent_first_order(parents: &[Option<usize>], want: &[bool]) -> Vec<usize> {
+    let n = parents.len();
+    let mut placed = vec![false; n];
+    let mut order = Vec::new();
+    let total = want.iter().filter(|w| **w).count();
+    while order.len() < total {
+        let before = order.len();
+        for i in 0..n {
+            if want[i] && !placed[i] && parents[i].is_none_or(|p| p >= n || placed[p] || !want[p]) {
+                placed[i] = true;
+                order.push(i);
+            }
+        }
+        if order.len() == before {
+            break;
+        }
+    }
+    order
+}
+
+/// Diagnostics for every enabled jiggle component of `scene`, given each entity's skeleton by
+/// `skeleton_of` (entities it returns `None` for are only parsed, not checked against bones).
+/// Returned as `(entity id, entity name, report)` for the failing ones.
+pub fn scene_jiggle_diagnostics(
+    scene: &crate::world_doc::UnifiedScene,
+    skeleton_of: &dyn Fn(&crate::world_doc::UnifiedEntity) -> Option<Skeleton>,
+    load_asset: &dyn Fn(&str) -> Option<String>,
+) -> Vec<(crate::world_doc::EntityId, String, JiggleReport)> {
+    let mut out = Vec::new();
+    for ent in scene.entities.values() {
+        let Some(comp) = ent.jiggle.as_ref().filter(|c| c.enabled) else {
+            continue;
+        };
+        let res = match skeleton_of(ent) {
+            Some(skel) => comp.resolve_for_skeleton(&skel, load_asset).map(|_| ()),
+            None => comp.resolve(load_asset).map(|_| ()),
+        };
+        if let Err(report) = res {
+            out.push((ent.id, ent.name.clone(), report));
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn chain_skeleton(n: usize) -> Vec<Option<usize>> {
+        (0..n).map(|i| if i == 0 { None } else { Some(i - 1) }).collect()
+    }
+
+    #[test]
+    fn component_without_document_reports_instead_of_panicking() {
+        let comp = JiggleComponent::default();
+        let err = comp.resolve(&|_| None).unwrap_err();
+        assert!(!err.ok);
+        assert_eq!(err.diagnostics[0].code, "AE-JIG-0017");
+        let bad = JiggleComponent {
+            document: Some("{not json".into()),
+            ..JiggleComponent::default()
+        };
+        assert!(bad.resolve(&|_| None).is_err());
+        let missing = JiggleComponent {
+            asset: Some("none.json".into()),
+            ..JiggleComponent::default()
+        };
+        assert_eq!(
+            missing.resolve(&|_| None).unwrap_err().diagnostics[0].code,
+            "AE-JIG-0017"
+        );
+    }
+
+    #[test]
+    fn rig_rejects_a_chain_that_does_not_follow_the_skeleton() {
+        let cfg = crate::jiggle::demo_config().unwrap();
+        // six-bone chain 0..5 against a skeleton whose bone 3 is not the child of bone 2
+        let mut parents = chain_skeleton(6);
+        parents[3] = Some(0);
+        let err = JiggleRig::new(cfg.clone(), parents).err().unwrap();
+        assert!(err.diagnostics.iter().any(|d| d.code == "AE-JIG-0012"));
+        let err = JiggleRig::new(cfg, chain_skeleton(4)).err().unwrap();
+        assert!(!err.ok);
+    }
+}

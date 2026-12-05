@@ -202,6 +202,20 @@ impl AnimRuntime {
         self.inner.lock().unwrap().actors.get_mut(&id).map(|a| f(&mut a.inst))
     }
 
+    /// Install the jiggle rig of one actor (see [`AnimGraphInstance::set_jiggle`]).
+    pub fn set_jiggle(&self, id: EntityId, rig: Option<crate::jiggle_runtime::JiggleRig>) -> bool {
+        self.with_actor(id, |inst| inst.set_jiggle(rig)).unwrap_or(false)
+    }
+
+    /// Per-frame world inputs (weather wind at the character, camera distance) for one actor's rig.
+    pub fn set_jiggle_env(&self, id: EntityId, env: crate::jiggle_runtime::JiggleEnv) {
+        self.with_actor(id, |inst| {
+            if let Some(r) = inst.jiggle_mut() {
+                r.env = env;
+            }
+        });
+    }
+
     pub fn skin_matrices(&self, id: EntityId) -> Option<Vec<[[f32; 4]; 4]>> {
         self.inner.lock().unwrap().actors.get(&id).map(|a| a.inst.skin_matrices().to_vec())
     }

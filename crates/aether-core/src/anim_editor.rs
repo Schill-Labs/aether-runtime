@@ -598,6 +598,21 @@ pub struct AnimEditorState {
     last_dt: f32,
     pub motion_matcher: Option<MotionMatcher>,
     pub hit_reaction: PhysicalHitReaction,
+    /// Secondary motion for the previewed character (viewport and play-in-editor). Installed from
+    /// the entity's jiggle component by the host; runs on every GPU pose evaluation.
+    pub jiggle: Option<crate::jiggle_runtime::JiggleRig>,
+    /// World placement of the previewed character, for the jiggle rig.
+    pub jiggle_actor: crate::jiggle_runtime::JiggleActor,
+    /// Simulation seconds since the last evaluation (0 while paused). Set by the host each frame.
+    pub jiggle_dt: f32,
+}
+
+impl AnimEditorState {
+    fn apply_jiggle(&mut self, poses: &mut [JointPose]) {
+        if let Some(rig) = self.jiggle.as_mut() {
+            rig.apply_joint_poses(poses, self.jiggle_actor, self.jiggle_dt);
+        }
+    }
 }
 
 impl Default for AnimEditorState {
@@ -645,6 +660,9 @@ impl AnimEditorState {
             last_dt: 1.0 / 60.0,
             motion_matcher: None,
             hit_reaction: PhysicalHitReaction::new(1),
+            jiggle: None,
+            jiggle_actor: crate::jiggle_runtime::JiggleActor::IDENTITY,
+            jiggle_dt: 0.0,
         };
         let _ = state.load_preset("biped_shooter");
         state
@@ -1278,7 +1296,8 @@ impl AnimEditorState {
         time_s: f32,
         dt_s: f32,
     ) -> (EvaluatedAnimFrame, GpuPoseOutput) {
-        let (frame, poses, root_motion) = self.evaluate_internal(time_s, dt_s, None);
+        let (frame, mut poses, root_motion) = self.evaluate_internal(time_s, dt_s, None);
+        self.apply_jiggle(&mut poses);
         let gpu = GpuPoseOutput {
             bone_matrices: self.skeleton.compute_skin_matrices_gpu(&poses),
             morph_weights: self.morph_rig.weights,
@@ -1316,8 +1335,9 @@ impl AnimEditorState {
         } else {
             None
         };
-        let (frame, poses, root_motion) =
+        let (frame, mut poses, root_motion) =
             self.evaluate_internal(next_t, dt, override_poses);
+        self.apply_jiggle(&mut poses);
         let gpu = GpuPoseOutput {
             bone_matrices: self.skeleton.compute_skin_matrices_gpu(&poses),
             morph_weights: self.morph_rig.weights,

@@ -938,6 +938,9 @@ pub struct UnifiedEntity {
     pub script: Option<ScriptComponentRef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub smart_anim: Option<SmartAnimComponent>,
+    /// Secondary-motion (jiggle) document for the entity's skeleton.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jiggle: Option<crate::jiggle_runtime::JiggleComponent>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub network: Option<NetworkReplicationComponent>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -970,6 +973,7 @@ impl UnifiedEntity {
             audio: None,
             script: None,
             smart_anim: None,
+            jiggle: None,
             network: None,
             health: None,
             max_health: None,
@@ -2037,6 +2041,25 @@ impl UnifiedScene {
                 out.push_str("  }
 ");
             }
+            if let Some(j) = &ent.jiggle {
+                out.push_str("  jiggle {\n");
+                out.push_str(&format!("    enabled = {}\n", j.enabled));
+                out.push_str(&format!(
+                    "    time_scale = {}\n",
+                    fmt_f32(if j.time_scale.is_finite() { j.time_scale } else { 1.0 })
+                ));
+                out.push_str(&format!(
+                    "    wind_scale = {}\n",
+                    fmt_f32(if j.wind_scale.is_finite() { j.wind_scale } else { 1.0 })
+                ));
+                if let Some(a) = &j.asset {
+                    out.push_str(&format!("    asset = {}\n", escape_str(a)));
+                }
+                if let Some(d) = &j.document {
+                    out.push_str(&format!("    document = {}\n", escape_str(d)));
+                }
+                out.push_str("  }\n");
+            }
             if let Some(n) = &ent.network {
                 out.push_str("  network {\n");
                 out.push_str(&format!("    replicated = {}\n", n.replicated));
@@ -2227,6 +2250,20 @@ impl UnifiedScene {
                 }
                 if sa.root_motion {
                     mix(&mut h, b"anim_root_motion");
+                }
+            }
+            if let Some(j) = &ent.jiggle {
+                mix(&mut h, b"jiggle:");
+                mix(&mut h, &[u8::from(j.enabled)]);
+                mix(&mut h, &j.time_scale.to_bits().to_le_bytes());
+                mix(&mut h, &j.wind_scale.to_bits().to_le_bytes());
+                if let Some(a) = &j.asset {
+                    mix(&mut h, b"asset:");
+                    mix(&mut h, a.as_bytes());
+                }
+                if let Some(d) = &j.document {
+                    mix(&mut h, b"doc:");
+                    mix(&mut h, d.as_bytes());
                 }
             }
         }
@@ -2845,6 +2882,7 @@ impl<'a> AetherParser<'a> {
                 "audio {" => ent.audio = Some(self.parse_audio()?),
                 "script {" => ent.script = Some(self.parse_script_comp()?),
                 "smart_anim {" => ent.smart_anim = Some(self.parse_smart_anim()?),
+                "jiggle {" => ent.jiggle = Some(self.parse_jiggle()?),
                 "network {" => ent.network = Some(self.parse_network()?),
                 _ => {
                     let (k, v) = split_kv(line, lno)?;
@@ -3288,6 +3326,7 @@ impl<'a> AetherParser<'a> {
                 "audio {" => ent.audio = Some(self.parse_audio()?),
                 "script {" => ent.script = Some(self.parse_script_comp()?),
                 "smart_anim {" => ent.smart_anim = Some(self.parse_smart_anim()?),
+                "jiggle {" => ent.jiggle = Some(self.parse_jiggle()?),
                 "network {" => ent.network = Some(self.parse_network()?),
                 _ => {
                     let (k, v) = split_kv(line, lno)?;
@@ -3632,6 +3671,25 @@ impl<'a> AetherParser<'a> {
             }
         }
         Err(self.err(self.last_line_no(), "unclosed smart_anim block"))
+    }
+
+    fn parse_jiggle(&mut self) -> Result<crate::jiggle_runtime::JiggleComponent, AetherTextError> {
+        let mut j = crate::jiggle_runtime::JiggleComponent::default();
+        while let Some((lno, line)) = self.next_line() {
+            if line == "}" {
+                return Ok(j);
+            }
+            let (k, v) = split_kv(line, lno)?;
+            match k {
+                "enabled" => j.enabled = parse_bool(v, lno)?,
+                "time_scale" => j.time_scale = parse_f32(v, lno)?,
+                "wind_scale" => j.wind_scale = parse_f32(v, lno)?,
+                "asset" => j.asset = Some(parse_quoted_exact(v, lno)?),
+                "document" => j.document = Some(parse_quoted_exact(v, lno)?),
+                other => return Err(self.err(lno, format!("unknown jiggle key '{other}'"))),
+            }
+        }
+        Err(self.err(self.last_line_no(), "unclosed jiggle block"))
     }
 
     fn parse_network(&mut self) -> Result<NetworkReplicationComponent, AetherTextError> {

@@ -50,6 +50,7 @@ pub mod grasp_affordance;
 pub mod greybox;
 pub mod hair_groom;
 pub mod jiggle;
+pub mod jiggle_runtime;
 pub mod human_ai;
 pub mod insights_profiler;
 pub mod large_world;
@@ -258,6 +259,7 @@ pub use jiggle::{
     BoneWorld, JiggleCollider, JiggleConfig, JiggleDiagnostic, JiggleDocument, JigglePreset,
     JiggleReport, JiggleSim, JiggleStep, StepStatus,
 };
+pub use jiggle_runtime::{JiggleActor, JiggleComponent, JiggleEnv, JiggleRig};
 pub use metahuman::{
     CharacterArchetype, CharacterDna, FacialExpressionPreset, HumanoidBone, SynthesizedCharacter,
 };

@@ -17,6 +17,7 @@ use crate::anim_clip::{AuthoredClip, ClipNotify, Pose, RootXf};
 use crate::anim_graph::*;
 use crate::anim_warp::{warped_step, WarpSettings, WarpTarget, WARP_PREFIX};
 use crate::control_rig::{apply_aim, solve_two_bone_chain, RigTargets};
+use crate::jiggle_runtime::{JiggleActor, JiggleRig};
 use glam::{Mat4, Quat, Vec2, Vec3};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -308,6 +309,9 @@ pub struct AnimGraphInstance {
     actor: (Vec3, f32),
     warp_targets: Vec<(String, WarpTarget)>,
     pub warp_settings: WarpSettings,
+    /// Secondary motion applied to the animated pose just before skinning.
+    jiggle: Option<Box<JiggleRig>>,
+    jiggle_saved: Vec<(usize, Quat)>,
 }
 
 impl AnimGraphInstance {
@@ -345,6 +349,8 @@ impl AnimGraphInstance {
             actor: (Vec3::ZERO, 0.0),
             warp_targets: Vec::new(),
             warp_settings: WarpSettings::default(),
+            jiggle: None,
+            jiggle_saved: Vec::new(),
         };
         let pose = s.out.clone();
         s.compute_skin(&pose);
@@ -353,6 +359,26 @@ impl AnimGraphInstance {
 
     pub fn graph(&self) -> &Arc<CompiledGraph> {
         &self.graph
+    }
+
+    // ---- jiggle ----
+    /// Install (or remove) the jiggle rig. It runs inside every tick between graph evaluation and
+    /// skinning, so skin matrices, `joint_world` and sockets all follow the secondary motion.
+    /// The rig's joint count must match the graph's skeleton.
+    pub fn set_jiggle(&mut self, rig: Option<JiggleRig>) -> bool {
+        if let Some(r) = &rig {
+            if r.joint_count() != self.graph.joint_count() {
+                return false;
+            }
+        }
+        self.jiggle = rig.map(Box::new);
+        true
+    }
+    pub fn jiggle(&self) -> Option<&JiggleRig> {
+        self.jiggle.as_deref()
+    }
+    pub fn jiggle_mut(&mut self) -> Option<&mut JiggleRig> {
+        self.jiggle.as_deref_mut()
     }
 
     // ---- motion warping ----
@@ -705,8 +731,24 @@ impl AnimGraphInstance {
                 self.named.push((name.clone(), v * scale + bias));
             }
         }
-        let pose = std::mem::take(&mut self.out);
-        self.compute_skin(&pose);
+        let mut pose = std::mem::take(&mut self.out);
+        if let Some(mut rig) = self.jiggle.take() {
+            // simulate on the animated pose, skin it, then restore the graph's own rotations so
+            // blends and inertialization never see the secondary motion
+            self.jiggle_saved.clear();
+            for &b in rig.chain_bones() {
+                self.jiggle_saved.push((b, pose.r[b]));
+            }
+            let actor = JiggleActor::from_yaw(self.actor.0, self.actor.1);
+            rig.apply_pose(&mut pose, actor, self.dt);
+            self.compute_skin(&pose);
+            for &(b, q) in &self.jiggle_saved {
+                pose.r[b] = q;
+            }
+            self.jiggle = Some(rig);
+        } else {
+            self.compute_skin(&pose);
+        }
         self.out = pose;
     }
 

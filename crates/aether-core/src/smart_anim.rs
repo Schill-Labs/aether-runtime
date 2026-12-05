@@ -2386,6 +2386,8 @@ pub struct SmartAnimController {
     cape_cloth: ClothGrid,
     tail_chain: VerletChain,
     wind_field: WindField3D,
+    /// Authored secondary motion (jiggle component); runs on the final local pose.
+    jiggle: Option<Box<crate::jiggle_runtime::JiggleRig>>,
 
     // Object affordance feel & procedural 5-finger grasping
     held_feel_state: HeldObjectFeelState,
@@ -2635,6 +2637,7 @@ impl SmartAnimController {
             ragdoll,
             last_world_mats: world_mats,
             hair_chain,
+            jiggle: None,
             cape_cloth,
             tail_chain,
             wind_field,
@@ -2650,6 +2653,23 @@ impl SmartAnimController {
 
     pub fn archetype(&self) -> RigArchetype {
         self.archetype
+    }
+
+    /// Install (or remove) the jiggle rig that runs on every step's final pose. The rig's joint
+    /// count must match this controller's skeleton.
+    pub fn set_jiggle(&mut self, rig: Option<crate::jiggle_runtime::JiggleRig>) -> bool {
+        if rig
+            .as_ref()
+            .is_some_and(|r| r.joint_count() != self.skeleton.joints.len())
+        {
+            return false;
+        }
+        self.jiggle = rig.map(Box::new);
+        true
+    }
+
+    pub fn jiggle_mut(&mut self) -> Option<&mut crate::jiggle_runtime::JiggleRig> {
+        self.jiggle.as_deref_mut()
     }
 
     pub fn skeleton(&self) -> &Skeleton {
@@ -4019,6 +4039,13 @@ impl SmartAnimController {
             *w = sanitize_f32(*w, 0.0).clamp(0.0, 1.0);
         }
 
+        if let Some(rig) = self.jiggle.as_mut() {
+            let actor = crate::jiggle_runtime::JiggleActor {
+                position: world_pos,
+                rotation: root_rot,
+            };
+            rig.apply_joint_poses(&mut poses, actor, dt);
+        }
         let final_world_mats = self.skeleton.compute_world_matrices(&poses);
         let bone_matrices = self.skeleton.compute_skin_matrices_gpu(&poses);
 
