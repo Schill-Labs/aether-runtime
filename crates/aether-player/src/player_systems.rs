@@ -7,7 +7,7 @@
 
 use crate::cli::BackendChoice;
 use crate::scene_runtime::RuntimeState;
-use aether_core::audio::{AudioEngine, SfxPreset};
+use aether_core::audio::SfxPreset;
 use aether_core::game_audio::{
     compute_occlusion_batch, goertzel_amplitude, linear_to_db, synth_music_stem,
     AcousticReverbZone, AudioBusId, GameAudioRuntime, MusicTrack, PlaySoundRequest,
@@ -89,6 +89,17 @@ pub struct PlayerSystems {
 
 impl PlayerSystems {
     pub fn new(settings_path: PathBuf, open_live_audio_device: bool) -> Self {
+        let audio = Arc::new(Mutex::new(GameAudioRuntime::new(48_000)));
+        Self::new_shared(settings_path, audio, open_live_audio_device)
+    }
+
+    /// Build the player systems around an audio runtime shared with the scene runtime, so the
+    /// whole player has one mixer and (when `open_live_audio_device`) one output device.
+    pub fn new_shared(
+        settings_path: PathBuf,
+        audio: Arc<Mutex<GameAudioRuntime>>,
+        open_live_audio_device: bool,
+    ) -> Self {
         let mut input = GameInputSystem::default();
         if settings_path.exists() {
             if let Ok(saved) = InputSettingsFile::load_from_path(&settings_path) {
@@ -96,19 +107,10 @@ impl PlayerSystems {
             }
         }
 
-        let audio = Arc::new(Mutex::new(GameAudioRuntime::new(48_000)));
+        // The mixer itself runs lock-free on the device thread; the runtime lock only guards the
+        // game-thread queues, so the audio callback never waits on it.
         let audio_device = if open_live_audio_device {
-            let shared = audio.clone();
-            AudioOutputDevice::open(AudioDeviceConfig::default(), move |out, sr, _ch| {
-                // Non-blocking try_lock on audio thread so audio never stalls on main-thread locks.
-                if let Ok(mut eng) = shared.try_lock() {
-                    eng.sample_rate = sr.max(8_000);
-                    eng.mix_stereo_into(out);
-                } else {
-                    out.fill(0.0);
-                }
-            })
-            .ok()
+            audio.lock().ok().and_then(|mut rt| rt.attach_device(AudioDeviceConfig::default()).ok())
         } else {
             None
         };
@@ -174,16 +176,9 @@ impl PlayerSystems {
             .join("input_settings.json")
     }
 
-    /// Route scene audio emitters exclusively to `GameAudioRuntime` (which provides wall occlusion
-    /// and reverb zones) and clear duplicate seeded sources on `runtime_audio` so emitters never play twice.
-    pub fn attach_scene_exclusive(
-        &mut self,
-        scene: &UnifiedScene,
-        runtime_audio: &Arc<Mutex<AudioEngine>>,
-    ) {
-        if let Ok(mut rt_eng) = runtime_audio.lock() {
-            rt_eng.clear();
-        }
+    /// Start the scene's audio emitters on the shared `GameAudioRuntime` (wall occlusion, reverb
+    /// zones, imported pak clips). Emitters whose clip is not loaded are reported, not faked.
+    pub fn attach_scene_exclusive(&mut self, scene: &UnifiedScene) {
         if let Ok(mut eng) = self.audio.lock() {
             eng.sync_scene_emitters(scene);
         }
@@ -669,6 +664,10 @@ impl PlayerSystems {
             eng.listener.position = eye.to_array();
             eng.listener.forward = fwd.to_array();
             eng.listener.right = right.to_array();
+            eng.tick(dt);
+            for e in eng.take_errors() {
+                eprintln!("[aether-audio] {e}");
+            }
             Some(eng.collect_occlusion_queries())
         } else {
             None
