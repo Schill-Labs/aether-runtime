@@ -679,6 +679,116 @@
       "reserved": false,
       "severity": "warning",
       "summary": "A rig has vertices with zero skin weights."
+    },
+    {
+      "area": "LVL",
+      "code": "AE-LVL-0001",
+      "docs": "docs/diag/codes.json#AE-LVL-0001",
+      "fix_auto": false,
+      "fix_kind": "inspect_message",
+      "reserved": false,
+      "severity": "error",
+      "summary": "The level brief failed schema or field checks."
+    },
+    {
+      "area": "LVL",
+      "code": "AE-LVL-0002",
+      "docs": "docs/diag/codes.json#AE-LVL-0002",
+      "fix_auto": false,
+      "fix_kind": "connect_space",
+      "reserved": false,
+      "severity": "error",
+      "summary": "An objective is not reachable from the player spawn."
+    },
+    {
+      "area": "LVL",
+      "code": "AE-LVL-0003",
+      "docs": "docs/diag/codes.json#AE-LVL-0003",
+      "fix_auto": false,
+      "fix_kind": "connect_space",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A space is not reachable from the player spawn."
+    },
+    {
+      "area": "LVL",
+      "code": "AE-LVL-0004",
+      "docs": "docs/diag/codes.json#AE-LVL-0004",
+      "fix_auto": false,
+      "fix_kind": "adjust_critical_path",
+      "reserved": false,
+      "severity": "error",
+      "summary": "The critical path time is outside the traverse target."
+    },
+    {
+      "area": "LVL",
+      "code": "AE-LVL-0005",
+      "docs": "docs/diag/codes.json#AE-LVL-0005",
+      "fix_auto": false,
+      "fix_kind": "widen_doorway",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A doorway is tighter than the player capsule."
+    },
+    {
+      "area": "LVL",
+      "code": "AE-LVL-0006",
+      "docs": "docs/diag/codes.json#AE-LVL-0006",
+      "fix_auto": false,
+      "fix_kind": "widen_corridor",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A corridor or choke is tighter than the player capsule."
+    },
+    {
+      "area": "LVL",
+      "code": "AE-LVL-0007",
+      "docs": "docs/diag/codes.json#AE-LVL-0007",
+      "fix_auto": false,
+      "fix_kind": "raise_ceiling",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A ceiling is lower than the player can stand or crouch."
+    },
+    {
+      "area": "LVL",
+      "code": "AE-LVL-0008",
+      "docs": "docs/diag/codes.json#AE-LVL-0008",
+      "fix_auto": false,
+      "fix_kind": "space_cover",
+      "reserved": false,
+      "severity": "warning",
+      "summary": "Cover pieces are closer or farther apart than the spacing band."
+    },
+    {
+      "area": "LVL",
+      "code": "AE-LVL-0009",
+      "docs": "docs/diag/codes.json#AE-LVL-0009",
+      "fix_auto": false,
+      "fix_kind": "break_sightline",
+      "reserved": false,
+      "severity": "warning",
+      "summary": "A space sightline is longer than the brief allows."
+    },
+    {
+      "area": "LVL",
+      "code": "AE-LVL-0010",
+      "docs": "docs/diag/codes.json#AE-LVL-0010",
+      "fix_auto": false,
+      "fix_kind": "block_spawn_sightline",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A spawn has line of sight to another spawn."
+    },
+    {
+      "area": "LVL",
+      "code": "AE-LVL-0011",
+      "docs": "docs/diag/codes.json#AE-LVL-0011",
+      "fix_auto": false,
+      "fix_kind": "ease_pacing",
+      "reserved": false,
+      "severity": "warning",
+      "summary": "Encounter intensity jumps between adjacent beats."
     }
   ],
   "schema": "aether.diag.catalog.v1"

@@ -27,7 +27,7 @@ pub struct CodeInfo {
 }
 
 impl CodeInfo {
-    /// `IMP`, `VAL`, `COOK`, `GEN`, or `REF`.
+    /// `IMP`, `VAL`, `COOK`, `GEN`, `REF`, or `LVL`.
     pub fn area(self) -> &'static str {
         match self.code.split('-').nth(1) {
             Some("IMP") => "IMP",
@@ -35,6 +35,7 @@ impl CodeInfo {
             Some("COOK") => "COOK",
             Some("GEN") => "GEN",
             Some("REF") => "REF",
+            Some("LVL") => "LVL",
             _ => "UNK",
         }
     }
@@ -231,12 +232,29 @@ codes! {
     (GEN_ZERO_WEIGHT, "AE-GEN-0603", Severity::Warning, "A rig has vertices with zero skin weights.", Some("paint_weights"), false, false),
 }
 
-/// Every registered code: the shared table, the C4 preset block, then the C5 game-ready block.
+// Level greybox. Own block so AE-LVL stays out of the asset-pipeline tables.
+codes! {
+    LEVEL_CODES;
+    (LVL_PARSE, "AE-LVL-0001", Severity::Error, "The level brief failed schema or field checks.", Some("inspect_message"), false, false),
+    (LVL_OBJECTIVE, "AE-LVL-0002", Severity::Error, "An objective is not reachable from the player spawn.", Some("connect_space"), false, false),
+    (LVL_UNREACHABLE, "AE-LVL-0003", Severity::Error, "A space is not reachable from the player spawn.", Some("connect_space"), false, false),
+    (LVL_TIME, "AE-LVL-0004", Severity::Error, "The critical path time is outside the traverse target.", Some("adjust_critical_path"), false, false),
+    (LVL_DOOR, "AE-LVL-0005", Severity::Error, "A doorway is tighter than the player capsule.", Some("widen_doorway"), false, false),
+    (LVL_CORRIDOR, "AE-LVL-0006", Severity::Error, "A corridor or choke is tighter than the player capsule.", Some("widen_corridor"), false, false),
+    (LVL_CEILING, "AE-LVL-0007", Severity::Error, "A ceiling is lower than the player can stand or crouch.", Some("raise_ceiling"), false, false),
+    (LVL_COVER, "AE-LVL-0008", Severity::Warning, "Cover pieces are closer or farther apart than the spacing band.", Some("space_cover"), false, false),
+    (LVL_SIGHT, "AE-LVL-0009", Severity::Warning, "A space sightline is longer than the brief allows.", Some("break_sightline"), false, false),
+    (LVL_SPAWN, "AE-LVL-0010", Severity::Error, "A spawn has line of sight to another spawn.", Some("block_spawn_sightline"), false, false),
+    (LVL_PACING, "AE-LVL-0011", Severity::Warning, "Encounter intensity jumps between adjacent beats.", Some("ease_pacing"), false, false),
+}
+
+/// Every registered code: the shared table, the C4 preset block, the C5 game-ready block, then level greybox.
 pub fn iter_codes() -> impl Iterator<Item = &'static CodeInfo> {
     CODES
         .iter()
         .chain(IMPORT_PRESET_CODES.iter())
         .chain(GAMEREADY_CODES.iter())
+        .chain(LEVEL_CODES.iter())
 }
 
 /// Look up `code`.
