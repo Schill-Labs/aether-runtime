@@ -1,0 +1,21 @@
+[package]
+name = "aether-scene"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Pure-Rust asset metadata, hair groom, water, weather, and span profiler types shared by aether-render and aether-core"
+
+[features]
+default = []
+profile-tracy = ["dep:tracy-client"]
+profile-puffin = ["dep:puffin"]
+
+[dependencies]
+glam.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+uuid.workspace = true
+tracy-client = { version = "0.19.1", optional = true }
+puffin = { version = "0.19.1", optional = true }

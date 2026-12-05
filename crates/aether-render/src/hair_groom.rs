@@ -1,7 +1,7 @@
 //! GPU Strand Hair & Fur Groom Renderer (16-byte aligned strand vertex packing +
 //! Marschner R/TT/TRT & Kajiya-Kay dual-specular WGSL strand ribbon shader).
 
-use aether_core::HairGroomSim;
+use aether_scene::HairGroomSim;
 use bytemuck::{Pod, Zeroable};
 use glam::Vec3;
 
@@ -133,7 +133,7 @@ fn fs_hair_strand(in: HairVsOut) -> @location(0) vec4<f32> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use aether_core::HairGroomPreset;
+    use aether_scene::HairGroomPreset;
 
     #[test]
     fn gpu_hair_groom_packing_alignment_and_wgsl_are_valid() {

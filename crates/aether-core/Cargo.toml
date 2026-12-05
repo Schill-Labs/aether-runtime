@@ -8,10 +8,11 @@ description = "Custom SoA sim core for Aether (agent-owned layouts)"
 
 [features]
 default = []
-profile-tracy = ["dep:tracy-client"]
-profile-puffin = ["dep:puffin"]
+profile-tracy = ["dep:tracy-client", "aether-scene/profile-tracy"]
+profile-puffin = ["dep:puffin", "aether-scene/profile-puffin"]
 
 [dependencies]
+aether-scene.workspace = true
 glam.workspace = true
 rayon.workspace = true
 serde.workspace = true

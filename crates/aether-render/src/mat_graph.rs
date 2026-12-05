@@ -5635,12 +5635,15 @@ mod tests {
 
     #[test]
     fn mat_graph_compiles_procedural_and_textured_to_wgsl_spirv_hlsl_and_dxil() {
-        let targets = [
+        let has_dxc = find_windows_dxc_exe().is_some();
+        let mut targets = vec![
             MaterialCompileTarget::Wgsl,
             MaterialCompileTarget::SpirV,
             MaterialCompileTarget::Hlsl,
-            MaterialCompileTarget::Dxil,
         ];
+        if has_dxc {
+            targets.push(MaterialCompileTarget::Dxil);
+        }
         // 1. Procedural graph
         let proc_graph = base_pbr_graph(MaterialShadingModel::Clearcoat);
         let compiled_proc =
@@ -5651,9 +5654,11 @@ mod tests {
         assert!(spv.len() > 32);
         let hlsl = compiled_proc.hlsl.as_ref().expect("hlsl");
         assert!(hlsl.contains("fs_main"));
-        let dxil = compiled_proc.dxil.as_ref().expect("dxil");
-        assert_eq!(&dxil[0..4], DXBC_MAGIC);
-        assert!(dxil.windows(4).any(|w| w == b"DXIL"));
+        if has_dxc {
+            let dxil = compiled_proc.dxil.as_ref().expect("dxil");
+            assert_eq!(&dxil[0..4], DXBC_MAGIC);
+            assert!(dxil.windows(4).any(|w| w == b"DXIL"));
+        }
 
         // 2. Textured graph (TextureSample + UnpackNormal + Parameter)
         let tex_graph = MaterialGraph {
@@ -5771,9 +5776,11 @@ mod tests {
             compile_material_graph(&tex_graph, &targets).expect("compile textured graph");
         assert_eq!(compiled_tex.texture_slots, vec![0, 1]);
         assert_eq!(compiled_tex.spirv.as_ref().unwrap()[0], SPIRV_MAGIC);
-        let tex_dxil = compiled_tex.dxil.as_ref().expect("textured dxil");
-        assert_eq!(&tex_dxil[0..4], DXBC_MAGIC);
-        assert!(tex_dxil.windows(4).any(|w| w == b"DXIL"));
+        if has_dxc {
+            let tex_dxil = compiled_tex.dxil.as_ref().expect("textured dxil");
+            assert_eq!(&tex_dxil[0..4], DXBC_MAGIC);
+            assert!(tex_dxil.windows(4).any(|w| w == b"DXIL"));
+        }
     }
 
     #[test]

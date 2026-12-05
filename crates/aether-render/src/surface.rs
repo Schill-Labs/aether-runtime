@@ -39,10 +39,6 @@ pub fn negotiate_present_mode(
         PresentModePreference::Mailbox => {
             if has(wgpu::PresentMode::Mailbox) {
                 wgpu::PresentMode::Mailbox
-            } else if has(wgpu::PresentMode::Immediate) {
-                wgpu::PresentMode::Immediate
-            } else if has(wgpu::PresentMode::FifoRelaxed) {
-                wgpu::PresentMode::FifoRelaxed
             } else if has(wgpu::PresentMode::Fifo) || supported.is_empty() {
                 wgpu::PresentMode::Fifo
             } else {
@@ -246,7 +242,7 @@ impl<'window> SurfaceRenderer<'window> {
         setup: impl FnOnce(&wgpu::Device, &wgpu::Queue, [u32; 2]) -> Result<([u32; 2], T), RenderError>,
     ) -> Result<(Self, T), RenderError> {
         let (width, height) = (width.max(1), height.max(1));
-        let adapter = instance
+        let adapter = match instance
             .request_adapter(&wgpu::RequestAdapterOptions {
                 power_preference: wgpu::PowerPreference::HighPerformance,
                 compatible_surface: Some(&surface),
@@ -254,16 +250,29 @@ impl<'window> SurfaceRenderer<'window> {
                 apply_limit_buckets: false,
             })
             .await
-            .map_err(|_| RenderError::NoAdapter)?;
+        {
+            Ok(a) => a,
+            Err(_) => instance
+                .request_adapter(&wgpu::RequestAdapterOptions {
+                    power_preference: wgpu::PowerPreference::LowPower,
+                    compatible_surface: Some(&surface),
+                    force_fallback_adapter: true,
+                    apply_limit_buckets: false,
+                })
+                .await
+                .map_err(|_| RenderError::NoAdapter)?,
+        };
         let mut config = surface
             .get_default_config(&adapter, width, height)
             .ok_or(RenderError::Surface("adapter cannot present"))?;
         let caps = surface.get_capabilities(&adapter);
         config.format = caps
             .formats
-            .into_iter()
+            .iter()
+            .copied()
             .find(wgpu::TextureFormat::is_srgb)
-            .ok_or(RenderError::Surface("no sRGB surface format"))?;
+            .or_else(|| caps.formats.first().copied())
+            .ok_or(RenderError::Surface("no supported surface format"))?;
         let supported_present_modes = caps.present_modes;
         config.present_mode = negotiate_present_mode(&supported_present_modes, present_mode);
         let (device, queue) = Renderer::request_device(&adapter, ray_traced_shadows, false).await?;
@@ -293,6 +302,120 @@ impl<'window> SurfaceRenderer<'window> {
 
     pub fn format(&self) -> wgpu::TextureFormat {
         self.config.format
+    }
+
+    /// Current surface pixel dimensions `(width, height)`.
+    pub fn size(&self) -> (u32, u32) {
+        (self.config.width, self.config.height)
+    }
+
+    /// Resize the swapchain surface and underlying GPU renderer in place, preserving
+    /// the device, queue, bindless scene, terrain, foliage, and skinning state.
+    pub fn resize(&mut self, width: u32, height: u32) -> Result<(), RenderError> {
+        let width = width.max(1);
+        let height = height.max(1);
+        if self.config.width == width && self.config.height == height {
+            return Ok(());
+        }
+        let (old_width, old_height) = (self.config.width, self.config.height);
+        self.config.width = width;
+        self.config.height = height;
+        if let Err(err) = self.configure() {
+            self.config.width = old_width;
+            self.config.height = old_height;
+            return Err(err);
+        }
+        self.renderer.resize(width, height);
+        self.has_temporal_color = false;
+        self.reset_temporal_history();
+        Ok(())
+    }
+
+    /// Set the caller-supplied frame delta time in seconds for foliage wind,
+    /// GPU particles, cinema post, and native upscaler dispatch.
+    pub fn set_frame_dt(&mut self, dt_s: f32) {
+        self.renderer.set_frame_dt(dt_s);
+    }
+
+    /// Return the current frame delta time in seconds.
+    pub fn frame_dt(&self) -> f32 {
+        self.renderer.frame_dt()
+    }
+
+    /// Set the explicit authoritative scene animation time in seconds.
+    pub fn set_scene_time(&mut self, time_s: f32) {
+        self.renderer.set_scene_time(time_s);
+    }
+
+    /// Return the current scene animation time in seconds.
+    pub fn scene_time(&self) -> f32 {
+        self.renderer.scene_time()
+    }
+
+    /// Upload or clear the heightfield terrain mesh.
+    pub fn set_terrain(&mut self, terrain: Option<&crate::terrain::TerrainSystem>) {
+        self.renderer.set_terrain(terrain);
+    }
+
+    /// Upload or clear GPU-instanced wind-swaying foliage.
+    pub fn set_foliage(&mut self, instances: &[crate::terrain::FoliageInstance]) {
+        self.renderer.set_foliage(instances);
+    }
+
+    /// Configure volumetric clouds.
+    pub fn set_volumetric_clouds(&mut self, config: crate::VolumetricCloudsConfig) {
+        self.renderer.set_volumetric_clouds(config);
+    }
+
+    /// Sync a scene snapshot (reusing unchanged static meshes and textures).
+    pub fn try_sync_scene_snapshot(
+        &mut self,
+        snapshot: &crate::RenderSceneSnapshot,
+    ) -> Result<crate::BindlessSyncStats, RenderError> {
+        self.renderer.try_sync_scene_snapshot(snapshot)
+    }
+
+    /// Update a single entity's world transform and visibility in place in O(1).
+    pub fn update_entity_transform(
+        &mut self,
+        entity_id: crate::RenderEntityId,
+        transform: [[f32; 4]; 4],
+        visible: bool,
+    ) -> bool {
+        self.renderer
+            .update_entity_transform(entity_id, transform, visible)
+    }
+
+    /// Register a skinned character mesh for GPU compute skinning.
+    pub fn register_skinned_mesh(
+        &mut self,
+        desc: &crate::skinning_rt::SkinnedMeshDesc,
+    ) -> Result<crate::skinning_rt::SkinnedMeshHandle, RenderError> {
+        self.renderer.register_skinned_mesh(desc)
+    }
+
+    /// Unregister a previously registered skinned character mesh.
+    pub fn unregister_skinned_mesh(&mut self, entity_id: u64) -> bool {
+        self.renderer.unregister_skinned_mesh(entity_id)
+    }
+
+    /// Upload per-frame bone matrices and morph weights for a skinned character.
+    pub fn upload_skinning_frame(
+        &mut self,
+        upload: &crate::skinning_rt::SkinningUpload,
+    ) -> Result<crate::skinning_rt::SkinningStats, RenderError> {
+        self.renderer.upload_skinning_frame(upload)
+    }
+
+    /// Slice-based convenience wrapper for `upload_skinning_frame`.
+    pub fn upload_skinning_frame_slices(
+        &mut self,
+        entity_id: u64,
+        bones: &[[[f32; 4]; 4]],
+        morph_weights: &[f32; crate::skinning_rt::MAX_ARKIT_MORPHS],
+    ) -> Result<crate::skinning_rt::SkinningStats, RenderError> {
+        self.renderer
+            .upload_skinning_frame_slices(entity_id, bones, morph_weights)
     }
 
     pub fn present_mode(&self) -> wgpu::PresentMode {
@@ -451,6 +574,7 @@ impl<'window> SurfaceRenderer<'window> {
         self.renderer.set_visbuffer_enabled(enabled);
     }
 
+    #[cfg(feature = "cook")]
     pub fn configure_virtual_texturing(
         &mut self,
         config: crate::VTexBudgetConfig,
@@ -741,14 +865,21 @@ mod tests {
                 &[wgpu::PresentMode::Fifo, wgpu::PresentMode::Immediate],
                 PresentModePreference::Mailbox
             ),
-            wgpu::PresentMode::Immediate
+            wgpu::PresentMode::Fifo
         );
         assert_eq!(
             negotiate_present_mode(
                 &[wgpu::PresentMode::Fifo, wgpu::PresentMode::FifoRelaxed],
                 PresentModePreference::Mailbox
             ),
-            wgpu::PresentMode::FifoRelaxed
+            wgpu::PresentMode::Fifo
+        );
+        assert_eq!(
+            negotiate_present_mode(
+                &[wgpu::PresentMode::Immediate, wgpu::PresentMode::FifoRelaxed, wgpu::PresentMode::Fifo],
+                PresentModePreference::Mailbox
+            ),
+            wgpu::PresentMode::Fifo
         );
         assert_eq!(
             negotiate_present_mode(&[wgpu::PresentMode::Fifo], PresentModePreference::Mailbox),

@@ -1,0 +1,139 @@
+name: Render Tests (Lavapipe)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  lavapipe-render-lean:
+    name: aether-scene & lean aether-render (Ubuntu + lavapipe, no ALSA)
+    runs-on: ubuntu-latest
+    env:
+      CARGO_TERM_COLOR: always
+      VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.json
+      AETHER_REQUIRE_GPU: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: "1.99.1"
+          components: clippy
+      - name: Install Mesa lavapipe software Vulkan driver (intentionally without ALSA headers)
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1
+          test -f /usr/share/vulkan/icd.d/lvp_icd.json
+      - name: Clippy and test aether-scene
+        run: |
+          cargo clippy --locked -p aether-scene --all-targets -- -D warnings
+          cargo test --locked -p aether-scene
+          cargo test --locked -p aether-scene --features profile-tracy,profile-puffin
+      - name: Clippy and test aether-render --no-default-features on lavapipe
+        run: |
+          cargo clippy --locked -p aether-render --no-default-features --all-targets -- -D warnings
+          cargo check --locked -p aether-render --no-default-features --features profile-tracy,profile-puffin
+          # Known lavapipe 2-pass Hi-Z static negative control issue: https://github.com/Schill-Labs/aether-runtime/issues/800
+          cargo test --locked -p aether-render --no-default-features --lib -- --nocapture \
+            --skip gpu_meshlet_2pass_hiz_disocclusion_recovers_without_double_draw_dx12_and_vulkan \
+            --skip gpu_m2_2_renderer_2pass_hiz_disocclusion_dx12_and_vulkan
+          cargo test --locked -p aether-render --no-default-features --test reference_pt_honesty --test weather_gpu -- --nocapture
+      - name: Clippy and test aether-render with cook, weave, xr, vendor-upscalers on lavapipe
+        run: |
+          cargo clippy --locked -p aether-render --no-default-features --features cook,weave,xr,vendor-upscalers --all-targets -- -D warnings
+          # Known lavapipe 2-pass Hi-Z static negative control issue: https://github.com/Schill-Labs/aether-runtime/issues/800
+          cargo test --locked -p aether-render --no-default-features --features cook,weave,xr,vendor-upscalers --lib -- --nocapture \
+            --skip gpu_meshlet_2pass_hiz_disocclusion_recovers_without_double_draw_dx12_and_vulkan \
+            --skip gpu_m2_2_renderer_2pass_hiz_disocclusion_dx12_and_vulkan
+
+  lavapipe-render-default:
+    name: aether-render default features (Ubuntu + lavapipe)
+    runs-on: ubuntu-latest
+    env:
+      CARGO_TERM_COLOR: always
+      VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.json
+      AETHER_REQUIRE_GPU: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: "1.99.1"
+          components: clippy
+      - name: Install Mesa lavapipe and ALSA headers for optional aether-core features
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1 libasound2-dev pkg-config
+          test -f /usr/share/vulkan/icd.d/lvp_icd.json
+      - name: Clippy and test aether-render default features on lavapipe
+        run: |
+          cargo clippy --locked -p aether-render --all-targets -- -D warnings
+          # Known lavapipe 2-pass Hi-Z static negative control issue: https://github.com/Schill-Labs/aether-runtime/issues/800
+          cargo test --locked -p aether-render --lib -- --nocapture \
+            --skip gpu_meshlet_2pass_hiz_disocclusion_recovers_without_double_draw_dx12_and_vulkan \
+            --skip gpu_m2_2_renderer_2pass_hiz_disocclusion_dx12_and_vulkan
+          cargo test --locked -p aether-render --test reference_pt_honesty --test weather_gpu -- --nocapture
+
+  no-default-features-tree:
+    name: aether-render --no-default-features dependency hygiene
+    runs-on: ubuntu-latest
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: "1.99.1"
+      - name: Verify lean dependency tree
+        run: |
+          set -euo pipefail
+          tree="$(cargo tree --locked -p aether-render --no-default-features)"
+          for forbidden in aether-core cpal symphonia meshopt chacha20poly1305 zeroize rayon png; do
+            if printf '%s\n' "$tree" | grep -Eq "(^|[[:space:]])${forbidden} v"; then
+              echo "ERROR: forbidden crate '${forbidden}' found in aether-render --no-default-features tree"
+              printf '%s\n' "$tree" | grep -E "(^|[[:space:]])${forbidden} v"
+              exit 1
+            fi
+          done
+          direct="$(cargo tree --locked -p aether-render --no-default-features -e normal --depth 1)"
+          if printf '%s\n' "$direct" | grep -Eq "(^|[[:space:]])ash v"; then
+            echo "ERROR: 'ash' must not be a direct dependency of aether-render --no-default-features"
+            printf '%s\n' "$direct"
+            exit 1
+          fi
+          win_direct="$(cargo tree --locked -p aether-render --no-default-features --target x86_64-pc-windows-msvc -e normal --depth 1)"
+          if printf '%s\n' "$win_direct" | grep -Eq "(^|[[:space:]])windows-core v"; then
+            echo "ERROR: 'windows-core' must not be a direct dependency of aether-render --no-default-features on Windows"
+            printf '%s\n' "$win_direct"
+            exit 1
+          fi
+          echo "OK: aether-render --no-default-features dependency tree is clean"
+
+  overflow-checks:
+    name: Overflow checks (aether-scene & lean aether-render on lavapipe)
+    runs-on: ubuntu-latest
+    env:
+      CARGO_TERM_COLOR: always
+      RUSTFLAGS: "-C overflow-checks=on"
+      VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.json
+      AETHER_REQUIRE_GPU: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: "1.99.1"
+      - name: Install Mesa lavapipe software Vulkan driver
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1
+          test -f /usr/share/vulkan/icd.d/lvp_icd.json
+      - name: Run tests with overflow-checks=on
+        run: |
+          cargo test --locked -p aether-scene
+          # Known lavapipe 2-pass Hi-Z static negative control issue: https://github.com/Schill-Labs/aether-runtime/issues/800
+          cargo test --locked -p aether-render --no-default-features --lib -- --nocapture \
+            --skip gpu_meshlet_2pass_hiz_disocclusion_recovers_without_double_draw_dx12_and_vulkan \
+            --skip gpu_m2_2_renderer_2pass_hiz_disocclusion_dx12_and_vulkan

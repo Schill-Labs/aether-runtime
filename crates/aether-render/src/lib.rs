@@ -9,15 +9,16 @@ pub mod amd_framegen;
 pub mod aether_fg;
 #[cfg(all(windows, feature = "amd-fsr"))]
 pub mod amd_fsr;
+#[cfg(feature = "cook")]
 pub mod asset_cook;
 pub mod atlas_pack;
 pub mod atmosphere;
 pub mod bindless;
 pub mod cinema_post;
 mod density;
-#[cfg(windows)]
+#[cfg(all(windows, feature = "vendor-upscalers"))]
 mod dx12_com;
-#[cfg(windows)]
+#[cfg(all(windows, feature = "vendor-upscalers"))]
 mod dx12_upscale;
 mod environment;
 pub mod froxel_fog; // WEATHER HOOK
@@ -27,7 +28,7 @@ mod gpu_timing;
 pub mod weather_render; // WEATHER HOOK
 pub mod hair_groom;
 mod half_res_gi;
-#[cfg(windows)]
+#[cfg(all(windows, feature = "vendor-upscalers"))]
 pub mod intel_xess;
 #[cfg(all(windows, feature = "intel-xess-framegen"))]
 pub mod intel_framegen;
@@ -35,9 +36,9 @@ mod knee_frame;
 pub mod mat_graph;
 pub mod meshlet;
 pub mod movie_render_queue;
-#[cfg(windows)]
+#[cfg(all(windows, feature = "vendor-upscalers"))]
 pub mod native_dlss_dx12;
-#[cfg(windows)]
+#[cfg(all(windows, feature = "vendor-upscalers"))]
 pub mod native_fsr_dx12;
 pub mod niagara_vfx;
 #[cfg(all(windows, feature = "nvidia-dlss"))]
@@ -45,7 +46,9 @@ pub mod nvidia_dlss;
 #[cfg(all(windows, feature = "nvidia-dlss-framegen"))]
 pub mod nvidia_framegen;
 pub mod oit;
+#[cfg(feature = "open-world")]
 pub mod open_world_render;
+#[cfg(feature = "xr")]
 pub mod openxr_loader;
 mod particles;
 pub mod path_tracer;
@@ -69,13 +72,16 @@ mod taa;
 mod temporal;
 pub mod terrain;
 mod texture;
+#[cfg(feature = "ui-pass")]
 pub mod ui_pass;
 pub mod upscaler;
 pub mod visbuffer;
 pub mod volumetric_rt;
 pub mod vr;
+#[cfg(feature = "cook")]
 pub mod vtex;
 pub mod water;
+#[cfg(feature = "weave")]
 mod weave;
 
 pub use aether_fg::AetherFrameGen;
@@ -86,6 +92,7 @@ pub use bindless::{
     RenderTextureAsset, RenderTextureHandle, RenderWaterVolumeDesc, RenderWeatherDesc,
 };
 pub use gizmo::{ray_hit_axis, GizmoAxis, GizmoDrawState, GizmoMode};
+#[cfg(feature = "cook")]
 pub use asset_cook::{
     compress_rgb_f32_to_bc6h_ufloat, compress_rgba_f16_to_bc6h_ufloat, compress_rgba_to_bc1,
     compress_rgba_to_bc4, compress_rgba_to_bc7_mode6, cook_audio_bytes, cook_mesh_lods,
@@ -98,11 +105,13 @@ pub use asset_cook::{
     VTexTileConfig, APAK_ENCRYPTED_VERSION, APAK_MAGIC, APAK_VERSION, DEFAULT_SHADER_BUNDLE_ENTRY,
     SHDR_MAGIC, SHDR_VERSION,
 };
+#[cfg(feature = "cook")]
+pub use atlas_pack::pack_atlas_into_apak;
 pub use atlas_pack::{
-    pack_atlas_into_apak, pack_rgba_atlas, AtlasManifest, AtlasPackConfig, AtlasRegion,
-    AtlasSpriteInput, PackedAtlas,
+    pack_rgba_atlas, AtlasManifest, AtlasPackConfig, AtlasRegion, AtlasSpriteInput, PackedAtlas,
 };
 pub use visbuffer::{VisBufferEngine, VisBufferStats, VisMaterialDesc};
+#[cfg(feature = "cook")]
 pub use vtex::{VTexBudgetConfig, VTexHandle, VTexStats, VTexVertex};
 pub use density::{
     default_instance_count, DensityMeasure, DensityScene, DENSITY_DECENT_MARGIN_FPS,
@@ -136,6 +145,7 @@ pub use meshlet::{
     MAX_MESHLET_VERTICES,
 };
 pub use oit::{OitGlassDraw, OitGlassPass, OitVertex};
+#[cfg(feature = "xr")]
 pub use openxr_loader::{
     probe_openxr_runtime, OpenXrFrameViews, OpenXrGraphicsApi, OpenXrHandControllerState,
     OpenXrHandPose, OpenXrRuntimeStatus, OpenXrSessionMode, OpenXrSessionState,
@@ -179,8 +189,10 @@ pub use terrain::{FoliageField, FoliageGpu, FoliageInstance, TerrainGpu, Terrain
 pub use texture::{
     IndexedMaterial, MaterialExtras, OpaqueBaseColor, PbrTextureSet, RgbaMap, TangentNormalMap,
 };
+#[cfg(feature = "ui-pass")]
 pub use ui_pass::{encode_rgba_png, UiPassMetrics, UiRenderPass};
 pub use vr::{VrOpticsConfig, VrOutputMode, VrStereoCompositor};
+#[cfg(feature = "weave")]
 pub use weave::{demo_intent_grid, IntentSample, IntentWeaver, WeaveConfig, WeaveStats};
 pub use mat_graph::{
     compile_material_graph, find_windows_dxc_exe, CompiledMaterial, MaterialCompileError,
@@ -438,6 +450,7 @@ struct PostGpu {
     sampler: wgpu::Sampler,
 }
 
+#[cfg(feature = "xr")]
 #[derive(Default)]
 struct VrEyeTemporal {
     taa: Option<TaaGpu>,
@@ -446,6 +459,7 @@ struct VrEyeTemporal {
     models: std::collections::HashMap<u64, [[f32; 4]; 4]>,
 }
 
+#[cfg(feature = "xr")]
 struct VrEyeTarget {
     tex: wgpu::Texture,
     view: wgpu::TextureView,
@@ -479,6 +493,7 @@ struct GpuState {
     oit: Option<OitGlassPass>,
     terrain: Option<TerrainGpu>,
     foliage: Option<FoliageGpu>,
+    #[cfg(feature = "open-world")]
     open_world: Option<open_world_render::OpenWorldGpu>,
     gpu_particles: Option<GpuParticleEngine>,
     froxel_fog: Option<froxel_fog::FroxelFogPass>, // WEATHER HOOK
@@ -488,15 +503,19 @@ struct GpuState {
     gizmo: Option<gizmo::GizmoGpu>,
     diagnostic: Option<DiagnosticGpu>,
     visbuffer: Option<visbuffer::VisBufferPass>,
+    #[cfg(feature = "cook")]
     vtex: Option<vtex::VTexGpu>,
     skinning_rt: Option<skinning_rt::SkinningRtGpu>,
     mat_graph_draw: mat_graph::MatGraphDrawPass,
     decal_pass: Option<mat_graph::DeferredDecalPass>,
     water_pass: Option<mat_graph::WaterVolumePass>,
+    #[cfg(feature = "xr")]
     vr_compositor: Option<VrStereoCompositor>,
+    #[cfg(feature = "xr")]
     vr_eye_targets: Option<[VrEyeTarget; 2]>,
+    #[cfg(feature = "xr")]
     vr_eye_temporal: [VrEyeTemporal; 2],
-    #[cfg(windows)]
+    #[cfg(all(windows, feature = "vendor-upscalers"))]
     native_upscaler: Option<upscaler::ActiveNativeUpscaler>,
 }
 
@@ -582,6 +601,8 @@ pub struct Renderer {
     transparent_draws: Vec<OitGlassDraw>,
     gpu_particle_cfg: Option<GpuParticleConfig>,
     phase2_time_s: f32,
+    frame_dt_s: f32,
+    explicit_scene_time: Option<f32>,
     prev_view_proj_post: Option<glam::Mat4>,
     last_culled_draws: u32,
     taa_enabled: bool,
@@ -597,12 +618,19 @@ pub struct Renderer {
     world_decals: Vec<WorldDecalDesc>,
     water_volumes: Vec<RenderWaterVolumeDesc>,
     last_snapshot: Option<RenderSceneSnapshot>,
+    entity_index: std::collections::HashMap<RenderEntityId, usize>,
+    mesh_tri_counts: std::collections::HashMap<RenderMeshHandle, u32>,
+    cached_ground_info: (bool, f32),
+    cached_ground_gen: Option<u64>,
+    #[cfg(test)]
+    ground_info_eval_count: u64,
     retain_hdr_panorama_cpu: bool,
     hdr_panorama_cpu: Option<(u32, u32, Vec<[f32; 3]>)>,
     environment_yaw_deg: f32,
     snapshot_mm_sig: u64,
     snapshot_mm_entities: Vec<usize>,
     snapshot_default_ground: bool,
+    #[cfg(feature = "xr")]
     openxr_state: Option<OpenXrSessionState>,
     meshlet_streamer: meshlet::MeshletPageStreamer,
     gpu: Option<GpuState>,
@@ -612,6 +640,82 @@ pub struct Renderer {
 
 /// Backward-compatible name from the P0 stub era.
 pub type RenderStub = Renderer;
+
+fn update_cached_snapshot(
+    slot: &mut Option<RenderSceneSnapshot>,
+    incoming: &RenderSceneSnapshot,
+    entity_index: &mut std::collections::HashMap<RenderEntityId, usize>,
+    mesh_tri_counts: &mut std::collections::HashMap<RenderMeshHandle, u32>,
+) -> bool {
+    let mut geometry_or_entities_changed = false;
+    if let Some(prev) = slot.as_mut() {
+        let same_entity_layout = prev.entities.len() == incoming.entities.len()
+            && prev
+                .entities
+                .iter()
+                .zip(&incoming.entities)
+                .all(|(a, b)| a.id == b.id && a.generation == b.generation && a.visible == b.visible);
+        if !same_entity_layout {
+            geometry_or_entities_changed = true;
+        }
+        prev.scene_generation = incoming.scene_generation;
+        prev.camera = incoming.camera;
+        prev.directional_light = incoming.directional_light;
+        prev.point_lights.clone_from(&incoming.point_lights);
+        prev.dynamic_lights.clone_from(&incoming.dynamic_lights);
+        prev.materials.clone_from(&incoming.materials);
+        prev.entities.clone_from(&incoming.entities);
+        prev.weather = incoming.weather;
+        prev.decals.clone_from(&incoming.decals);
+        prev.fog_volumes.clone_from(&incoming.fog_volumes);
+        prev.water_volumes.clone_from(&incoming.water_volumes);
+
+        let same_meshes = prev.meshes.len() == incoming.meshes.len()
+            && prev
+                .meshes
+                .iter()
+                .zip(&incoming.meshes)
+                .all(|(a, b)| a.handle == b.handle && a.generation == b.generation);
+        if !same_meshes {
+            prev.meshes.clone_from(&incoming.meshes);
+            geometry_or_entities_changed = true;
+            mesh_tri_counts.clear();
+            for m in &prev.meshes {
+                mesh_tri_counts.insert(m.handle, (m.indices.len() / 3) as u32);
+            }
+        }
+
+        let same_textures = prev.textures.len() == incoming.textures.len()
+            && prev
+                .textures
+                .iter()
+                .zip(&incoming.textures)
+                .all(|(a, b)| a.handle == b.handle && a.generation == b.generation);
+        if !same_textures {
+            prev.textures.clone_from(&incoming.textures);
+        }
+
+        if !same_entity_layout || entity_index.len() != prev.entities.len() {
+            entity_index.clear();
+            for (idx, ent) in prev.entities.iter().enumerate() {
+                entity_index.insert(ent.id, idx);
+            }
+        }
+    } else {
+        let snap = incoming.clone();
+        entity_index.clear();
+        for (idx, ent) in snap.entities.iter().enumerate() {
+            entity_index.insert(ent.id, idx);
+        }
+        mesh_tri_counts.clear();
+        for m in &snap.meshes {
+            mesh_tri_counts.insert(m.handle, (m.indices.len() / 3) as u32);
+        }
+        *slot = Some(snap);
+        geometry_or_entities_changed = true;
+    }
+    geometry_or_entities_changed
+}
 
 fn snapshot_ground_info(snapshot: &RenderSceneSnapshot) -> (bool, f32) {
     let mesh_map: std::collections::HashMap<u32, &bindless::RenderMeshAsset> =
@@ -713,6 +817,8 @@ impl Renderer {
             transparent_draws: Vec::new(),
             gpu_particle_cfg: None,
             phase2_time_s: 0.0,
+            frame_dt_s: 1.0 / 60.0,
+            explicit_scene_time: None,
             prev_view_proj_post: None,
             last_culled_draws: 0,
             taa_enabled: false,
@@ -728,12 +834,19 @@ impl Renderer {
             world_decals: Vec::new(),
             water_volumes: Vec::new(),
             last_snapshot: None,
+            entity_index: std::collections::HashMap::new(),
+            mesh_tri_counts: std::collections::HashMap::new(),
+            cached_ground_info: (false, 0.0),
+            cached_ground_gen: None,
+            #[cfg(test)]
+            ground_info_eval_count: 0,
             retain_hdr_panorama_cpu: false,
             hdr_panorama_cpu: None,
             environment_yaw_deg: 0.0,
             snapshot_mm_sig: 0,
             snapshot_mm_entities: Vec::new(),
             snapshot_default_ground: false,
+            #[cfg(feature = "xr")]
             openxr_state: None,
             meshlet_streamer: meshlet::MeshletPageStreamer::default(),
             gpu: None,
@@ -1762,6 +1875,8 @@ impl Renderer {
             transparent_draws: Vec::new(),
             gpu_particle_cfg: None,
             phase2_time_s: 0.0,
+            frame_dt_s: 1.0 / 60.0,
+            explicit_scene_time: None,
             prev_view_proj_post: None,
             last_culled_draws: 0,
             taa_enabled: false,
@@ -1777,12 +1892,19 @@ impl Renderer {
             world_decals: Vec::new(),
             water_volumes: Vec::new(),
             last_snapshot: None,
+            entity_index: std::collections::HashMap::new(),
+            mesh_tri_counts: std::collections::HashMap::new(),
+            cached_ground_info: (false, 0.0),
+            cached_ground_gen: None,
+            #[cfg(test)]
+            ground_info_eval_count: 0,
             retain_hdr_panorama_cpu: false,
             hdr_panorama_cpu: None,
             environment_yaw_deg: 0.0,
             snapshot_mm_sig: 0,
             snapshot_mm_entities: Vec::new(),
             snapshot_default_ground: false,
+            #[cfg(feature = "xr")]
             openxr_state: None,
             meshlet_streamer: meshlet::MeshletPageStreamer::default(),
             gpu: Some(GpuState {
@@ -1865,6 +1987,7 @@ impl Renderer {
                 oit: None,
                 terrain: None,
                 foliage: None,
+                #[cfg(feature = "open-world")]
                 open_world: None,
                 gpu_particles: None,
                 froxel_fog: None, // WEATHER HOOK
@@ -1874,15 +1997,19 @@ impl Renderer {
                 gizmo: None,
                 diagnostic: None,
                 visbuffer: None,
+                #[cfg(feature = "cook")]
                 vtex: None,
                 skinning_rt: None,
                 mat_graph_draw,
                 decal_pass,
                 water_pass,
+                #[cfg(feature = "xr")]
                 vr_compositor: None,
+                #[cfg(feature = "xr")]
                 vr_eye_targets: None,
+                #[cfg(feature = "xr")]
                 vr_eye_temporal: [VrEyeTemporal::default(), VrEyeTemporal::default()],
-                #[cfg(windows)]
+                #[cfg(all(windows, feature = "vendor-upscalers"))]
                 native_upscaler: None,
             }),
             stub_rgba: None,
@@ -2012,6 +2139,7 @@ impl Renderer {
             if let Some(taa) = gpu.taa.as_mut() {
                 taa.reset();
             }
+            #[cfg(feature = "xr")]
             for eye_t in &mut gpu.vr_eye_temporal {
                 eye_t.previous_view_proj = None;
                 eye_t.prev_view_proj_post = None;
@@ -2072,7 +2200,7 @@ impl Renderer {
         &mut self,
         consume: impl FnOnce(TemporalFrame<'_>) -> Result<T, RenderError>,
     ) -> Result<T, RenderError> {
-        aether_core::profile_scope!("Renderer::render_temporal", "render");
+        aether_scene::profile_scope!("Renderer::render_temporal", "render");
         self.temporal_frame()?;
         self.upload_and_draw(None, false);
         let result = consume(self.temporal_frame()?);
@@ -2131,6 +2259,7 @@ impl Renderer {
     }
 
     /// Attach or replace the active OpenXR 1.0/1.1 session state (`None` clears it).
+    #[cfg(feature = "xr")]
     pub fn set_openxr_session_state(&mut self, state: Option<OpenXrSessionState>) {
         if state.is_none() {
             if let Some(prev_scale) = self.pre_etfr_render_scale.take() {
@@ -2152,10 +2281,12 @@ impl Renderer {
         }
     }
 
+    #[cfg(feature = "xr")]
     pub fn openxr_session_state(&self) -> Option<&OpenXrSessionState> {
         self.openxr_state.as_ref()
     }
 
+    #[cfg(feature = "xr")]
     pub fn openxr_session_state_mut(&mut self) -> Option<&mut OpenXrSessionState> {
         self.openxr_state.as_mut()
     }
@@ -2163,6 +2294,7 @@ impl Renderer {
     /// Render a full OpenXR stereo frame (Left & Right eyes with isolated per-eye TAA/post history,
     /// shared skinning/BLAS/atmosphere LUT preparation, ETFR foveation, and `VrStereoCompositor`
     /// output) while preserving editor `pick_dirty` and monocular `custom_view_proj`.
+    #[cfg(feature = "xr")]
     pub fn render_openxr_stereo_frame(
         &mut self,
         mode: VrOutputMode,
@@ -2373,6 +2505,10 @@ impl Renderer {
                 }
             }
 
+            if views.should_render {
+                self.settle_frame_motion_history();
+            }
+
             // Restore monocular state and return cached GPU resources
             self.custom_view_proj = saved_custom_vp;
             self.prev_view_proj_post = saved_prev_vp_post;
@@ -2449,6 +2585,7 @@ impl Renderer {
         self.set_render_scale_impl(scale, true)
     }
 
+    #[cfg(feature = "xr")]
     fn set_render_scale_internal(&mut self, scale: f32) -> Result<(), RenderError> {
         self.set_render_scale_impl(scale, false)
     }
@@ -2570,6 +2707,7 @@ impl Renderer {
                 &scene_aux_view,
             );
         }
+        #[cfg(feature = "xr")]
         for eye_t in &mut gpu.vr_eye_temporal {
             eye_t.previous_view_proj = None;
             eye_t.prev_view_proj_post = None;
@@ -3432,6 +3570,7 @@ impl Renderer {
     }
 
     /// Initialize or reconfigure the Bindless Virtual Texturing (VTex) LRU cache under a strict VRAM budget.
+    #[cfg(feature = "cook")]
     pub fn configure_virtual_texturing(&mut self, config: VTexBudgetConfig) -> Result<(), RenderError> {
         let gpu = self.gpu.as_mut().ok_or(RenderError::NoAdapter)?;
         gpu.vtex = Some(vtex::VTexGpu::new(&gpu.device, &gpu.queue, config)?);
@@ -3439,6 +3578,7 @@ impl Renderer {
     }
 
     /// Register a cooked multi-tile UDIM virtual texture into the active VTex page cache.
+    #[cfg(feature = "cook")]
     pub fn register_udim_virtual_texture(
         &mut self,
         cooked: CookedUdimVirtualTexture,
@@ -3456,6 +3596,7 @@ impl Renderer {
     }
 
     /// Render UDIM-mapped geometry using the VTex GPU page table and emit/stream GPU feedback pages.
+    #[cfg(feature = "cook")]
     pub fn render_vtex_udim_pass_and_stream(
         &mut self,
         handle: VTexHandle,
@@ -3483,6 +3624,7 @@ impl Renderer {
     }
 
     /// Read back the last VTex probe render target as RGBA8 (`Rgba8UnormSrgb` textures).
+    #[cfg(feature = "cook")]
     pub fn readback_vtex_probe_rgba8(&self) -> Result<Vec<u8>, RenderError> {
         let gpu = self.gpu.as_ref().ok_or(RenderError::NoAdapter)?;
         let vt = gpu
@@ -3493,6 +3635,7 @@ impl Renderer {
     }
 
     /// Read back the last VTex probe render target as linear `f32` RGBA (`Rgba16Float` HDR textures).
+    #[cfg(feature = "cook")]
     pub fn readback_vtex_probe_rgba16f(&self) -> Result<Vec<f32>, RenderError> {
         let gpu = self.gpu.as_ref().ok_or(RenderError::NoAdapter)?;
         let vt = gpu
@@ -3502,6 +3645,7 @@ impl Renderer {
         vt.readback_probe_rgba16f(&gpu.device, &gpu.queue)
     }
 
+    #[cfg(feature = "cook")]
     pub fn vtex_stats(&self) -> Option<VTexStats> {
         self.gpu.as_ref().and_then(|g| g.vtex.as_ref()).map(|v| v.stats())
     }
@@ -3736,9 +3880,9 @@ impl Renderer {
         });
         let mut bridge = RuntimeUpscalerBridge::new(vendor_id, is_dx12);
         bridge.set_config(self.upscaler_cfg);
-        #[cfg_attr(not(windows), allow(unused_mut))]
+        #[cfg_attr(not(all(windows, feature = "vendor-upscalers")), allow(unused_mut))]
         let mut tel = bridge.telemetry([self.render_width, self.render_height], [self.width, self.height]);
-        #[cfg(windows)]
+        #[cfg(all(windows, feature = "vendor-upscalers"))]
         if let Some(native) = self.gpu.as_ref().and_then(|g| g.native_upscaler.as_ref()) {
             tel.active_backend = native.backend_name;
             tel.hardware_accelerated = native.is_native_dll();
@@ -4278,6 +4422,7 @@ impl Renderer {
     }
 
     /// Upload or clear camera-relative open-world terrain, forest LOD/impostors, shadows, and far landmarks (0.00 ms when `None`).
+    #[cfg(feature = "open-world")]
     pub fn set_open_world_frame(&mut self, frame: Option<&open_world_render::OpenWorldFrameData>) {
         let Some(gpu) = self.gpu.as_mut() else {
             return;
@@ -4296,6 +4441,7 @@ impl Renderer {
 
     /// Lightweight per-frame uniform-only update for smooth open-world camera flight & wind animation.
     #[allow(clippy::too_many_arguments)]
+    #[cfg(feature = "open-world")]
     pub fn update_open_world_camera_and_time(
         &mut self,
         camera_offset_from_origin: glam::Vec3,
@@ -4973,6 +5119,7 @@ impl Renderer {
             if let Some(taa) = gpu.taa.as_mut() {
                 taa.reset();
             }
+            #[cfg(feature = "xr")]
             for eye_t in &mut gpu.vr_eye_temporal {
                 eye_t.previous_view_proj = None;
                 eye_t.prev_view_proj_post = None;
@@ -5362,6 +5509,88 @@ impl Renderer {
         }
     }
 
+    /// Set the caller-supplied frame delta time in seconds for foliage wind,
+    /// GPU particles, cinema post, and native upscaler dispatch.
+    pub fn set_frame_dt(&mut self, dt_s: f32) {
+        if dt_s.is_finite() && dt_s > 0.0 {
+            self.frame_dt_s = dt_s;
+        }
+    }
+
+    /// Return the current frame delta time in seconds.
+    pub fn frame_dt(&self) -> f32 {
+        self.frame_dt_s
+    }
+
+    /// Set the explicit authoritative scene animation time in seconds (e.g. from a
+    /// simulation clock) instead of accumulating per-frame deltas.
+    pub fn set_scene_time(&mut self, time_s: f32) {
+        if time_s.is_finite() && time_s >= 0.0 {
+            self.phase2_time_s = time_s;
+            self.explicit_scene_time = Some(time_s);
+        }
+    }
+
+    /// Return the current scene animation time in seconds.
+    pub fn scene_time(&self) -> f32 {
+        self.phase2_time_s
+    }
+
+    /// Update a single entity's world transform and visibility in place in O(1) without
+    /// cloning or re-syncing static scene meshes, materials, or textures.
+    pub fn update_entity_transform(
+        &mut self,
+        entity_id: RenderEntityId,
+        transform: [[f32; 4]; 4],
+        visible: bool,
+    ) -> bool {
+        let Some(&ent_idx) = self.entity_index.get(&entity_id) else {
+            return false;
+        };
+        let Some(snap) = self.last_snapshot.as_mut() else {
+            return false;
+        };
+        let Some(ent) = snap.entities.get_mut(ent_idx) else {
+            return false;
+        };
+        if ent.id != entity_id {
+            return false;
+        }
+        let was_visible = ent.visible;
+        let mesh_handle = ent.mesh;
+        // Preserve the pre-frame transform baseline across multiple pre-frame updates
+        // (and visibility toggles) so MaterialGraph motion vectors reflect the full
+        // inter-frame delta until `settle_frame_motion_history` clears it after submit.
+        let baseline = ent.prev_transform.unwrap_or(ent.transform);
+        ent.prev_transform = (bytes_of(&baseline) != bytes_of(&transform)).then_some(baseline);
+        ent.transform = transform;
+        ent.visible = visible;
+        ent.generation = ent.generation.saturating_add(1);
+        let mesh_tris = self.mesh_tri_counts.get(&mesh_handle).copied().unwrap_or(0);
+
+        self.pick_dirty = true;
+        if self.backend == RenderBackend::Stub {
+            self.bindless_cpu
+                .update_entity_visibility(was_visible, visible, mesh_tris);
+            return true;
+        }
+        let hidden = self.entity_material_graphs.contains_key(&entity_id);
+        if let Some(gpu) = self.gpu.as_mut() {
+            if let Some(bindless) = gpu.bindless.as_mut() {
+                return bindless.update_entity_transform(
+                    &gpu.queue,
+                    entity_id,
+                    transform,
+                    visible,
+                    hidden,
+                );
+            }
+        }
+        false
+    }
+
+    /// Resize the renderer targets in place, preserving the GPU device, queue,
+    /// bindless scene, terrain, foliage, and skinning state.
     pub fn resize(&mut self, width: u32, height: u32) {
         let width = width.max(1);
         let height = height.max(1);
@@ -5371,11 +5600,311 @@ impl Renderer {
         self.width = width;
         self.height = height;
         if self.backend == RenderBackend::Stub {
+            self.render_width = width;
+            self.render_height = height;
             let n = (width as usize) * (height as usize) * 4;
             self.stub_rgba = Some(vec![0; n]);
-        } else {
-            *self = Self::stub(width, height);
+            return;
         }
+        let target_w = if (self.render_scale - 1.0).abs() < 1e-3 {
+            width
+        } else {
+            (((width as f32 * self.render_scale).round() as u32) & !1).clamp(64.min(width), width)
+        };
+        let target_h = if (self.render_scale - 1.0).abs() < 1e-3 {
+            height
+        } else {
+            (((height as f32 * self.render_scale).round() as u32) & !1)
+                .clamp(64.min(height), height)
+        };
+        let Some(gpu) = self.gpu.as_mut() else {
+            self.render_width = width;
+            self.render_height = height;
+            return;
+        };
+        let out_extent = wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        };
+        let render_extent = wgpu::Extent3d {
+            width: target_w,
+            height: target_h,
+            depth_or_array_layers: 1,
+        };
+        let bytes_per_row = aligned_bytes_per_row(width);
+        let buffer_size = u64::from(bytes_per_row) * u64::from(height);
+        let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("aether-final"),
+            size: out_extent,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: gpu.output_format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let readback = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("aether-readback"),
+            size: buffer_size,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let scene_color = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("aether-scene-color"),
+            size: render_extent,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8UnormSrgb,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let scene_color_view = scene_color.create_view(&wgpu::TextureViewDescriptor::default());
+        let resolved_color = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("aether-resolved-color"),
+            size: out_extent,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8UnormSrgb,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let resolved_color_view =
+            resolved_color.create_view(&wgpu::TextureViewDescriptor::default());
+        let scene_aux = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("aether-scene-aux"),
+            size: render_extent,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let scene_aux_view = scene_aux.create_view(&wgpu::TextureViewDescriptor::default());
+        let depth_tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("aether-depth"),
+            size: render_extent,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Depth32Float,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let depth_view = depth_tex.create_view(&wgpu::TextureViewDescriptor::default());
+        let new_temporal = gpu
+            .temporal
+            .as_ref()
+            .map(|old| old.resized(&gpu.device, render_extent));
+        let post_motion_view = new_temporal
+            .as_ref()
+            .map_or(&gpu.post._dummy_motion_view, |t| &t.motion_view);
+
+        gpu.post.bind_group_pbr = create_post_bind_group(
+            &gpu.device,
+            &gpu.post.bgl,
+            &gpu.post.uniform_buf,
+            &scene_color_view,
+            &scene_aux_view,
+            &depth_view,
+            &gpu.post.sampler,
+            &gpu.post.volumes_buf,
+            post_motion_view,
+        );
+        gpu.post.bind_group_taa = create_post_bind_group(
+            &gpu.device,
+            &gpu.post.bgl,
+            &gpu.post.uniform_buf,
+            &resolved_color_view,
+            &scene_aux_view,
+            &depth_view,
+            &gpu.post.sampler,
+            &gpu.post.volumes_buf,
+            post_motion_view,
+        );
+        if gpu.taa.is_some() {
+            if let Some(ref temp) = new_temporal {
+                gpu.taa = Some(TaaGpu::new(
+                    &gpu.device,
+                    out_extent,
+                    &temp.color_view,
+                    &depth_view,
+                    &temp.motion_view,
+                    &scene_aux_view,
+                ));
+            } else {
+                gpu.taa = None;
+            }
+        }
+        if let Some(cinema) = &mut gpu.cinema_post {
+            cinema.resize(&gpu.device, width, height);
+        }
+        #[cfg(feature = "xr")]
+        for eye_t in &mut gpu.vr_eye_temporal {
+            eye_t.previous_view_proj = None;
+            eye_t.prev_view_proj_post = None;
+            eye_t.models.clear();
+            // Clear per-eye TAA so render_openxr_stereo_frame recreates history textures
+            // at the new output extent rather than binding stale-sized history attachments.
+            eye_t.taa = None;
+        }
+        if let Some(mm) = &mut gpu.micromesh {
+            mm.resize_hiz(&gpu.device, target_w, target_h, &depth_view);
+        }
+        if let Some(vis) = &mut gpu.visbuffer {
+            vis.resize(&gpu.device, &gpu.queue, target_w, target_h);
+        }
+        if gpu.pbr.scene_albedo.is_some()
+            || gpu.restir.is_some()
+            || gpu.half_res_gi.is_some()
+            || gpu.path_tracer.is_some()
+            || gpu.rt_reflections.is_some()
+            || gpu.rtao.is_some()
+        {
+            let scene_albedo = gpu.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("aether-scene-albedo"),
+                size: render_extent,
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: HDR_FORMAT,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            });
+            let scene_albedo_view =
+                scene_albedo.create_view(&wgpu::TextureViewDescriptor::default());
+            if let Some(restir) = &mut gpu.restir {
+                restir.rebind_targets(
+                    &gpu.device,
+                    target_w,
+                    target_h,
+                    &depth_view,
+                    &scene_aux_view,
+                    &scene_albedo_view,
+                );
+            }
+            if let (Some(half_gi), Some(taa)) = (&mut gpu.half_res_gi, &gpu.taa) {
+                half_gi.resize(
+                    &gpu.device,
+                    target_w,
+                    target_h,
+                    &depth_view,
+                    &scene_aux_view,
+                    &scene_albedo_view,
+                    taa.history_color_views(),
+                    taa.history_depth_views(),
+                );
+            }
+            if let (Some(pt), Some(ref temp)) = (&mut gpu.path_tracer, &new_temporal) {
+                pt.resize(
+                    &gpu.device,
+                    target_w,
+                    target_h,
+                    path_tracer::PtBindGroupViews {
+                        depth: &depth_view,
+                        aux: &scene_aux_view,
+                        albedo: &scene_albedo_view,
+                        primary_hdr: &temp.color_view,
+                    },
+                );
+            }
+            if let Some(ao) = &mut gpu.rtao {
+                ao.resize(
+                    &gpu.device,
+                    target_w,
+                    target_h,
+                    &depth_view,
+                    &scene_aux_view,
+                    &scene_albedo_view,
+                );
+            }
+            if let Some(rt_refl) = &mut gpu.rt_reflections {
+                rt_refl.resize(&gpu.device, target_w, target_h);
+            }
+            gpu.pbr.scene_albedo = Some((scene_albedo, scene_albedo_view));
+        }
+        if let Some(vrt) = &mut gpu.volumetric_rt {
+            vrt.resize(&gpu.device, target_w, target_h, &depth_view);
+        }
+        if let Some(oit) = &mut gpu.oit {
+            oit.resize(&gpu.device, target_w, target_h);
+        }
+        if let Some(picking) = &mut gpu.picking {
+            picking.resize(&gpu.device, target_w, target_h);
+        }
+        let next_depth_epoch = gpu.pbr.depth_epoch.wrapping_add(1);
+        if let Some(decal) = &mut gpu.decal_pass {
+            decal.rebind_targets(&gpu.device, target_w, target_h, &depth_view, next_depth_epoch);
+        }
+        if let Some(water) = &mut gpu.water_pass {
+            water.resize(&gpu.device, target_w, target_h);
+        }
+        #[cfg(all(windows, feature = "vendor-upscalers"))]
+        {
+            gpu.native_upscaler = None;
+        }
+        gpu.diagnostic = None;
+        gpu.texture = texture;
+        gpu.view = view;
+        gpu.readback = readback;
+        gpu.bytes_per_row = bytes_per_row;
+        gpu.pbr._scene_color = scene_color;
+        gpu.pbr.scene_color_view = scene_color_view;
+        gpu.pbr._resolved_color = resolved_color;
+        gpu.pbr.resolved_color_view = resolved_color_view;
+        gpu.pbr._scene_aux = scene_aux;
+        gpu.pbr.scene_aux_view = scene_aux_view;
+        gpu.pbr.depth_tex = depth_tex;
+        gpu.pbr.depth_view = depth_view;
+        gpu.pbr.depth_epoch = next_depth_epoch;
+        gpu.temporal = new_temporal;
+        self.render_width = target_w;
+        self.render_height = target_h;
+        self.prev_view_proj_post = None;
+        self.pick_dirty = true;
+    }
+
+    /// Draw the 3D offscreen frame, then run a post-3D overlay callback (e.g. game UI/HUD)
+    /// directly on the offscreen output texture view without requiring TAA.
+    pub fn frame_with_overlay(
+        &mut self,
+        overlay: impl FnOnce(
+            &wgpu::Device,
+            &wgpu::Queue,
+            &wgpu::TextureView,
+            wgpu::TextureFormat,
+            u32,
+            u32,
+        ) -> Result<(), RenderError>,
+    ) -> Result<FrameStats, RenderError> {
+        if self.backend != RenderBackend::Wgpu || self.gpu.is_none() {
+            return Err(RenderError::Surface("renderer has no GPU device"));
+        }
+        let stats = self.frame_stats();
+        let gpu = self
+            .gpu
+            .as_ref()
+            .ok_or(RenderError::Surface("renderer has no GPU device"))?;
+        overlay(
+            &gpu.device,
+            &gpu.queue,
+            &gpu.view,
+            gpu.output_format,
+            self.width,
+            self.height,
+        )?;
+        Ok(stats)
     }
 
     /// Clear / draw. Returns whether a GPU submit happened.
@@ -5385,7 +5914,7 @@ impl Renderer {
 
     pub fn frame_stats(&mut self) -> FrameStats {
         let stats = {
-            aether_core::profile_scope!("Renderer::frame", "render");
+            aether_scene::profile_scope!("Renderer::frame", "render");
             let (mut n, tris) = if self.snapshot_active {
                 if let Some(bindless) = self.gpu.as_ref().and_then(|g| g.bindless.as_ref()) {
                     bindless.visible_counts()
@@ -5411,6 +5940,16 @@ impl Renderer {
                 RenderBackend::Stub => {
                     if let Some(buf) = self.stub_rgba.as_mut() {
                         fill_rgba(buf, self.clear);
+                    }
+                    if let Some(t) = self.explicit_scene_time {
+                        self.phase2_time_s = t;
+                    } else {
+                        self.phase2_time_s += self.frame_dt_s;
+                    }
+                    if let Some(snap) = self.last_snapshot.as_mut() {
+                        for ent in &mut snap.entities {
+                            ent.prev_transform = None;
+                        }
                     }
                     FrameStats {
                         backend: RenderBackend::Stub,
@@ -5440,12 +5979,26 @@ impl Renderer {
                 }
             }
         };
-        let _ = aether_core::profiler::auto_commit_render_frame(None);
+        let _ = aether_scene::profiler::auto_commit_render_frame(None);
         stats
+    }
+
+    fn settle_frame_motion_history(&mut self) {
+        if let Some(gpu) = self.gpu.as_mut() {
+            if let Some(bindless) = gpu.bindless.as_mut() {
+                bindless.settle_motion_history(&gpu.queue);
+            }
+        }
+        if let Some(snap) = self.last_snapshot.as_mut() {
+            for ent in &mut snap.entities {
+                ent.prev_transform = None;
+            }
+        }
     }
 
     fn upload_and_draw(&mut self, output_view: Option<&wgpu::TextureView>, draw_post: bool) {
         self.draw_timed(output_view, draw_post, None);
+        self.settle_frame_motion_history();
     }
 
     fn draw_timed(
@@ -5464,7 +6017,7 @@ impl Renderer {
         force_albedo_mrt: bool,
         queries: Option<gpu_timing::FrameQueries<'_>>,
     ) {
-        aether_core::profile_scope!("Renderer::draw_timed_ex", "render");
+        aether_scene::profile_scope!("Renderer::draw_timed_ex", "render");
         self.flush_pending_skinning_and_refits();
 
         let aspect = self.width as f32 / self.height.max(1) as f32;
@@ -5820,7 +6373,7 @@ impl Renderer {
             encoder.write_timestamp(q.set, q.base);
         }
         {
-            aether_core::profile_scope!("render.atmosphere", "render");
+            aether_scene::profile_scope!("render.atmosphere", "render");
             gpu.atmosphere.prepare_and_dispatch(
                 &gpu.queue,
                 &mut encoder,
@@ -5836,7 +6389,7 @@ impl Renderer {
         }
         if !self.snapshot_active {
             if let Some(shadows) = &mut gpu.pbr.ray_shadows {
-                aether_core::profile_scope!("render.ray_shadows", "render");
+                aether_scene::profile_scope!("render.ray_shadows", "render");
                 shadows.prepare(&gpu.device, &gpu.queue, &self.instances);
             }
         }
@@ -5873,14 +6426,15 @@ impl Renderer {
                     .contains(wgpu::Features::MULTI_DRAW_INDIRECT_COUNT)
         };
         let use_visbuffer = use_micromesh && self.visbuffer_enabled && gpu.visbuffer.is_some();
-        let (snap_has_ground, snap_ground_y) = self
-            .last_snapshot
-            .as_ref()
-            .map_or((false, 0.0), snapshot_ground_info);
+        let (snap_has_ground, snap_ground_y) = self.cached_ground_info;
+        #[cfg(feature = "open-world")]
+        let has_open_world = gpu.open_world.is_some();
+        #[cfg(not(feature = "open-world"))]
+        let has_open_world = false;
         let draw_snapshot_ground = self.snapshot_active
             && self.snapshot_default_ground
             && gpu.terrain.is_none()
-            && gpu.open_world.is_none()
+            && !has_open_world
             && !snap_has_ground;
         let active_ground_y = if draw_snapshot_ground {
             snap_ground_y
@@ -5990,7 +6544,7 @@ impl Renderer {
             }
         }
         if use_micromesh {
-            aether_core::profile_scope!("render.micromesh_visbuffer", "render");
+            aether_scene::profile_scope!("render.micromesh_visbuffer", "render");
             if let Some(mm) = &mut gpu.micromesh {
                 if self.snapshot_active {
                     mm.cull_pass1_raw(
@@ -6050,7 +6604,7 @@ impl Renderer {
                 count >= 8 || indexed.draws.iter().take(count as usize).any(|d| d.alpha_masked)
             });
         if use_prepass {
-            aether_core::profile_scope!("render.depth_prepass", "render");
+            aether_scene::profile_scope!("render.depth_prepass", "render");
             if let Some(indexed) = &gpu.pbr.indexed {
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("aether-depth-prepass"),
@@ -6158,7 +6712,7 @@ impl Renderer {
             }
         }
         {
-            aether_core::profile_scope!("render.pbr_pass", "render");
+            aether_scene::profile_scope!("render.pbr_pass", "render");
             let clear = wgpu::Color {
                 r: self.clear.r,
                 g: self.clear.g,
@@ -6479,7 +7033,7 @@ impl Renderer {
                     pass.set_vertex_buffer(1, gpu.pbr.snapshot_grid_instance.slice(..));
                     pass.draw(0..gpu.pbr.snapshot_grid_count, 0..1);
                 }
-            } else if gpu.pbr.indexed.is_none() && gpu.open_world.is_none() {
+            } else if gpu.pbr.indexed.is_none() && !has_open_world {
                 // Ground plane first (MirrorDepth receiver)
                 pass.set_vertex_buffer(0, gpu.pbr.ground_buf.slice(..));
                 pass.set_vertex_buffer(1, gpu.pbr.ground_instance.slice(..));
@@ -6728,6 +7282,7 @@ impl Renderer {
 
         // Shared shadow pass hook (draws open-world terrain/forest/landmarks through
         // `draw_into_external_shadow_pass`; teamwork CSM integrates into this single pass hook).
+        #[cfg(feature = "open-world")]
         if let Some(ow) = &gpu.open_world {
             let mut shadow_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("aether-shared-shadow-pass"),
@@ -6746,8 +7301,12 @@ impl Renderer {
             });
             ow.draw_into_external_shadow_pass(&mut shadow_pass, None);
         }
-        if gpu.terrain.is_some() || gpu.foliage.is_some() || gpu.open_world.is_some() {
-            self.phase2_time_s += 1.0 / 60.0;
+        if gpu.terrain.is_some() || gpu.foliage.is_some() || has_open_world {
+            if let Some(t) = self.explicit_scene_time {
+                self.phase2_time_s = t;
+            } else {
+                self.phase2_time_s += self.frame_dt_s;
+            }
             let load_target = |view| {
                 Some(wgpu::RenderPassColorAttachment {
                     view,
@@ -6811,6 +7370,7 @@ impl Renderer {
                     self.light.intensity,
                 );
             }
+            #[cfg(feature = "open-world")]
             if let Some(ow) = &gpu.open_world {
                 ow.draw_main_pass(&mut pass);
             }
@@ -7232,7 +7792,7 @@ impl Renderer {
                 eye,
                 glam::Vec3::from_array(self.camera.target),
                 glam::Vec3::from_array(self.camera.up),
-                1.0 / 60.0,
+                self.frame_dt_s,
                 &gpu.pbr.depth_view,
                 hdr_target,
                 srgb_target,
@@ -7241,7 +7801,7 @@ impl Renderer {
 
         // Pass 2A: Progressive Multi-Bounce Hardware Path Tracer OR Half-Res Infinite-Bounce RT-GI
         if use_path_tracer {
-            aether_core::profile_scope!("render.gi_path_tracer", "render");
+            aether_scene::profile_scope!("render.gi_path_tracer", "render");
             if let (Some(pt), Some(shadows), Some(temporal)) = (
                 &mut gpu.path_tracer,
                 &gpu.pbr.ray_shadows,
@@ -7260,7 +7820,7 @@ impl Renderer {
                 );
             }
         } else if use_half_res_gi {
-            aether_core::profile_scope!("render.gi_half_res", "render");
+            aether_scene::profile_scope!("render.gi_half_res", "render");
             if let (Some(half_gi), Some(shadows), Some(temporal), Some(taa)) = (
                 &mut gpu.half_res_gi,
                 &gpu.pbr.ray_shadows,
@@ -7492,7 +8052,7 @@ impl Renderer {
 
         #[allow(unused_mut)]
         let mut native_upscaler_dispatched = false;
-        #[cfg(windows)]
+        #[cfg(all(windows, feature = "vendor-upscalers"))]
         if self.taa_enabled
             && !use_path_tracer
             && draw_post
@@ -7553,7 +8113,7 @@ impl Renderer {
                             tf,
                             prev_vp,
                             cur_vp,
-                            16.6,
+                            (self.frame_dt_s * 1000.0).clamp(0.1, 250.0),
                             self.upscaler_cfg.quality.rcas_sharpness(),
                         )
                         .is_ok()
@@ -7591,13 +8151,13 @@ impl Renderer {
         // Provider composition owns the final image when requested by the surface.
         if draw_post && use_cinema_post {
             if let (Some(cinema), Some(temporal)) = (&mut gpu.cinema_post, &gpu.temporal) {
-                #[cfg(windows)]
+                #[cfg(all(windows, feature = "vendor-upscalers"))]
                 let native_view = if native_upscaler_dispatched {
                     gpu.native_upscaler.as_ref().and_then(|n| n.output_view())
                 } else {
                     None
                 };
-                #[cfg(not(windows))]
+                #[cfg(not(all(windows, feature = "vendor-upscalers")))]
                 let native_view: Option<&wgpu::TextureView> = None;
 
                 let (hdr_view, hdr_size) = if let Some(nv) = native_view {
@@ -7622,7 +8182,7 @@ impl Renderer {
                     Some(&gpu.pbr.depth_view),
                     Some(&temporal.motion_view),
                     [self.camera.znear, self.camera.zfar],
-                    1.0 / 60.0,
+                    self.frame_dt_s,
                 );
             }
         } else if draw_post {
@@ -8041,8 +8601,22 @@ impl Renderer {
             self.set_local_fog_volumes(&snapshot.fog_volumes);
         }
 
-        self.last_snapshot = Some(snapshot.clone());
-        self.water_volumes = snapshot.water_volumes.clone();
+        let geometry_or_entities_changed = update_cached_snapshot(
+            &mut self.last_snapshot,
+            snapshot,
+            &mut self.entity_index,
+            &mut self.mesh_tri_counts,
+        );
+        if geometry_or_entities_changed || self.cached_ground_gen != Some(snapshot.scene_generation)
+        {
+            self.cached_ground_info = snapshot_ground_info(snapshot);
+            self.cached_ground_gen = Some(snapshot.scene_generation);
+            #[cfg(test)]
+            {
+                self.ground_info_eval_count = self.ground_info_eval_count.saturating_add(1);
+            }
+        }
+        self.water_volumes.clone_from(&snapshot.water_volumes);
 
         if self.backend == RenderBackend::Stub {
             return Ok(self.bindless_cpu.sync(snapshot));
@@ -8071,8 +8645,14 @@ impl Renderer {
         }
         let hidden_entities: std::collections::HashSet<RenderEntityId> =
             self.entity_material_graphs.keys().copied().collect();
-        let filtered_snapshot = mat_graph::copy_snapshot_filtered(snapshot, &hidden_entities);
-        let sync_stats = bindless.sync(&gpu.device, &gpu.queue, &gpu.pbr.material, &filtered_snapshot)?;
+        let sync_stats = bindless.sync_filtered(
+            &gpu.device,
+            &gpu.queue,
+            &gpu.pbr.material,
+            snapshot,
+            &hidden_entities,
+            false,
+        )?;
         if sync_stats.rebuilt_geometry {
             if let Some(sr) = gpu.skinning_rt.as_mut() {
                 sr.mark_all_copy_pending();
@@ -8082,6 +8662,7 @@ impl Renderer {
             shadows.sync_snapshot(&gpu.device, &gpu.queue, snapshot, gpu.skinning_rt.as_ref());
         }
         if self.micromesh_enabled {
+            let filtered_snapshot = mat_graph::copy_snapshot_filtered(snapshot, &hidden_entities);
             self.rebuild_micromesh_from_snapshot(&filtered_snapshot);
         } else {
             self.snapshot_mm_sig = 0;
@@ -8460,7 +9041,7 @@ impl Renderer {
         mode: DiagnosticMode,
         camera: RenderCameraDef,
     ) -> CapturedFrame {
-        aether_core::profile_scope!("Renderer::capture_diagnostic", "render");
+        aether_scene::profile_scope!("Renderer::capture_diagnostic", "render");
         match self.try_capture_diagnostic(mode, camera) {
             Ok(frame) => frame,
             Err(_) => CapturedFrame {
@@ -9829,6 +10410,7 @@ fn estimate_tracked_vram_bytes(
     if let Some(vis) = &gpu.visbuffer {
         bytes += vis.tracked_vram_bytes();
     }
+    #[cfg(feature = "cook")]
     if let Some(vt) = &gpu.vtex {
         bytes += vt.tracked_vram_bytes();
     }
@@ -14909,41 +15491,44 @@ mod tests {
         assert_eq!(r.pick_object_id(44, 60), Some(id_left), "{label}: snapshot picking left");
 
         // Renderer-integrated VTex configuration + streaming check
-        let vcfg = VTexBudgetConfig {
-            max_vram_bytes: 128 * 1024,
-            page_size: 128,
-            border_px: 4,
-            max_mip_levels: 2,
-            max_uploads_per_frame: 4,
-            prefer_bc: true,
-        };
-        r.configure_virtual_texturing(vcfg).expect("configure vtex");
-        let tile_data = [235u8, 40, 200, 255].repeat(128 * 128);
-        let cooked = cook_udim_tiles_rgba8(
-            "renderer_udim",
-            &[(1001, 128, 128, &tile_data)],
-            VTexCookFormat::Bc7RgbaUnormSrgb,
-            VTexTileConfig {
+        #[cfg(feature = "cook")]
+        {
+            let vcfg = VTexBudgetConfig {
+                max_vram_bytes: 128 * 1024,
                 page_size: 128,
                 border_px: 4,
-            },
-            2,
-        )
-        .expect("cook");
-        let vh = r.register_udim_virtual_texture(cooked).expect("register vtex");
-        let verts = vec![
-            VTexVertex { position: [-1.0, -1.0, 0.0], normal: [0.0, 0.0, 1.0], uv: [0.1, 0.9], tangent: [1.0, 0.0, 0.0, 1.0] },
-            VTexVertex { position: [ 1.0, -1.0, 0.0], normal: [0.0, 0.0, 1.0], uv: [0.9, 0.9], tangent: [1.0, 0.0, 0.0, 1.0] },
-            VTexVertex { position: [ 1.0,  1.0, 0.0], normal: [0.0, 0.0, 1.0], uv: [0.9, 0.1], tangent: [1.0, 0.0, 0.0, 1.0] },
-            VTexVertex { position: [-1.0,  1.0, 0.0], normal: [0.0, 0.0, 1.0], uv: [0.1, 0.1], tangent: [1.0, 0.0, 0.0, 1.0] },
-        ];
-        let idx = vec![0, 1, 2, 0, 2, 3];
-        let _ = r.render_vtex_udim_pass_and_stream(vh, glam::Mat4::IDENTITY, &verts, &idx, true).expect("vtex 1");
-        let vs = r.render_vtex_udim_pass_and_stream(vh, glam::Mat4::IDENTITY, &verts, &idx, true).expect("vtex 2");
-        assert!(vs.resident_vram_bytes <= vcfg.max_vram_bytes && vs.resident_pages >= 1);
-        let probe = r.readback_vtex_probe_rgba8().expect("vtex probe");
-        let c = (60 * 160 + 80) * 4;
-        assert!(probe[c] > 160 && probe[c + 2] > 140 && probe[c + 1] < 80, "{label}: vtex probe {:?}", &probe[c..c + 4]);
+                max_mip_levels: 2,
+                max_uploads_per_frame: 4,
+                prefer_bc: true,
+            };
+            r.configure_virtual_texturing(vcfg).expect("configure vtex");
+            let tile_data = [235u8, 40, 200, 255].repeat(128 * 128);
+            let cooked = cook_udim_tiles_rgba8(
+                "renderer_udim",
+                &[(1001, 128, 128, &tile_data)],
+                VTexCookFormat::Bc7RgbaUnormSrgb,
+                VTexTileConfig {
+                    page_size: 128,
+                    border_px: 4,
+                },
+                2,
+            )
+            .expect("cook");
+            let vh = r.register_udim_virtual_texture(cooked).expect("register vtex");
+            let verts = vec![
+                VTexVertex { position: [-1.0, -1.0, 0.0], normal: [0.0, 0.0, 1.0], uv: [0.1, 0.9], tangent: [1.0, 0.0, 0.0, 1.0] },
+                VTexVertex { position: [ 1.0, -1.0, 0.0], normal: [0.0, 0.0, 1.0], uv: [0.9, 0.9], tangent: [1.0, 0.0, 0.0, 1.0] },
+                VTexVertex { position: [ 1.0,  1.0, 0.0], normal: [0.0, 0.0, 1.0], uv: [0.9, 0.1], tangent: [1.0, 0.0, 0.0, 1.0] },
+                VTexVertex { position: [-1.0,  1.0, 0.0], normal: [0.0, 0.0, 1.0], uv: [0.1, 0.1], tangent: [1.0, 0.0, 0.0, 1.0] },
+            ];
+            let idx = vec![0, 1, 2, 0, 2, 3];
+            let _ = r.render_vtex_udim_pass_and_stream(vh, glam::Mat4::IDENTITY, &verts, &idx, true).expect("vtex 1");
+            let vs = r.render_vtex_udim_pass_and_stream(vh, glam::Mat4::IDENTITY, &verts, &idx, true).expect("vtex 2");
+            assert!(vs.resident_vram_bytes <= vcfg.max_vram_bytes && vs.resident_pages >= 1);
+            let probe = r.readback_vtex_probe_rgba8().expect("vtex probe");
+            let c = (60 * 160 + 80) * 4;
+            assert!(probe[c] > 160 && probe[c + 2] > 140 && probe[c + 1] < 80, "{label}: vtex probe {:?}", &probe[c..c + 4]);
+        }
     }
 
     #[test]
@@ -18942,6 +19527,7 @@ mod tests {
         run_m2_5_snapshot_weather_parity(wgpu::Backends::VULKAN, "Vulkan");
     }
 
+    #[cfg(feature = "xr")]
     fn run_m2_6_openxr_stereo_etfr_taa_and_pick(backends: wgpu::Backends, label: &str) {
         let Some(mut r) = open_test_renderer_for_backend(backends, 160, 120, true) else {
             return;
@@ -19092,12 +19678,14 @@ mod tests {
         assert_eq!(err_count.load(std::sync::atomic::Ordering::SeqCst), 0, "{label}: 0 wgpu errors");
     }
 
+    #[cfg(feature = "xr")]
     #[test]
     fn gpu_m2_6_openxr_stereo_etfr_taa_isolation_and_pick_preserve_dx12_and_vulkan() {
         run_m2_6_openxr_stereo_etfr_taa_and_pick(wgpu::Backends::DX12, "DX12");
         run_m2_6_openxr_stereo_etfr_taa_and_pick(wgpu::Backends::VULKAN, "Vulkan");
     }
 
+    #[cfg(feature = "xr")]
     fn run_m2_6_openxr_etfr_foveation_toggle_restores_scale(
         backends: wgpu::Backends,
         label: &str,
@@ -19205,6 +19793,7 @@ mod tests {
         assert_eq!(err_count.load(std::sync::atomic::Ordering::SeqCst), 0, "{label}: 0 wgpu errors");
     }
 
+    #[cfg(feature = "xr")]
     #[test]
     fn gpu_m2_6_openxr_etfr_foveation_toggle_restores_scale_dx12_and_vulkan() {
         run_m2_6_openxr_etfr_foveation_toggle_restores_scale(wgpu::Backends::DX12, "DX12");
@@ -19883,6 +20472,7 @@ mod tests {
         }
 
         // ---- Benchmark 3: VTex BC6H/BC7 VRAM Budgeting ----
+        #[cfg(feature = "cook")]
         {
             let Some(mut r) = open_test_renderer_for_backend(backends, 256, 256, false) else {
                 return;
@@ -20195,18 +20785,22 @@ mod tests {
 
     #[test]
     fn ultra_cinema_preset_rt_reflections_sky_and_cinema_post() {
-        let instance = wgpu::Instance::new(preferred_instance_descriptor(wgpu::Backends::DX12));
+        #[cfg(windows)]
+        let backends = wgpu::Backends::DX12;
+        #[cfg(not(windows))]
+        let backends = wgpu::Backends::PRIMARY;
+        let instance = wgpu::Instance::new(preferred_instance_descriptor(backends));
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::HighPerformance,
             compatible_surface: None,
             force_fallback_adapter: false,
             apply_limit_buckets: false,
         }))
-        .expect("DX12 adapter");
+        .expect("GPU adapter");
         let mut r = pollster::block_on(Renderer::open_offscreen_taa_on_adapter(
             320, 180, &adapter, true,
         ))
-        .expect("DX12 RT TAA offscreen renderer");
+        .expect("RT TAA offscreen renderer");
         let caps = UpscalerCapabilities::detect();
         assert!(caps.tsr_native_available && caps.aether_fg_available);
 
@@ -20269,18 +20863,22 @@ mod tests {
 
     #[test]
     fn path_tracer_realtime_svgf_denoised_in_motion() {
-        let instance = wgpu::Instance::new(preferred_instance_descriptor(wgpu::Backends::DX12));
+        #[cfg(windows)]
+        let backends = wgpu::Backends::DX12;
+        #[cfg(not(windows))]
+        let backends = wgpu::Backends::PRIMARY;
+        let instance = wgpu::Instance::new(preferred_instance_descriptor(backends));
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::HighPerformance,
             compatible_surface: None,
             force_fallback_adapter: false,
             apply_limit_buckets: false,
         }))
-        .expect("DX12 adapter");
+        .expect("GPU adapter");
         let mut r = pollster::block_on(Renderer::open_offscreen_taa_on_adapter(
             320, 180, &adapter, true,
         ))
-        .expect("DX12 RT TAA offscreen renderer");
+        .expect("RT TAA offscreen renderer");
         r.set_atmosphere_config(AtmosphereConfig {
             enabled: true,
             ..Default::default()
@@ -20329,5 +20927,425 @@ mod tests {
         );
         let tel = r.upscaler_telemetry();
         assert_eq!(tel.output_extent, [320, 180]);
+    }
+
+    #[test]
+    fn gpu_adapter_asserted_when_env_set() {
+        let require_gpu = std::env::var("AETHER_REQUIRE_GPU")
+            .ok()
+            .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
+        match pollster::block_on(Renderer::try_wgpu(64, 64, false))
+            .or_else(|_| pollster::block_on(Renderer::try_wgpu(64, 64, true)))
+        {
+            Ok(mut r) => {
+                assert_eq!(r.backend(), RenderBackend::Wgpu);
+                let (device, _) = r
+                    .device_queue()
+                    .expect("wgpu renderer must expose device_queue");
+                let info = device.adapter_info();
+                assert!(
+                    !info.name.trim().is_empty(),
+                    "GPU adapter name must be non-empty"
+                );
+                println!(
+                    "aether-render GPU adapter: {} ({:?}, {:?})",
+                    info.name, info.device_type, info.backend
+                );
+                assert!(r.frame(), "wgpu renderer frame must submit to GPU");
+            }
+            Err(err) if !require_gpu => {
+                println!("aether-render GPU adapter unavailable (AETHER_REQUIRE_GPU not set): {err}");
+            }
+            Err(err) => {
+                panic!("AETHER_REQUIRE_GPU=1 set, but Renderer::try_wgpu(64, 64) failed: {err}");
+            }
+        }
+    }
+
+    fn make_unit_cube_snapshot(scene_generation: u64, tx: f32) -> RenderSceneSnapshot {
+        let verts = unit_cube();
+        let indices: Vec<u32> = (0..verts.len() as u32).collect();
+        RenderSceneSnapshot {
+            scene_generation,
+            camera: Some(RenderCameraDef {
+                eye: [0.0, 2.0, 6.0],
+                target: [0.0, 0.0, 0.0],
+                up: [0.0, 1.0, 0.0],
+                fovy_deg: 50.0,
+                znear: 0.1,
+                zfar: 100.0,
+            }),
+            directional_light: Some(Light::default()),
+            point_lights: Vec::new(),
+            dynamic_lights: Vec::new(),
+            meshes: vec![RenderMeshAsset {
+                handle: RenderMeshHandle(1),
+                generation: 1,
+                vertices: verts,
+                indices,
+                texcoords: Vec::new(),
+                tangents: Vec::new(),
+                emission: [0.0; 3],
+            }],
+            materials: vec![RenderMaterialDesc {
+                handle: RenderMaterialHandle(1),
+                generation: 1,
+                base_color_factor: [0.7, 0.5, 0.3, 1.0],
+                roughness: 0.5,
+                metallic: 0.0,
+                ..Default::default()
+            }],
+            textures: Vec::new(),
+            entities: vec![RenderEntityDesc {
+                id: 42,
+                generation: 1,
+                mesh: RenderMeshHandle(1),
+                material: RenderMaterialHandle(1),
+                transform: glam::Mat4::from_translation(glam::Vec3::new(tx, 0.0, 0.0))
+                    .to_cols_array_2d(),
+                prev_transform: None,
+                visible: true,
+                cast_shadows: true,
+            }],
+            weather: None,
+            decals: Vec::new(),
+            fog_volumes: Vec::new(),
+            water_volumes: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn caller_frame_dt_and_scene_time_control_animation() {
+        let mut r = Renderer::stub(64, 64);
+        assert!((r.frame_dt() - 1.0 / 60.0).abs() < 1e-6);
+        r.set_frame_dt(0.025);
+        assert!((r.frame_dt() - 0.025).abs() < 1e-6);
+        // Invalid values are ignored
+        r.set_frame_dt(0.0);
+        r.set_frame_dt(-1.0);
+        r.set_frame_dt(f32::NAN);
+        assert!((r.frame_dt() - 0.025).abs() < 1e-6);
+
+        r.frame();
+        assert!((r.scene_time() - 0.025).abs() < 1e-5);
+        r.frame();
+        assert!((r.scene_time() - 0.050).abs() < 1e-5);
+
+        // Explicit authoritative scene time pins phase2_time_s
+        r.set_scene_time(12.5);
+        r.frame();
+        assert!((r.scene_time() - 12.5).abs() < 1e-5);
+        r.set_scene_time(f32::NAN);
+        r.set_scene_time(-3.0);
+        assert!((r.scene_time() - 12.5).abs() < 1e-5);
+    }
+
+    #[test]
+    fn resize_preserves_backend_and_scene() {
+        let Ok(mut r) = pollster::block_on(Renderer::try_wgpu(96, 64, false))
+            .or_else(|_| pollster::block_on(Renderer::try_wgpu(96, 64, true)))
+        else {
+            if std::env::var("AETHER_REQUIRE_GPU").ok().as_deref() == Some("1") {
+                panic!("AETHER_REQUIRE_GPU=1 set, but no GPU adapter available");
+            }
+            return;
+        };
+        let snap = make_unit_cube_snapshot(1, 0.0);
+        r.try_sync_scene_snapshot(&snap).expect("sync snapshot");
+        let terrain = TerrainSystem::from_heightfield(2, 2, 16.0, 4.0, vec![0.0; 4], None)
+            .expect("terrain");
+        r.set_terrain(Some(&terrain));
+        assert!(r.frame());
+
+        r.resize(128, 96);
+        assert_eq!(r.backend(), RenderBackend::Wgpu);
+        assert_eq!((r.width, r.height), (128, 96));
+        assert!(r.gpu.as_ref().is_some_and(|g| g.bindless.is_some()));
+        assert!(r.gpu.as_ref().is_some_and(|g| g.terrain.is_some()));
+        assert!(r.frame());
+        let px = pollster::block_on(r.capture_rgba()).expect("capture resized");
+        assert_eq!(px.len(), 128 * 96 * 4);
+    }
+
+    #[test]
+    fn update_entity_transform_is_o1_and_clears_prev_transform() {
+        let t0 = glam::Mat4::from_translation(glam::Vec3::new(0.0, 0.0, 0.0)).to_cols_array_2d();
+        let t1 = glam::Mat4::from_translation(glam::Vec3::new(2.5, 0.0, 0.0)).to_cols_array_2d();
+
+        // Stub path check (including visibility delta)
+        let mut stub = Renderer::stub(64, 64);
+        let snap = make_unit_cube_snapshot(1, 0.0);
+        stub.try_sync_scene_snapshot(&snap).expect("stub sync");
+        assert!(stub.update_entity_transform(42, t1, false));
+        assert!(!stub.update_entity_transform(999, t1, true));
+        {
+            let cached = &stub.last_snapshot.as_ref().unwrap().entities[0];
+            assert_eq!(cached.transform, t1);
+            assert_eq!(cached.prev_transform, Some(t0));
+            assert!(!cached.visible);
+        }
+        stub.frame();
+        assert_eq!(
+            stub.last_snapshot.as_ref().unwrap().entities[0].prev_transform,
+            None,
+            "stub frame must clear prev_transform after consumption"
+        );
+
+        // GPU path check: prev_model = T0 before draw, settles to T1 and clears prev_transform after draw
+        let Ok(mut r) = pollster::block_on(Renderer::try_wgpu(64, 64, false))
+            .or_else(|_| pollster::block_on(Renderer::try_wgpu(64, 64, true)))
+        else {
+            if std::env::var("AETHER_REQUIRE_GPU").ok().as_deref() == Some("1") {
+                panic!("AETHER_REQUIRE_GPU=1 set, but no GPU adapter available");
+            }
+            return;
+        };
+        r.try_sync_scene_snapshot(&snap).expect("gpu sync");
+        assert!(r.update_entity_transform(42, t1, true));
+        assert_eq!(
+            r.last_snapshot.as_ref().unwrap().entities[0].prev_transform,
+            Some(t0),
+            "pending frame carries previous transform T0 for MaterialGraph motion vectors"
+        );
+        let prev_before = r
+            .gpu
+            .as_ref()
+            .and_then(|g| g.bindless.as_ref())
+            .and_then(|b| b.debug_entity_gpu_prev_model(42));
+        assert_eq!(prev_before, Some(t0), "moving frame must carry previous transform T0");
+
+        assert!(r.frame(), "frame with motion submits");
+        assert_eq!(
+            r.last_snapshot.as_ref().unwrap().entities[0].prev_transform,
+            None,
+            "cached snapshot must clear prev_transform after frame submit"
+        );
+        let prev_after = r
+            .gpu
+            .as_ref()
+            .and_then(|g| g.bindless.as_ref())
+            .and_then(|b| b.debug_entity_gpu_prev_model(42));
+        assert_eq!(
+            prev_after,
+            Some(t1),
+            "GPU prev_model must settle to T1 after frame submit so stationary TAA motion is zero"
+        );
+    }
+
+    #[test]
+    fn snapshot_ground_info_cached_across_frames() {
+        let Ok(mut r) = pollster::block_on(Renderer::try_wgpu(64, 64, false))
+            .or_else(|_| pollster::block_on(Renderer::try_wgpu(64, 64, true)))
+        else {
+            if std::env::var("AETHER_REQUIRE_GPU").ok().as_deref() == Some("1") {
+                panic!("AETHER_REQUIRE_GPU=1 set, but no GPU adapter available");
+            }
+            return;
+        };
+        let snap1 = make_unit_cube_snapshot(1, 0.0);
+        r.try_sync_scene_snapshot(&snap1).expect("sync 1");
+        assert_eq!(r.ground_info_eval_count, 1);
+
+        // Rendering multiple frames must not re-evaluate snapshot_ground_info
+        for _ in 0..3 {
+            assert!(r.frame());
+        }
+        assert_eq!(r.ground_info_eval_count, 1);
+
+        // Re-syncing the same unchanged snapshot generation must keep the cached value
+        r.try_sync_scene_snapshot(&snap1).expect("sync 1 repeat");
+        assert_eq!(r.ground_info_eval_count, 1);
+
+        // Advancing snapshot generation re-evaluates ground info once
+        let snap2 = make_unit_cube_snapshot(2, 1.0);
+        r.try_sync_scene_snapshot(&snap2).expect("sync 2");
+        assert_eq!(r.ground_info_eval_count, 2);
+    }
+
+    #[test]
+    fn frame_with_overlay_draws_without_taa() {
+        let mut stub = Renderer::stub(32, 32);
+        assert!(stub.frame_with_overlay(|_, _, _, _, _, _| Ok(())).is_err());
+
+        let Ok(mut r) = pollster::block_on(Renderer::try_wgpu(64, 64, false))
+            .or_else(|_| pollster::block_on(Renderer::try_wgpu(64, 64, true)))
+        else {
+            if std::env::var("AETHER_REQUIRE_GPU").ok().as_deref() == Some("1") {
+                panic!("AETHER_REQUIRE_GPU=1 set, but no GPU adapter available");
+            }
+            return;
+        };
+        assert!(!r.taa_enabled, "test specifically verifies non-TAA offscreen overlay");
+        let stats = r
+            .frame_with_overlay(|device, queue, view, _format, w, h| {
+                assert_eq!((w, h), (64, 64));
+                let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("test-overlay-clear"),
+                });
+                {
+                    let _pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                        label: Some("test-overlay-pass"),
+                        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                            view,
+                            resolve_target: None,
+                            ops: wgpu::Operations {
+                                load: wgpu::LoadOp::Clear(wgpu::Color {
+                                    r: 0.0,
+                                    g: 1.0,
+                                    b: 0.0,
+                                    a: 1.0,
+                                }),
+                                store: wgpu::StoreOp::Store,
+                            },
+                            depth_slice: None,
+                        })],
+                        depth_stencil_attachment: None,
+                        timestamp_writes: None,
+                        occlusion_query_set: None,
+                        ..Default::default()
+                    });
+                }
+                queue.submit(Some(enc.finish()));
+                Ok(())
+            })
+            .expect("frame_with_overlay must succeed without TAA");
+        assert!(stats.gpu);
+        let px = pollster::block_on(r.capture_rgba()).expect("capture overlay");
+        let mid = (32 * 64 + 32) * 4;
+        assert!(
+            px[mid] < 10 && px[mid + 1] > 240 && px[mid + 2] < 10,
+            "expected bright green overlay pixel, got {:?}",
+            &px[mid..mid + 4]
+        );
+
+        // Also verify LoadOp::Load preserves the rendered 3D frame beneath a no-op overlay pass.
+        assert!(r.frame(), "baseline 3D frame must succeed");
+        let px_3d = pollster::block_on(r.capture_rgba()).expect("capture 3D baseline");
+        assert!(
+            !(px_3d[mid] < 10 && px_3d[mid + 1] > 240 && px_3d[mid + 2] < 10),
+            "baseline 3D frame should differ from bright green overlay, got {:?}",
+            &px_3d[mid..mid + 4]
+        );
+        r.frame_with_overlay(|device, queue, view, _format, _, _| {
+            let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("test-overlay-load"),
+            });
+            {
+                let _pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("test-overlay-load-pass"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Load,
+                            store: wgpu::StoreOp::Store,
+                        },
+                        depth_slice: None,
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    ..Default::default()
+                });
+            }
+            queue.submit(Some(enc.finish()));
+            Ok(())
+        })
+        .expect("frame_with_overlay LoadOp::Load must succeed");
+        let px_load = pollster::block_on(r.capture_rgba()).expect("capture load overlay");
+        assert_eq!(
+            px_load, px_3d,
+            "LoadOp::Load overlay must preserve underlying 3D frame"
+        );
+    }
+
+    #[test]
+    fn multi_call_update_entity_transform_preserves_pre_frame_baseline_and_sync_reconciles() {
+        let t0 = glam::Mat4::from_translation(glam::Vec3::new(0.0, 0.0, 0.0)).to_cols_array_2d();
+        let t1 = glam::Mat4::from_translation(glam::Vec3::new(1.5, 0.0, 0.0)).to_cols_array_2d();
+        let t2 = glam::Mat4::from_translation(glam::Vec3::new(3.0, 0.0, 0.0)).to_cols_array_2d();
+
+        let Ok(mut r) = pollster::block_on(Renderer::try_wgpu(64, 64, false))
+            .or_else(|_| pollster::block_on(Renderer::try_wgpu(64, 64, true)))
+        else {
+            if std::env::var("AETHER_REQUIRE_GPU").ok().as_deref() == Some("1") {
+                panic!("AETHER_REQUIRE_GPU=1 set, but no GPU adapter available");
+            }
+            return;
+        };
+        let snap = make_unit_cube_snapshot(1, 0.0);
+        r.try_sync_scene_snapshot(&snap).expect("initial sync");
+
+        // Move T0 -> T1, then T1 -> T2, then toggle visibility at T2 before any frame submit:
+        // both CPU prev_transform and GPU prev_model must still preserve T0.
+        assert!(r.update_entity_transform(42, t1, true));
+        assert!(r.update_entity_transform(42, t2, true));
+        assert!(r.update_entity_transform(42, t2, false));
+        assert_eq!(
+            r.last_snapshot.as_ref().unwrap().entities[0].prev_transform,
+            Some(t0)
+        );
+        assert_eq!(
+            r.gpu
+                .as_ref()
+                .and_then(|g| g.bindless.as_ref())
+                .and_then(|b| b.debug_entity_gpu_prev_model(42)),
+            Some(t0)
+        );
+
+        // Moving back to T0 before frame submit clears pending motion.
+        assert!(r.update_entity_transform(42, t0, true));
+        assert_eq!(
+            r.last_snapshot.as_ref().unwrap().entities[0].prev_transform,
+            None
+        );
+
+        // Move to T1, then call try_sync_scene_snapshot with the original T0 (same generation = 1)
+        // before frame(): sync_filtered must NOT skip entity 42 and must restore GPU transform to T0.
+        assert!(r.update_entity_transform(42, t1, true));
+        r.try_sync_scene_snapshot(&snap).expect("reconciling sync");
+        assert_eq!(
+            r.gpu
+                .as_ref()
+                .and_then(|g| g.bindless.as_ref())
+                .and_then(|b| b.debug_entity_transform(42)),
+            Some(t0),
+            "try_sync_scene_snapshot must reconcile transform even when generation matches"
+        );
+    }
+
+    #[test]
+    fn resize_preserves_temporal_object_ids_and_taa_with_render_scale() {
+        let Some(mut r) = open_test_renderer_for_backend(wgpu::Backends::PRIMARY, 160, 120, true)
+        else {
+            if std::env::var("AETHER_REQUIRE_GPU").ok().as_deref() == Some("1") {
+                panic!("AETHER_REQUIRE_GPU=1 set, but no primary GPU adapter available");
+            }
+            return;
+        };
+        r.set_temporal_aa(true).expect("enable TAA");
+        r.set_render_scale(0.75).expect("set render_scale");
+        r.set_temporal_scene(
+            Camera::default(),
+            &[TemporalInstance {
+                id: 777,
+                mesh: MeshInstance::metal_cube([0.0, 0.0, 0.0], 1.0, [0.8, 0.6, 0.3]),
+            }],
+        )
+        .expect("set temporal scene");
+        assert!(r.frame());
+
+        r.resize(200, 140);
+        assert_eq!(r.backend(), RenderBackend::Wgpu);
+        assert_eq!((r.width, r.height), (200, 140));
+        let ids = r
+            .gpu
+            .as_ref()
+            .and_then(|g| g.temporal.as_ref())
+            .map(|t| t.object_ids().to_vec());
+        assert_eq!(ids, Some(vec![777]), "resize must preserve TemporalGpu::object_ids");
+        assert!(r.frame(), "post-resize TAA frame must render cleanly");
+        let px = pollster::block_on(r.capture_rgba()).expect("capture resized TAA");
+        assert_eq!(px.len(), 200 * 140 * 4);
     }
 }

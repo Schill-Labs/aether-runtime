@@ -123,6 +123,19 @@ impl TemporalGpu {
         self.models.clear();
     }
 
+    /// Create a resized `TemporalGpu` at `size` while preserving tracked `object_ids`
+    /// (with cleared history so the first post-resize frame resets cleanly).
+    pub fn resized(&self, device: &wgpu::Device, size: wgpu::Extent3d) -> Self {
+        let mut next = Self::new(device, size);
+        next.object_ids = self.object_ids.clone();
+        next
+    }
+
+    #[cfg(test)]
+    pub(crate) fn object_ids(&self) -> &[u64] {
+        &self.object_ids
+    }
+
     pub fn set_ordered_ids(&mut self, count: usize) {
         self.object_ids.clear();
         self.object_ids.extend(0..count as u64);
