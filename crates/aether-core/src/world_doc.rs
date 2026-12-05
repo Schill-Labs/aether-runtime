@@ -668,6 +668,52 @@ pub struct PrefabInstance {
     pub overrides: BTreeMap<String, String>,
 }
 
+/// Procedural smart animation component driving motion matching, warping, IK, and autonomy.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SmartAnimComponent {
+    pub enabled: bool,
+    pub preset: String,
+    pub archetype: String,
+    pub motion_matching: bool,
+    pub stride_warping: bool,
+    pub orientation_warping: bool,
+    pub foot_ik: bool,
+    pub foot_locking: bool,
+    pub pelvis_adjustment: bool,
+    pub environmental_awareness: bool,
+    pub living_autonomy: bool,
+    pub physics_reactions: bool,
+    pub responsiveness: f32,
+    pub max_pelvis_drop: f32,
+    pub gaze_target: Option<[f32; 3]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held_item: Option<String>,
+}
+
+impl Default for SmartAnimComponent {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            preset: "biped_shooter".to_string(),
+            archetype: "auto".to_string(),
+            motion_matching: true,
+            stride_warping: true,
+            orientation_warping: true,
+            foot_ik: true,
+            foot_locking: true,
+            pelvis_adjustment: true,
+            environmental_awareness: true,
+            living_autonomy: true,
+            physics_reactions: true,
+            responsiveness: 0.12,
+            max_pelvis_drop: 0.38,
+            gaze_target: None,
+            held_item: None,
+        }
+    }
+}
+
 /// Network replication component attached to entities synchronized over multiplayer sessions.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct NetworkReplicationComponent {
@@ -714,6 +760,8 @@ pub struct UnifiedEntity {
     pub audio: Option<AudioSourceRef>,
     pub script: Option<ScriptComponentRef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub smart_anim: Option<SmartAnimComponent>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub network: Option<NetworkReplicationComponent>,
 }
 
@@ -740,8 +788,15 @@ impl UnifiedEntity {
             nav: None,
             audio: None,
             script: None,
+            smart_anim: None,
             network: None,
         }
+    }
+}
+
+impl Default for UnifiedEntity {
+    fn default() -> Self {
+        Self::new(EntityId(0), "")
     }
 }
 
@@ -1649,6 +1704,63 @@ impl UnifiedScene {
                 }
                 out.push_str("  }\n");
             }
+            if let Some(sa) = &ent.smart_anim {
+                let responsiveness = if sa.responsiveness.is_finite() {
+                    sa.responsiveness.clamp(0.04, 0.40)
+                } else {
+                    0.12
+                };
+                let max_pelvis_drop = if sa.max_pelvis_drop.is_finite() {
+                    sa.max_pelvis_drop
+                } else {
+                    0.38
+                };
+                out.push_str("  smart_anim {\n");
+                out.push_str(&format!("    enabled = {}\n", sa.enabled));
+                out.push_str(&format!("    preset = {}\n", escape_str(&sa.preset)));
+                out.push_str(&format!("    archetype = {}\n", escape_str(&sa.archetype)));
+                out.push_str(&format!("    motion_matching = {}\n", sa.motion_matching));
+                out.push_str(&format!("    stride_warping = {}\n", sa.stride_warping));
+                out.push_str(&format!(
+                    "    orientation_warping = {}\n",
+                    sa.orientation_warping
+                ));
+                out.push_str(&format!("    foot_ik = {}\n", sa.foot_ik));
+                out.push_str(&format!("    foot_locking = {}\n", sa.foot_locking));
+                out.push_str(&format!(
+                    "    pelvis_adjustment = {}\n",
+                    sa.pelvis_adjustment
+                ));
+                out.push_str(&format!(
+                    "    environmental_awareness = {}\n",
+                    sa.environmental_awareness
+                ));
+                out.push_str(&format!("    living_autonomy = {}\n", sa.living_autonomy));
+                out.push_str(&format!(
+                    "    physics_reactions = {}\n",
+                    sa.physics_reactions
+                ));
+                out.push_str(&format!(
+                    "    responsiveness = {}\n",
+                    fmt_f32(responsiveness)
+                ));
+                out.push_str(&format!(
+                    "    max_pelvis_drop = {}\n",
+                    fmt_f32(max_pelvis_drop)
+                ));
+                if let Some(gt) = sa.gaze_target {
+                    let gt = [
+                        if gt[0].is_finite() { gt[0] } else { 0.0 },
+                        if gt[1].is_finite() { gt[1] } else { 0.0 },
+                        if gt[2].is_finite() { gt[2] } else { 0.0 },
+                    ];
+                    out.push_str(&format!("    gaze_target = {}\n", fmt_vec3(gt)));
+                }
+                if let Some(item) = &sa.held_item {
+                    out.push_str(&format!("    held_item = {}\n", escape_str(item)));
+                }
+                out.push_str("  }\n");
+            }
             out.push_str("}\n");
         }
 
@@ -1722,6 +1834,50 @@ impl UnifiedScene {
             if let Some(aid) = ent.script.as_ref().and_then(|s| s.asset_id.as_deref()) {
                 mix(&mut h, b"script_id:");
                 mix(&mut h, aid.as_bytes());
+            }
+            if let Some(sa) = &ent.smart_anim {
+                mix(&mut h, b"smart_anim:");
+                mix(&mut h, &[u8::from(sa.enabled)]);
+                mix(&mut h, sa.preset.as_bytes());
+                mix(&mut h, b":");
+                mix(&mut h, sa.archetype.as_bytes());
+                mix(
+                    &mut h,
+                    &[
+                        u8::from(sa.motion_matching),
+                        u8::from(sa.stride_warping),
+                        u8::from(sa.orientation_warping),
+                        u8::from(sa.foot_ik),
+                        u8::from(sa.foot_locking),
+                        u8::from(sa.pelvis_adjustment),
+                        u8::from(sa.environmental_awareness),
+                        u8::from(sa.living_autonomy),
+                        u8::from(sa.physics_reactions),
+                    ],
+                );
+                let resp = if sa.responsiveness.is_finite() {
+                    sa.responsiveness.clamp(0.04, 0.40)
+                } else {
+                    0.12
+                };
+                let drop = if sa.max_pelvis_drop.is_finite() {
+                    sa.max_pelvis_drop
+                } else {
+                    0.38
+                };
+                mix(&mut h, &((resp * 1000.0).round() as i32).to_le_bytes());
+                mix(&mut h, &((drop * 1000.0).round() as i32).to_le_bytes());
+                if let Some(gt) = sa.gaze_target {
+                    mix(&mut h, b"gaze:");
+                    for f in gt {
+                        let v = if f.is_finite() { f } else { 0.0 };
+                        mix(&mut h, &((v * 1000.0).round() as i32).to_le_bytes());
+                    }
+                }
+                if let Some(item) = &sa.held_item {
+                    mix(&mut h, b"held_item:");
+                    mix(&mut h, item.as_bytes());
+                }
             }
         }
         if !self.narrative.is_empty() {
@@ -2197,6 +2353,7 @@ impl<'a> AetherParser<'a> {
                 "nav {" => ent.nav = Some(self.parse_nav()?),
                 "audio {" => ent.audio = Some(self.parse_audio()?),
                 "script {" => ent.script = Some(self.parse_script_comp()?),
+                "smart_anim {" => ent.smart_anim = Some(self.parse_smart_anim()?),
                 _ => {
                     let (k, v) = split_kv(line, lno)?;
                     match k {
@@ -2638,6 +2795,7 @@ impl<'a> AetherParser<'a> {
                 "nav {" => ent.nav = Some(self.parse_nav()?),
                 "audio {" => ent.audio = Some(self.parse_audio()?),
                 "script {" => ent.script = Some(self.parse_script_comp()?),
+                "smart_anim {" => ent.smart_anim = Some(self.parse_smart_anim()?),
                 _ => {
                     let (k, v) = split_kv(line, lno)?;
                     match k {
@@ -2946,6 +3104,36 @@ impl<'a> AetherParser<'a> {
             }
         }
         Err(self.err(self.last_line_no(), "unclosed script block"))
+    }
+
+    fn parse_smart_anim(&mut self) -> Result<SmartAnimComponent, AetherTextError> {
+        let mut sa = SmartAnimComponent::default();
+        while let Some((lno, line)) = self.next_line() {
+            if line == "}" {
+                return Ok(sa);
+            }
+            let (k, v) = split_kv(line, lno)?;
+            match k {
+                "enabled" => sa.enabled = parse_bool(v, lno)?,
+                "preset" => sa.preset = parse_quoted_exact(v, lno)?,
+                "archetype" => sa.archetype = parse_quoted_exact(v, lno)?,
+                "motion_matching" => sa.motion_matching = parse_bool(v, lno)?,
+                "stride_warping" => sa.stride_warping = parse_bool(v, lno)?,
+                "orientation_warping" => sa.orientation_warping = parse_bool(v, lno)?,
+                "foot_ik" => sa.foot_ik = parse_bool(v, lno)?,
+                "foot_locking" => sa.foot_locking = parse_bool(v, lno)?,
+                "pelvis_adjustment" => sa.pelvis_adjustment = parse_bool(v, lno)?,
+                "environmental_awareness" => sa.environmental_awareness = parse_bool(v, lno)?,
+                "living_autonomy" => sa.living_autonomy = parse_bool(v, lno)?,
+                "physics_reactions" => sa.physics_reactions = parse_bool(v, lno)?,
+                "responsiveness" => sa.responsiveness = parse_f32(v, lno)?.clamp(0.04, 0.40),
+                "max_pelvis_drop" => sa.max_pelvis_drop = parse_f32(v, lno)?,
+                "gaze_target" => sa.gaze_target = Some(parse_vec3(v, lno)?),
+                "held_item" => sa.held_item = Some(parse_quoted_exact(v, lno)?),
+                other => return Err(self.err(lno, format!("unknown smart_anim key '{other}'"))),
+            }
+        }
+        Err(self.err(self.last_line_no(), "unclosed smart_anim block"))
     }
 
     fn last_line_no(&self) -> usize {
@@ -3864,5 +4052,100 @@ scene "BaselineAether" {
         let parsed_block = UnifiedScene::from_aether_text(&block_doc).expect("narrative block");
         assert_eq!(parsed_block.narrative, scene.narrative);
         let _ = e1;
+    }
+
+    #[test]
+    fn smart_anim_component_roundtrips_aether_text_and_json() {
+        let mut legacy_scene = UnifiedScene::new("SmartAnimTest");
+        let eid = legacy_scene.spawn("BipedHero");
+        let legacy_text = legacy_scene.to_aether_text();
+        let legacy_hash = legacy_scene.deterministic_world_hash();
+        let legacy_json = serde_json::to_string(&legacy_scene).expect("serialize legacy json");
+        assert!(!legacy_text.contains("smart_anim"));
+        assert!(!legacy_json.contains("smart_anim"));
+
+        // Verify legacy scene round-trips identically without smart_anim block
+        let legacy_parsed =
+            UnifiedScene::from_aether_text(&legacy_text).expect("parse legacy .aether");
+        assert_eq!(legacy_parsed.to_aether_text(), legacy_text);
+        assert_eq!(legacy_parsed.deterministic_world_hash(), legacy_hash);
+        assert!(legacy_parsed.get(eid).unwrap().smart_anim.is_none());
+
+        // Verify default SmartAnimComponent fields
+        let default_sa = SmartAnimComponent::default();
+        assert!(default_sa.enabled);
+        assert_eq!(default_sa.preset, "biped_shooter");
+        assert_eq!(default_sa.archetype, "auto");
+        assert!(default_sa.motion_matching);
+        assert!(default_sa.stride_warping);
+        assert!(default_sa.orientation_warping);
+        assert!(default_sa.foot_ik);
+        assert!(default_sa.foot_locking);
+        assert!(default_sa.pelvis_adjustment);
+        assert!(default_sa.environmental_awareness);
+        assert!(default_sa.living_autonomy);
+        assert!(default_sa.physics_reactions);
+        assert_eq!(default_sa.responsiveness, 0.12);
+        assert_eq!(default_sa.max_pelvis_drop, 0.38);
+        assert_eq!(default_sa.gaze_target, None);
+        assert_eq!(default_sa.held_item, None);
+
+        // Attach custom SmartAnimComponent with gaze_target = Some(...) and held_item = Some(...)
+        let custom_sa = SmartAnimComponent {
+            enabled: false,
+            preset: "mech_walker".to_string(),
+            archetype: "mech".to_string(),
+            motion_matching: true,
+            stride_warping: false,
+            orientation_warping: true,
+            foot_ik: true,
+            foot_locking: false,
+            pelvis_adjustment: true,
+            environmental_awareness: false,
+            living_autonomy: false,
+            physics_reactions: true,
+            responsiveness: 0.25,
+            max_pelvis_drop: 0.45,
+            gaze_target: Some([1.5, 2.0, -3.25]),
+            held_item: Some("assault_rifle".to_string()),
+        };
+
+        let mut scene = legacy_scene.clone();
+        scene.get_mut(eid).unwrap().smart_anim = Some(custom_sa.clone());
+        let with_sa_hash = scene.deterministic_world_hash();
+        assert_ne!(with_sa_hash, legacy_hash);
+
+        // .aether text round-trip
+        let text1 = scene.to_aether_text();
+        assert!(text1.contains("smart_anim {"));
+        assert!(text1.contains("gaze_target = [1.5, 2, -3.25]"));
+        assert!(text1.contains("held_item = \"assault_rifle\""));
+        let parsed = UnifiedScene::from_aether_text(&text1).expect("parse .aether with smart_anim");
+        assert_eq!(parsed.to_aether_text(), text1);
+        assert_eq!(parsed.deterministic_world_hash(), with_sa_hash);
+        assert_eq!(
+            parsed.get(eid).unwrap().smart_anim.as_ref(),
+            Some(&custom_sa)
+        );
+
+        // JSON round-trip
+        let json = serde_json::to_string(&scene).expect("serialize json with smart_anim");
+        let from_json: UnifiedScene =
+            serde_json::from_str(&json).expect("deserialize json with smart_anim");
+        assert_eq!(from_json.get(eid).unwrap().smart_anim.as_ref(), Some(&custom_sa));
+        assert_eq!(from_json.deterministic_world_hash(), with_sa_hash);
+
+        // Verify gaze_target = None omits gaze_target line and still round-trips
+        scene.get_mut(eid).unwrap().smart_anim = Some(default_sa.clone());
+        let default_text = scene.to_aether_text();
+        assert!(default_text.contains("smart_anim {"));
+        assert!(!default_text.contains("gaze_target"));
+        let parsed_default =
+            UnifiedScene::from_aether_text(&default_text).expect("parse default smart_anim");
+        assert_eq!(
+            parsed_default.get(eid).unwrap().smart_anim.as_ref(),
+            Some(&default_sa)
+        );
+        assert_eq!(parsed_default.to_aether_text(), default_text);
     }
 }
