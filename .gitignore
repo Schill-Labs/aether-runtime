@@ -59,3 +59,4 @@ evidence/agent/eyes/b2p_tmp/
 
 # CI gate summaries (written by scripts/ci, uploaded as artifacts)
 evidence/ci/
+evidence/agent/eyes/visual/

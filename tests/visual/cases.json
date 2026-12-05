@@ -26,6 +26,7 @@
       "width": 512,
       "height": 288,
       "expect": "pass",
+      "pending": true,
       "note": "Iron hero box, three-quarter view, TAA off. Bless on a GPU machine; no golden is committed until then."
     },
     {
@@ -39,6 +40,7 @@
       "width": 512,
       "height": 288,
       "expect": "fail",
+      "pending": true,
       "compares_to": "greybox_hero",
       "perturb": { "roughness_delta": 0.3 },
       "note": "Same shot with material roughness +0.3. Must exceed the gpu profile. Not a golden."
