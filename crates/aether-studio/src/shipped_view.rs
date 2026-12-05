@@ -191,6 +191,7 @@ fn build_pak(assets: &ShippedAssets, cache: &mut TextureCache) -> Result<LoadedP
         textures,
         hdr_env: Some(sky),
         manifest: None,
+        audio: Vec::new(),
     })
 }
 

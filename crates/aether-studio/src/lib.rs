@@ -25,6 +25,7 @@ pub mod pie;
 pub mod pipeline_bridge;
 pub mod ship_porter;
 pub mod shipped_view;
+pub mod sound_editor;
 pub mod subsystems;
 pub mod templates;
 pub mod terrain_tools;
