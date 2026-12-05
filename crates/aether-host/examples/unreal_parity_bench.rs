@@ -4,6 +4,9 @@
 //! across BOTH the original Studio camera (`evidence/unreal-photoreal-oriented`) AND the
 //! 60°-rotated holdout camera (`evidence/photoreal-studio/holdout-azimuth-plus60`).
 
+use aether_core::bench_support::{
+    current_machine_label, sample_gpu_contention, Comparison, Direction, ReferenceSet,
+};
 use aether_host::studio::{StudioScene, STUDIO_EXTENT};
 use aether_render::{Camera, Light, Renderer, ToneMap};
 use serde_json::json;
@@ -200,6 +203,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
     fs::create_dir_all(&out_dir)?;
 
+    let refs = ReferenceSet::load_workspace(env!("CARGO_MANIFEST_DIR"), "unreal_rendering.json")?;
+    let unreal_p50 = refs.get("unreal_5_8_4.lumen_720p_gpu_p50_ms")?.clone();
+    let unreal_p95 = refs.get("unreal_5_8_4.lumen_720p_gpu_p95_ms")?.clone();
+    let contention = sample_gpu_contention();
+    eprintln!("GPU contention guard: {}", contention.note);
+
     let studio = StudioScene::load(&StudioScene::default_asset_root()?)?;
     let instance = wgpu::Instance::new(aether_render::preferred_instance_descriptor(backend));
     let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
@@ -317,6 +326,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         json!({ "warning": "image-reference python venv not found" })
     };
 
+    let unreal_cmp = Comparison::new(
+        "studio 720p parity RT vs Unreal HW Lumen",
+        p50_ms,
+        &unreal_p50,
+        Direction::LowerIsBetter,
+        current_machine_label().as_deref(),
+    );
+    eprintln!("{}", unreal_cmp.headline());
     let summary = json!({
         "adapter": info.name,
         "backend": format!("{:?}", info.backend),
@@ -338,15 +355,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "total_p95_ms": p95_ms,
             "effective_gpu_fps": 1000.0 / p50_ms,
         },
-        "unreal_584_lumen_720p_baseline": {
-            "gpu_p50_ms": 3.405,
-            "gpu_p95_ms": 4.088,
-            "speedup_vs_unreal": 3.405 / p50_ms,
+        "contention": contention.to_json(),
+        "contended": contention.contended,
+        "unreal_584_lumen_720p_reference": {
+            "basis": "measured-vs-estimate",
+            "note": "Unreal timings are unverified estimates (bench/reference/unreal_rendering.json); not measured by this benchmark.",
+            "gpu_p50_ms": unreal_p50.to_json(),
+            "gpu_p95_ms": unreal_p95.to_json(),
+            "comparison_p50": unreal_cmp.to_json(),
         },
         "vs_1024spp_path_traced_ground_truth": score_json,
     });
     let pretty = serde_json::to_string_pretty(&summary)?;
-    fs::write(out_dir.join("summary.json"), &pretty)?;
+    // A contended run is never recorded under the normal evidence name.
+    let summary_name = if contention.contended {
+        "summary.contended.json"
+    } else {
+        "summary.json"
+    };
+    fs::write(out_dir.join(summary_name), &pretty)?;
     println!("{pretty}");
     Ok(())
 }

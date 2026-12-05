@@ -17,7 +17,8 @@ const baselines = {
   unreal: 120,
   bevy: 100,
   godot: 60,
-  source: 'literature_agent_workflow_v1',
+  source: 'estimate: see bench/reference/engines.json (not measured)',
+  kind: 'estimate',
 }
 
 function lavapipeIcd() {
@@ -95,7 +96,9 @@ function cpuProxy() {
     frames,
     ms_per_frame: Math.round(msPerFrame * 1000) / 1000,
     cpu_fps_ceiling: Math.round((1000 / Math.max(msPerFrame, 0.001)) * 10) / 10,
-    density_fps_5k_for_scorecard: 45,
+    // No GPU: skipped, not a number. (Previously a hard-coded 45 FPS.)
+    skipped: true,
+    density_fps_5k_for_scorecard: null,
     baselines,
     beats_all_density: false,
     gpu_measured: false,
@@ -106,7 +109,7 @@ function cpuProxy() {
 
 const native = tryNativeGpu()
 let result
-if (native && native.gpu_measured) {
+if (native && native.gpu_measured && !native.skipped) {
   const fps = Number(native.fps)
   const beats =
     fps >= baselines.unity &&
@@ -119,6 +122,7 @@ if (native && native.gpu_measured) {
     baselines,
     density_fps_5k_for_scorecard: Math.round(fps * 100) / 100,
     beats_all_density: beats,
+    comparison_basis: 'measured-vs-estimate',
     decent_margin_2x,
     decent_margin_fps: 240,
     invention: native.invention || 'pulselatch_v1',

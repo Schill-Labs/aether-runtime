@@ -1,3 +1,5 @@
+#![recursion_limit = "512"] // the open-world benchmark result is one large json! literal
+
 mod character_system;
 mod open_world_mode;
 mod player_systems;
@@ -1277,6 +1279,8 @@ mod tests {
             prove_ui_dir: None,
             open_world_dir: None,
             world_benchmark_dir: None,
+            assert_p99_ms: None,
+            assert_hitches: None,
         };
         let (_backend, frames, _keys) =
             run_offscreen_smoke(&cfg, Some(&loaded), 2).expect("offscreen smoke frames");
