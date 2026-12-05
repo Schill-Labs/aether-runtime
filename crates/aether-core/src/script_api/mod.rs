@@ -6,11 +6,16 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 mod bindings;
+pub mod gameplay;
 mod generate;
+pub mod physics_events;
+pub mod sim_world;
 pub mod test_world;
 pub(crate) mod vm;
 pub use bindings::Binding;
+pub use gameplay::{GameplayRuntime, SimSystem, SystemContext, SystemPhase};
 pub use generate::generate_api;
+pub use sim_world::{GameplayState, ScriptDiagnostic, SimScriptWorld};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
