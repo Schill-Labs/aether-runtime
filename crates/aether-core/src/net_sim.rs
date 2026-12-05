@@ -648,9 +648,22 @@ impl PacketSocket for UdpSocketKind {
     }
 }
 
+static DEFAULT_NET_PROFILE: std::sync::Mutex<Option<NetConditionProfile>> =
+    std::sync::Mutex::new(None);
+
+/// Process-wide emulation profile applied by `UdpTransport::bind`. The player sets it from
+/// `--net-profile` before any session starts so every transport the runtime opens is emulated.
+pub fn set_default_net_profile(profile: Option<NetConditionProfile>) {
+    *DEFAULT_NET_PROFILE.lock().unwrap_or_else(|e| e.into_inner()) = profile;
+}
+
+pub fn default_net_profile() -> Option<NetConditionProfile> {
+    *DEFAULT_NET_PROFILE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 impl UdpTransport {
     pub fn bind(addr: SocketAddr) -> Result<Self, std::io::Error> {
-        Self::bind_with_profile(addr, None)
+        Self::bind_with_profile(addr, default_net_profile())
     }
 
     /// Bind a transport whose outgoing datagrams pass through the network emulator when

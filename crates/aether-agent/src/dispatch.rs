@@ -2881,6 +2881,26 @@ impl ToolRuntime {
             "publish_replica" => self.publish_replica_cal(args),
             "net_sync" => self.net_sync_cal(args),
             "replay_commands" => self.replay_commands_cal(args),
+            "net_etas_probe" => {
+                // Run the agent world through a real ETAS server and clients (in-memory).
+                let clients = args.get("clients").and_then(|v| v.as_u64()).unwrap_or(2) as usize;
+                let ticks = args.get("ticks").and_then(|v| v.as_u64()).unwrap_or(240) as u32;
+                let poses: Vec<EntityPose> = self
+                    .world
+                    .values()
+                    .map(|e| EntityPose {
+                        id: e.id,
+                        name: e.name.clone(),
+                        x: e.x,
+                        y: e.y,
+                        z: e.z,
+                    })
+                    .collect();
+                let report = crate::net::run_etas_probe(&poses, clients, ticks.min(3600))?;
+                let mut out = report.to_json();
+                out["ok"] = json!(true);
+                Ok(out)
+            }
             "net_predict" => {
                 let id = args
                     .get("id")

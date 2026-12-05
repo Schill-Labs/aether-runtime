@@ -103,6 +103,8 @@ pub struct CliConfig {
     pub allow_client_world_rpcs: bool,
     /// Optional server tick at which simulation freezes for deterministic convergence proofs.
     pub freeze_at_tick: Option<u32>,
+    /// Network emulation (`--net-profile lan|wan|mobile|harsh|lag=..,jitter=..,loss=..`).
+    pub net_profile: Option<aether_core::net_sim::NetConditionProfile>,
     pub dedicated_server: Option<SocketAddr>,
     pub host_addr: Option<SocketAddr>,
     pub connect_addr: Option<SocketAddr>,
@@ -132,7 +134,7 @@ pub enum CliAction {
 }
 
 pub fn usage_text() -> &'static str {
-    "Usage: aether-player [--pak <path.apak> | --scene <path.aether> | --open-world <dir>] [--world-benchmark <evidence_dir>] [--weather-defs <path.json>] [--weather-capture-dir <dir>] [--key-hex <64-hex> | --key-env <VAR>] [--dedicated-server <addr> | --host <addr> | --connect <addr>] [--session-key-hex <64-hex>] [--server-pub-hex <64-hex> | --insecure-friends-coop] [--allow-client-world-rpcs] [--freeze-at-tick <N>] [--player-name <name>] [--smoke-frames <N>] [--auto-exit-frames <N>] [--auto-script <host|p1|p2>] [--report-json <path>] [--ui-demo] [--prove-ui <dir>] [--benchmark-skinned <N>] [--character-showcase <dir>] [--choreography <json>] [--capture-dir <dir>] [--character-mode] [--dx12 | --vulkan] [--width <W>] [--height <H>] [--help]"
+    "Usage: aether-player [--pak <path.apak> | --scene <path.aether> | --open-world <dir>] [--world-benchmark <evidence_dir>] [--weather-defs <path.json>] [--weather-capture-dir <dir>] [--key-hex <64-hex> | --key-env <VAR>] [--dedicated-server <addr> | --host <addr> | --connect <addr>] [--session-key-hex <64-hex>] [--server-pub-hex <64-hex> | --insecure-friends-coop] [--allow-client-world-rpcs] [--freeze-at-tick <N>] [--net-profile <lan|wan|mobile|harsh|lag=ms,jitter=ms,loss=pct>] [--player-name <name>] [--smoke-frames <N>] [--auto-exit-frames <N>] [--auto-script <host|p1|p2>] [--report-json <path>] [--ui-demo] [--prove-ui <dir>] [--benchmark-skinned <N>] [--character-showcase <dir>] [--choreography <json>] [--capture-dir <dir>] [--character-mode] [--dx12 | --vulkan] [--width <W>] [--height <H>] [--help]"
 }
 
 pub fn parse_key_hex(hex_str: &str) -> Result<TitleKey, String> {
@@ -197,6 +199,7 @@ where
     let mut insecure_friends_coop = false;
     let mut allow_client_world_rpcs = false;
     let mut freeze_at_tick: Option<u32> = None;
+    let mut net_profile: Option<aether_core::net_sim::NetConditionProfile> = None;
     let mut dedicated_server_raw: Option<String> = None;
     let mut host_addr_raw: Option<String> = None;
     let mut connect_addr_raw: Option<String> = None;
@@ -306,6 +309,13 @@ where
                     return Err("--freeze-at-tick must be >= 1".to_string());
                 }
                 freeze_at_tick = Some(parsed);
+            }
+            "--net-profile" => {
+                let val = iter
+                    .next()
+                    .ok_or_else(|| "--net-profile requires a preset or lag=..,loss=.. list".to_string())?;
+                net_profile = aether_core::net_sim::NetConditionProfile::parse(&val)
+                    .map_err(|e| format!("invalid --net-profile '{val}': {e}"))?;
             }
             "--dedicated-server" => {
                 let val = iter
@@ -592,6 +602,7 @@ where
         insecure_friends_coop,
         allow_client_world_rpcs,
         freeze_at_tick,
+        net_profile,
         dedicated_server,
         host_addr,
         connect_addr,
