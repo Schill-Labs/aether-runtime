@@ -123,6 +123,8 @@ pub struct CliConfig {
     pub prove_ui_dir: Option<PathBuf>,
     pub open_world_dir: Option<PathBuf>,
     pub world_benchmark_dir: Option<PathBuf>,
+    /// `--quality low|medium|high|ultra|auto` (default auto: picked from the detected GPU).
+    pub quality: aether_render::ScalabilityPreset,
 }
 
 #[derive(Clone, Debug)]
@@ -132,7 +134,7 @@ pub enum CliAction {
 }
 
 pub fn usage_text() -> &'static str {
-    "Usage: aether-player [--pak <path.apak> | --scene <path.aether> | --open-world <dir>] [--world-benchmark <evidence_dir>] [--weather-defs <path.json>] [--weather-capture-dir <dir>] [--key-hex <64-hex> | --key-env <VAR>] [--dedicated-server <addr> | --host <addr> | --connect <addr>] [--session-key-hex <64-hex>] [--server-pub-hex <64-hex> | --insecure-friends-coop] [--allow-client-world-rpcs] [--freeze-at-tick <N>] [--player-name <name>] [--smoke-frames <N>] [--auto-exit-frames <N>] [--auto-script <host|p1|p2>] [--report-json <path>] [--ui-demo] [--prove-ui <dir>] [--benchmark-skinned <N>] [--character-showcase <dir>] [--choreography <json>] [--capture-dir <dir>] [--character-mode] [--dx12 | --vulkan] [--width <W>] [--height <H>] [--startup-timing] [--help]"
+    "Usage: aether-player [--pak <path.apak> | --scene <path.aether> | --open-world <dir>] [--world-benchmark <evidence_dir>] [--weather-defs <path.json>] [--weather-capture-dir <dir>] [--key-hex <64-hex> | --key-env <VAR>] [--dedicated-server <addr> | --host <addr> | --connect <addr>] [--session-key-hex <64-hex>] [--server-pub-hex <64-hex> | --insecure-friends-coop] [--allow-client-world-rpcs] [--freeze-at-tick <N>] [--player-name <name>] [--smoke-frames <N>] [--auto-exit-frames <N>] [--auto-script <host|p1|p2>] [--report-json <path>] [--ui-demo] [--prove-ui <dir>] [--benchmark-skinned <N>] [--character-showcase <dir>] [--choreography <json>] [--capture-dir <dir>] [--character-mode] [--dx12 | --vulkan] [--width <W>] [--height <H>] [--startup-timing] [--quality <low|medium|high|ultra|auto>] [--help]"
 }
 
 pub fn parse_key_hex(hex_str: &str) -> Result<TitleKey, String> {
@@ -205,6 +207,7 @@ where
     let mut auto_exit_frames: Option<u32> = None;
     let mut auto_script: Option<String> = None;
     let mut report_json: Option<PathBuf> = None;
+    let mut quality = aether_render::ScalabilityPreset::Auto;
     let mut backend = BackendChoice::Auto;
     let mut saw_dx12 = false;
     let mut saw_vulkan = false;
@@ -224,6 +227,13 @@ where
         match arg.as_str() {
             "--help" | "-h" => return Ok(CliAction::Help),
             "--startup-timing" => aether_render::startup::enable(),
+            "--quality" => {
+                let val = iter
+                    .next()
+                    .ok_or_else(|| "--quality requires low|medium|high|ultra|auto".to_string())?;
+                quality = aether_render::ScalabilityPreset::parse_name(&val)
+                    .ok_or_else(|| format!("invalid --quality '{val}'; expected low|medium|high|ultra|auto"))?;
+            }
             "--pak" => {
                 let val = iter
                     .next()
@@ -601,6 +611,7 @@ where
         auto_exit_frames,
         auto_script,
         report_json,
+        quality,
         backend,
         width,
         height,

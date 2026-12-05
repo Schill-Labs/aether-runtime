@@ -4,7 +4,7 @@ use crate::ui::Rect;
 use crate::ui_renderer::{UiDrawList, UiRenderer};
 use crate::win32_shell::Win32Window;
 use aether_render::{
-    preferred_instance_descriptor, AtmosphereConfig, Camera, GraphicsPreset, Renderer,
+    AtmosphereConfig, Camera, GraphicsPreset, Renderer,
     SurfaceRenderer, ToneMap,
 };
 
@@ -330,7 +330,7 @@ pub struct ViewportManager {
 impl ViewportManager {
     pub fn new(backend_pref: BackendPreference) -> Self {
         let backends = backend_pref.to_wgpu_backends();
-        let instance = wgpu::Instance::new(preferred_instance_descriptor(backends));
+        let instance = aether_render::shared_instance(backends);
         aether_render::startup::mark("instance_created");
         Self {
             instance,
@@ -474,15 +474,7 @@ impl ViewportManager {
 
     /// Initialize an offscreen hardware GPU `Renderer` (with stub fallback if no GPU adapter).
     pub fn open_offscreen(&mut self, cfg: &StudioConfig) -> Result<(), String> {
-        let adapter_opt = pollster::block_on(self.instance.request_adapter(
-            &wgpu::RequestAdapterOptions {
-                power_preference: wgpu::PowerPreference::HighPerformance,
-                compatible_surface: None,
-                force_fallback_adapter: false,
-                apply_limit_buckets: false,
-            },
-        ))
-        .ok();
+        let adapter_opt = aether_render::shared_adapter(self.backends);
         aether_render::startup::mark("adapter_ready");
 
         self.shipped_look = !cfg.preview_preset;

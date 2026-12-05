@@ -575,16 +575,7 @@ impl NativeAgentSession {
     pub fn open_boxed(config: AppConfig) -> Result<Box<Self>, String> {
         crate::profiler::init();
         let materials = load_materials()?;
-        let instance = wgpu::Instance::new(aether_render::preferred_instance_descriptor(
-            config.backend,
-        ));
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::HighPerformance,
-            force_fallback_adapter: false,
-            compatible_surface: None,
-            apply_limit_buckets: false,
-        }))
-        .ok();
+        let adapter = aether_render::shared_adapter(config.backend);
 
         let (renderer, adapter_info) = match adapter {
             Some(adapter) => {

@@ -106,6 +106,16 @@ impl GraphicsPresetPreference {
         }
     }
 
+    pub fn from_render(preset: aether_render::GraphicsPreset) -> Self {
+        match preset {
+            aether_render::GraphicsPreset::UltraCinema => Self::UltraCinema,
+            aether_render::GraphicsPreset::PathTracer => Self::PathTracer,
+            aether_render::GraphicsPreset::HighRt => Self::HighRt,
+            aether_render::GraphicsPreset::Balanced => Self::Balanced,
+            aether_render::GraphicsPreset::Performance => Self::Performance,
+        }
+    }
+
     pub fn requires_rt(self) -> bool {
         matches!(self, Self::UltraCinema | Self::PathTracer | Self::HighRt)
     }
@@ -240,6 +250,7 @@ impl StudioConfig {
         let mut cfg = Self::default();
         let mut raw_width: Option<u32> = None;
         let mut raw_height: Option<u32> = None;
+        let mut quality: Option<aether_render::ScalabilityPreset> = None;
         let mut i = 0usize;
         while i < args.len() {
             let arg = args[i].as_str();
@@ -252,6 +263,15 @@ impl StudioConfig {
                 "--vulkan" => cfg.backend = BackendPreference::Vulkan,
                 "--offline" => cfg.offline = true,
                 "--startup-timing" => aether_render::startup::enable(),
+                "--quality" => {
+                    i += 1;
+                    let raw = args.get(i).ok_or("--quality requires a value")?;
+                    quality = Some(
+                        aether_render::ScalabilityPreset::parse_name(raw).ok_or_else(|| {
+                            format!("invalid --quality '{raw}'; expected low|medium|high|ultra|auto")
+                        })?,
+                    );
+                }
                 "--ray-shadows" => {
                     cfg.ray_traced_shadows = true;
                     cfg.preview_preset = true;
@@ -394,6 +414,13 @@ impl StudioConfig {
             }
             i += 1;
         }
+        if let Some(q) = quality {
+            // Same resolution the player uses, so both open with identical settings.
+            let choice = q.resolve_for_backends(cfg.backend.to_wgpu_backends());
+            cfg.graphics_preset = GraphicsPresetPreference::from_render(choice.graphics);
+            cfg.ray_traced_shadows = choice.ray_traced;
+            cfg.preview_preset = true;
+        }
         let is_headless_mode = cfg.smoke_test
             || cfg.headless_ui_test
             || matches!(cfg.mode, CliMode::SmokeTest | CliMode::HeadlessUiTest);
@@ -450,6 +477,7 @@ impl StudioConfig {
             "  --layout-file <path>         Keep the panel layout in this file\n",
             "  --open-panel <name>          Start with outliner, inspector, content or all open\n",
             "  --focus-mode                 Start with all panels hidden (F11 toggles)\n",
+            "  --quality <level>            low | medium | high | ultra | auto (same presets as the player)\n",
             "  --startup-timing             Print one JSON line of startup milestones (or AETHER_STARTUP_TIMING=1)\n",
             "  --smoke-test                 Run offscreen GPU & UnifiedScene smoke check\n",
             "  --headless-ui-test           Run deterministic UI layout & panel check\n",
