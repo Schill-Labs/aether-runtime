@@ -1,0 +1,238 @@
+{
+  "schema": "aether.studio.budgets.v1",
+  "note": "Enforced numbers are copied from the crates named in sources. guidance.enforced is false: those figures are review targets, not aether-validate or gameready failures. Do not pass this file to --rules. aether.rules.json denies unknown fields. Copy validate_rules into a project rules file when a project needs the standard bar.",
+  "sources": {
+    "validate_rules": "crates/aether-validate/src/rules.rs Rules::standard",
+    "gameready": "crates/aether-assetkit/src/gameready/",
+    "import_presets": "presets/import/*.json and crates/aether-core/src/import_preset.rs",
+    "platforms": "crates/aether-render/src/platform.rs PlatformProfile",
+    "cook_texture_dim": "crates/aether-host/src/bin/aether-cook.rs resolve_target",
+    "visual_gate": "tests/visual/cases.json",
+    "audio": "crates/aether-core/src/game_audio.rs and audio_device.rs",
+    "net": "crates/aether-core/src/etas_session.rs, net_replication/entities.rs, net_sim.rs",
+    "jiggle": "crates/aether-core/src/jiggle.rs",
+    "diag": "crates/aether-diag/src/codes.rs and docs/diag/codes.json"
+  },
+  "validate_rules": {
+    "schema": "aether.rules.v1",
+    "budgets": {
+      "mesh.tris.max": {
+        "default": 20000,
+        "prop": 20000,
+        "hero": 120000,
+        "character": 80000,
+        "foliage": 8000,
+        "ui": 2000
+      },
+      "texture.max_px": {
+        "default": 2048,
+        "prop": 2048,
+        "foliage": 2048,
+        "hero": 4096,
+        "character": 4096,
+        "ui": 4096
+      },
+      "lod.min_levels": 3,
+      "materials.per_mesh.max": 4
+    },
+    "naming": {
+      "pattern": "^(SM|SK|T|M|A|VO)_[A-Za-z0-9_]+$"
+    },
+    "pbr": {
+      "albedo_srgb_range": [30.0, 240.0],
+      "metal_binary_tolerance": 0.1,
+      "roughness_nonflat": true
+    },
+    "mesh": {
+      "manifold": "error",
+      "degenerate_tris": "error",
+      "scale_m": [0.01, 500.0],
+      "up_axis": "Y"
+    },
+    "refs": {
+      "missing": "error",
+      "unused": "warn"
+    },
+    "class_from": "meta.tags"
+  },
+  "gameready": {
+    "default_class": "prop",
+    "classes": ["prop", "hero", "character", "foliage", "ui", "default"],
+    "uv2_min_quality": 0.85,
+    "flipped_normal_ratio_max": 0.05,
+    "baked_light_pearson_r": 0.85,
+    "bone_max": 256,
+    "humanoid_coverage_min": 0.95,
+    "max_hulls": 16,
+    "lod_ratio_floor": 0.05,
+    "auto_lod_budget_slack": 0.05,
+    "fix_lod_ratio_per_level": 0.5,
+    "unit_scale_cm": 0.01,
+    "unit_scale_mm": 0.001,
+    "class_size_m": {
+      "character": [1.0, 2.5],
+      "hero": [0.5, 25.0],
+      "foliage": [0.2, 30.0],
+      "ui": [0.01, 1.0],
+      "prop": [0.05, 4.0],
+      "default": [0.05, 4.0]
+    },
+    "pivot": "base_center",
+    "up_axis": "Y"
+  },
+  "import_presets": {
+    "on_disk": ["mesh", "texture", "audio", "level", "material", "prop", "hero", "character", "foliage", "ui", "environment", "ui_texture", "normal_map"],
+    "default_json": null,
+    "mesh_defaults": {
+      "scale": 1.0,
+      "up_axis": "Y",
+      "lods": [1.0, 0.5, 0.25],
+      "collision": "box",
+      "tex_max_px": 2048,
+      "compress": "bc7",
+      "uv2": false,
+      "channel_convention": "gltf"
+    },
+    "overrides": {
+      "hero": {"lods": [1.0, 0.5, 0.25, 0.125], "collision": "convex", "uv2": true, "tex_max_px": 4096},
+      "character": {"collision": "capsule"},
+      "foliage": {"lods": [1.0, 0.25], "collision": "none"},
+      "environment": {"lods": [1.0, 0.5], "uv2": true, "tex_max_px": 4096},
+      "normal_map": {"flip_green": true, "compress": "bc5", "srgb": false}
+    }
+  },
+  "cook": {
+    "default_texture_dim": 1024,
+    "default_lod_ratios": [1.0, 0.75, 0.5, 0.25],
+    "decoder_max_px": 16384,
+    "max_texture_dim": {
+      "pc_dx12_ultra": 4096,
+      "pc_vulkan_ultra": 4096,
+      "mac_apple_silicon": 4096,
+      "xbox_series_x": 4096,
+      "playstation5": 4096,
+      "playstation5_pro": 4096,
+      "pcvr_openxr_ultra": 4096,
+      "pc_min_spec": 2048,
+      "xbox_series_s": 2048,
+      "switch2_docked": 2048,
+      "switch2_handheld": 2048,
+      "playstation_vr2": 2048,
+      "switch_docked": 1024,
+      "switch_handheld": 1024,
+      "server": 0
+    },
+    "astc_refused": ["meta_quest_3", "apple_vision_pro"]
+  },
+  "platforms": {
+    "frame_budget_ms": "1000 / target_fps",
+    "tiers": {
+      "pc_dx12_ultra": {"fps": 120, "resolution": [3840, 2160], "vram_mb": 12288, "ram_mb": 24576, "mesh_shaders": true, "meshlet_pixel_error": 1.0, "max_dynamic_lights": 4096},
+      "pc_vulkan_ultra": {"fps": 120, "resolution": [3840, 2160], "vram_mb": 12288, "ram_mb": 24576, "mesh_shaders": true, "meshlet_pixel_error": 1.0, "max_dynamic_lights": 4096},
+      "pc_min_spec": {"fps": 60, "resolution": [1280, 800], "vram_mb": 4096, "ram_mb": 10240, "mesh_shaders": false, "meshlet_pixel_error": 1.8, "max_dynamic_lights": 512},
+      "mac_apple_silicon": {"fps": 60, "resolution": [3024, 1964], "vram_mb": 12288, "ram_mb": 16384, "mesh_shaders": true, "meshlet_pixel_error": 1.2, "max_dynamic_lights": 2048},
+      "xbox_series_x": {"fps": 60, "resolution": [3840, 2160], "vram_mb": 10000, "ram_mb": 13500, "mesh_shaders": true, "meshlet_pixel_error": 1.2, "max_dynamic_lights": 2048},
+      "xbox_series_s": {"fps": 60, "resolution": [2560, 1440], "vram_mb": 6500, "ram_mb": 8000, "mesh_shaders": true, "meshlet_pixel_error": 1.6, "max_dynamic_lights": 1024},
+      "playstation5": {"fps": 60, "resolution": [3840, 2160], "vram_mb": 10240, "ram_mb": 12500, "mesh_shaders": true, "meshlet_pixel_error": 1.2, "max_dynamic_lights": 2048},
+      "playstation5_pro": {"fps": 60, "resolution": [3840, 2160], "vram_mb": 12000, "ram_mb": 13700, "mesh_shaders": true, "meshlet_pixel_error": 1.0, "max_dynamic_lights": 4096},
+      "switch_docked": {"fps": 30, "resolution": [1920, 1080], "vram_mb": 2048, "ram_mb": 3200, "mesh_shaders": false, "meshlet_pixel_error": 2.4, "max_dynamic_lights": 128},
+      "switch_handheld": {"fps": 30, "resolution": [1280, 720], "vram_mb": 1800, "ram_mb": 3200, "mesh_shaders": false, "meshlet_pixel_error": 2.8, "max_dynamic_lights": 64},
+      "switch2_docked": {"fps": 60, "resolution": [3840, 2160], "vram_mb": 6144, "ram_mb": 9216, "mesh_shaders": true, "meshlet_pixel_error": 1.5, "max_dynamic_lights": 1024},
+      "switch2_handheld": {"fps": 60, "resolution": [1920, 1080], "vram_mb": 5120, "ram_mb": 9216, "mesh_shaders": true, "meshlet_pixel_error": 1.8, "max_dynamic_lights": 512},
+      "pcvr_openxr_ultra": {"fps": 90, "resolution": [4896, 2448], "vram_mb": 12288, "ram_mb": 24576, "mesh_shaders": true, "meshlet_pixel_error": 1.1, "max_dynamic_lights": 2048},
+      "meta_quest_3": {"fps": 90, "resolution": [4128, 2208], "vram_mb": 5120, "ram_mb": 8192, "mesh_shaders": false, "meshlet_pixel_error": 1.6, "max_dynamic_lights": 512},
+      "playstation_vr2": {"fps": 90, "resolution": [4000, 2040], "vram_mb": 10240, "ram_mb": 12500, "mesh_shaders": true, "meshlet_pixel_error": 1.2, "max_dynamic_lights": 2048},
+      "apple_vision_pro": {"fps": 90, "resolution": [7320, 3200], "vram_mb": 12288, "ram_mb": 16384, "mesh_shaders": true, "meshlet_pixel_error": 1.1, "max_dynamic_lights": 2048}
+    }
+  },
+  "visual_gate": {
+    "schema": "aether.visual.v1",
+    "shot_px": [512, 288],
+    "profiles": {
+      "gpu": {"mean_delta_e_max": 2.0, "p99_abs_diff_max": 3, "mae_max": 1.0, "ssim_min": 0.99},
+      "software": {"mean_delta_e_max": 12.0, "p99_abs_diff_max": 32, "mae_max": 12.0, "ssim_min": 0.9}
+    }
+  },
+  "audio": {
+    "sample_rate_hz": 48000,
+    "max_voices": 64,
+    "buffer_frames": 480,
+    "buffer_ms_at_48k": 10,
+    "buses": ["Master", "Voice", "Player", "Sfx", "World", "Ambience", "Music", "Ui"]
+  },
+  "network": {
+    "tick_hz": 60,
+    "tick_hz_clamp": [10, 120],
+    "snapshot_hz": 30,
+    "bytes_per_client_tick": 1400,
+    "interest_cell_m": 64,
+    "profiles": {
+      "lan": {"one_way_ms": 2, "jitter_ms": 0.5, "loss": 0},
+      "wan": {"one_way_ms": 75, "jitter_ms": 10, "loss": 0.05, "note": "150 ms RTT, 5% loss"},
+      "mobile": {"one_way_ms": 60, "jitter_ms": 25, "loss": 0.03},
+      "harsh": {"one_way_ms": 120, "jitter_ms": 40, "loss": 0.15}
+    }
+  },
+  "animation": {
+    "sim_step_s": 0.0166667,
+    "update_lod_hz": [60, 30, 15],
+    "jiggle": {
+      "max_chains": 32,
+      "max_bones_per_chain": 64,
+      "max_colliders": 32,
+      "max_steps_per_frame": 8,
+      "max_particle_speed_m_s": 12,
+      "default_stiffness": 0.55,
+      "default_damping": 10,
+      "fixed_dt_s": 0.0166667,
+      "diag_prefix": "AE-JIG",
+      "diag_in_catalog": false
+    }
+  },
+  "guidance": {
+    "enforced": false,
+    "texel_density_px_per_m": {
+      "background": 256,
+      "environment": 512,
+      "hero_close": 1024,
+      "first_person": 2048,
+      "formula": "edge_px ≈ px_per_m * surface_metres when one UV chart covers that surface. Aether gates texture.max_px, not density."
+    },
+    "lod_screen_fraction": {
+      "note": "Unreal Screen Size is a fraction of the screen, not a triangle ratio. Aether preset lods arrays are triangle keep-ratios. Do not write 0.5 into a screen-size field and call it the hero preset.",
+      "author_start": [1.0, 0.25, 0.1, 0.02]
+    },
+    "frame_split_fraction": {
+      "note": "Multiply by that tier's frame_budget_ms (1000/fps). GPU gets the full frame in parallel; do not add it to the CPU sum. Worked examples: 60 fps is 16.67 ms, 30 fps is 33.33 ms, 120 fps is 8.33 ms.",
+      "gameplay": 0.30,
+      "animation": 0.12,
+      "physics": 0.15,
+      "audio": 0.06,
+      "network": 0.06,
+      "render_submit": 0.21,
+      "slack": 0.10
+    },
+    "draw_calls": {
+      "note": "No draw-call gate. Heuristic for review on mesh_shaders false tiers only. Mesh-shader tiers are budgeted by triangles and meshlet_pixel_error.",
+      "switch_handheld": 1000,
+      "pc_min_spec": 2500
+    },
+    "texture_memory_bc7": {
+      "note": "BC7 is 1 byte per texel before mips. Mips multiply by about 4/3. A 4096 map is 16 MB, about 21 MB with mips. A 2048 map is 4 MB, about 5.3 MB with mips.",
+      "bytes_per_texel": 1
+    },
+    "sources": [
+      {"id": "epic-lod", "title": "Creating and Using LODs in Unreal Engine", "url": "https://dev.epicgames.com/documentation/unreal-engine/creating-and-using-lods-in-unreal-engine"},
+      {"id": "epic-names", "title": "Recommended Asset Naming Conventions", "url": "https://dev.epicgames.com/documentation/en-us/unreal-engine/recommended-asset-naming-conventions-in-unreal-engine-projects"},
+      {"id": "chalany-td", "title": "Texel density", "url": "https://vitchalany.com/reference/texel-density/"},
+      {"id": "nd-gdc2012", "title": "Naughty Dog at GDC 2012 (style bibles and spec sheets)", "url": "https://www.naughtydog.com/blog/naughty_dog_at_gdc_2012"},
+      {"id": "nd-tlou2", "title": "The Last of Us Part II weapons under 25,000 triangles", "url": "https://80.lv/articles/how-naughty-dog-created-the-immersive-world-of-the-last-of-us-part-ii"},
+      {"id": "nd-sig2016", "title": "Naughty Dog Technical Art, Advances in Real-Time Rendering 2016", "url": "https://advances.realtimerendering.com/other/2016/naughty_dog/NaughtyDog_TechArt_Final.pdf"},
+      {"id": "guerrilla-process", "title": "Guerrilla's Art Process, GDC", "url": "https://gdcvault.com/play/1015848/Guerrilla-s-Art-Process-Past"},
+      {"id": "guerrilla-briefs", "title": "Guerrilla's Approach to Asset Production, GDC", "url": "https://gdcvault.com/play/1023158/Art-Direction-Bootcamp-Guerrilla-Games"},
+      {"id": "frostbite-fg", "title": "FrameGraph, Frostbite, GDC 2017, Yuriy O'Donnell", "url": "https://www.gdcvault.com/play/1024612/FrameGraph-Extensible-Rendering-Architecture-in"},
+      {"id": "idtech6", "title": "id Tech 6 designed to hold above 60 Hz, Tiago Sousa", "url": "https://www.dsogaming.com/interviews/id-software-tech-interview-dx12-vulkan-mega-textures-pbr-global-illumination-more/"},
+      {"id": "unity-draw", "title": "Unity draw call batching", "url": "https://docs.unity3d.com/Manual/DrawCallBatching.html"}
+    ]
+  }
+}
