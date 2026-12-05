@@ -1,11 +1,17 @@
 //! CPU mesh fracture and deterministic, solver-independent destruction.
 
+mod asset;
 mod cut;
 mod mesh;
+mod runtime;
 #[cfg(test)]
 mod tests;
 
+pub use asset::{Bond, FractureAsset, Hierarchy, ASSET_SCHEMA};
 pub use mesh::{Mesh, Triangle};
+pub use runtime::{
+    BreakReport, DebrisEvent, DebrisPolicy, Destruction, Island, Motion, Split, Strain,
+};
 
 use aether_diag::CodeInfo;
 use glam::DVec3;
@@ -13,7 +19,7 @@ use glam::DVec3;
 /// A registered diagnostic with an actionable failure reason.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Error {
-    pub code: &'static str,
+    code: &'static str,
     pub message: String,
 }
 
@@ -28,6 +34,10 @@ impl Error {
     pub fn code_info(&self) -> &'static CodeInfo {
         aether_diag::require_code(self.code).expect("registered fracture code")
     }
+
+    pub fn code(&self) -> &'static str {
+        self.code
+    }
 }
 
 impl std::fmt::Display for Error {
@@ -41,6 +51,7 @@ impl std::error::Error for Error {}
 const MESH: &str = "AE-FR-0001";
 const SETTINGS: &str = "AE-FR-0002";
 const CUT: &str = "AE-FR-0003";
+const ASSET: &str = "AE-FR-0004";
 const LIMIT: &str = "AE-FR-0005";
 const MAX_PIECES: usize = 4096;
 const MAX_TRIANGLES: usize = 1_000_000;

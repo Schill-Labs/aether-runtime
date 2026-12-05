@@ -254,3 +254,290 @@ fn diagnostic_catalog_matches_registry() {
         assert_eq!(actual, expected);
     }
 }
+
+fn grid_asset() -> FractureAsset {
+    let mut asset = FractureAsset::cook(
+        &cube(),
+        Pattern::Planes(&[
+            plane([0.5, 0., 0.], [1., 0., 0.]),
+            plane([0., 0.5, 0.], [0., 1., 0.]),
+        ]),
+        INTERIOR,
+        4.0,
+    )
+    .unwrap();
+    asset
+        .set_hierarchy(Hierarchy {
+            cluster_parents: vec![None, Some(0), Some(0)],
+            piece_parents: vec![1, 1, 2, 2],
+        })
+        .unwrap();
+    asset
+}
+
+#[test]
+fn connection_graph_uses_shared_area_and_ignores_edge_contacts() {
+    let asset = grid_asset();
+    let expected = [[0, 1], [0, 2], [1, 3], [2, 3]];
+    assert_eq!(
+        asset
+            .bonds()
+            .iter()
+            .map(|bond| bond.pieces)
+            .collect::<Vec<_>>(),
+        expected
+    );
+    for bond in asset.bonds() {
+        assert!((bond.area - 0.5).abs() < 1e-12);
+        assert!((bond.threshold - 2.0).abs() < 1e-12);
+    }
+    let sites = [[0.2, 0.5, 0.5], [0.5, 0.5, 0.5], [0.8, 0.5, 0.5]];
+    let voronoi = FractureAsset::cook(&cube(), Pattern::Voronoi(&sites), INTERIOR, 1.0).unwrap();
+    assert_eq!(
+        voronoi
+            .bonds()
+            .iter()
+            .map(|bond| bond.pieces)
+            .collect::<Vec<_>>(),
+        [[0, 1], [1, 2]]
+    );
+    assert!(voronoi
+        .bonds()
+        .iter()
+        .all(|bond| (bond.area - 1.0).abs() < 1e-12));
+}
+
+#[test]
+fn bond_damage_can_break_a_cycle_without_splitting_the_body() {
+    let asset = grid_asset();
+    let mut state = Destruction::new(&asset);
+    let first = Strain::Bond { id: 1, amount: 2.0 };
+    assert_eq!(
+        state.apply_strain(&[first]).unwrap(),
+        BreakReport {
+            broken_bonds: vec![1],
+            splits: vec![]
+        }
+    );
+    assert_eq!(state.islands().len(), 1);
+    assert!(!state.island(0).unwrap().is_debris());
+    assert_eq!(
+        state.apply_strain(&[first]).unwrap(),
+        BreakReport::default()
+    );
+    let second = Strain::Bond { id: 2, amount: 2.0 };
+    assert_eq!(
+        state.apply_strain(&[second]).unwrap().splits,
+        [Split {
+            previous: 0,
+            replacement: vec![0, 2]
+        }]
+    );
+    assert_eq!(state.island(0).unwrap().pieces(), [0, 1]);
+    assert_eq!(state.island(2).unwrap().pieces(), [2, 3]);
+}
+
+#[test]
+fn cluster_loading_breaks_the_intended_level_and_validates_batches_atomically() {
+    let asset = grid_asset();
+    let mut state = Destruction::new(&asset);
+    let parent = Strain::Cluster { id: 0, amount: 1.0 };
+    assert_eq!(
+        state
+            .apply_strain(&[
+                parent,
+                Strain::Bond {
+                    id: 99,
+                    amount: 1.0
+                }
+            ])
+            .unwrap_err()
+            .code,
+        SETTINGS
+    );
+    assert_eq!(state.bond_strain(1), Some(0.0));
+    assert_eq!(
+        state.apply_strain(&[parent]).unwrap(),
+        BreakReport::default()
+    );
+    assert_eq!(state.bond_strain(1), Some(1.0));
+    assert_eq!(state.bond_strain(0), Some(0.0));
+    let report = state.apply_strain(&[parent]).unwrap();
+    assert_eq!(report.broken_bonds, [1, 2]);
+    assert_eq!(
+        report.splits,
+        [Split {
+            previous: 0,
+            replacement: vec![0, 2]
+        }]
+    );
+    let report = state
+        .apply_strain(&[Strain::Cluster { id: 1, amount: 2.0 }])
+        .unwrap();
+    assert_eq!(report.broken_bonds, [0]);
+    assert_eq!(
+        report.splits,
+        [Split {
+            previous: 0,
+            replacement: vec![0, 1]
+        }]
+    );
+    assert!(state.islands().all(Island::is_debris));
+    assert_eq!(state.island(2).unwrap().pieces(), [2, 3]);
+}
+
+fn motion(island: usize, angular_speed: f64) -> Motion {
+    Motion {
+        island,
+        linear_speed: 0.0,
+        angular_speed,
+    }
+}
+
+#[test]
+fn debris_sleeps_wakes_and_expires_on_fixed_ticks() {
+    let mut asset = grid_asset();
+    asset
+        .set_debris_policy(DebrisPolicy {
+            sleep_quiet_ticks: 2,
+            remove_asleep_ticks: Some(2),
+            max_age_ticks: Some(5),
+            ..DebrisPolicy::default()
+        })
+        .unwrap();
+    let mut state = Destruction::new(&asset);
+    state.advance(&[]).unwrap();
+    assert_eq!(state.islands().len(), 1);
+    state
+        .apply_strain(&[Strain::Cluster { id: 0, amount: 2.0 }])
+        .unwrap();
+    assert_eq!(
+        state
+            .advance(&[motion(0, 0.0), motion(2, 0.0), motion(2, 0.0)])
+            .unwrap_err()
+            .code,
+        SETTINGS
+    );
+    assert!(state
+        .advance(&[motion(0, 0.0), motion(2, 0.0)])
+        .unwrap()
+        .is_empty());
+    assert_eq!(
+        state.advance(&[motion(2, 0.0), motion(0, 0.0)]).unwrap(),
+        [DebrisEvent::Slept(0), DebrisEvent::Slept(2)]
+    );
+    assert!(state.island(0).unwrap().is_sleeping());
+    assert_eq!(
+        state.advance(&[motion(0, 2.0)]).unwrap(),
+        [DebrisEvent::Woke(0), DebrisEvent::Removed(2)]
+    );
+    assert!(state.island(2).is_none());
+    state.advance(&[motion(0, 0.0)]).unwrap();
+    state
+        .apply_strain(&[Strain::Cluster { id: 1, amount: 2.0 }])
+        .unwrap();
+    assert_eq!(
+        state.advance(&[]).unwrap(),
+        [DebrisEvent::Removed(0), DebrisEvent::Removed(1)]
+    );
+    assert_eq!(state.islands().len(), 0);
+    assert_eq!(
+        state
+            .apply_strain(&[Strain::Cluster { id: 2, amount: 2.0 }])
+            .unwrap(),
+        BreakReport::default()
+    );
+}
+
+#[test]
+fn asset_round_trips_and_rejects_bad_records() {
+    let mut asset = grid_asset();
+    let bytes = asset.to_bytes().unwrap();
+    let loaded = FractureAsset::from_bytes(&bytes).unwrap();
+    assert_eq!(loaded, asset);
+    assert_eq!(loaded.to_bytes().unwrap(), bytes);
+    let bad_hierarchy = Hierarchy {
+        cluster_parents: vec![None, Some(1)],
+        piece_parents: vec![1; 4],
+    };
+    assert_eq!(
+        asset.set_hierarchy(bad_hierarchy).unwrap_err().code,
+        SETTINGS
+    );
+    assert_eq!(
+        asset.set_bond_threshold(0, f64::INFINITY).unwrap_err().code,
+        SETTINGS
+    );
+    assert_eq!(
+        asset
+            .set_debris_policy(DebrisPolicy {
+                max_age_ticks: Some(0),
+                ..DebrisPolicy::default()
+            })
+            .unwrap_err()
+            .code,
+        SETTINGS
+    );
+    assert_eq!(asset, loaded);
+
+    let original: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    for (pointer, bad) in [
+        ("/schema", serde_json::json!("aether.fracture.v2")),
+        ("/pieces/0/triangles/0/indices/0", serde_json::json!(99999)),
+        ("/bonds/0/pieces", serde_json::json!([0, 9])),
+        ("/bonds/0/area", serde_json::json!(0.0)),
+        ("/hierarchy/cluster_parents/1", serde_json::json!(2)),
+        ("/debris/sleep_quiet_ticks", serde_json::json!(0)),
+    ] {
+        let mut invalid = original.clone();
+        *invalid.pointer_mut(pointer).unwrap() = bad;
+        let result = FractureAsset::from_bytes(&serde_json::to_vec(&invalid).unwrap());
+        assert_eq!(result.unwrap_err().code, ASSET, "{pointer}");
+    }
+    assert_eq!(
+        FractureAsset::from_bytes(&bytes[..bytes.len() - 1])
+            .unwrap_err()
+            .code,
+        ASSET
+    );
+}
+
+#[test]
+fn seeded_voronoi_cook_and_destruction_replay_are_identical() {
+    for seed in [1_u64, 42, 991, 9001] {
+        let mut rng = seed;
+        let mut next = || {
+            rng = rng.wrapping_mul(6364136223846793005).wrapping_add(1);
+            f64::from((rng >> 32) as u32) / f64::from(u32::MAX)
+        };
+        let sites: Vec<_> = (0..12).map(|_| [next(), next(), next()]).collect();
+        let bake = || {
+            FractureAsset::cook(&cube(), Pattern::Voronoi(&sites), INTERIOR, 10.0)
+                .unwrap_or_else(|error| panic!("seed {seed}: {error}"))
+        };
+        let asset = bake();
+        let repeat = bake();
+        assert_eq!(asset.pieces().len(), 12);
+        measure(asset.pieces(), 1.0);
+        assert_eq!(asset.to_bytes().unwrap(), repeat.to_bytes().unwrap());
+        assert!(asset.bonds().len() > 12);
+        for piece in 0..12 {
+            assert!(asset
+                .bonds()
+                .iter()
+                .any(|bond| bond.pieces.contains(&piece)));
+        }
+        let mut a = Destruction::new(&asset);
+        let mut b = Destruction::new(&repeat);
+        assert_eq!(a.islands().len(), 1);
+        for amount in [0.3, 0.2, 0.1, 10.0] {
+            let loads = [Strain::Cluster { id: 0, amount }];
+            assert_eq!(
+                a.apply_strain(&loads).unwrap(),
+                b.apply_strain(&loads).unwrap()
+            );
+            assert!(a.islands().eq(b.islands()));
+        }
+        assert_eq!(a.islands().len(), 12);
+    }
+}
