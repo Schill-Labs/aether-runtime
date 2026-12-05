@@ -182,6 +182,10 @@ fn run_player(cfg: &CliConfig) -> Result<(), String> {
         return character_system::run_character_showcase(cfg, out_dir);
     }
 
+    if let Some(out_dir) = &cfg.jiggle_demo {
+        return character_system::run_jiggle_demo(cfg, out_dir);
+    }
+
     if let Some(choreo_path) = &cfg.choreography {
         let out_dir = cfg
             .capture_dir
@@ -1345,6 +1349,7 @@ mod tests {
             benchmark_skinned: None,
             character_showcase: None,
             choreography: None,
+            jiggle_demo: None,
             capture_dir: None,
             character_mode: false,
             ui_demo: false,

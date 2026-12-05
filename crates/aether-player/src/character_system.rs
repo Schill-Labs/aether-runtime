@@ -2832,6 +2832,181 @@ pub fn run_character_showcase(cfg: &CliConfig, out_dir: &Path) -> Result<(), Str
 }
 
 // ============================================================================
+// 4B. Jiggle demo (`--jiggle-demo <dir>`)
+// ============================================================================
+
+/// Jiggle probe for the demo capture: the simulated position of a chain bone of one character.
+impl SceneAnimatedCharacterSystem {
+    pub fn jiggle_bone_position(&mut self, id: EntityId, chain: usize, index: usize) -> Option<Vec3> {
+        let ch = self.characters.iter_mut().find(|c| c.entity_id == id)?;
+        match ch.ctrl.as_mut() {
+            Some(ctrl) => ctrl.jiggle_mut()?.bone_position(chain, index),
+            None => self
+                .anim_rt
+                .with_actor(id, |inst| inst.jiggle_mut().and_then(|r| r.bone_position(chain, index)))
+                .flatten(),
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct JiggleDemoSample {
+    time_s: f32,
+    wind_mps: f32,
+    root_x: f32,
+    chain_root: [f32; 3],
+    chain_tip: [f32; 3],
+    /// Horizontal offset of the tip from the chain root (negative = trailing behind a +X walk).
+    tip_offset_x: f32,
+}
+
+#[derive(Serialize)]
+struct JiggleDemoReport {
+    frames_captured: usize,
+    sim_ticks: usize,
+    max_trail_m: f32,
+    max_overshoot_m: f32,
+    max_wind_bend_m: f32,
+    settled_offset_m: f32,
+    frames_dir: String,
+    samples: Vec<JiggleDemoSample>,
+}
+
+/// Renders the ponytail character standing, walking, stopping, and standing in a gust to PNG
+/// frames (`<dir>/frames/frame_NNNN.png`) plus `jiggle_demo_metrics.json`. With `--scene` the scene
+/// must contain a character with a jiggle component; without it the built-in demo scene is used.
+pub fn run_jiggle_demo(cfg: &CliConfig, out_dir: &Path) -> Result<(), String> {
+    use crate::scene_runtime::RuntimeState;
+    let frames_dir = out_dir.join("frames");
+    fs::create_dir_all(&frames_dir)
+        .map_err(|e| format!("failed to create '{}': {e}", frames_dir.display()))?;
+    let scene = match &cfg.scene_path {
+        Some(p) => {
+            let text = fs::read_to_string(p)
+                .map_err(|e| format!("failed to read scene '{}': {e}", p.display()))?;
+            UnifiedScene::from_aether_text(&text)
+                .map_err(|e| format!("failed to parse scene '{}': {e}", p.display()))?
+        }
+        None => aether_core::jiggle_demo_rig::demo_scene(),
+    };
+    let hero = scene
+        .entities
+        .values()
+        .find(|e| e.jiggle.is_some() && e.smart_anim.is_some())
+        .map(|e| e.id)
+        .ok_or_else(|| "the scene has no character with both smart_anim and jiggle components".to_string())?;
+    let base_x = scene.get(hero).map_or(0.0, |e| e.transform.translation[0]);
+
+    let (mut renderer, _rt, _label) = open_real_offscreen_renderer(cfg.width, cfg.height, cfg.backend)?;
+    let (dir_light, point_lights) = setup_sunlit_arena_lighting(&mut renderer)?;
+    let mut runtime = RuntimeState::from_unified_scene(scene, None);
+    runtime.upload_static_resources(&mut renderer, None);
+    let mut chars = SceneAnimatedCharacterSystem::from_scene_with_assets(&runtime.scene, None)?;
+    if let Some((id, name, report)) = chars.jiggle_diagnostics().first() {
+        let first = report.diagnostics.first().map_or(String::new(), |d| format!("{} {}", d.code, d.message));
+        return Err(format!("jiggle component of entity {} ('{name}') failed to load: {first}", id.0));
+    }
+
+    let dt = 1.0 / 60.0f32;
+    let total_ticks = 612usize;
+    let mut x = base_x;
+    let mut samples: Vec<JiggleDemoSample> = Vec::new();
+    let mut captured = 0usize;
+    for tick in 0..total_ticks {
+        let t = tick as f32 * dt;
+        // stand 1.5 s, walk 2.6 m/s for 1.5 s, stop, let the tail settle, then a gust from 7 s
+        let speed = if t < 1.5 {
+            0.0
+        } else if t < 3.0 {
+            2.6 * ((t - 1.5) / 0.3).clamp(0.0, 1.0)
+        } else {
+            2.6 * (1.0 - (t - 3.0) / 0.15).clamp(0.0, 1.0)
+        };
+        x += speed * dt;
+        let wind = if t < 7.0 {
+            0.0
+        } else if t < 7.8 {
+            9.0 * (t - 7.0) / 0.8
+        } else if t < 9.2 {
+            9.0
+        } else {
+            9.0 * (1.0 - (t - 9.2) / 0.4).clamp(0.0, 1.0)
+        };
+        if let Some(e) = runtime.scene.get_mut(hero) {
+            e.transform.translation[0] = x;
+            // face the walking direction (+X) so the ponytail trails behind the head
+            e.transform.rotation = Quat::from_rotation_y(std::f32::consts::FRAC_PI_2).to_array();
+        }
+        runtime.scene.propagate_transforms();
+        let cam_eye = Vec3::new(x + 0.15, 1.45, 2.7);
+        // blowing against the walking direction streams the tail out behind the head
+        let wind_v = Vec3::new(-wind, 0.0, 0.0);
+        chars.set_jiggle_world(cam_eye, &|_| (wind > 0.0).then_some(wind_v));
+        chars.step_accumulated(&runtime.scene, dt);
+        let root = chars.jiggle_bone_position(hero, 0, 0).unwrap_or(Vec3::ZERO);
+        let tip = chars.jiggle_bone_position(hero, 0, 5).unwrap_or(Vec3::ZERO);
+        samples.push(JiggleDemoSample {
+            time_s: t,
+            wind_mps: wind,
+            root_x: x,
+            chain_root: root.to_array(),
+            chain_tip: tip.to_array(),
+            tip_offset_x: tip.x - root.x,
+        });
+        if tick % 4 == 0 {
+            let mut snapshot = runtime.build_render_snapshot();
+            snapshot.camera = Some(RenderCameraDef {
+                eye: cam_eye.to_array(),
+                target: [x, 1.38, 0.0],
+                up: [0.0, 1.0, 0.0],
+                fovy_deg: 34.0,
+                znear: 0.1,
+                zfar: 200.0,
+            });
+            snapshot.directional_light = dir_light;
+            snapshot.point_lights = point_lights.clone();
+            chars.augment_snapshot(&mut snapshot);
+            renderer
+                .try_sync_scene_snapshot(&snapshot)
+                .map_err(|e| format!("jiggle demo tick {tick}: try_sync_scene_snapshot failed: {e}"))?;
+            chars.upload_gpu_skinning(&mut renderer)?;
+            renderer.frame();
+            let rgba = pollster::block_on(renderer.capture_rgba())
+                .map_err(|e| format!("jiggle demo tick {tick}: capture_rgba failed: {e}"))?;
+            write_rgba_png(&frames_dir.join(format!("frame_{captured:04}.png")), cfg.width, cfg.height, &rgba)?;
+            captured += 1;
+        }
+    }
+
+    let window = |lo: f32, hi: f32| samples.iter().filter(move |s| s.time_s >= lo && s.time_s < hi);
+    // offsets are measured from where the tail hangs while the character stands (t 0.6..1.0 s)
+    let (sum, n) = window(1.1, 1.5).fold((0.0f32, 0u32), |(a, n), s| (a + s.tip_offset_x, n + 1));
+    let baseline = if n > 0 { sum / n as f32 } else { 0.0 };
+    let max_trail = window(1.8, 3.0).map(|s| baseline - s.tip_offset_x).fold(f32::MIN, f32::max);
+    let max_overshoot = window(3.0, 4.5).map(|s| s.tip_offset_x - baseline).fold(f32::MIN, f32::max);
+    let max_bend = window(7.8, 9.2).map(|s| baseline - s.tip_offset_x).fold(f32::MIN, f32::max);
+    let settled = window(6.4, 6.8).map(|s| (s.tip_offset_x - baseline).abs()).fold(0.0f32, f32::max);
+    let report = JiggleDemoReport {
+        frames_captured: captured,
+        sim_ticks: total_ticks,
+        max_trail_m: max_trail,
+        max_overshoot_m: max_overshoot,
+        max_wind_bend_m: max_bend,
+        settled_offset_m: settled,
+        frames_dir: to_repo_relative_path(&frames_dir),
+        samples,
+    };
+    let json = serde_json::to_string_pretty(&report)
+        .map_err(|e| format!("failed to serialize jiggle demo metrics: {e}"))?;
+    let path = out_dir.join("jiggle_demo_metrics.json");
+    fs::write(&path, json).map_err(|e| format!("failed to write '{}': {e}", path.display()))?;
+    println!(
+        "AETHER_JIGGLE_DEMO_OK frames={captured} ticks={total_ticks} trail_m={max_trail:.3} overshoot_m={max_overshoot:.3} wind_bend_m={max_bend:.3} settled_m={settled:.3}"
+    );
+    Ok(())
+}
+
+// ============================================================================
 // 4C. Prove-It Runner 3: Choreography Capture (`run_choreography_capture`)
 // ============================================================================
 

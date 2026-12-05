@@ -131,6 +131,8 @@ pub struct CliConfig {
     pub benchmark_skinned: Option<usize>,
     pub character_showcase: Option<PathBuf>,
     pub choreography: Option<PathBuf>,
+    /// `--jiggle-demo <dir>`: render the ponytail character (move, stop, wind) to PNG frames.
+    pub jiggle_demo: Option<PathBuf>,
     pub capture_dir: Option<PathBuf>,
     pub character_mode: bool,
     pub ui_demo: bool,
@@ -154,7 +156,7 @@ pub enum CliAction {
 }
 
 pub fn usage_text() -> &'static str {
-    "Usage: aether-player [--pak <path.apak> | --scene <path.aether> | --open-world <dir>] [--world-benchmark <evidence_dir> [--assert-p99-ms <ms>] [--assert-hitches <N>]] [--weather-defs <path.json>] [--weather-capture-dir <dir>] [--key-hex <64-hex> | --key-env <VAR>] [--dedicated-server <addr> | --host <addr> | --connect <addr>] [--session-key-hex <64-hex>] [--server-pub-hex <64-hex> | --insecure-friends-coop] [--allow-client-world-rpcs] [--freeze-at-tick <N>] [--player-name <name>] [--smoke-frames <N>] [--auto-exit-frames <N>] [--auto-script <host|p1|p2>] [--report-json <path>] [--ui-demo] [--prove-ui <dir>] [--benchmark-skinned <N>] [--character-showcase <dir>] [--choreography <json>] [--capture-dir <dir>] [--character-mode] [--dx12 | --vulkan] [--width <W>] [--height <H>] [--startup-timing] [--net-profile <lan|wan|mobile|harsh|lag=ms,jitter=ms,loss=pct>] [--quality <low|medium|high|ultra|auto>] [--upscaler <auto|tsr|dlss|fsr|xess>] [--upscale-quality <native|dlaa|quality|balanced|performance|ultra_performance>] [--help]"
+    "Usage: aether-player [--pak <path.apak> | --scene <path.aether> | --open-world <dir>] [--world-benchmark <evidence_dir> [--assert-p99-ms <ms>] [--assert-hitches <N>]] [--weather-defs <path.json>] [--weather-capture-dir <dir>] [--key-hex <64-hex> | --key-env <VAR>] [--dedicated-server <addr> | --host <addr> | --connect <addr>] [--session-key-hex <64-hex>] [--server-pub-hex <64-hex> | --insecure-friends-coop] [--allow-client-world-rpcs] [--freeze-at-tick <N>] [--player-name <name>] [--smoke-frames <N>] [--auto-exit-frames <N>] [--auto-script <host|p1|p2>] [--report-json <path>] [--ui-demo] [--prove-ui <dir>] [--benchmark-skinned <N>] [--character-showcase <dir>] [--choreography <json>] [--jiggle-demo <dir>] [--capture-dir <dir>] [--character-mode] [--dx12 | --vulkan] [--width <W>] [--height <H>] [--startup-timing] [--net-profile <lan|wan|mobile|harsh|lag=ms,jitter=ms,loss=pct>] [--quality <low|medium|high|ultra|auto>] [--upscaler <auto|tsr|dlss|fsr|xess>] [--upscale-quality <native|dlaa|quality|balanced|performance|ultra_performance>] [--help]"
 }
 
 pub fn parse_key_hex(hex_str: &str) -> Result<TitleKey, String> {
@@ -238,6 +240,7 @@ where
     let mut benchmark_skinned: Option<usize> = None;
     let mut character_showcase: Option<PathBuf> = None;
     let mut choreography: Option<PathBuf> = None;
+    let mut jiggle_demo: Option<PathBuf> = None;
     let mut capture_dir: Option<PathBuf> = None;
     let mut character_mode = false;
     let mut ui_demo = false;
@@ -254,7 +257,7 @@ where
             // Development conveniences are compiled out of shipping builds (`--no-default-features`).
             #[cfg(not(feature = "dev-tools"))]
             "--auto-script" | "--freeze-at-tick" | "--benchmark-skinned" | "--character-showcase"
-            | "--choreography" | "--capture-dir" | "--ui-demo" | "--prove-ui" | "--world-benchmark"
+            | "--choreography" | "--jiggle-demo" | "--capture-dir" | "--ui-demo" | "--prove-ui" | "--world-benchmark"
             | "--weather-capture-dir" | "--insecure-friends-coop" => {
                 return Err(format!(
                     "{arg} is a development flag and is not part of {BUILD_CONFIG} builds"
@@ -497,6 +500,15 @@ where
                 }
                 character_showcase = Some(PathBuf::from(val));
             }
+            "--jiggle-demo" => {
+                let val = iter
+                    .next()
+                    .ok_or_else(|| "--jiggle-demo requires an output directory".to_string())?;
+                if val.trim().is_empty() {
+                    return Err("--jiggle-demo path cannot be empty".to_string());
+                }
+                jiggle_demo = Some(PathBuf::from(val));
+            }
             "--choreography" => {
                 let val = iter
                     .next()
@@ -644,6 +656,7 @@ where
     let has_character_mode = benchmark_skinned.is_some()
         || character_showcase.is_some()
         || choreography.is_some()
+        || jiggle_demo.is_some()
         || character_mode;
 
     if pak_path.is_none()
@@ -702,6 +715,7 @@ where
         benchmark_skinned,
         character_showcase,
         choreography,
+        jiggle_demo,
         capture_dir,
         character_mode,
         ui_demo,
