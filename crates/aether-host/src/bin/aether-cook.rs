@@ -1497,11 +1497,12 @@ fn run_cook(cfg: &CookCliConfig) -> Result<Value, String> {
                         "walk": walk_ms, "hash": hash_ms, "total": t_total.elapsed().as_secs_f64() * 1e3,
                     });
                     summary["throughput"] = throughput(input_bytes, t_total.elapsed().as_secs_f64());
-                    // Cloned cold summary still has the previous cook's counts. This run cooked nothing.
+                    // Same keys as a full run, so callers can always read `assets_cooked`.
                     summary["cache"] = json!({
                         "files_rehashed": files_reread,
                         "assets": jobs.len(),
                         "assets_cooked": 0,
+                        "assets_from_cache": jobs.len(),
                     });
                     return Ok(summary);
                 }
