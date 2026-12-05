@@ -125,6 +125,9 @@ pub struct Bodies {
     /// Largest approach speed of any contact on the body during the last step (m/s).
     pub impact_speed: Vec<f32>,
     pub sleep_time: Vec<f32>,
+    /// Pose the body has stayed near since its sleep timer started (sleep anchor).
+    pub sleep_pos: Vec<Vec3>,
+    pub sleep_rot: Vec<Quat>,
     /// Sleeping island id, or `NONE` when awake / static.
     pub sleep_island: Vec<u32>,
     /// Position in the awake list, or `NONE`.
@@ -169,6 +172,8 @@ impl Bodies {
             user: vec![0; capacity],
             impact_speed: vec![0.0; capacity],
             sleep_time: vec![0.0; capacity],
+            sleep_pos: vec![Vec3::ZERO; capacity],
+            sleep_rot: vec![Quat::IDENTITY; capacity],
             sleep_island: vec![NONE; capacity],
             awake_slot: vec![NONE; capacity],
             proxy: vec![NONE; capacity],
@@ -276,6 +281,8 @@ impl Bodies {
         self.user[i] = d.user;
         self.impact_speed[i] = 0.0;
         self.sleep_time[i] = 0.0;
+        self.sleep_pos[i] = self.pos[i];
+        self.sleep_rot[i] = self.rot[i];
         self.sleep_island[i] = NONE;
         self.awake_slot[i] = NONE;
         self.proxy[i] = NONE;
