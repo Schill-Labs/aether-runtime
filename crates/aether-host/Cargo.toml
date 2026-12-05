@@ -26,6 +26,7 @@ path = "src/bin/aether-refcompare.rs"
 aether-core.workspace = true
 aether-agent.workspace = true
 aether-render.workspace = true
+aether-editor.workspace = true
 glam.workspace = true
 serde.workspace = true
 schemars.workspace = true

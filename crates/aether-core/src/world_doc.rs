@@ -1649,6 +1649,15 @@ impl UnifiedScene {
                 }
                 out.push_str("  }\n");
             }
+            if let Some(n) = &ent.network {
+                out.push_str("  network {\n");
+                out.push_str(&format!("    replicated = {}\n", n.replicated));
+                out.push_str(&format!("    owner_peer = {}\n", n.owner_peer));
+                out.push_str(&format!("    sync_transform = {}\n", n.sync_transform));
+                out.push_str(&format!("    sync_rate_hz = {}\n", n.sync_rate_hz));
+                out.push_str(&format!("    interpolation_ms = {}\n", fmt_f32(n.interpolation_ms)));
+                out.push_str("  }\n");
+            }
             out.push_str("}\n");
         }
 
@@ -2197,6 +2206,7 @@ impl<'a> AetherParser<'a> {
                 "nav {" => ent.nav = Some(self.parse_nav()?),
                 "audio {" => ent.audio = Some(self.parse_audio()?),
                 "script {" => ent.script = Some(self.parse_script_comp()?),
+                "network {" => ent.network = Some(self.parse_network()?),
                 _ => {
                     let (k, v) = split_kv(line, lno)?;
                     match k {
@@ -2638,6 +2648,7 @@ impl<'a> AetherParser<'a> {
                 "nav {" => ent.nav = Some(self.parse_nav()?),
                 "audio {" => ent.audio = Some(self.parse_audio()?),
                 "script {" => ent.script = Some(self.parse_script_comp()?),
+                "network {" => ent.network = Some(self.parse_network()?),
                 _ => {
                     let (k, v) = split_kv(line, lno)?;
                     match k {
@@ -2946,6 +2957,28 @@ impl<'a> AetherParser<'a> {
             }
         }
         Err(self.err(self.last_line_no(), "unclosed script block"))
+    }
+
+    fn parse_network(&mut self) -> Result<NetworkReplicationComponent, AetherTextError> {
+        let mut n = NetworkReplicationComponent::default();
+        while let Some((lno, line)) = self.next_line() {
+            if line == "}" {
+                return Ok(n);
+            }
+            let (k, v) = split_kv(line, lno)?;
+            match k {
+                "replicated" => n.replicated = parse_bool(v, lno)?,
+                "owner_peer" => n.owner_peer = parse_u32(v, lno)?,
+                "sync_transform" => n.sync_transform = parse_bool(v, lno)?,
+                "sync_rate_hz" => {
+                    n.sync_rate_hz = u16::try_from(parse_u32(v, lno)?)
+                        .map_err(|_| self.err(lno, format!("sync_rate_hz out of range '{v}'")))?;
+                }
+                "interpolation_ms" => n.interpolation_ms = parse_f32(v, lno)?,
+                other => return Err(self.err(lno, format!("unknown network key '{other}'"))),
+            }
+        }
+        Err(self.err(self.last_line_no(), "unclosed network block"))
     }
 
     fn last_line_no(&self) -> usize {

@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
   "crates/aether-core",
+  "crates/aether-editor",
   "crates/aether-agent",
   "crates/aether-render",
   "crates/aether-host",
@@ -47,6 +48,7 @@ sentry-minidump = "0.49.6"
 aether-core = { path = "crates/aether-core" }
 aether-agent = { path = "crates/aether-agent" }
 aether-render = { path = "crates/aether-render" }
+aether-editor = { path = "crates/aether-editor" }
 
 [profile.dev.package.wgpu]
 opt-level = 2
