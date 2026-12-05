@@ -78,6 +78,7 @@ fn run_player(cfg: &CliConfig) -> Result<(), String> {
             let mut scene = aether_core::world_doc::UnifiedScene::from_aether_text(&text)
                 .map_err(|e| format!("failed to parse .aether scene '{}': {e}", path.display()))?;
             scene.propagate_transforms();
+            let anim_assets = aether_core::anim_runtime::collect_anim_assets(&scene, path.parent().unwrap_or_else(|| std::path::Path::new(".")))?;
             Some(LoadedPak {
                 encrypted: false,
                 version: 0,
@@ -88,6 +89,7 @@ fn run_player(cfg: &CliConfig) -> Result<(), String> {
                 textures: Vec::new(),
                 hdr_env: None,
                 manifest: None,
+                anim_assets,
             })
         }
         (Some(path), _) => Some(load_pak_from_path(path, cfg.title_key.as_ref())?),
@@ -264,7 +266,8 @@ fn run_offscreen_smoke(
     )?; // WEATHER HOOK
     let shader_key_count = runtime.shader_keys.len();
     runtime.upload_static_resources(&mut renderer, pak);
-    let mut scene_chars = character_system::SceneAnimatedCharacterSystem::from_scene(&runtime.scene)?;
+    let mut scene_chars = character_system::SceneAnimatedCharacterSystem::from_scene_with_assets(&runtime.scene, pak.map(|p| &p.anim_assets))?;
+    scene_chars.register_systems(&mut runtime.sim_state.gameplay)?;
     if !scene_chars.is_empty() {
         let mut snapshot = runtime.build_render_snapshot();
         scene_chars.augment_snapshot(&mut snapshot);
@@ -556,9 +559,12 @@ fn run_interactive(cfg: &CliConfig, pak: Option<&LoadedPak>) -> Result<(), Strin
         None
     };
     let mut scene_chars = if !cfg.character_mode {
-        Some(character_system::SceneAnimatedCharacterSystem::from_scene(
+        let sc = character_system::SceneAnimatedCharacterSystem::from_scene_with_assets(
             &runtime.scene,
-        )?)
+            pak.map(|p| &p.anim_assets),
+        )?;
+        sc.register_systems(&mut runtime.sim_state.gameplay)?;
+        Some(sc)
     } else {
         None
     };

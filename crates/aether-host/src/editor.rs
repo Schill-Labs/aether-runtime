@@ -2235,6 +2235,15 @@ impl EditorState {
         writer.add_shader_bundle(&shader_bundle);
         writer.add_entry("project.aether.json", &project_bytes);
         writer.add_entry("scene_graph.json", &scene_json);
+        // authored animation: glTF models and animation graphs named by smart_anim components
+        {
+            let anim_root = PathBuf::from(
+                args_opt.and_then(|a| a["input_dir"].as_str()).unwrap_or("."),
+            );
+            for (name, bytes) in aether_core::anim_runtime::collect_anim_assets(unified_scene, &anim_root)? {
+                writer.add_entry(&name, &bytes);
+            }
+        }
         let mut cooked_audio_meta = Vec::with_capacity(audio_clips.len());
         let mut used_audio_entries = std::collections::HashSet::new();
         for (idx, clip) in audio_clips.iter().enumerate() {

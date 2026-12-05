@@ -690,6 +690,15 @@ pub struct SmartAnimComponent {
     pub gaze_target: Option<[f32; 3]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub held_item: Option<String>,
+    /// glTF/GLB with the skinned mesh, skeleton and clips (file name; cooked as `anim/<name>`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub anim_model: Option<String>,
+    /// Authored animation graph JSON (file name; cooked as `anim/<name>`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub anim_graph: Option<String>,
+    /// Let the graph's extracted root motion move the entity.
+    #[serde(default)]
+    pub root_motion: bool,
 }
 
 impl Default for SmartAnimComponent {
@@ -711,6 +720,9 @@ impl Default for SmartAnimComponent {
             max_pelvis_drop: 0.38,
             gaze_target: None,
             held_item: None,
+            anim_model: None,
+            anim_graph: None,
+            root_motion: false,
         }
     }
 }
@@ -2010,6 +2022,18 @@ impl UnifiedScene {
                 if let Some(item) = &sa.held_item {
                     out.push_str(&format!("    held_item = {}\n", escape_str(item)));
                 }
+                if let Some(m) = &sa.anim_model {
+                    out.push_str(&format!("    anim_model = {}
+", escape_str(m)));
+                }
+                if let Some(g) = &sa.anim_graph {
+                    out.push_str(&format!("    anim_graph = {}
+", escape_str(g)));
+                }
+                if sa.root_motion {
+                    out.push_str("    root_motion = true
+");
+                }
                 out.push_str("  }
 ");
             }
@@ -2192,6 +2216,17 @@ impl UnifiedScene {
                 if let Some(item) = &sa.held_item {
                     mix(&mut h, b"held_item:");
                     mix(&mut h, item.as_bytes());
+                }
+                if let Some(m) = &sa.anim_model {
+                    mix(&mut h, b"anim_model:");
+                    mix(&mut h, m.as_bytes());
+                }
+                if let Some(g) = &sa.anim_graph {
+                    mix(&mut h, b"anim_graph:");
+                    mix(&mut h, g.as_bytes());
+                }
+                if sa.root_motion {
+                    mix(&mut h, b"anim_root_motion");
                 }
             }
         }
@@ -3590,6 +3625,9 @@ impl<'a> AetherParser<'a> {
                 "max_pelvis_drop" => sa.max_pelvis_drop = parse_f32(v, lno)?,
                 "gaze_target" => sa.gaze_target = Some(parse_vec3(v, lno)?),
                 "held_item" => sa.held_item = Some(parse_quoted_exact(v, lno)?),
+                "anim_model" => sa.anim_model = Some(parse_quoted_exact(v, lno)?),
+                "anim_graph" => sa.anim_graph = Some(parse_quoted_exact(v, lno)?),
+                "root_motion" => sa.root_motion = parse_bool(v, lno)?,
                 other => return Err(self.err(lno, format!("unknown smart_anim key '{other}'"))),
             }
         }
@@ -4590,6 +4628,9 @@ scene "BaselineAether" {
             max_pelvis_drop: 0.45,
             gaze_target: Some([1.5, 2.0, -3.25]),
             held_item: Some("assault_rifle".to_string()),
+            anim_model: Some("hero.glb".to_string()),
+            anim_graph: Some("hero.anim.json".to_string()),
+            root_motion: true,
         };
 
         let mut scene = legacy_scene.clone();

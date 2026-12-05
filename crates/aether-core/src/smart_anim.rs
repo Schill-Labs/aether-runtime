@@ -214,6 +214,7 @@ impl SmartAnimConfig {
             max_pelvis_drop: sanitize_f32(self.max_pelvis_drop, 0.38).clamp(0.0, 1.2),
             gaze_target: self.gaze_target.and_then(sanitize_arr3_opt),
             held_item: self.held_item.clone(),
+            ..SmartAnimComponent::default()
         }
     }
 }
