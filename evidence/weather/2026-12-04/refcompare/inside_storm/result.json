@@ -1,0 +1,54 @@
+{
+  "schema": "aether.refcompare/1",
+  "date_utc": "2026-12-05T03:42:28Z",
+  "commit": "82392e8091a823d65ebb1ca106692d136bde5210",
+  "git_dirty": false,
+  "git_dirty_files": [],
+  "command": "python tools/refcompare/refcompare.py score --reference evidence/weather/2026-12-04/clear.png --candidate evidence/weather/2026-12-04/inside_storm.png --out-dir inside_storm",
+  "resolution": [
+    1280,
+    720
+  ],
+  "files": {
+    "candidate": {
+      "file": "inside_storm.png",
+      "sha256": "997ef9670659ee984411d328ccab9e5762a52498120ce404c164fa79c0c1a9ab"
+    },
+    "reference": {
+      "file": "clear.png",
+      "sha256": "840543544a509d4925272c974f2365913127217aea6acf479905532773d2c7ec"
+    },
+    "error_heatmap": {
+      "file": "error_heatmap.png",
+      "sha256": "fe9c880f53682375b919ed870c93126a9d9afb4092f0d5feb7d0047eff355b82"
+    },
+    "comparison_strip": {
+      "file": "comparison_strip.png",
+      "sha256": "bb524bc60e4f9749d1b92fc9561f6857c201ef39ec387412947353a40176e184"
+    }
+  },
+  "metrics": {
+    "flip": {
+      "mean": 0.298174649477005,
+      "median": 0.28797487914562225,
+      "q1": 0.19136730581521988,
+      "q3": 0.4038926064968109,
+      "p95": 0.4664541900157928,
+      "p99": 0.5728776049613953,
+      "min": 0.0021220468915998936,
+      "max": 0.784338653087616,
+      "ppd": 67.0
+    },
+    "ssim_luma": 0.926720365043871,
+    "ssim_rgb": 0.9267332553863525,
+    "psnr_srgb_db": 20.89750834716216,
+    "psnr_linear_db": 20.015583399694947,
+    "srgb_rmse": 0.09018298013251427,
+    "linear_rmse": 0.09982075032528821,
+    "linear_mae": 0.07838769456004364,
+    "linear_luma_ratio": 1.1002631210907092,
+    "identical_pixels": false
+  },
+  "temporal_stability": null,
+  "reference_noise_two_runs": null
+}

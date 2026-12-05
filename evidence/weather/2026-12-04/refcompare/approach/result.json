@@ -1,0 +1,54 @@
+{
+  "schema": "aether.refcompare/1",
+  "date_utc": "2026-12-05T03:42:27Z",
+  "commit": "82392e8091a823d65ebb1ca106692d136bde5210",
+  "git_dirty": false,
+  "git_dirty_files": [],
+  "command": "python tools/refcompare/refcompare.py score --reference evidence/weather/2026-12-04/clear.png --candidate evidence/weather/2026-12-04/approach.png --out-dir approach",
+  "resolution": [
+    1280,
+    720
+  ],
+  "files": {
+    "candidate": {
+      "file": "approach.png",
+      "sha256": "fd42adf6d17540e29a33f9c656c7b569dc5e4d52eeb51a0a6f091305ec945c58"
+    },
+    "reference": {
+      "file": "clear.png",
+      "sha256": "840543544a509d4925272c974f2365913127217aea6acf479905532773d2c7ec"
+    },
+    "error_heatmap": {
+      "file": "error_heatmap.png",
+      "sha256": "04235207df4e6cbcae5ddf82f2f31c445e2d3f8d630c942afd8ee168eb11ab23"
+    },
+    "comparison_strip": {
+      "file": "comparison_strip.png",
+      "sha256": "81842e137e8eb1099b61d9acc472e977879480ca272de36c37aea2b970eef9ce"
+    }
+  },
+  "metrics": {
+    "flip": {
+      "mean": 0.1257927566766739,
+      "median": 0.020786124281585217,
+      "q1": 0.0010086232796311378,
+      "q3": 0.07730856165289879,
+      "p95": 0.5789612591266632,
+      "p99": 0.6644003790616995,
+      "min": 0.0,
+      "max": 0.7724717259407043,
+      "ppd": 67.0
+    },
+    "ssim_luma": 0.9769019742012404,
+    "ssim_rgb": 0.9774484634399414,
+    "psnr_srgb_db": 20.637979028192063,
+    "psnr_linear_db": 17.23535046171968,
+    "srgb_rmse": 0.09291825573030768,
+    "linear_rmse": 0.13747776936609538,
+    "linear_mae": 0.06326924099648076,
+    "linear_luma_ratio": 0.8124336628084924,
+    "identical_pixels": false
+  },
+  "temporal_stability": null,
+  "reference_noise_two_runs": null
+}

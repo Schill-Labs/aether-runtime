@@ -90,6 +90,10 @@ pub enum BackendChoice {
 #[derive(Clone, Debug)]
 pub struct CliConfig {
     pub pak_path: Option<PathBuf>,
+    // WEATHER HOOK: optional direct .aether scene, weather front JSON, and evidence capture dir.
+    pub scene_path: Option<PathBuf>,
+    pub weather_defs_path: Option<PathBuf>,
+    pub weather_capture_dir: Option<PathBuf>,
     pub title_key: Option<TitleKey>,
     /// Multiplayer datagram MAC key (`--session-key-hex` / `AETHER_SESSION_KEY`).
     pub session_key: Option<SessionKey>,
@@ -114,7 +118,7 @@ pub enum CliAction {
 }
 
 pub fn usage_text() -> &'static str {
-    "Usage: aether-player [--pak <path.apak>] [--key-hex <64-hex> | --key-env <VAR>] [--dedicated-server <addr> | --connect <addr>] [--session-key-hex <64-hex>] [--player-name <name>] [--smoke-frames <N>] [--benchmark-skinned <N>] [--character-showcase <dir>] [--choreography <json>] [--capture-dir <dir>] [--character-mode] [--dx12 | --vulkan] [--width <W>] [--height <H>] [--help]"
+    "Usage: aether-player [--pak <path.apak> | --scene <path.aether>] [--weather-defs <path.json>] [--weather-capture-dir <dir>] [--key-hex <64-hex> | --key-env <VAR>] [--dedicated-server <addr> | --connect <addr>] [--session-key-hex <64-hex>] [--player-name <name>] [--smoke-frames <N>] [--benchmark-skinned <N>] [--character-showcase <dir>] [--choreography <json>] [--capture-dir <dir>] [--character-mode] [--dx12 | --vulkan] [--width <W>] [--height <H>] [--help]"
 }
 
 pub fn parse_key_hex(hex_str: &str) -> Result<TitleKey, String> {
@@ -169,6 +173,9 @@ where
     }
 
     let mut pak_path: Option<PathBuf> = None;
+    let mut scene_path: Option<PathBuf> = None; // WEATHER HOOK
+    let mut weather_defs_path: Option<PathBuf> = None; // WEATHER HOOK
+    let mut weather_capture_dir: Option<PathBuf> = None; // WEATHER HOOK
     let mut key_hex: Option<String> = None;
     let mut key_env: Option<String> = None;
     let mut session_key_hex: Option<String> = None;
@@ -198,6 +205,36 @@ where
                     return Err("--pak path cannot be empty".to_string());
                 }
                 pak_path = Some(PathBuf::from(val));
+            }
+            "--scene" => {
+                // WEATHER HOOK
+                let val = iter
+                    .next()
+                    .ok_or_else(|| "--scene requires a path to a .aether scene".to_string())?;
+                if val.trim().is_empty() {
+                    return Err("--scene path cannot be empty".to_string());
+                }
+                scene_path = Some(PathBuf::from(val));
+            }
+            "--weather-defs" => {
+                // WEATHER HOOK
+                let val = iter
+                    .next()
+                    .ok_or_else(|| "--weather-defs requires a path to a JSON file".to_string())?;
+                if val.trim().is_empty() {
+                    return Err("--weather-defs path cannot be empty".to_string());
+                }
+                weather_defs_path = Some(PathBuf::from(val));
+            }
+            "--weather-capture-dir" => {
+                // WEATHER HOOK
+                let val = iter
+                    .next()
+                    .ok_or_else(|| "--weather-capture-dir requires a directory path".to_string())?;
+                if val.trim().is_empty() {
+                    return Err("--weather-capture-dir cannot be empty".to_string());
+                }
+                weather_capture_dir = Some(PathBuf::from(val));
             }
             "--key-hex" => {
                 let val = iter
@@ -385,18 +422,22 @@ where
         || character_mode;
 
     if pak_path.is_none()
+        && scene_path.is_none()
         && dedicated_server.is_none()
         && connect_addr.is_none()
         && !has_character_mode
     {
         return Err(format!(
-            "either --pak <path.apak>, --dedicated-server <addr>, --connect <addr>, --benchmark-skinned <N>, --character-showcase <dir>, --choreography <json>, or --character-mode is required; {}",
+            "either --pak <path.apak>, --scene <path.aether>, --dedicated-server <addr>, --connect <addr>, --benchmark-skinned <N>, --character-showcase <dir>, --choreography <json>, or --character-mode is required; {}",
             usage_text()
         ));
     }
 
     Ok(CliAction::Run(Box::new(CliConfig {
         pak_path,
+        scene_path,
+        weather_defs_path,
+        weather_capture_dir,
         title_key,
         session_key,
         dedicated_server,

@@ -62,6 +62,7 @@ pub mod vehicles;
 pub mod vr;
 pub mod water;
 pub mod weather;
+pub mod weather_fronts; // WEATHER HOOK
 pub mod world_doc;
 pub mod world_partition;
 

@@ -3,6 +3,7 @@ mod cli;
 mod pak_loader;
 mod scene_runtime;
 mod server;
+mod weather_hook; // WEATHER HOOK
 
 use aether_render::{preferred_instance_descriptor, Renderer};
 use cli::{parse_env_args, usage_text, BackendChoice, CliAction, CliConfig};
@@ -34,8 +35,19 @@ fn main() {
 }
 
 fn run_player(cfg: &CliConfig) -> Result<(), String> {
-    let loaded_pak = match &cfg.pak_path {
-        Some(path) if path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("aether")) => {
+    // WEATHER HOOK: headless 4-stage weather evidence capture directly from aether-player.
+    if let (Some(scene_path), Some(out_dir)) = (&cfg.scene_path, &cfg.weather_capture_dir) {
+        return weather_hook::run_weather_evidence_capture(
+            scene_path,
+            weather_hook::opt_path(&cfg.weather_defs_path),
+            out_dir,
+            cfg.width,
+            cfg.height,
+        );
+    }
+
+    let loaded_pak = match (&cfg.pak_path, &cfg.scene_path) {
+        (Some(path), _) if path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("aether")) => {
             let text = std::fs::read_to_string(path)
                 .map_err(|e| format!("failed to read .aether scene '{}': {e}", path.display()))?;
             let mut scene = aether_core::world_doc::UnifiedScene::from_aether_text(&text)
@@ -53,8 +65,9 @@ fn run_player(cfg: &CliConfig) -> Result<(), String> {
                 manifest: None,
             })
         }
-        Some(path) => Some(load_pak_from_path(path, cfg.title_key.as_ref())?),
-        None => None,
+        (Some(path), _) => Some(load_pak_from_path(path, cfg.title_key.as_ref())?),
+        (None, Some(scene_path)) => Some(weather_hook::load_aether_scene_as_pak(scene_path)?), // WEATHER HOOK
+        (None, None) => None,
     };
 
     if let Some(bind_addr) = cfg.dedicated_server {
@@ -188,6 +201,11 @@ fn run_offscreen_smoke(
     };
 
     let mut runtime = RuntimeState::from_loaded_pak(pak);
+    let mut weather_hook = weather_hook::PlayerWeatherHook::new(
+        1,
+        weather_hook::opt_path(&cfg.weather_defs_path),
+        &runtime.scene,
+    )?; // WEATHER HOOK
     let shader_key_count = runtime.shader_keys.len();
     runtime.upload_static_resources(&mut renderer, pak);
     let mut scene_chars = character_system::SceneAnimatedCharacterSystem::from_scene(&runtime.scene)?;
@@ -211,6 +229,7 @@ fn run_offscreen_smoke(
         } else {
             runtime.sync_to_renderer(&mut renderer);
         }
+        weather_hook.tick_and_sync(1.0 / 60.0, &runtime, &mut renderer); // WEATHER HOOK
         let _stats = renderer.frame_stats();
     }
 
@@ -364,6 +383,11 @@ fn run_interactive(cfg: &CliConfig, pak: Option<&LoadedPak>) -> Result<(), Strin
     .map_err(|e| format!("SurfaceRenderer initialization failed: {e}"))?;
 
     let mut runtime = RuntimeState::from_loaded_pak(pak);
+    let mut weather_hook = weather_hook::PlayerWeatherHook::new(
+        1,
+        weather_hook::opt_path(&cfg.weather_defs_path),
+        &runtime.scene,
+    )?; // WEATHER HOOK
     if let Some(connect_addr) = cfg.connect_addr {
         runtime.connect_multiplayer(connect_addr, &cfg.player_name)?;
     }
@@ -604,6 +628,7 @@ fn run_interactive(cfg: &CliConfig, pak: Option<&LoadedPak>) -> Result<(), Strin
                 runtime.sync_to_renderer(surface_renderer.renderer_mut());
             }
         }
+        weather_hook.tick_and_sync(frame_dt, &runtime, surface_renderer.renderer_mut()); // WEATHER HOOK
 
         if let Err(err) = surface_renderer.present() {
             return Err(format!("frame present failed: {err}"));
@@ -641,6 +666,35 @@ mod tests {
                 .find(|(k, _)| *k == name)
                 .map(|(_, v)| (*v).to_string())
         })
+    }
+
+    #[test]
+    fn weather_cli_flags_and_weather_lab_scene_load_cleanly() {
+        let parsed = parse_cli(
+            &[
+                "--scene",
+                "scenes/weather_lab.aether",
+                "--weather-defs",
+                "assets/weather/example_fronts.json",
+                "--weather-capture-dir",
+                "evidence/weather/test_out",
+            ],
+            &[],
+        )
+        .expect("weather CLI flags must parse");
+        match parsed {
+            CliAction::Run(c) => {
+                assert!(c.scene_path.is_some());
+                assert!(c.weather_defs_path.is_some());
+                assert!(c.weather_capture_dir.is_some());
+            }
+            CliAction::Help => panic!("unexpected Help"),
+        }
+        let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let scene_path = manifest_dir.join("../../scenes/weather_lab.aether");
+        let pak = weather_hook::load_aether_scene_as_pak(&scene_path)
+            .expect("scenes/weather_lab.aether must parse cleanly");
+        assert!(pak.scene.entities.len() >= 15);
     }
 
     #[test]
@@ -864,6 +918,9 @@ mod tests {
 
         let cfg = CliConfig {
             pak_path: None,
+            scene_path: None,
+            weather_defs_path: None,
+            weather_capture_dir: None,
             title_key: None,
             session_key: None,
             dedicated_server: None,

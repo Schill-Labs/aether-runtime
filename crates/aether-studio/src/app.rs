@@ -1191,6 +1191,10 @@ impl StudioApp {
                     );
                 }
                 WorkspaceTool::WorldVfx => {
+                    // WEATHER HOOK: sync live viewport camera & tick active weather preview (hot-reload + bolts).
+                    let cam_eye = glam::Vec3::from_array(self.viewport.camera.to_render_camera().eye);
+                    self.world_vfx.weather.set_camera_pos(cam_eye);
+                    self.world_vfx.weather.tick_live(dt_sec);
                     let (changed, new_vm, new_vfx) =
                         self.world_vfx
                             .render_panel(&mut self.ui, &mut self.host, tool_bounds);
@@ -1203,6 +1207,12 @@ impl StudioApp {
                     if let Some(cfg) = new_vfx {
                         if let Some(r) = self.viewport.active_renderer_mut() {
                             r.configure_gpu_particles(Some(cfg));
+                        }
+                    }
+                    // WEATHER HOOK: push authored live weather preview state to Studio viewport.
+                    if let Some(wrs) = self.world_vfx.weather.take_pending_render_state() {
+                        if let Some(r) = self.viewport.active_renderer_mut() {
+                            r.set_weather_render_state(wrs);
                         }
                     }
                 }

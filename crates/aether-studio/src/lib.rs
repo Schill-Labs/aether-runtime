@@ -25,6 +25,7 @@ pub mod ui_renderer;
 pub mod vault_export_panel;
 pub mod viewport;
 pub mod win32_shell;
+pub mod weather_panel; // WEATHER HOOK
 pub mod world_vfx_panel;
 
 pub use ai_assistant::{AiAssistantSubsystem, AiFocusField};
@@ -77,4 +78,5 @@ pub use dock_layout::{
 };
 pub use physics_chars_panel::{PhysicsCharsPanel, PhysicsCharsSubTab};
 pub use vault_export_panel::{VaultExportPanel, VaultExportSubTab};
+pub use weather_panel::{WeatherFrontPanel, WeatherPreviewMode}; // WEATHER HOOK
 pub use world_vfx_panel::{WorldVfxPanel, WorldVfxSubTab};

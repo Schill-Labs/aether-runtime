@@ -20,9 +20,11 @@ mod dx12_com;
 #[cfg(windows)]
 mod dx12_upscale;
 mod environment;
+pub mod froxel_fog; // WEATHER HOOK
 pub mod gizmo;
 pub mod gpu_particles;
 mod gpu_timing;
+pub mod weather_render; // WEATHER HOOK
 pub mod hair_groom;
 mod half_res_gi;
 #[cfg(windows)]
@@ -227,6 +229,10 @@ pub use upscaler::{
     FrameGenMode, GraphicsPreset, RuntimeUpscalerBridge, RuntimeUpscalerTelemetry, UpscaleQuality,
     UpscalerCapabilities, UpscalerConfig, UpscalerMode,
 };
+pub use froxel_fog::{
+    FroxelGpuTiming, WeatherFrontGpu, FROXEL_D, FROXEL_H, FROXEL_W, MAX_WEATHER_FRONTS_GPU,
+}; // WEATHER HOOK
+pub use weather_render::{LightningBoltDesc, WeatherRenderState}; // WEATHER HOOK
 pub use volumetric_rt::VolumetricRtConfig;
 
 /// Diagnostic capture mode for visual critic & editor inspection passes.
@@ -471,6 +477,8 @@ struct GpuState {
     terrain: Option<TerrainGpu>,
     foliage: Option<FoliageGpu>,
     gpu_particles: Option<GpuParticleEngine>,
+    froxel_fog: Option<froxel_fog::FroxelFogPass>, // WEATHER HOOK
+    weather_render: Option<weather_render::WeatherRenderGpu>, // WEATHER HOOK
     bindless: Option<bindless::BindlessSceneGpu>,
     picking: Option<picking::PickingGpu>,
     gizmo: Option<gizmo::GizmoGpu>,
@@ -532,6 +540,7 @@ pub struct Renderer {
     weather_params: [f32; 4],
     weather_state: WeatherShaderState,
     prev_weather_state: Option<WeatherShaderState>,
+    weather_render_state: weather_render::WeatherRenderState, // WEATHER HOOK
     atmosphere_config: AtmosphereConfig,
     indexed_draw_wind_weights: Vec<f32>,
     wind_weights_dirty: bool,
@@ -662,6 +671,7 @@ impl Renderer {
             weather_params: [0.0; 4],
             weather_state: WeatherShaderState::default(),
             prev_weather_state: None,
+            weather_render_state: weather_render::WeatherRenderState::default(), // WEATHER HOOK
             atmosphere_config: AtmosphereConfig::default(),
             indexed_draw_wind_weights: Vec::new(),
             wind_weights_dirty: false,
@@ -1724,6 +1734,7 @@ impl Renderer {
             weather_params: [0.0; 4],
             weather_state: WeatherShaderState::default(),
             prev_weather_state: None,
+            weather_render_state: weather_render::WeatherRenderState::default(), // WEATHER HOOK
             atmosphere_config: AtmosphereConfig::default(),
             indexed_draw_wind_weights: Vec::new(),
             wind_weights_dirty: false,
@@ -1845,6 +1856,8 @@ impl Renderer {
                 terrain: None,
                 foliage: None,
                 gpu_particles: None,
+                froxel_fog: None, // WEATHER HOOK
+                weather_render: None, // WEATHER HOOK
                 bindless: None,
                 picking: None,
                 gizmo: None,
@@ -2814,6 +2827,157 @@ impl Renderer {
 
     pub fn weather_state(&self) -> WeatherShaderState {
         self.weather_state
+    }
+
+    // WEATHER HOOK: single per-frame render hook for regional froxel fog, roof-occluded
+    // precipitation, lightning bolts/flash, and storm-approach volumetric cloud wall.
+    pub fn set_weather_render_state(&mut self, state: weather_render::WeatherRenderState) {
+        self.weather_params = [
+            state.time_s,
+            state.wetness.clamp(0.0, 1.0),
+            state.snow_coverage.clamp(0.0, 1.0),
+            (glam::Vec3::from_array(state.wind_velocity).length() / 25.0).clamp(0.0, 2.0),
+        ];
+        self.weather_render_state = state;
+    }
+
+    // WEATHER HOOK
+    pub fn weather_render_state(&self) -> &weather_render::WeatherRenderState {
+        &self.weather_render_state
+    }
+
+    // WEATHER HOOK: per-object [wetness, corrosion, frost, dirt] read by bindless material shader.
+    pub fn set_entity_weathering(&mut self, entity_id: u64, weathering: [f32; 4]) {
+        if let Some(gpu) = &mut self.gpu {
+            if let Some(bindless) = &mut gpu.bindless {
+                bindless.set_entity_weathering(&gpu.queue, entity_id, weathering);
+            }
+        }
+    }
+
+    // WEATHER HOOK: hardware GPU timestamp benchmark for 160x90x128 froxel volumetric fog.
+    pub fn profile_froxel_fog_ms(
+        &mut self,
+        frames: u32,
+    ) -> Result<froxel_fog::FroxelGpuTiming, RenderError> {
+        let frames = frames.clamp(1, 32);
+        let Some(gpu) = &mut self.gpu else {
+            return Err(RenderError::NoAdapter);
+        };
+        if !gpu.device.features().contains(gpu_timing::FEATURES) {
+            return Err(RenderError::Timing(
+                "GPU encoder and pass timestamps are unavailable",
+            ));
+        }
+        let froxel = gpu.froxel_fog.get_or_insert_with(|| {
+            froxel_fog::FroxelFogPass::new(
+                &gpu.device,
+                wgpu::TextureFormat::Rgba8UnormSrgb,
+                gpu.output_format,
+            )
+        });
+        let count = frames * 6;
+        let qset = gpu.device.create_query_set(&wgpu::QuerySetDescriptor {
+            label: Some("aether-froxel-ts"),
+            ty: wgpu::QueryType::Timestamp,
+            count,
+        });
+        let aspect = self.render_width as f32 / self.render_height.max(1) as f32;
+        let (vp, _) = self.camera.view_proj(aspect);
+        let mut lights = self.point_lights.clone();
+        if let Some(ll) = self.weather_render_state.lightning_light {
+            lights.push(ll);
+        }
+        let light_block = PointLightBlockGpu::from_slice(&lights);
+        let uniforms = self.weather_render_state.build_froxel_uniforms(
+            vp,
+            self.camera.eye,
+            self.camera.target,
+            self.camera.znear,
+            self.camera.zfar,
+        );
+        let hdr_target = gpu.temporal.as_ref().map(|t| &t.color_view);
+        let srgb_target = (!self.taa_enabled).then_some(&gpu.pbr.scene_color_view);
+
+        for i in 0..frames {
+            let mut encoder = gpu.device.create_command_encoder(&Default::default());
+            froxel.execute(
+                &gpu.device,
+                &gpu.queue,
+                &mut encoder,
+                &uniforms,
+                &light_block,
+                &gpu.pbr.depth_view,
+                gpu.pbr.depth_epoch,
+                hdr_target,
+                srgb_target,
+                None,
+                Some((&qset, i * 6)),
+            );
+            gpu.queue.submit([encoder.finish()]);
+        }
+        let size = u64::from(count) * 8;
+        let resolved = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("aether-froxel-ts-res"),
+            size,
+            usage: wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC,
+            mapped_at_creation: false,
+        });
+        let readback = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("aether-froxel-ts-rb"),
+            size,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        encoder.resolve_query_set(&qset, 0..count, &resolved, 0);
+        encoder.copy_buffer_to_buffer(&resolved, 0, &readback, 0, size);
+        gpu.queue.submit([encoder.finish()]);
+        let (tx, rx) = std::sync::mpsc::channel();
+        let slice = readback.slice(..);
+        slice.map_async(wgpu::MapMode::Read, move |s| {
+            let _ = tx.send(s);
+        });
+        gpu.device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .map_err(|e| RenderError::MapAsync(e.to_string()))?;
+        rx.recv()
+            .map_err(|e| RenderError::MapAsync(e.to_string()))?
+            .map_err(|e| RenderError::MapAsync(e.to_string()))?;
+        let mapped = slice
+            .get_mapped_range()
+            .map_err(|e| RenderError::MapAsync(e.to_string()))?;
+        let ticks: &[u64] = bytemuck::cast_slice(&mapped);
+        let ms_per_tick = f64::from(gpu.queue.get_timestamp_period()) / 1_000_000.0;
+        let mut inj_samples = Vec::with_capacity(frames as usize);
+        let mut intg_samples = Vec::with_capacity(frames as usize);
+        let mut comp_samples = Vec::with_capacity(frames as usize);
+        for chunk in ticks.as_chunks::<6>().0 {
+            inj_samples.push(chunk[1].saturating_sub(chunk[0]) as f64 * ms_per_tick);
+            intg_samples.push(chunk[3].saturating_sub(chunk[2]) as f64 * ms_per_tick);
+            comp_samples.push(chunk[5].saturating_sub(chunk[4]) as f64 * ms_per_tick);
+        }
+        let median = |v: &mut Vec<f64>| -> f64 {
+            if v.is_empty() {
+                return 0.0;
+            }
+            v.sort_by(|a, b| a.total_cmp(b));
+            let mid = v.len() / 2;
+            if v.len() % 2 == 1 {
+                v[mid]
+            } else {
+                0.5 * (v[mid - 1] + v[mid])
+            }
+        };
+        let inject_ms = median(&mut inj_samples);
+        let integrate_ms = median(&mut intg_samples);
+        let composite_ms = median(&mut comp_samples);
+        Ok(froxel_fog::FroxelGpuTiming {
+            inject_ms,
+            integrate_ms,
+            composite_ms,
+            total_ms: inject_ms + integrate_ms + composite_ms,
+        })
     }
 
     /// Override per-draw foliage wind displacement weights for indexed meshes (`0.0` = rigid).
@@ -5454,7 +5618,12 @@ impl Renderer {
             ],
         };
 
-        let point_block = PointLightBlockGpu::from_slice(&self.point_lights);
+        // WEATHER HOOK: append transient lightning flash point light when active.
+        let mut combined_point_lights = self.point_lights.clone();
+        if let Some(ll) = self.weather_render_state.lightning_light {
+            combined_point_lights.push(ll);
+        }
+        let point_block = PointLightBlockGpu::from_slice(&combined_point_lights);
         let cur_w = self.weather_state;
         let prev_w = self.prev_weather_state.unwrap_or(cur_w);
         let weather_u = WeatherUniformsGpu {
@@ -7071,6 +7240,133 @@ impl Renderer {
             }
         }
 
+        // WEATHER HOOK (after RT-GI, path tracer, RT reflections, RTAO, volumetric RT, and HDR sky):
+        // cached roof-occlusion depth map, plus HDR-path froxel fog and weather overlays.
+        // On the non-cinema POST_WGSL path, froxel fog runs *after* POST_WGSL onto `output_view`
+        // so cloud shadows (`sample_cloud_shadow`) apply before fog and sky+geometry share one pass.
+        let mut weather_roof_params: Option<(glam::Mat4, f32, f32)> = None;
+        if self.weather_render_state.has_any_active_pass() {
+            let hdr_target = gpu.temporal.as_ref().map(|t| &t.color_view);
+            let srgb_target = (!self.taa_enabled).then_some(&gpu.pbr.scene_color_view);
+            let wr = gpu.weather_render.get_or_insert_with(|| {
+                weather_render::WeatherRenderGpu::new(
+                    &gpu.device,
+                    gpu.output_format,
+                    gpu.output_format,
+                )
+            });
+            let (roof_vp, roof_top_y, roof_span_y) = if self.weather_render_state.precipitation_kind
+                != 0
+                && self.weather_render_state.precipitation_intensity > 0.01
+            {
+                if let Some(bindless) = &gpu.bindless {
+                    let scene_gen = bindless.draws_generation();
+                    if wr.roof_occlusion_needs_update(scene_gen, eye, true) {
+                        let scratch = wr.roof_draws_scratch_mut();
+                        scratch.clear();
+                        scratch.extend(
+                            bindless
+                                .draws()
+                                .iter()
+                                .filter(|d| d.visible && !d.indices.is_empty())
+                                .map(|d| (d.base_vertex, d.indices.clone(), d.transform)),
+                        );
+                        wr.render_roof_occlusion_cached(
+                            &gpu.device,
+                            &gpu.queue,
+                            &mut encoder,
+                            scene_gen,
+                            eye,
+                            bindless.vertex_buf(),
+                            Some(bindless.index_buf()),
+                        )
+                    } else {
+                        wr.cached_roof_params()
+                    }
+                } else {
+                    let mut cube_gen = self.instances.len() as u64;
+                    for inst in &self.instances {
+                        // Hash position, scale and yaw so rotation and scale changes refresh the cache too.
+                        for c in [inst.position[0], inst.position[1], inst.position[2], inst.scale, inst.yaw] {
+                            cube_gen = cube_gen.wrapping_mul(0x100_0000_01b3) ^ u64::from(c.to_bits());
+                        }
+                    }
+                    if wr.roof_occlusion_needs_update(cube_gen, eye, false) {
+                        let scratch = wr.roof_draws_scratch_mut();
+                        scratch.clear();
+                        scratch.extend(
+                            self.instances
+                                .iter()
+                                .map(|inst| (0, 0..36, pbr::InstanceGpu::from(inst).model)),
+                        );
+                        wr.render_roof_occlusion_cached(
+                            &gpu.device,
+                            &gpu.queue,
+                            &mut encoder,
+                            cube_gen,
+                            eye,
+                            &gpu.pbr.vertex_buf,
+                            None,
+                        )
+                    } else {
+                        wr.cached_roof_params()
+                    }
+                }
+            } else {
+                weather_render::WeatherRenderGpu::roof_view_proj(eye)
+            };
+            weather_roof_params = Some((roof_vp, roof_top_y, roof_span_y));
+
+            if use_cinema_post || !draw_post {
+                if self.weather_render_state.froxel_enabled {
+                    let froxel = gpu.froxel_fog.get_or_insert_with(|| {
+                        froxel_fog::FroxelFogPass::new(
+                            &gpu.device,
+                            wgpu::TextureFormat::Rgba8UnormSrgb,
+                            gpu.output_format,
+                        )
+                    });
+                    let uniforms = self.weather_render_state.build_froxel_uniforms(
+                        unjittered,
+                        eye.to_array(),
+                        self.camera.target,
+                        self.camera.znear,
+                        self.camera.zfar,
+                    );
+                    froxel.execute(
+                        &gpu.device,
+                        &gpu.queue,
+                        &mut encoder,
+                        &uniforms,
+                        &point_block,
+                        &gpu.pbr.depth_view,
+                        gpu.pbr.depth_epoch,
+                        hdr_target,
+                        if !draw_post { srgb_target } else { None },
+                        None,
+                        None,
+                    );
+                }
+
+                wr.execute_overlays(
+                    &gpu.device,
+                    &gpu.queue,
+                    &mut encoder,
+                    &self.weather_render_state,
+                    vp,
+                    eye,
+                    glam::Vec3::from_array(self.camera.target),
+                    glam::Vec3::from_array(self.camera.up),
+                    roof_vp,
+                    roof_top_y,
+                    roof_span_y,
+                    &gpu.pbr.depth_view,
+                    hdr_target,
+                    None,
+                );
+            }
+        }
+
         #[allow(unused_mut)]
         let mut native_upscaler_dispatched = false;
         #[cfg(windows)]
@@ -7256,6 +7552,84 @@ impl Renderer {
         }
 
         if draw_post {
+            // WEATHER HOOK: on the non-cinema POST_WGSL path, apply froxel volumetric fog *after*
+            // POST_WGSL (so cloud shadows apply before fog and geometry + sky share one fog pass).
+            // Then render the distant storm-approach cloud wall only when a front is approaching
+            // (or sky flash when froxel fog is disabled, since froxel fog already carries lightning
+            // flash uniformly across sky and fogged geometry), followed by camera-local overlays.
+            if self.weather_render_state.has_any_active_pass() {
+                let out_v = output_view.unwrap_or(&gpu.view);
+                if !use_cinema_post && self.weather_render_state.froxel_enabled {
+                    let froxel = gpu.froxel_fog.get_or_insert_with(|| {
+                        froxel_fog::FroxelFogPass::new(
+                            &gpu.device,
+                            wgpu::TextureFormat::Rgba8UnormSrgb,
+                            gpu.output_format,
+                        )
+                    });
+                    let uniforms = self.weather_render_state.build_froxel_uniforms(
+                        unjittered,
+                        eye.to_array(),
+                        self.camera.target,
+                        self.camera.znear,
+                        self.camera.zfar,
+                    );
+                    froxel.execute(
+                        &gpu.device,
+                        &gpu.queue,
+                        &mut encoder,
+                        &uniforms,
+                        &point_block,
+                        &gpu.pbr.depth_view,
+                        gpu.pbr.depth_epoch,
+                        None,
+                        None,
+                        Some(out_v),
+                        None,
+                    );
+                }
+                if self.weather_render_state.approach_factor > 0.01
+                    || (!self.weather_render_state.froxel_enabled
+                        && self.weather_render_state.sky_flash_intensity > 0.01)
+                {
+                    if let Some(wr) = &mut gpu.weather_render {
+                        wr.execute_storm_wall(
+                            &gpu.device,
+                            &gpu.queue,
+                            &mut encoder,
+                            &self.weather_render_state,
+                            unjittered,
+                            eye,
+                            &gpu.pbr.depth_view,
+                            gpu.pbr.depth_epoch,
+                            out_v,
+                            false,
+                        );
+                    }
+                }
+                if !use_cinema_post {
+                    if let (Some(wr), Some((roof_vp, roof_top_y, roof_span_y))) =
+                        (&mut gpu.weather_render, weather_roof_params)
+                    {
+                        wr.execute_overlays(
+                            &gpu.device,
+                            &gpu.queue,
+                            &mut encoder,
+                            &self.weather_render_state,
+                            vp,
+                            eye,
+                            glam::Vec3::from_array(self.camera.target),
+                            glam::Vec3::from_array(self.camera.up),
+                            roof_vp,
+                            roof_top_y,
+                            roof_span_y,
+                            &gpu.pbr.depth_view,
+                            None,
+                            Some(out_v),
+                        );
+                    }
+                }
+            }
             if let Some(gizmo_state) = self.gizmo_state {
                 let gizmo = gpu
                     .gizmo
