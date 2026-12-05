@@ -277,7 +277,10 @@ pub fn erode_hydraulic(
                 }
             }
 
-            speed = (speed * speed - delta_h * gravity).max(0.01).sqrt().min(32.0);
+            speed = (speed * speed - delta_h * gravity)
+                .max(0.01)
+                .sqrt()
+                .min(32.0);
             water *= 1.0 - evaporate_speed;
             pos_x = new_x;
             pos_z = new_z;
@@ -304,10 +307,7 @@ pub fn erode_hydraulic(
 }
 
 /// Apply deterministic, mass-conserving thermal erosion (talus-angle relaxation) in place.
-pub fn erode_thermal(
-    heightmap: &mut TiledHeightmap,
-    cfg: &ThermalErosionConfig,
-) -> ErosionStats {
+pub fn erode_thermal(heightmap: &mut TiledHeightmap, cfg: &ThermalErosionConfig) -> ErosionStats {
     let Some((mut grid, width, height, min_c)) = heightmap.extract_contiguous_f32() else {
         return ErosionStats::default();
     };
@@ -323,12 +323,8 @@ pub fn erode_thermal(
     let mass_before: f64 = grid.iter().map(|&h| f64::from(h)).sum();
     let max_slope_before = max_grid_slope_deg(&grid, width, height, cell_size);
 
-    let neighbors_4: [(isize, isize, f32); 4] = [
-        (-1, 0, 1.0),
-        (1, 0, 1.0),
-        (0, -1, 1.0),
-        (0, 1, 1.0),
-    ];
+    let neighbors_4: [(isize, isize, f32); 4] =
+        [(-1, 0, 1.0), (1, 0, 1.0), (0, -1, 1.0), (0, 1, 1.0)];
     let neighbors_8: [(isize, isize, f32); 8] = [
         (-1, 0, 1.0),
         (1, 0, 1.0),

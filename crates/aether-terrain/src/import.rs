@@ -52,8 +52,11 @@ pub fn import_u16_grid(
         .checked_mul(height as usize)
         .ok_or_else(|| {
             Report::single(
-                Diagnostic::new(&codes::TER_HEIGHTMAP_DIM, "heightmap dimensions overflow usize")
-                    .with_span("heightmap.dimensions"),
+                Diagnostic::new(
+                    &codes::TER_HEIGHTMAP_DIM,
+                    "heightmap dimensions overflow usize",
+                )
+                .with_span("heightmap.dimensions"),
             )
         })?;
     if samples.len() != expected {
@@ -112,7 +115,8 @@ pub fn import_u16_grid(
                     heights.push(raw);
                 }
             }
-            hm.tiles.insert(coord, HeightTile::from_u16(coord, res, heights)?);
+            hm.tiles
+                .insert(coord, HeightTile::from_u16(coord, res, heights)?);
         }
     }
     Ok(hm)
@@ -164,7 +168,10 @@ pub fn import_raw16(
 /// Export all tiles in `heightmap` as a contiguous raw 16-bit buffer.
 ///
 /// Returns `(bytes, width, height)` matching the full tile bounding grid.
-pub fn export_raw16(heightmap: &TiledHeightmap, endian: Endianness) -> Result<(Vec<u8>, u32, u32), Report> {
+pub fn export_raw16(
+    heightmap: &TiledHeightmap,
+    endian: Endianness,
+) -> Result<(Vec<u8>, u32, u32), Report> {
     let (samples, width, height) = extract_contiguous_u16(heightmap)?;
     let mut bytes = Vec::with_capacity(samples.len() * 2);
     for v in samples {
@@ -302,7 +309,9 @@ fn extract_contiguous_u16(heightmap: &TiledHeightmap) -> Result<(Vec<u16>, u32, 
     let mut out = Vec::with_capacity((width as usize) * (height as usize));
     for gz in 0..i64::from(height) {
         for gx in 0..i64::from(width) {
-            let v = heightmap.sample_u16_global(base_gx + gx, base_gz + gz).unwrap_or(0);
+            let v = heightmap
+                .sample_u16_global(base_gx + gx, base_gz + gz)
+                .unwrap_or(0);
             out.push(v);
         }
     }

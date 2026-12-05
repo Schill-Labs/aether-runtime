@@ -359,7 +359,10 @@ impl SplatRuleSet {
                 diags.push(
                     Diagnostic::new(
                         &codes::TER_LAYER_INVALID,
-                        format!("layer '{}' height_falloff_m must be finite and >= 0", layer.id),
+                        format!(
+                            "layer '{}' height_falloff_m must be finite and >= 0",
+                            layer.id
+                        ),
                     )
                     .with_span(format!("{prefix}.height_falloff_m")),
                 );
@@ -385,13 +388,20 @@ impl SplatRuleSet {
                 diags.push(
                     Diagnostic::new(
                         &codes::TER_LAYER_INVALID,
-                        format!("layer '{}' slope_falloff_deg must be finite and >= 0", layer.id),
+                        format!(
+                            "layer '{}' slope_falloff_deg must be finite and >= 0",
+                            layer.id
+                        ),
                     )
                     .with_span(format!("{prefix}.slope_falloff_deg")),
                 );
             }
             if let Some([cmin, cmax]) = layer.curvature_range {
-                if !cmin.is_finite() || !cmax.is_finite() || cmin < -1.0 || cmax > 1.0 || cmin > cmax
+                if !cmin.is_finite()
+                    || !cmax.is_finite()
+                    || cmin < -1.0
+                    || cmax > 1.0
+                    || cmin > cmax
                 {
                     diags.push(
                         Diagnostic::new(
@@ -596,7 +606,9 @@ impl SplatMap {
             scores
         } else {
             let mut out = [0.0f32; MAX_SPLAT_LAYERS];
-            let fb = rules.fallback_layer.min(rules.layers.len().saturating_sub(1));
+            let fb = rules
+                .fallback_layer
+                .min(rules.layers.len().saturating_sub(1));
             out[fb] = 1.0;
             out
         }
@@ -672,7 +684,8 @@ impl SplatMap {
         let raw = if let Some(w) = self.sample_u8_global(gx, gz) {
             w
         } else {
-            let Some((&min_c, &max_c)) = self.tiles.keys().min().zip(self.tiles.keys().max()) else {
+            let Some((&min_c, &max_c)) = self.tiles.keys().min().zip(self.tiles.keys().max())
+            else {
                 let mut d = [0.0f32; MAX_SPLAT_LAYERS];
                 d[0] = 1.0;
                 return d;
@@ -690,7 +703,8 @@ impl SplatMap {
             let q = i64::from(self.spec.quads_per_tile());
             let cgx = gx.clamp(i64::from(min_x) * q, (i64::from(max_x) + 1) * q);
             let cgz = gz.clamp(i64::from(min_z) * q, (i64::from(max_z) + 1) * q);
-            self.sample_u8_global(cgx, cgz).unwrap_or([255, 0, 0, 0, 0, 0, 0, 0])
+            self.sample_u8_global(cgx, cgz)
+                .unwrap_or([255, 0, 0, 0, 0, 0, 0, 0])
         };
         let mut out = [0.0f32; MAX_SPLAT_LAYERS];
         for i in 0..MAX_SPLAT_LAYERS {
@@ -853,9 +867,7 @@ pub fn quantize_weights_u8(weights: [f32; MAX_SPLAT_LAYERS]) -> [u8; MAX_SPLAT_L
     }
 
     // Distribute remaining units to largest fractional parts (deterministic index tie-break).
-    rems.sort_by(|a, b| {
-        b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0))
-    });
+    rems.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
     let mut rem_units = 255u32.saturating_sub(used) as usize;
     let mut k = 0;
     while rem_units > 0 && k < MAX_SPLAT_LAYERS {

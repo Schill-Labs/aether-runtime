@@ -161,7 +161,12 @@ pub fn build_patch_mesh(
 
     let base_vertex_count = verts_side * verts_side;
     let mut vertices = Vec::with_capacity(
-        base_vertex_count as usize + if skirts.enabled { (4 * verts_side) as usize } else { 0 },
+        base_vertex_count as usize
+            + if skirts.enabled {
+                (4 * verts_side) as usize
+            } else {
+                0
+            },
     );
 
     // Pre-sample grid elevations so odd-vertex CDLOD morph deltas match exact even neighbors.
@@ -170,7 +175,8 @@ pub fn build_patch_mesh(
         let gz = patch.quad_origin[1] + i64::from(iz) * stride;
         for ix in 0..verts_side {
             let gx = patch.quad_origin[0] + i64::from(ix) * stride;
-            grid_heights[(iz * verts_side + ix) as usize] = heightmap.sample_discrete_clamped(gx, gz);
+            grid_heights[(iz * verts_side + ix) as usize] =
+                heightmap.sample_discrete_clamped(gx, gz);
         }
     }
 
@@ -215,7 +221,11 @@ pub fn build_patch_mesh(
             };
 
             vertices.push(TerrainVertex {
-                position: [(wx - camera_origin_xz[0]) as f32, h, (wz - camera_origin_xz[1]) as f32],
+                position: [
+                    (wx - camera_origin_xz[0]) as f32,
+                    h,
+                    (wz - camera_origin_xz[1]) as f32,
+                ],
                 normal: normal.to_array(),
                 uv,
                 morph_delta: [0.0, coarse_h - h, 0.0],
@@ -228,7 +238,12 @@ pub fn build_patch_mesh(
     // Build CCW (+Y front-facing) triangle indices matching collision.rs diagonal (v00 - v11).
     let base_index_count = q * q * 6;
     let mut indices = Vec::with_capacity(
-        base_index_count as usize + if skirts.enabled { (4 * q * 6) as usize } else { 0 },
+        base_index_count as usize
+            + if skirts.enabled {
+                (4 * q * 6) as usize
+            } else {
+                0
+            },
     );
     for iz in 0..q {
         for ix in 0..q {

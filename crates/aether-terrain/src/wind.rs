@@ -176,8 +176,8 @@ impl SpeciesWindParams {
             (world_wind_mps[1] * scale).clamp(-100.0, 100.0),
             (world_wind_mps[2] * scale).clamp(-100.0, 100.0),
         ];
-        let variation = (self.wind_variation + gust_mps.max(0.0) * self.gust_response)
-            .clamp(0.0, 50.0);
+        let variation =
+            (self.wind_variation + gust_mps.max(0.0) * self.gust_response).clamp(0.0, 50.0);
         JiggleWindParams {
             wind,
             wind_variation: variation,
@@ -232,8 +232,20 @@ impl SpeciesWindParams {
         check("lod_distance_m", self.lod_distance_m, 0.0, 10_000.0, diags);
         check("trunk_bend", self.trunk_bend, 0.0, 2.0, diags);
         check("branch_amplitude", self.branch_amplitude, 0.0, 2.0, diags);
-        check("branch_frequency_hz", self.branch_frequency_hz, 0.0, 20.0, diags);
-        check("leaf_flutter_amplitude", self.leaf_flutter_amplitude, 0.0, 1.0, diags);
+        check(
+            "branch_frequency_hz",
+            self.branch_frequency_hz,
+            0.0,
+            20.0,
+            diags,
+        );
+        check(
+            "leaf_flutter_amplitude",
+            self.leaf_flutter_amplitude,
+            0.0,
+            1.0,
+            diags,
+        );
         check(
             "leaf_flutter_frequency_hz",
             self.leaf_flutter_frequency_hz,

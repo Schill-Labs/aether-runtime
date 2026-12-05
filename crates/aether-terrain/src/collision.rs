@@ -213,8 +213,20 @@ impl<'a> TerrainCollider<'a> {
         gx = gx.clamp(min_gx, max_gx);
         gz = gz.clamp(min_gz, max_gz);
 
-        let step_x: i64 = if d.x > 0.0 { 1 } else if d.x < 0.0 { -1 } else { 0 };
-        let step_z: i64 = if d.z > 0.0 { 1 } else if d.z < 0.0 { -1 } else { 0 };
+        let step_x: i64 = if d.x > 0.0 {
+            1
+        } else if d.x < 0.0 {
+            -1
+        } else {
+            0
+        };
+        let step_z: i64 = if d.z > 0.0 {
+            1
+        } else if d.z < 0.0 {
+            -1
+        } else {
+            0
+        };
 
         let t_delta_x = if d.x.abs() > 1e-12 {
             (cell / d.x).abs()
@@ -405,12 +417,19 @@ impl<'a> TerrainCollider<'a> {
     }
 
     /// Export one tile's heights as a row-major `f32` collider payload ready for physics engines.
-    pub fn extract_physics_heightfield(&self, tile_coord: TileCoord) -> Option<PhysicsHeightfieldData> {
+    pub fn extract_physics_heightfield(
+        &self,
+        tile_coord: TileCoord,
+    ) -> Option<PhysicsHeightfieldData> {
         let tile = self.heightmap.tiles.get(&tile_coord)?;
         let spec = self.heightmap.spec;
         let origin = spec.tile_origin_xz(tile_coord);
         let half = f64::from(spec.tile_size_m) * 0.5;
-        let heights: Vec<f32> = tile.heights.iter().map(|&raw| spec.u16_to_height(raw)).collect();
+        let heights: Vec<f32> = tile
+            .heights
+            .iter()
+            .map(|&raw| spec.u16_to_height(raw))
+            .collect();
         Some(PhysicsHeightfieldData {
             tile: tile_coord,
             nrows: tile.resolution,

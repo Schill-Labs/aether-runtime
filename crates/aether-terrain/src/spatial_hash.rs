@@ -167,10 +167,7 @@ impl<T> SpatialHashGrid<T> {
                 };
                 for &idx in bucket {
                     let e = &self.entries[idx];
-                    if e.x >= min_xz[0]
-                        && e.x <= max_xz[0]
-                        && e.z >= min_xz[1]
-                        && e.z <= max_xz[1]
+                    if e.x >= min_xz[0] && e.x <= max_xz[0] && e.z >= min_xz[1] && e.z <= max_xz[1]
                     {
                         hits.push((idx, &e.item));
                     }

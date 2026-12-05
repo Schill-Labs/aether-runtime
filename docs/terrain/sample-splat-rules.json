@@ -1,0 +1,138 @@
+{
+  "schema": "aether.terrain.splat.v1",
+  "fallback_layer": 1,
+  "layers": [
+    {
+      "id": "riverbed_sand",
+      "name": "Riverbed Sand & Gravel",
+      "material_id": "materials/terrain/riverbed_sand.mat",
+      "priority": 0,
+      "height_range_m": [-50.0, 22.0],
+      "height_falloff_m": 10.0,
+      "slope_range_deg": [0.0, 20.0],
+      "slope_falloff_deg": 6.0,
+      "curvature_range": [-1.0, 0.15],
+      "curvature_falloff": 0.2,
+      "noise_modulation": {
+        "frequency": 0.02,
+        "amplitude": 0.12,
+        "octaves": 3,
+        "seed_offset": 101
+      },
+      "height_blend_bias": -0.05,
+      "height_blend_contrast": 3.5,
+      "weight_multiplier": 1.0,
+      "paint_only": false
+    },
+    {
+      "id": "forest_soil",
+      "name": "Forest Loam & Needle Litter",
+      "material_id": "materials/terrain/forest_soil.mat",
+      "priority": 0,
+      "height_range_m": [18.0, 220.0],
+      "height_falloff_m": 20.0,
+      "slope_range_deg": [0.0, 30.0],
+      "slope_falloff_deg": 7.0,
+      "curvature_range": [-1.0, 0.25],
+      "curvature_falloff": 0.2,
+      "noise_modulation": {
+        "frequency": 0.012,
+        "amplitude": 0.16,
+        "octaves": 3,
+        "seed_offset": 202
+      },
+      "height_blend_bias": 0.0,
+      "height_blend_contrast": 3.0,
+      "weight_multiplier": 1.0,
+      "paint_only": false
+    },
+    {
+      "id": "meadow_grass",
+      "name": "Meadow Turf",
+      "material_id": "materials/terrain/meadow_grass.mat",
+      "priority": 1,
+      "height_range_m": [25.0, 180.0],
+      "height_falloff_m": 18.0,
+      "slope_range_deg": [0.0, 18.0],
+      "slope_falloff_deg": 6.0,
+      "curvature_range": null,
+      "curvature_falloff": 0.15,
+      "noise_modulation": {
+        "frequency": 0.016,
+        "amplitude": 0.22,
+        "octaves": 4,
+        "seed_offset": 303
+      },
+      "height_blend_bias": 0.08,
+      "height_blend_contrast": 3.5,
+      "weight_multiplier": 1.15,
+      "paint_only": false
+    },
+    {
+      "id": "cliff_rock",
+      "name": "Exposed Granite Cliff",
+      "material_id": "materials/terrain/cliff_rock.mat",
+      "priority": 4,
+      "height_range_m": [-500.0, 4000.0],
+      "height_falloff_m": 10.0,
+      "slope_range_deg": [30.0, 90.0],
+      "slope_falloff_deg": 7.0,
+      "curvature_range": null,
+      "curvature_falloff": 0.15,
+      "noise_modulation": {
+        "frequency": 0.025,
+        "amplitude": 0.15,
+        "octaves": 3,
+        "seed_offset": 404
+      },
+      "height_blend_bias": 0.2,
+      "height_blend_contrast": 6.0,
+      "weight_multiplier": 1.35,
+      "paint_only": false
+    },
+    {
+      "id": "highland_scree",
+      "name": "Highland Talus Scree",
+      "material_id": "materials/terrain/highland_scree.mat",
+      "priority": 2,
+      "height_range_m": [190.0, 340.0],
+      "height_falloff_m": 25.0,
+      "slope_range_deg": [0.0, 42.0],
+      "slope_falloff_deg": 8.0,
+      "curvature_range": [-0.2, 1.0],
+      "curvature_falloff": 0.25,
+      "noise_modulation": {
+        "frequency": 0.018,
+        "amplitude": 0.16,
+        "octaves": 3,
+        "seed_offset": 505
+      },
+      "height_blend_bias": 0.05,
+      "height_blend_contrast": 4.5,
+      "weight_multiplier": 1.0,
+      "paint_only": false
+    },
+    {
+      "id": "alpine_snow",
+      "name": "Alpine Snowpack",
+      "material_id": "materials/terrain/alpine_snow.mat",
+      "priority": 3,
+      "height_range_m": [300.0, 4000.0],
+      "height_falloff_m": 30.0,
+      "slope_range_deg": [0.0, 36.0],
+      "slope_falloff_deg": 7.0,
+      "curvature_range": null,
+      "curvature_falloff": 0.15,
+      "noise_modulation": {
+        "frequency": 0.01,
+        "amplitude": 0.14,
+        "octaves": 3,
+        "seed_offset": 606
+      },
+      "height_blend_bias": 0.15,
+      "height_blend_contrast": 5.0,
+      "weight_multiplier": 1.25,
+      "paint_only": false
+    }
+  ]
+}

@@ -666,7 +666,10 @@ impl<'a> ScatterGenerator<'a> {
         let species_seed = splitmix64(self.rules.world_seed ^ rule.effective_seed_salt());
 
         match rule.placement {
-            PlacementMode::JitteredGrid { cell_size_m, jitter } => self.generate_jittered_grid(
+            PlacementMode::JitteredGrid {
+                cell_size_m,
+                jitter,
+            } => self.generate_jittered_grid(
                 heightmap,
                 splat,
                 species_idx,
@@ -884,20 +887,31 @@ impl<'a> ScatterGenerator<'a> {
                             let wz = (gz as f64 + arng.next_f64()) * cell_size;
 
                             // Check 5x5 neighborhood (Chebyshev distance <= 2) for Poisson violations.
+                            // Phase 0 has no prior phases; later phases shrink by >= 2 cells so neighbors stay in-window.
                             let mut conflict = false;
-                            'nbr: for dz in -2..=2i64 {
-                                let nz = (gz + dz - win_min_gz) as usize;
-                                for dx in -2..=2i64 {
-                                    if dx == 0 && dz == 0 {
+                            if phase > 0 {
+                                'nbr: for dz in -2..=2i64 {
+                                    let n_gz = gz + dz;
+                                    if n_gz < win_min_gz || n_gz > win_max_gz {
                                         continue;
                                     }
-                                    let nx = (gx + dx - win_min_gx) as usize;
-                                    if let Some((ox, oz, _)) = accepted[nz * w + nx] {
-                                        let ddx = wx - ox;
-                                        let ddz = wz - oz;
-                                        if ddx * ddx + ddz * ddz < min_dist_sq {
-                                            conflict = true;
-                                            break 'nbr;
+                                    let nz = (n_gz - win_min_gz) as usize;
+                                    for dx in -2..=2i64 {
+                                        if dx == 0 && dz == 0 {
+                                            continue;
+                                        }
+                                        let n_gx = gx + dx;
+                                        if n_gx < win_min_gx || n_gx > win_max_gx {
+                                            continue;
+                                        }
+                                        let nx = (n_gx - win_min_gx) as usize;
+                                        if let Some((ox, oz, _)) = accepted[nz * w + nx] {
+                                            let ddx = wx - ox;
+                                            let ddz = wz - oz;
+                                            if ddx * ddx + ddz * ddz < min_dist_sq {
+                                                conflict = true;
+                                                break 'nbr;
+                                            }
                                         }
                                     }
                                 }
@@ -1117,8 +1131,8 @@ fn point_in_polygon(x: f64, z: f64, poly: &[[f64; 2]]) -> bool {
         let zi = poly[i][1];
         let xj = poly[j][0];
         let zj = poly[j][1];
-        let intersects = ((zi > z) != (zj > z))
-            && (x < (xj - xi) * (z - zi) / (zj - zi + 1e-30) + xi);
+        let intersects =
+            ((zi > z) != (zj > z)) && (x < (xj - xi) * (z - zi) / (zj - zi + 1e-30) + xi);
         if intersects {
             inside = !inside;
         }

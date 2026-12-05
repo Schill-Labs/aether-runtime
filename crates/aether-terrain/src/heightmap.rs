@@ -27,7 +27,9 @@ pub enum SampleMode {
 }
 
 /// Integer tile coordinate `(x, z)` in tile-grid space.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
 pub struct TileCoord {
     /// Tile index along world +X.
     pub x: i32,
@@ -380,8 +382,10 @@ impl TiledHeightmap {
         for tz in 0..tiles_z {
             for tx in 0..tiles_x {
                 let coord = TileCoord::new(tx, tz);
-                hm.tiles
-                    .insert(coord, HeightTile::new_flat(coord, spec.tile_resolution, fill));
+                hm.tiles.insert(
+                    coord,
+                    HeightTile::new_flat(coord, spec.tile_resolution, fill),
+                );
             }
         }
         Ok(hm)
@@ -421,7 +425,8 @@ impl TiledHeightmap {
                         heights.push(raw);
                     }
                 }
-                hm.tiles.insert(coord, HeightTile::from_u16(coord, res, heights)?);
+                hm.tiles
+                    .insert(coord, HeightTile::from_u16(coord, res, heights)?);
             }
         }
         Ok(hm)
@@ -574,12 +579,7 @@ impl TiledHeightmap {
             let e = TileCoord::new(c.x + 1, c.z);
             let s = TileCoord::new(c.x, c.z + 1);
             let se = TileCoord::new(c.x + 1, c.z + 1);
-            let corners = [
-                (c, last, last),
-                (e, 0, last),
-                (s, last, 0),
-                (se, 0, 0),
-            ];
+            let corners = [(c, last, last), (e, 0, last), (s, last, 0), (se, 0, 0)];
             let mut sum = 0u32;
             let mut count = 0u32;
             for (tc, ix, iz) in corners {
@@ -759,8 +759,10 @@ impl TiledHeightmap {
         let mean_convexity = -0.5 * (dxx + dzz);
         let grad2 = dh_dx * dh_dx + dh_dz * dh_dz;
         let (profile, plan) = if grad2 > 1e-8 {
-            let p = -(dxx * dh_dx * dh_dx + 2.0 * dxz * dh_dx * dh_dz + dzz * dh_dz * dh_dz) / grad2;
-            let q = -(dxx * dh_dz * dh_dz - 2.0 * dxz * dh_dx * dh_dz + dzz * dh_dx * dh_dx) / grad2;
+            let p =
+                -(dxx * dh_dx * dh_dx + 2.0 * dxz * dh_dx * dh_dz + dzz * dh_dz * dh_dz) / grad2;
+            let q =
+                -(dxx * dh_dz * dh_dz - 2.0 * dxz * dh_dx * dh_dz + dzz * dh_dx * dh_dx) / grad2;
             (p, q)
         } else {
             (mean_convexity, mean_convexity)
@@ -816,7 +818,13 @@ impl TiledHeightmap {
     }
 
     /// Write a contiguous `f32` height grid (originating at `min_c`) back into loaded 16-bit tiles.
-    pub fn write_contiguous_f32(&mut self, grid: &[f32], width: usize, height: usize, min_c: TileCoord) {
+    pub fn write_contiguous_f32(
+        &mut self,
+        grid: &[f32],
+        width: usize,
+        height: usize,
+        min_c: TileCoord,
+    ) {
         let q = self.spec.quads_per_tile() as usize;
         let res = self.spec.tile_resolution;
         let spec = self.spec;

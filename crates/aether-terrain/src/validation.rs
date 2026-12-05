@@ -169,8 +169,11 @@ pub fn validate_scatter_rules(rules: &ScatterRuleSet) -> Report {
         let span = format!("exclusion_masks[{i}]");
         if mask.id().trim().is_empty() {
             diags.push(
-                Diagnostic::new(&codes::TER_EXCLUSION_INVALID, "exclusion mask id must not be empty")
-                    .with_span(format!("{span}.id")),
+                Diagnostic::new(
+                    &codes::TER_EXCLUSION_INVALID,
+                    "exclusion mask id must not be empty",
+                )
+                .with_span(format!("{span}.id")),
             );
         }
         match mask {
@@ -192,7 +195,9 @@ pub fn validate_scatter_rules(rules: &ScatterRuleSet) -> Report {
                     diags.push(
                         Diagnostic::new(
                             &codes::TER_EXCLUSION_INVALID,
-                            format!("circle exclusion radius_m must be finite and > 0 (got {radius_m})"),
+                            format!(
+                                "circle exclusion radius_m must be finite and > 0 (got {radius_m})"
+                            ),
                         )
                         .with_span(format!("{span}.radius_m")),
                     );
@@ -454,18 +459,25 @@ pub fn validate_scatter_rules(rules: &ScatterRuleSet) -> Report {
             diags.push(
                 Diagnostic::new(
                     &codes::TER_SCATTER_RULE,
-                    format!("species '{}' yaw_range_deg must be finite with min <= max", sp.id),
+                    format!(
+                        "species '{}' yaw_range_deg must be finite with min <= max",
+                        sp.id
+                    ),
                 )
                 .with_span(format!("{prefix}.yaw_range_deg")),
             );
         }
 
-        if !sp.pitch_roll_jitter_deg.is_finite() || !(0.0..=90.0).contains(&sp.pitch_roll_jitter_deg)
+        if !sp.pitch_roll_jitter_deg.is_finite()
+            || !(0.0..=90.0).contains(&sp.pitch_roll_jitter_deg)
         {
             diags.push(
                 Diagnostic::new(
                     &codes::TER_SCATTER_RULE,
-                    format!("species '{}' pitch_roll_jitter_deg must be in 0..=90", sp.id),
+                    format!(
+                        "species '{}' pitch_roll_jitter_deg must be in 0..=90",
+                        sp.id
+                    ),
                 )
                 .with_span(format!("{prefix}.pitch_roll_jitter_deg")),
             );
@@ -545,7 +557,10 @@ pub fn validate_scatter_rules(rules: &ScatterRuleSet) -> Report {
                     diags.push(
                         Diagnostic::new(
                             &codes::TER_SCATTER_RULE,
-                            format!("species '{}' ClumpedPoisson min_distance_m must be > 0.05", sp.id),
+                            format!(
+                                "species '{}' ClumpedPoisson min_distance_m must be > 0.05",
+                                sp.id
+                            ),
                         )
                         .with_span(format!("{prefix}.placement.min_distance_m")),
                     );
@@ -603,7 +618,10 @@ pub fn validate_scatter_rules(rules: &ScatterRuleSet) -> Report {
                     diags.push(
                         Diagnostic::new(
                             &codes::TER_SCATTER_RULE,
-                            format!("species '{}' cluster_threshold must be in 0.05..=0.95", sp.id),
+                            format!(
+                                "species '{}' cluster_threshold must be in 0.05..=0.95",
+                                sp.id
+                            ),
                         )
                         .with_span(format!("{prefix}.placement.cluster_threshold")),
                     );
@@ -612,18 +630,27 @@ pub fn validate_scatter_rules(rules: &ScatterRuleSet) -> Report {
                     diags.push(
                         Diagnostic::new(
                             &codes::TER_SCATTER_RULE,
-                            format!("species '{}' ClumpedPoisson attempts must be in 1..=32", sp.id),
+                            format!(
+                                "species '{}' ClumpedPoisson attempts must be in 1..=32",
+                                sp.id
+                            ),
                         )
                         .with_span(format!("{prefix}.placement.attempts")),
                     );
                 }
             }
-            PlacementMode::JitteredGrid { cell_size_m, jitter } => {
+            PlacementMode::JitteredGrid {
+                cell_size_m,
+                jitter,
+            } => {
                 if !cell_size_m.is_finite() || cell_size_m <= 0.05 {
                     diags.push(
                         Diagnostic::new(
                             &codes::TER_SCATTER_RULE,
-                            format!("species '{}' JitteredGrid cell_size_m must be > 0.05", sp.id),
+                            format!(
+                                "species '{}' JitteredGrid cell_size_m must be > 0.05",
+                                sp.id
+                            ),
                         )
                         .with_span(format!("{prefix}.placement.cell_size_m")),
                     );

@@ -273,7 +273,17 @@ impl TerrainQuadtree {
         let lod = node.lod_level;
 
         if lod == 0 {
-            self.emit_patch(node, 0, self.leaf_quads, dist, false, cfg, lod_ranges, out, counts);
+            self.emit_patch(
+                node,
+                0,
+                self.leaf_quads,
+                dist,
+                false,
+                cfg,
+                lod_ranges,
+                out,
+                counts,
+            );
             return;
         }
 
@@ -624,9 +634,6 @@ impl ClipmapConfig {
             prev_outer = Some(outer);
         }
 
-        ClipmapSelection {
-            camera_pos,
-            rings,
-        }
+        ClipmapSelection { camera_pos, rings }
     }
 }
