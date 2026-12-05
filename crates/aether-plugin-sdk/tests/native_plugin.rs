@@ -1,3 +1,4 @@
+#![allow(clippy::field_reassign_with_default)]
 //! End-to-end tests of the native plugin tier: the sample plugin (built here with `rustc` against
 //! the SDK) is discovered, activated, ticked, called through its tools, permission-checked,
 //! hot reloaded with its state preserved, signed/tampered and unloaded.

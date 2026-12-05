@@ -1535,8 +1535,7 @@ mod tests {
         let report = reg.activate();
         assert!(report.problems[0].1.contains("allow_unsigned"), "{:?}", report.problems);
         // Allowed: now it gets as far as trying to load the (missing) library, which fails clearly.
-        let mut settings = ProjectPluginSettings::default();
-        settings.allow_unsigned = true;
+        let settings = ProjectPluginSettings { allow_unsigned: true, ..Default::default() };
         reg.set_settings(settings);
         let report = reg.activate();
         assert!(report.problems[0].1.contains("plugin path"), "{:?}", report.problems);

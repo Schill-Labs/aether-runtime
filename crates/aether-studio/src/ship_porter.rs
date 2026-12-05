@@ -379,7 +379,6 @@ pub struct ShipPorterPanel {
     /// Index into [`PIE_NET_PRESETS`] applied to the PIE server and clients.
     pub pie_net_preset: usize,
     pub pie_session: Option<PieSession>,
-    pub plugins: aether_core::PluginRegistry,
     pub pipeline: PipelineBridgeState,
     pub status: String,
 }
@@ -396,7 +395,6 @@ impl Default for ShipPorterPanel {
             show_plugins: false,
             pie_net_preset: 0,
             pie_session: None,
-            plugins: aether_core::PluginRegistry::new(),
             pipeline: PipelineBridgeState::default(),
             status: "Ready to Port, Export, or Launch Multiplayer PIE".to_string(),
         }

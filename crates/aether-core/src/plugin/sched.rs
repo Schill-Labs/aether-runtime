@@ -58,6 +58,9 @@ impl SystemDesc {
     }
 }
 
+/// Boxed system body.
+pub type SystemFn = Box<dyn FnMut(&mut super::host::SystemCtx<'_>) -> Result<(), String> + Send>;
+
 /// Anything that can accept plugin systems. The plugin registry implements this for its own
 /// shim scheduler; the engine scheduler from WP1 will implement it too.
 pub trait SystemRegistrar {
@@ -65,7 +68,7 @@ pub trait SystemRegistrar {
         &mut self,
         plugin_id: &str,
         desc: SystemDesc,
-        run: Box<dyn FnMut(&mut super::host::SystemCtx<'_>) -> Result<(), String> + Send>,
+        run: SystemFn,
     ) -> Result<(), String>;
 }
 

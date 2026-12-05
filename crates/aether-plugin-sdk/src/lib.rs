@@ -157,7 +157,8 @@ pub struct Host {
 // engine drives plugins from a single thread at a time.
 unsafe impl Send for Host {}
 
-struct Closures(Vec<(*mut c_void, unsafe fn(*mut c_void))>);
+type Dropper = (*mut c_void, unsafe fn(*mut c_void));
+struct Closures(Vec<Dropper>);
 // SAFETY: only touched under the mutex; the pointers are leaked boxes owned by this library.
 unsafe impl Send for Closures {}
 static CLOSURES: Mutex<Closures> = Mutex::new(Closures(Vec::new()));
@@ -186,14 +187,17 @@ struct SystemBox {
     f: Box<dyn FnMut(f32) -> Result<(), String>>,
 }
 
+type ToolFn = Box<dyn FnMut(&str) -> Result<String, String>>;
+type ImporterFn = Box<dyn FnMut(&str, &[u8]) -> Result<Vec<u8>, String>>;
+
 struct ToolBox {
     host: Host,
-    f: Box<dyn FnMut(&str) -> Result<String, String>>,
+    f: ToolFn,
 }
 
 struct ImporterBox {
     host: Host,
-    f: Box<dyn FnMut(&str, &[u8]) -> Result<Vec<u8>, String>>,
+    f: ImporterFn,
 }
 
 unsafe extern "C" fn system_trampoline(user: *mut c_void, dt: f32) -> i32 {
@@ -516,6 +520,7 @@ pub mod rt {
     }
 
     /// Build the table for `P`, or `None` when the host is too old for this SDK.
+    #[allow(clippy::not_unsafe_ptr_arg_deref)] // the host pointer is validated via `as_ref` and the ABI check
     pub fn build_table<P: Plugin>(host: *const AetherHostV2) -> Option<AetherPluginV2> {
         let h = unsafe { host.as_ref()? };
         if h.abi_version < ABI_VERSION || (h.struct_size as usize) < std::mem::size_of::<AetherHostV2>() {
