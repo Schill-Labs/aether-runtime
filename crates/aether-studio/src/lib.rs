@@ -3,6 +3,8 @@ pub mod anim_sequencer;
 pub mod app;
 pub mod asset_browser;
 pub mod blueprint_editor;
+pub mod chrome;
+mod chrome_ui;
 pub mod cinema_audio_panel;
 pub mod command_palette;
 pub mod details_panel;
@@ -41,6 +43,7 @@ pub use app::{
 };
 pub use asset_browser::{AssetBrowserState, AssetEntry};
 pub use blueprint_editor::BlueprintSubsystem;
+pub use chrome::{fuzzy_score, ChromeState, Drawer, UiAction, UiCommand, UI_COMMANDS};
 pub use config::{
     BackendPreference, CliMode, CliOptions, GraphicsPresetPreference, PresentModePreference,
     StudioConfig,

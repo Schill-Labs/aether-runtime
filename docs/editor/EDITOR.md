@@ -9,7 +9,7 @@ Every edit is a named command in `aether-editor` (core) or `aether-host` (files,
 Each has typed arguments, range checks and one undo step. The same commands serve:
 
 - the Studio's keys, buttons, details panel, gizmos and content browser,
-- the command palette (Ctrl+P),
+- the command palette (Ctrl+P or Ctrl+K),
 - agents, as the tools `ed_<name>`.
 
 The material graph panel's apply button and scripted inspector edits go through the same commands.
@@ -26,11 +26,30 @@ Undo no longer destroys them, but they are not named commands and agents cannot 
 | fly | hold the right button, W A S D Q E, Shift for speed; F frames the selection |
 | edit | Ctrl+D, Delete, Ctrl+C, Ctrl+X, Ctrl+V, Ctrl+G, Ctrl+Shift+G, Ctrl+Z, Ctrl+Y |
 | change any field | Details panel; type and press Enter; applies to the whole selection |
-| anything else | Ctrl+P |
+| anything else | Ctrl+P or Ctrl+K: fuzzy search of every command, panel, tool and tab |
+| open a panel | the Outliner, Details and Content buttons on the bottom strip (or the palette); Mat, Anim, Terr and the other tools sit beside them; the x in a panel's corner closes it |
+| hide everything | F11 (Esc leaves it): the viewport takes the whole window |
+| reset the panels | palette: Reset Layout |
 | use art | Content tab, Project..., Import... or drop files; drag tiles into the viewport |
 
 The "Game" view uses the same renderer, assets and settings as `aether-player`. Graphics presets in
 the toolbar leave that view and the status bar says so.
+
+## Layout
+
+The default window is a slim toolbar, one thin strip along the bottom and the 3D viewport in
+between: 95% of a 1920x1080 window and 92% of 1280x720 (the old fixed layout gave 42%). The
+Outliner (left), Details (right) and Content browser (bottom) are drawers that open from the
+strip, push the viewport aside while open, can be resized by dragging their inner edge, and close
+with the x in their corner. Selecting an object shows a small card in the viewport corner (name,
+position, Details, Frame, Duplicate) so common edits need no panel. Which drawers are open and how
+big they are is saved to `%LOCALAPPDATA%\AetherStudio\layout.json` (or the `--layout-file`
+path) and restored at the next start. Focus mode is not saved. `--open-panel <name|all>` and
+`--focus-mode` start with drawers open or hidden, which the `--capture-png` screenshots use.
+Layout code: `crates/aether-studio/src/chrome.rs` (state, sizes, command list) and `chrome_ui.rs`
+(drawing); the test is `tests/chrome_layout.rs`.
+
+There is no console or log panel yet; the status line on the strip shows the last message.
 
 ## Measurements
 
