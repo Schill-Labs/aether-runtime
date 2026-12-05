@@ -1010,6 +1010,7 @@ fn pick_format(cfg: &CookCliConfig, target: &TargetSpec, normal: bool, wants_bc1
 /// a band of whole block rows encodes to exactly the bytes a single call would.
 /// ETC2 RGBA8 carries an alpha plane; opaque images use the half-size RGB8 form.
 fn opaque_downgrade(fmt: TexFormat, rgba: &[u8]) -> TexFormat {
+    #[allow(clippy::chunks_exact_to_as_chunks)]
     if fmt == TexFormat::Etc2Rgba && rgba.chunks_exact(4).all(|p| p[3] == 255) {
         TexFormat::Etc2Rgb
     } else {

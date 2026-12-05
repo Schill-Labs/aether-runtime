@@ -142,6 +142,7 @@ fn build_pak(assets: &ShippedAssets, cache: &mut TextureCache) -> Result<LoadedP
             height: t.height,
             rgba: rgba.to_vec(),
             srgb: t.name.contains("albedo") || t.name.contains("base_color"),
+            compressed: None,
         })
         .collect();
     textures.sort_by(|a, b| a.name.cmp(&b.name));

@@ -284,9 +284,9 @@ fn encode_etc1_modes(px: &Px) -> (u32, [u8; 8]) {
         }
         for diff in [false, true] {
             let (c0, c1) = if diff {
-                (q5a.map(|v| expand5(v)), q5b.map(|v| expand5(v)))
+                (q5a.map(expand5), q5b.map(expand5))
             } else {
-                (q4[0].map(|v| expand4(v)), q4[1].map(|v| expand4(v)))
+                (q4[0].map(expand4), q4[1].map(expand4))
             };
             let (e0, t0, s0) = best_half(px, &ks[0], c0);
             let (e1, t1, s1) = best_half(px, &ks[1], c1);
@@ -438,7 +438,7 @@ pub fn encode_eac_block(vals: &[u8; 16], r11: bool) -> [u8; 8] {
     if mn == mx {
         // exact constants: table 13 selector 4 is 0, so base alone gives the value (alpha form)
         let mut blk = [0u8; 8];
-        let base = if r11 { mn } else { mn };
+        let base = mn;
         blk[0] = base as u8;
         blk[1] = (1 << 4) | 13;
         let sel = 4u64;
