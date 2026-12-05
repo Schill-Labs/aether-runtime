@@ -5,6 +5,7 @@ members = [
   "crates/aether-diag",
   "crates/aether-validate",
   "crates/aether-assetkit",
+  "crates/aether-artgen",
   "crates/aether-editor",
   "crates/aether-agent",
   "crates/aether-render",

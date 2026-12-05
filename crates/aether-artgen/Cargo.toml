@@ -1,0 +1,26 @@
+[package]
+name = "aether-artgen"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Turn a prompt or concept image into a game-ready PBR material"
+
+[[bin]]
+name = "aether-artgen"
+path = "src/bin/aether-artgen.rs"
+
+[features]
+default = []
+# HTTPS calls for Grok Imagine and Gemini. Off so tests never open a socket.
+http = ["dep:ureq"]
+
+[dependencies]
+aether-core = { path = "../aether-core" }
+aether-diag = { path = "../aether-diag" }
+aether-validate = { path = "../aether-validate" }
+png = "=0.17.16"
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+ureq = { version = "=3.5.2", optional = true, default-features = false }

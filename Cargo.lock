@@ -47,6 +47,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "aether-artgen"
+version = "0.1.0"
+dependencies = [
+ "aether-core",
+ "aether-diag",
+ "aether-validate",
+ "png",
+ "serde",
+ "serde_json",
+ "sha2",
+ "ureq",
+]
+
+[[package]]
 name = "aether-assetkit"
 version = "0.1.0"
 dependencies = [

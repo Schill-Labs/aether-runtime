@@ -17,7 +17,7 @@ pub mod codes;
 
 pub use codes::{
     catalog_pretty, code_info, fix_kind, iter_codes, require_code, CodeInfo, UnknownCode,
-    CATALOG_SCHEMA, CODES, GAMEREADY_CODES, IMPORT_PRESET_CODES,
+    CATALOG_SCHEMA, CODES, ART_CODES, GAMEREADY_CODES, IMPORT_PRESET_CODES,
 };
 
 use serde::de::Error as DeError;
@@ -497,7 +497,7 @@ mod tests {
             assert_eq!(parts.next(), Some("AE"));
             assert!(matches!(
                 parts.next(),
-                Some("IMP" | "VAL" | "COOK" | "GEN" | "REF")
+                Some("IMP" | "VAL" | "COOK" | "GEN" | "REF" | "ART")
             ));
             let number = parts.next().unwrap();
             assert_eq!(number.len(), 4);

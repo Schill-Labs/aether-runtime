@@ -35,6 +35,7 @@ impl CodeInfo {
             Some("COOK") => "COOK",
             Some("GEN") => "GEN",
             Some("REF") => "REF",
+            Some("ART") => "ART",
             _ => "UNK",
         }
     }
@@ -231,12 +232,24 @@ codes! {
     (GEN_ZERO_WEIGHT, "AE-GEN-0603", Severity::Warning, "A rig has vertices with zero skin weights.", Some("paint_weights"), false, false),
 }
 
-/// Every registered code: the shared table, the C4 preset block, then the C5 game-ready block.
+// Art generation. Own block so AE-ART stays out of BASE_CODES and GAMEREADY_CODES.
+codes! {
+    ART_CODES;
+    (ART_SOURCE, "AE-ART-0001", Severity::Error, "The source image could not be read or generated.", Some("reexport_image"), false, false),
+    (ART_STYLE, "AE-ART-0002", Severity::Error, "The style profile could not be read.", Some("fix_preset_json"), false, false),
+    (ART_TILE, "AE-ART-0101", Severity::Warning, "The albedo seam error is above the tile threshold.", None, false, false),
+    (ART_PALETTE, "AE-ART-0102", Severity::Warning, "The albedo deviates from the style palette.", Some("adjust_albedo_levels"), false, false),
+    (ART_DELIGHT, "AE-ART-0103", Severity::Info, "Low-frequency baked lighting was removed from the albedo.", Some("delight_albedo"), true, false),
+    (ART_ESTIMATE, "AE-ART-0201", Severity::Info, "Roughness and metalness were estimated from the albedo.", Some("snap_metalness"), false, false),
+}
+
+/// Every registered code: the shared table, the C4 preset block, the C5 game-ready block, then artgen.
 pub fn iter_codes() -> impl Iterator<Item = &'static CodeInfo> {
     CODES
         .iter()
         .chain(IMPORT_PRESET_CODES.iter())
         .chain(GAMEREADY_CODES.iter())
+        .chain(ART_CODES.iter())
 }
 
 /// Look up `code`.
