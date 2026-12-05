@@ -230,7 +230,7 @@ fn verbs_in_span(span: &str, bin: &str) -> Vec<String> {
             .next()
             .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_');
         if prev_ok && !continued {
-            let verb = after.trim_start().split_whitespace().next().unwrap_or("");
+            let verb = after.split_whitespace().next().unwrap_or("");
             if !verb.is_empty()
                 && !verb.starts_with('-')
                 && !verb.starts_with('<')
