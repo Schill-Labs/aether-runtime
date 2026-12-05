@@ -95,6 +95,17 @@ impl<T> Pool<T> {
         self.live == 0
     }
 
+    /// The handle the next successful [`alloc`](Self::alloc) will return.
+    pub fn next_handle(&self) -> Result<Handle, PoolFull> {
+        let index = *self.free.last().ok_or(PoolFull {
+            capacity: self.capacity,
+        })?;
+        Ok(Handle {
+            index,
+            generation: self.slots[index as usize].generation,
+        })
+    }
+
     pub fn alloc(&mut self, value: T) -> Result<Handle, PoolFull> {
         let Some(index) = self.free.pop() else {
             return Err(PoolFull {
