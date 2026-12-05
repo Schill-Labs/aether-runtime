@@ -11,7 +11,8 @@ use aether_render::{
     compress_rgb_f32_to_bc6h_ufloat, compress_rgba_to_bc7_mode6, decode_bc6h_ufloat,
     decode_bc7_mode6, RenderCameraDef, RenderSceneSnapshot, Renderer,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::Arc;
 
 fn fnv(bytes: &[u8], mut h: u64) -> u64 {
     for &b in bytes {
@@ -21,21 +22,87 @@ fn fnv(bytes: &[u8], mut h: u64) -> u64 {
     h
 }
 
+/// Textures as they come back from block compression, by size and content. Compressing is by far
+/// the slowest part of rebuilding the view, and adding one asset leaves the others unchanged.
+#[derive(Default)]
+pub struct TextureCache(HashMap<(u32, u32, u64), Arc<Vec<u8>>>);
+
+impl TextureCache {
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// The decoded form of every texture, compressing the new ones side by side. Returns them in
+    /// order with the number that had to be compressed, and forgets the ones no longer used.
+    fn decoded(&mut self, textures: &[(u32, u32, &[u8])]) -> (Vec<Arc<Vec<u8>>>, usize) {
+        let keys: Vec<(u32, u32, u64)> = textures
+            .iter()
+            .map(|&(w, h, rgba)| (w, h, content_hash(rgba)))
+            .collect();
+        let mut fresh: HashMap<(u32, u32, u64), &[u8]> = HashMap::new();
+        for (key, t) in keys.iter().zip(textures) {
+            if !self.0.contains_key(key) {
+                fresh.insert(*key, t.2);
+            }
+        }
+        let compressed = fresh.len();
+        let results: Vec<_> = std::thread::scope(|scope| {
+            let jobs: Vec<_> = fresh
+                .into_iter()
+                .map(|(key, rgba)| {
+                    scope.spawn(move || {
+                        let packed = compress_rgba_to_bc7_mode6(key.0, key.1, rgba);
+                        (key, decode_bc7_mode6(key.0, key.1, &packed))
+                    })
+                })
+                .collect();
+            jobs.into_iter()
+                .map(|j| j.join().expect("texture compression"))
+                .collect()
+        });
+        for (key, rgba) in results {
+            self.0.insert(key, Arc::new(rgba));
+        }
+        let used: HashSet<&(u32, u32, u64)> = keys.iter().collect();
+        self.0.retain(|k, _| used.contains(k));
+        (keys.iter().map(|k| self.0[k].clone()).collect(), compressed)
+    }
+}
+
+fn content_hash(bytes: &[u8]) -> u64 {
+    use std::hash::Hasher;
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    h.write(bytes);
+    h.finish()
+}
+
 /// What the player would load from a pak cooked out of `assets`, including the loss from block
 /// compression.
 pub fn in_memory_pak(assets: &ShippedAssets) -> Result<LoadedPak, String> {
+    build_pak(assets, &mut TextureCache::default())
+}
+
+fn build_pak(assets: &ShippedAssets, cache: &mut TextureCache) -> Result<LoadedPak, String> {
+    let sources: Vec<(u32, u32, &[u8])> = assets
+        .textures
+        .iter()
+        .map(|t| (t.width, t.height, t.rgba.as_slice()))
+        .collect();
+    let (decoded, _) = cache.decoded(&sources);
     let mut textures: Vec<CookedTextureData> = assets
         .textures
         .iter()
-        .map(|t| {
-            let packed = compress_rgba_to_bc7_mode6(t.width, t.height, &t.rgba);
-            CookedTextureData {
-                name: t.name.clone(),
-                width: t.width,
-                height: t.height,
-                rgba: decode_bc7_mode6(t.width, t.height, &packed),
-                srgb: t.name.contains("albedo") || t.name.contains("base_color"),
-            }
+        .zip(decoded)
+        .map(|(t, rgba)| CookedTextureData {
+            name: t.name.clone(),
+            width: t.width,
+            height: t.height,
+            rgba: rgba.to_vec(),
+            srgb: t.name.contains("albedo") || t.name.contains("base_color"),
         })
         .collect();
     textures.sort_by(|a, b| a.name.cmp(&b.name));
@@ -102,6 +169,7 @@ pub struct ShippedSync {
 pub struct ShippedView {
     runtime: Option<RuntimeState>,
     pak: Option<LoadedPak>,
+    textures: TextureCache,
     signature: u64,
     seen_revision: u64,
     dirty: bool,
@@ -147,7 +215,7 @@ impl ShippedView {
 
         let signature = shipped::asset_signature(bridge);
         if self.runtime.is_none() || signature != self.signature {
-            let pak = in_memory_pak(&shipped::collect(bridge))?;
+            let pak = build_pak(&shipped::collect(bridge), &mut self.textures)?;
             self.runtime = Some(RuntimeState::from_loaded_pak(Some(&pak)));
             self.pak = Some(pak);
             self.signature = signature;
@@ -243,5 +311,27 @@ fn stamp(snapshot: &mut RenderSceneSnapshot, assets: u64, generation: u64) {
         h = fnv(&e.mesh.0.to_le_bytes(), h);
         h = fnv(&e.material.0.to_le_bytes(), h);
         e.generation = fnv(&[u8::from(e.visible), u8::from(e.cast_shadows)], h);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::TextureCache;
+
+    /// Catches: unchanged textures being compressed again, a changed one being served stale, and
+    /// the cache keeping textures nothing uses.
+    #[test]
+    fn only_new_texture_contents_are_compressed() {
+        let red: Vec<u8> = [200u8, 10, 10, 255].repeat(64);
+        let blue: Vec<u8> = [10u8, 10, 200, 255].repeat(64);
+        let mut cache = TextureCache::default();
+        let (first, n) = cache.decoded(&[(8, 8, &red)]);
+        assert_eq!(n, 1);
+        assert!(first[0][0] > 150 && first[0][2] < 60);
+        let (both, n) = cache.decoded(&[(8, 8, &red), (8, 8, &blue)]);
+        assert_eq!(n, 1, "red was compressed twice");
+        assert!(both[1][2] > 150 && both[1][0] < 60, "blue came back wrong");
+        let (_, n) = cache.decoded(&[(8, 8, &blue)]);
+        assert_eq!((n, cache.len()), (0, 1));
     }
 }

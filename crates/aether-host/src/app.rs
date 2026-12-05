@@ -520,6 +520,8 @@ pub struct NativeAgentSession {
     asset_manager: crate::ai_hub::AssetGenManager,
     custom_hdr_env: Option<HdrPanoramaData>,
     legacy_indexed_meshes_active: bool,
+    /// Editor commands changed the scene and the host renderer has not been given it yet.
+    scene_sync_pending: bool,
     legacy_indexed_payload: Option<Arc<LegacyIndexedPayload>>,
     aux_mutation_epoch: u64,
     path_tracer_cfg: aether_render::PathTracerConfig,
@@ -666,6 +668,7 @@ impl NativeAgentSession {
             asset_manager: crate::ai_hub::AssetGenManager::new(),
             custom_hdr_env: None,
             legacy_indexed_meshes_active: false,
+            scene_sync_pending: false,
             legacy_indexed_payload: None,
             aux_mutation_epoch: 0,
             path_tracer_cfg: aether_render::PathTracerConfig::default(),
@@ -735,6 +738,9 @@ impl NativeAgentSession {
     }
 
     pub fn renderer_mut(&mut self) -> &mut Renderer {
+        if let Err(e) = self.flush_scene_sync() {
+            eprintln!("aether-host: scene sync failed: {e}");
+        }
         &mut self.renderer
     }
 
@@ -1291,6 +1297,9 @@ impl NativeAgentSession {
     }
 
     pub(crate) fn call_validated(&mut self, tool: &str, args: Value) -> Result<Value, String> {
+        if !tool.starts_with(crate::editor_commands::TOOL_PREFIX) {
+            self.flush_scene_sync()?;
+        }
         match tool {
             "native_list_tools" => Ok(json!({
                 "protocol": PROTOCOL,
@@ -2237,12 +2246,23 @@ impl NativeAgentSession {
         if crate::editor_commands::changes_scene(name) {
             self.unified.sync_editor_from_unified(&mut self.editor);
             self.unified.sync_runtime_from_unified(&mut self.runtime);
-            self.force_sync_unified_scene()?;
+            // Giving the renderer the scene copies every cached texture, so a run of edits pays
+            // for it once, when something next needs the picture.
+            self.scene_sync_pending = true;
         }
         Ok(out)
     }
 
+    /// Give the host renderer the edits it has not seen.
+    pub fn flush_scene_sync(&mut self) -> Result<(), String> {
+        if self.scene_sync_pending {
+            self.force_sync_unified_scene()?;
+        }
+        Ok(())
+    }
+
     fn force_sync_unified_scene(&mut self) -> Result<(), String> {
+        self.scene_sync_pending = false;
         let cam = Some(self.effective_camera());
         self.unified
             .sync_to_renderer(
