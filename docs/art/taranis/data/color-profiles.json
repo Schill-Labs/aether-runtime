@@ -1,0 +1,4031 @@
+{
+  "schema": "taranis.color_profiles.v1",
+  "game": "TARANIS",
+  "engine_target": "Aether Runtime (wgpu PBR + Troy Sobotka AgX cinema_post)",
+  "transfer_function": "IEC 61966-2-1 exact piecewise sRGB <-> linear",
+  "albedo_gate_srgb": [
+    30,
+    240
+  ],
+  "world_colour_ownership": {
+    "cyan": "EXCLUSIVELY AETHEL lattice, ECHO-7 Core, Aethelite crystal, Quantum Cells, Cryo-Goliath core.",
+    "purple": "EXCLUSIVELY Anchor Spire lightning and gravity anomaly sky/VFX (Haven horticultural LEDs use softer warm-purple indoors only).",
+    "gold": "EXCLUSIVELY Architect Node and Loom Weaver cracked plating; forbidden on player gear and UI.",
+    "yellow_green": "EXCLUSIVELY Category-4 Acid Squall (#4A5D3F sky, caustic rain) and Basin nocturnal spore bioluminescence (#6BCF8A).",
+    "amber_and_crimson": "Human presence: amber fire/lamps/refuge; crimson flares, dam beacons, and critical UI alerts.",
+    "ui_prohibition": "HUD and menus MUST NOT use lattice cyan, Spire purple, Architect gold, or acid yellow-green."
+  },
+  "usage_roles": {
+    "world_albedo_primary": {
+      "domain": "world_albedo",
+      "enforce_pbr_albedo_range": true,
+      "description": "Dominant biome terrain, rock, concrete, or architecture diffuse albedo (sRGB mean 30..240)."
+    },
+    "world_albedo_secondary": {
+      "domain": "world_albedo",
+      "enforce_pbr_albedo_range": true,
+      "description": "Supporting timber, foliage, mud, secondary structural surfaces (sRGB mean 30..240)."
+    },
+    "world_albedo_accent": {
+      "domain": "world_albedo",
+      "enforce_pbr_albedo_range": true,
+      "description": "Weathered industrial paint, rust, hazard stripes, moss, sulfur, and lichen (sRGB mean 30..240)."
+    },
+    "world_water_surface": {
+      "domain": "world_albedo",
+      "enforce_pbr_albedo_range": true,
+      "description": "Shallow marsh, river, reservoir, thermal pool, or seep base tint (sRGB mean 30..240)."
+    },
+    "faction_uniform_base": {
+      "domain": "world_albedo",
+      "enforce_pbr_albedo_range": true,
+      "description": "Primary faction garment or armour plate albedo for clear IFF separation (sRGB mean 30..240)."
+    },
+    "faction_insignia": {
+      "domain": "world_albedo",
+      "enforce_pbr_albedo_range": true,
+      "description": "Stencil, shield chevron badge, or squad patch pigment (sRGB mean 30..240)."
+    },
+    "creature_surface": {
+      "domain": "world_albedo",
+      "enforce_pbr_albedo_range": true,
+      "description": "Wildlife or boss fur, mud-callus armour, amphibian hide, or snow coat (sRGB mean 30..240)."
+    },
+    "weapon_vehicle_finish": {
+      "domain": "world_albedo",
+      "enforce_pbr_albedo_range": true,
+      "description": "Worn firearm parkerizing, polymer furniture, and Rover/convoy paint (sRGB mean 30..240)."
+    },
+    "lattice_surface": {
+      "domain": "world_albedo",
+      "enforce_pbr_albedo_range": true,
+      "description": "AETHEL braided carbon-black lattice glass/cable and cracked dull-gold plating (sRGB mean 30..240)."
+    },
+    "sky_day": {
+      "domain": "sky_atmosphere",
+      "enforce_pbr_albedo_range": false,
+      "description": "Daytime overcast/haze sky reference chromaticity (HDR atmosphere domain)."
+    },
+    "sky_dusk": {
+      "domain": "sky_atmosphere",
+      "enforce_pbr_albedo_range": false,
+      "description": "Twilight/dusk sky zenith and horizon reference."
+    },
+    "sky_night": {
+      "domain": "sky_atmosphere",
+      "enforce_pbr_albedo_range": false,
+      "description": "Readable night sky dome baseline (never crushed pure black)."
+    },
+    "sky_storm": {
+      "domain": "sky_atmosphere",
+      "enforce_pbr_albedo_range": false,
+      "description": "Active weather front sky tint or approaching bruise cloud wall."
+    },
+    "sky_celestial": {
+      "domain": "sky_atmosphere",
+      "enforce_pbr_albedo_range": false,
+      "description": "Solstice Ring arc silver light or February cold moon disc."
+    },
+    "fog_haze": {
+      "domain": "sky_atmosphere",
+      "enforce_pbr_albedo_range": false,
+      "description": "Froxel volumetric fog scattering tint and aerial perspective haze."
+    },
+    "visor_overlay": {
+      "domain": "visor_shader",
+      "enforce_pbr_albedo_range": false,
+      "description": "Diegetic helmet polycarbonate visor frost, acid haze, or damage shader tint."
+    },
+    "emissive_human_warm": {
+      "domain": "emissive_vfx",
+      "enforce_pbr_albedo_range": false,
+      "description": "Human refuge light: caged amber lamps, cabin stove fire, Base Repair Core amber LEDs."
+    },
+    "emissive_human_hazard": {
+      "domain": "emissive_vfx",
+      "enforce_pbr_albedo_range": false,
+      "description": "Human danger/beacon light: road flares, hydro-dam crest lamps, perimeter red beacons."
+    },
+    "emissive_lattice_cyan": {
+      "domain": "emissive_vfx",
+      "enforce_pbr_albedo_range": false,
+      "description": "EXCLUSIVELY owned by AETHEL lattice, ECHO-7 Core, Aethelite, Quantum Cells, Cryo-Goliath core."
+    },
+    "emissive_spire_purple": {
+      "domain": "emissive_vfx",
+      "enforce_pbr_albedo_range": false,
+      "description": "EXCLUSIVELY owned by Spire Core lightning bolts and gravity anomaly discharge."
+    },
+    "emissive_acid_spore": {
+      "domain": "emissive_vfx",
+      "enforce_pbr_albedo_range": false,
+      "description": "EXCLUSIVELY owned by Category-4 acid squall rain/bubbles and Basin nocturnal spore bioluminescence."
+    },
+    "emissive_tactical_laser": {
+      "domain": "emissive_vfx",
+      "enforce_pbr_albedo_range": false,
+      "description": "Green visible rifle laser (Strike Team Wraith / player); visible only in fog/rain/spores/dust."
+    },
+    "ui_text_primary": {
+      "domain": "ui_hud",
+      "enforce_pbr_albedo_range": false,
+      "description": "Primary HUD numerals, compass ticks, interaction prompts, subtitles (never lattice/acid hues)."
+    },
+    "ui_text_secondary": {
+      "domain": "ui_hud",
+      "enforce_pbr_albedo_range": false,
+      "description": "Secondary HUD glyphs, fire-mode icons, pickup toasts, muted metadata."
+    },
+    "ui_plate_backdrop": {
+      "domain": "ui_hud",
+      "enforce_pbr_albedo_range": false,
+      "description": "Visor rim, subtitle scrim, inventory/crafting panel plate, or high-contrast backing."
+    },
+    "ui_status_warning": {
+      "domain": "ui_hud",
+      "enforce_pbr_albedo_range": false,
+      "description": "Low magazine <=25%, expiring buff <60s, storm building toast, core temp <36C, unfunded ghost."
+    },
+    "ui_status_critical": {
+      "domain": "ui_hud",
+      "enforce_pbr_albedo_range": false,
+      "description": "Empty magazine, health <30 HP, bleeding drop, core temp <34C, danger ping, blocked placement."
+    },
+    "ui_status_positive": {
+      "domain": "ui_hud",
+      "enforce_pbr_albedo_range": false,
+      "description": "Sufficient crafting ingredients, Base Repair Core integrity bar, safe stability."
+    },
+    "ui_squad_slot": {
+      "domain": "ui_hud",
+      "enforce_pbr_albedo_range": false,
+      "description": "Co-op squad player 1..4 identity colour (always paired with distinct ping shape)."
+    },
+    "ui_build_ghost": {
+      "domain": "ui_hud",
+      "enforce_pbr_albedo_range": false,
+      "description": "Diegetic translucent build-mode blueprint outline and edge."
+    },
+    "ui_stability_tier": {
+      "domain": "ui_hud",
+      "enforce_pbr_albedo_range": false,
+      "description": "Base-building structural reach overlay (pale blue-grey, sage, sand, rose, red)."
+    }
+  },
+  "palettes": [
+    {
+      "id": "global_world_core",
+      "name": "Global Factions, Celestial, Lattice & Narrative Ownership",
+      "act": "Global (Acts I-V)",
+      "biome": "all",
+      "description": "Cross-valley faction uniforms, celestial lighting anchors, and the strict world colour-ownership law (Cyan=Lattice, Purple=Spire, Gold=Architect/Weavers, Yellow-Green=Acid, Amber/Crimson=Human).",
+      "swatches": [
+        {
+          "id": "ring_cold_silver",
+          "name": "Solstice Ring Silver Arc",
+          "hex": "#C9D6E3",
+          "srgb_u8": [
+            201,
+            214,
+            227
+          ],
+          "linear_rgb": [
+            0.584078,
+            0.672443,
+            0.768151
+          ],
+          "relative_luminance": 0.660567,
+          "domain": "sky_atmosphere",
+          "roles": [
+            "sky_celestial"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "N",
+          "notes": "Geostationary 40,000 km mirror band peaking 36 deg south; keeps February nights readable."
+        },
+        {
+          "id": "moon_cold_white",
+          "name": "February Moon Disc",
+          "hex": "#9FB4D0",
+          "srgb_u8": [
+            159,
+            180,
+            208
+          ],
+          "linear_rgb": [
+            0.346704,
+            0.456411,
+            0.630757
+          ],
+          "relative_luminance": 0.445675,
+          "domain": "sky_atmosphere",
+          "roles": [
+            "sky_celestial"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "N",
+          "notes": "Cold white lunar disc contributing 0-6% noon light across 8-day phase cycle."
+        },
+        {
+          "id": "night_blue_black_sky",
+          "name": "Meridian Night Sky Floor",
+          "hex": "#141C28",
+          "srgb_u8": [
+            20,
+            28,
+            40
+          ],
+          "linear_rgb": [
+            0.006995,
+            0.011612,
+            0.021219
+          ],
+          "relative_luminance": 0.011324,
+          "domain": "sky_atmosphere",
+          "roles": [
+            "sky_night"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "N",
+          "notes": "Readable deep blue-black night sky baseline; scene never drops below 4% noon exposure."
+        },
+        {
+          "id": "storm_warning_bruise",
+          "name": "Storm Approach Cloud Wall",
+          "hex": "#463C52",
+          "srgb_u8": [
+            70,
+            60,
+            82
+          ],
+          "linear_rgb": [
+            0.061246,
+            0.045186,
+            0.084376
+          ],
+          "relative_luminance": 0.05143,
+          "domain": "sky_atmosphere",
+          "roles": [
+            "sky_storm"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "G",
+          "notes": "10-minute storm warning bruise-purple cloud front swallowing the Solstice Ring."
+        },
+        {
+          "id": "storm_warning_light",
+          "name": "Storm Approach Greenish-Yellow Light",
+          "hex": "#9EA668",
+          "srgb_u8": [
+            158,
+            166,
+            104
+          ],
+          "linear_rgb": [
+            0.341914,
+            0.381326,
+            0.138432
+          ],
+          "relative_luminance": 0.35541,
+          "domain": "sky_atmosphere",
+          "roles": [
+            "fog_haze",
+            "sky_storm"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "G",
+          "notes": "Pre-storm sickly greenish-yellow directional light shift before onset."
+        },
+        {
+          "id": "human_amber_lamp",
+          "name": "Human Refuge Amber Lamp",
+          "hex": "#E89B3C",
+          "srgb_u8": [
+            232,
+            155,
+            60
+          ],
+          "linear_rgb": [
+            0.806952,
+            0.327778,
+            0.045186
+          ],
+          "relative_luminance": 0.409247,
+          "domain": "emissive_vfx",
+          "roles": [
+            "emissive_human_warm"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "G",
+          "notes": "2400K warm amber for caged Haven lamps, cabin stove fire, Base Repair Core LEDs, and geothermal beacons."
+        },
+        {
+          "id": "human_flare_crimson",
+          "name": "Road Flare & Hazard Beacon Crimson",
+          "hex": "#E03A2E",
+          "srgb_u8": [
+            224,
+            58,
+            46
+          ],
+          "linear_rgb": [
+            0.745404,
+            0.042311,
+            0.027321
+          ],
+          "relative_luminance": 0.190706,
+          "domain": "emissive_vfx",
+          "roles": [
+            "emissive_human_hazard"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "G",
+          "notes": "High-saturation human signal red for road flares, dam crest lamps, and Perimeter Gate warnings."
+        },
+        {
+          "id": "lattice_cyan_glow",
+          "name": "AETHEL Lattice Cyan",
+          "hex": "#3CE6F2",
+          "srgb_u8": [
+            60,
+            230,
+            242
+          ],
+          "linear_rgb": [
+            0.045186,
+            0.791298,
+            0.887923
+          ],
+          "relative_luminance": 0.639651,
+          "domain": "emissive_vfx",
+          "roles": [
+            "emissive_lattice_cyan"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "G",
+          "notes": "EXCLUSIVELY owned by buried lattice veins, ECHO-7 concentric rings, Aethelite, Quantum Cells, Cryo-Goliath core."
+        },
+        {
+          "id": "spire_purple_lightning",
+          "name": "Spire Core Purple Lightning",
+          "hex": "#8A5CFF",
+          "srgb_u8": [
+            138,
+            92,
+            255
+          ],
+          "linear_rgb": [
+            0.254152,
+            0.107023,
+            1.0
+          ],
+          "relative_luminance": 0.202776,
+          "domain": "emissive_vfx",
+          "roles": [
+            "emissive_spire_purple"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "G",
+          "notes": "EXCLUSIVELY owned by Spire Core atmospheric discharges and gravity anomaly lightning."
+        },
+        {
+          "id": "architect_dull_gold",
+          "name": "Architect & Weaver Cracked Gold",
+          "hex": "#9E8248",
+          "srgb_u8": [
+            158,
+            130,
+            72
+          ],
+          "linear_rgb": [
+            0.341914,
+            0.223228,
+            0.064803
+          ],
+          "relative_luminance": 0.237022,
+          "domain": "world_albedo",
+          "roles": [
+            "lattice_surface"
+          ],
+          "pbr_albedo_compliant": true,
+          "source_tag": "A",
+          "notes": "EXCLUSIVELY owned by Architect Node and Loom Weaver cracked metallic plates; metallic 1.0, never on player gear."
+        },
+        {
+          "id": "lattice_carbon_black",
+          "name": "Lattice Braided Carbon Black",
+          "hex": "#202429",
+          "srgb_u8": [
+            32,
+            36,
+            41
+          ],
+          "linear_rgb": [
+            0.014444,
+            0.017642,
+            0.022174
+          ],
+          "relative_luminance": 0.017289,
+          "domain": "world_albedo",
+          "roles": [
+            "lattice_surface"
+          ],
+          "pbr_albedo_compliant": true,
+          "source_tag": "Calibrated",
+          "notes": "Calibrated PBR albedo (sRGB mean 36.3 >= 30) for braided root cables and underground black-glass halls."
+        },
+        {
+          "id": "wraith_laser_green",
+          "name": "Tactical Green Visible Laser",
+          "hex": "#4AE062",
+          "srgb_u8": [
+            74,
+            224,
+            98
+          ],
+          "linear_rgb": [
+            0.068478,
+            0.745404,
+            0.122139
+          ],
+          "relative_luminance": 0.55649,
+          "domain": "emissive_vfx",
+          "roles": [
+            "emissive_tactical_laser"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "G",
+          "notes": "Thin hard beam starting at 12-o'clock top rail; visible ONLY in fog, rain, spores, or dust."
+        },
+        {
+          "id": "squad_surplus_shell",
+          "name": "Squad Surplus Black Rain Shell",
+          "hex": "#2A2F31",
+          "srgb_u8": [
+            42,
+            47,
+            49
+          ],
+          "linear_rgb": [
+            0.023153,
+            0.028426,
+            0.030713
+          ],
+          "relative_luminance": 0.02747,
+          "domain": "world_albedo",
+          "roles": [
+            "faction_uniform_base"
+          ],
+          "pbr_albedo_compliant": true,
+          "source_tag": "G",
+          "notes": "Default Coalition volunteer waterproof shell; distinct from Wraith via olive webbing and clear visor."
+        },
+        {
+          "id": "squad_olive_webbing",
+          "name": "Squad Olive Drab Webbing & Helmet",
+          "hex": "#4B543D",
+          "srgb_u8": [
+            75,
+            84,
+            61
+          ],
+          "linear_rgb": [
+            0.07036,
+            0.088656,
+            0.046665
+          ],
+          "relative_luminance": 0.081735,
+          "domain": "world_albedo",
+          "roles": [
+            "faction_uniform_base"
+          ],
+          "pbr_albedo_compliant": true,
+          "source_tag": "G",
+          "notes": "Coalition surplus helmet, Gorka, plate carrier, pack, and Mechanix hard-knuckle gloves."
+        },
+        {
+          "id": "vanguard_charcoal",
+          "name": "Vanguard Mercenary Charcoal Armour",
+          "hex": "#3B3F43",
+          "srgb_u8": [
+            59,
+            63,
+            67
+          ],
+          "linear_rgb": [
+            0.043735,
+            0.049707,
+            0.056128
+          ],
+          "relative_luminance": 0.048901,
+          "domain": "world_albedo",
+          "roles": [
+            "faction_uniform_base",
+            "weapon_vehicle_finish"
+          ],
+          "pbr_albedo_compliant": true,
+          "source_tag": "N",
+          "notes": "Clearly lighter than Wraith matte black; applies to Vanguard Kevlar T3 and convoy vehicles."
+        },
+        {
+          "id": "vanguard_badge_grey",
+          "name": "Vanguard Two-Chevron Shield Grey",
+          "hex": "#A7B0B5",
+          "srgb_u8": [
+            167,
+            176,
+            181
+          ],
+          "linear_rgb": [
+            0.386429,
+            0.434154,
+            0.462077
+          ],
+          "relative_luminance": 0.426024,
+          "domain": "world_albedo",
+          "roles": [
+            "faction_insignia"
+          ],
+          "pbr_albedo_compliant": true,
+          "source_tag": "A",
+          "notes": "Pale grey shield badge with two chevrons pointing UP (Vanguard and Wraith)."
+        },
+        {
+          "id": "wraith_matte_black",
+          "name": "Strike Team Wraith Matte Black",
+          "hex": "#232528",
+          "srgb_u8": [
+            35,
+            37,
+            40
+          ],
+          "linear_rgb": [
+            0.016807,
+            0.0185,
+            0.021219
+          ],
+          "relative_luminance": 0.018336,
+          "domain": "world_albedo",
+          "roles": [
+            "faction_uniform_base"
+          ],
+          "pbr_albedo_compliant": true,
+          "source_tag": "Calibrated",
+          "notes": "Calibrated from bible draft #111214 (mean 18.3, fails AE-VAL-0301) to #232528 (mean 37.3 >= 30); 24 sRGB steps darker than Vanguard #3B3F43 so Wraith remains the only all-black unit."
+        },
+        {
+          "id": "iqf_faded_olive",
+          "name": "IQF 2056 Relic Faded Olive",
+          "hex": "#5C6550",
+          "srgb_u8": [
+            92,
+            101,
+            80
+          ],
+          "linear_rgb": [
+            0.107023,
+            0.130136,
+            0.08022
+          ],
+          "relative_luminance": 0.121618,
+          "domain": "world_albedo",
+          "roles": [
+            "faction_uniform_base",
+            "weapon_vehicle_finish"
+          ],
+          "pbr_albedo_compliant": true,
+          "source_tag": "G",
+          "notes": "Abandoned Coalition quarantine vehicles and gear; paired with faded white IQF stencils."
+        },
+        {
+          "id": "iqf_stencil_white",
+          "name": "IQF Faded Stencil White",
+          "hex": "#CED4CE",
+          "srgb_u8": [
+            206,
+            212,
+            206
+          ],
+          "linear_rgb": [
+            0.617207,
+            0.658375,
+            0.617207
+          ],
+          "relative_luminance": 0.64665,
+          "domain": "world_albedo",
+          "roles": [
+            "faction_insignia"
+          ],
+          "pbr_albedo_compliant": true,
+          "source_tag": "N",
+          "notes": "Weathered stencilled 'IQF' markings on Exclusion Wall and 2056 APC/helicopter wrecks."
+        },
+        {
+          "id": "scavenger_sand_wrap",
+          "name": "Glass-Scavenger Sand Wrap",
+          "hex": "#A89574",
+          "srgb_u8": [
+            168,
+            149,
+            116
+          ],
+          "linear_rgb": [
+            0.391572,
+            0.300544,
+            0.174647
+          ],
+          "relative_luminance": 0.310807,
+          "domain": "world_albedo",
+          "roles": [
+            "faction_uniform_base"
+          ],
+          "pbr_albedo_compliant": true,
+          "source_tag": "G",
+          "notes": "Sun-bleached sand scarves and wraps worn over mixed olive military salvage."
+        },
+        {
+          "id": "haven_civilian_cloth",
+          "name": "Haven Civilian Parka Wool",
+          "hex": "#6E675C",
+          "srgb_u8": [
+            110,
+            103,
+            92
+          ],
+          "linear_rgb": [
+            0.155926,
+            0.135633,
+            0.107023
+          ],
+          "relative_luminance": 0.137882,
+          "domain": "world_albedo",
+          "roles": [
+            "faction_uniform_base"
+          ],
+          "pbr_albedo_compliant": true,
+          "source_tag": "A",
+          "notes": "Muted patched workwear, wool scarves, and civilian parkas with zero uniform insignia."
+        },
+        {
+          "id": "weapon_gunmetal_matte",
+          "name": "VX-4 Parkerized Matte Gunmetal",
+          "hex": "#2F3236",
+          "srgb_u8": [
+            47,
+            50,
+            54
+          ],
+          "linear_rgb": [
+            0.028426,
+            0.031896,
+            0.036889
+          ],
+          "relative_luminance": 0.031519,
+          "domain": "world_albedo",
+          "roles": [
+            "weapon_vehicle_finish"
+          ],
+          "pbr_albedo_compliant": true,
+          "source_tag": "A",
+          "notes": "Faded matte black/dark grey carbine receiver and suppressor; worn silver-grey edges, zero camo."
+        },
+        {
+          "id": "rover_matte_green",
+          "name": "Armoured 4x4 Rover Matte Green",
+          "hex": "#434E3C",
+          "srgb_u8": [
+            67,
+            78,
+            60
+          ],
+          "linear_rgb": [
+            0.056128,
+            0.076185,
+            0.045186
+          ],
+          "relative_luminance": 0.069683,
+          "domain": "world_albedo",
+          "roles": [
+            "weapon_vehicle_finish"
+          ],
+          "pbr_albedo_compliant": true,
+          "source_tag": "A",
+          "notes": "Canonical turn36_2 matte green body paired with dark grey door armour and lower-body mud."
+        }
+      ]
+    },
+    {
+      "id": "act1_fractured_timberline",
+      "name": "Act I \u2014 Fractured Timberline (20 km2)",
+      "act": "Act I",
+      "biome": "fractured_timberline",
+      "description": "Rain-soaked Pacific Northwest Douglas fir forest, wet basalt gorges, rust-red logging mill, mossy pine cabins, and Cat-4 bruise-green acid squalls.",
+      "swatches": [
+        {
+          "id": "timb_sky_day",
+          "name": "Timberline Overcast Day Sky",
+          "hex": "#7E8B8F",
+          "srgb_u8": [
+            126,
+            139,
+            143
+          ],
+          "linear_rgb": [
+            0.208637,
+            0.258183,
+            0.274677
+          ],
+          "relative_luminance": 0.24884,
+          "domain": "sky_atmosphere",
+          "roles": [
+            "sky_day",
+            "fog_haze"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "N",
+          "notes": "Cold Pacific Northwest February overcast grey-blue."
+        },
+        {
+          "id": "timb_sky_dusk",
+          "name": "Timberline Dusk Crash Sky",
+          "hex": "#4B4F5C",
+          "srgb_u8": [
+            75,
+            79,
+            92
+          ],
+          "linear_rgb": [
+            0.07036,
+            0.078187,
+            0.107023
+          ],
+          "relative_luminance": 0.078605,
+          "domain": "sky_atmosphere",
+          "roles": [
+            "sky_dusk"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "N",
+          "notes": "Opening mission Crash Site Alpha bruised slate twilight."
+        },
+        {
+          "id": "timb_sky_night",
+          "name": "Timberline Night Sky",
+          "hex": "#1A2230",
+          "srgb_u8": [
+            26,
+            34,
+            48
+          ],
+          "linear_rgb": [
+            0.01033,
+            0.015996,
+            0.029557
+          ],
+          "relative_luminance": 0.015771,
+          "domain": "sky_atmosphere",
+          "roles": [
+            "sky_night"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "N",
+          "notes": "Night clouds parting to reveal Solstice Ring silver arc and waxing gibbous moon."
+        },
+        {
+          "id": "timb_sky_downpour",
+          "name": "Timberline Downpour Sky",
+          "hex": "#5E686C",
+          "srgb_u8": [
+            94,
+            104,
+            108
+          ],
+          "linear_rgb": [
+            0.111932,
+            0.138432,
+            0.14996
+          ],
+          "relative_luminance": 0.13363,
+          "domain": "sky_atmosphere",
+          "roles": [
+            "sky_storm",
+            "fog_haze"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "N",
+          "notes": "Flat grey Torrential Downpour sky (80 m visibility); strictly NO green tint."
+        },
+        {
+          "id": "timb_sky_acid",
+          "name": "Category-4 Acid Squall Bruise-Green",
+          "hex": "#4A5D3F",
+          "srgb_u8": [
+            74,
+            93,
+            63
+          ],
+          "linear_rgb": [
+            0.068478,
+            0.109462,
+            0.049707
+          ],
+          "relative_luminance": 0.096434,
+          "domain": "sky_atmosphere",
+          "roles": [
+            "sky_storm",
+            "fog_haze",
+            "visor_overlay"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "G",
+          "notes": "Canonical L747 bruise-green acid sky tint (35 m visibility, 68 mph wind)."
+        },
+        {
+          "id": "timb_acid_rain_glow",
+          "name": "Caustic Acid Rain & Fizz",
+          "hex": "#9BBF4A",
+          "srgb_u8": [
+            155,
+            191,
+            74
+          ],
+          "linear_rgb": [
+            0.327778,
+            0.520996,
+            0.068478
+          ],
+          "relative_luminance": 0.447246,
+          "domain": "emissive_vfx",
+          "roles": [
+            "emissive_acid_spore"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "G",
+          "notes": "Yellow-green caustic drizzle streak and bubbling concrete puddle highlight."
+        },
+        {
+          "id": "timb_conifer_needle",
+          "name": "Wet Douglas Fir Canopy",
+          "hex": "#2E3D31",
+          "srgb_u8": [
+            46,
+            61,
+            49
+          ],
+          "linear_rgb": [
+            0.027321,
+            0.046665,
+            0.030713
+          ],
+          "relative_luminance": 0.041401,
+          "domain": "world_albedo",
+          "roles": [
+            "world_albedo_secondary"
+          ],
+          "pbr_albedo_compliant": true,
+          "source_tag": "G",
+          "notes": "Deep desaturated PNW conifer greens; wet needles pick up cool sky specular."
+        },
+        {
+          "id": "timb_fern_moss",
+          "name": "Oregon Beaked Moss & Sword Fern",
+          "hex": "#4C5E3E",
+          "srgb_u8": [
+            76,
+            94,
+            62
+          ],
+          "linear_rgb": [
+            0.072272,
+            0.111932,
+            0.048172
+          ],
+          "relative_luminance": 0.098897,
+          "domain": "world_albedo",
+          "roles": [
+            "world_albedo_accent"
+          ],
+          "pbr_albedo_compliant": true,
+          "source_tag": "N",
+          "notes": "Saturated-restrained wet forest floor moss clinging to fallen logs and basalt."
+        },
+        {
+          "id": "timb_wet_basalt",
+          "name": "Fractured Wet Basalt Rock",
+          "hex": "#3B3E42",
+          "srgb_u8": [
+            59,
+            62,
+            66
+          ],
+          "linear_rgb": [
+            0.043735,
+            0.048172,
+            0.05448
+          ],
+          "relative_luminance": 0.047684,
+          "domain": "world_albedo",
+          "roles": [
+            "world_albedo_primary"
+          ],
+          "pbr_albedo_compliant": true,
+          "source_tag": "G",
+          "notes": "Dark volcanic Pacific Northwest bedrock; darkens further under rain wetness."
+        },
+        {
+          "id": "timb_mud_duff",
+          "name": "Pine-Needle Duff & Mud Trench",
+          "hex": "#4A3E33",
+          "srgb_u8": [
+            74,
+            62,
+            51
+          ],
+          "linear_rgb": [
+            0.068478,
+            0.048172,
+            0.033105
+          ],
+          "relative_luminance": 0.051401,
+          "domain": "world_albedo",
+          "roles": [
+            "world_albedo_primary"
+          ],
+          "pbr_albedo_compliant": true,
+          "source_tag": "G",
+          "notes": "Persistent 3D boot/tyre mud trails and soaked organic forest floor."
+        },
+        {
+          "id": "timb_pine_timber_t1",
+          "name": "Tier 1 Rough Wet Pine Log",
+          "hex": "#6E5742",
+          "srgb_u8": [
+            110,
+            87,
+            66
+          ],
+          "linear_rgb": [
+            0.155926,
+            0.095307,
+            0.05448
+          ],
+          "relative_luminance": 0.105247,
+          "domain": "world_albedo",
+          "roles": [
+            "world_albedo_secondary"
+          ],
+          "pbr_albedo_compliant": true,
+          "source_tag": "A",
+          "notes": "Stripped mossy pine logs for starter homestead cabins and lean-tos."
+        },
+        {
+          "id": "timb_resin_plank_t2",
+          "name": "Tier 2 Resin-Treated Plank",
+          "hex": "#4E3E30",
+          "srgb_u8": [
+            78,
+            62,
+            48
+          ],
+          "linear_rgb": [
+            0.076185,
+            0.048172,
+            0.029557
+          ],
+          "relative_luminance": 0.052784,
+          "domain": "world_albedo",
+          "roles": [
+            "world_albedo_secondary"
+          ],
+          "pbr_albedo_compliant": true,
+          "source_tag": "A",
+          "notes": "Darkened resin-sealed timber planks bound by riveted iron straps."
+        },
+        {
+          "id": "timb_mill_rust_red",
+          "name": "Logging Mill Corrugated Rust-Red",
+          "hex": "#7B4433",
+          "srgb_u8": [
+            123,
+            68,
+            51
+          ],
+          "linear_rgb": [
+            0.198069,
+            0.057805,
+            0.033105
+          ],
+          "relative_luminance": 0.085842,
+          "domain": "world_albedo",
+          "roles": [
+            "world_albedo_accent"
+          ],
+          "pbr_albedo_compliant": true,
+          "source_tag": "A",
+          "notes": "Oxidized corrugated tin sheds and Ravager-04 weathered steel."
+        },
+        {
+          "id": "timb_ravager_hazard",
+          "name": "Ravager-04 Faded Hazard Yellow",
+          "hex": "#BA9846",
+          "srgb_u8": [
+            186,
+            152,
+            70
+          ],
+          "linear_rgb": [
+            0.491021,
+            0.313989,
+            0.061246
+          ],
+          "relative_luminance": 0.333378,
+          "domain": "world_albedo",
+          "roles": [
+            "world_albedo_accent"
+          ],
+          "pbr_albedo_compliant": true,
+          "source_tag": "A",
+          "notes": "Chipped industrial yellow paint and '04' coolant valve weak-point coding."
+        },
+        {
+          "id": "timb_basalt_river",
+          "name": "Blackwater Basalt River",
+          "hex": "#3E5558",
+          "srgb_u8": [
+            62,
+            85,
+            88
+          ],
+          "linear_rgb": [
+            0.048172,
+            0.090842,
+            0.097587
+          ],
+          "relative_luminance": 0.082257,
+          "domain": "world_albedo",
+          "roles": [
+            "world_water_surface"
+          ],
+          "pbr_albedo_compliant": true,
+          "source_tag": "N",
+          "notes": "Cold glacial-fed grey-green river water; turns muddy brown during downpour."
+        },
+        {
+          "id": "timb_stalker_fur",
+          "name": "Timber-Stalker Matted Fur",
+          "hex": "#59544C",
+          "srgb_u8": [
+            89,
+            84,
+            76
+          ],
+          "linear_rgb": [
+            0.099899,
+            0.088656,
+            0.072272
+          ],
+          "relative_luminance": 0.089863,
+          "domain": "world_albedo",
+          "roles": [
+            "creature_surface"
+          ],
+          "pbr_albedo_compliant": true,
+          "source_tag": "A",
+          "notes": "Wet grey-brown matted wolf pelt with bare scarred patches and muddy legs."
+        }
+      ]
+    },
+    {
+      "id": "act2_sunken_basin_haven",
+      "name": "Act II \u2014 Sunken Basin & Haven Hub (12 km2)",
+      "act": "Act II",
+      "biome": "sunken_basin",
+      "description": "Drowned concrete suburbs, 60 m mossy Hydro-Dam, black marsh water, nocturnal green bioluminescent spore clouds, and Haven's warm amber/purple-LED refuge tunnel.",
+      "swatches": [
+        {
+          "id": "basin_sky_day",
+          "name": "Sunken Basin Haze Sky",
+          "hex": "#7F9488",
+          "srgb_u8": [
+            127,
+            148,
+            136
+          ],
+          "linear_rgb": [
+            0.212231,
+            0.296138,
+            0.246201
+          ],
+          "relative_luminance": 0.274694,
+          "domain": "sky_atmosphere",
+          "roles": [
+            "sky_day",
+            "fog_haze"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "N",
+          "notes": "Humid grey-green coastal marsh haze (150 m daytime visibility)."
+        },
+        {
+          "id": "basin_sky_dusk",
+          "name": "Sunken Basin Dusk Sky",
+          "hex": "#46564F",
+          "srgb_u8": [
+            70,
+            86,
+            79
+          ],
+          "linear_rgb": [
+            0.061246,
+            0.093059,
+            0.078187
+          ],
+          "relative_luminance": 0.085222,
+          "domain": "sky_atmosphere",
+          "roles": [
+            "sky_dusk"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "N",
+          "notes": "Heavy overcast dusk preceding nocturnal spore rise."
+        },
+        {
+          "id": "basin_sky_night",
+          "name": "Sunken Basin Night Sky",
+          "hex": "#14201C",
+          "srgb_u8": [
+            20,
+            32,
+            28
+          ],
+          "linear_rgb": [
+            0.006995,
+            0.014444,
+            0.011612
+          ],
+          "relative_luminance": 0.012656,
+          "domain": "sky_atmosphere",
+          "roles": [
+            "sky_night"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "N",
+          "notes": "Low dark marsh sky underlit by rising nocturnal spore mist."
+        },
+        {
+          "id": "basin_sky_downpour",
+          "name": "Sunken Basin Downpour Sky",
+          "hex": "#59706A",
+          "srgb_u8": [
+            89,
+            112,
+            106
+          ],
+          "linear_rgb": [
+            0.099899,
+            0.162029,
+            0.144128
+          ],
+          "relative_luminance": 0.147528,
+          "domain": "sky_atmosphere",
+          "roles": [
+            "sky_storm"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "N",
+          "notes": "Flash-flood downpour sky over drowned apartment blocks."
+        },
+        {
+          "id": "basin_spore_mist",
+          "name": "Nocturnal Spore Mist Glow",
+          "hex": "#6BCF8A",
+          "srgb_u8": [
+            107,
+            207,
+            138
+          ],
+          "linear_rgb": [
+            0.147027,
+            0.62396,
+            0.254152
+          ],
+          "relative_luminance": 0.495864,
+          "domain": "emissive_vfx",
+          "roles": [
+            "emissive_acid_spore",
+            "fog_haze"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "G",
+          "notes": "Knee-to-head height bioluminescent green spore mist (40 m visibility, nights only) and Spore-Hound rib glow."
+        },
+        {
+          "id": "basin_black_water",
+          "name": "Sunken Basin Black Marsh Water",
+          "hex": "#1E2A26",
+          "srgb_u8": [
+            30,
+            42,
+            38
+          ],
+          "linear_rgb": [
+            0.012983,
+            0.023153,
+            0.019382
+          ],
+          "relative_luminance": 0.020719,
+          "domain": "world_albedo",
+          "roles": [
+            "world_water_surface"
+          ],
+          "pbr_albedo_compliant": true,
+          "source_tag": "G",
+          "notes": "Knee-deep opaque black flood water (sRGB mean 36.7 >= 30); reflects weapon lights and flares."
+        },
+        {
+          "id": "basin_reservoir_water",
+          "name": "Misty Reservoir Deep Water",
+          "hex": "#2D4A52",
+          "srgb_u8": [
+            45,
+            74,
+            82
+          ],
+          "linear_rgb": [
+            0.026241,
+            0.068478,
+            0.084376
+          ],
+          "relative_luminance": 0.060646,
+          "domain": "world_albedo",
+          "roles": [
+            "world_water_surface"
+          ],
+          "pbr_albedo_compliant": true,
+          "source_tag": "N",
+          "notes": "18 m deep cold blue-green reservoir behind Hydro-Dam C4."
+        },
+        {
+          "id": "basin_dam_concrete",
+          "name": "Streaked Hydro-Dam Concrete",
+          "hex": "#6C726D",
+          "srgb_u8": [
+            108,
+            114,
+            109
+          ],
+          "linear_rgb": [
+            0.14996,
+            0.168269,
+            0.152926
+          ],
+          "relative_luminance": 0.163269,
+          "domain": "world_albedo",
+          "roles": [
+            "world_albedo_primary"
+          ],
+          "pbr_albedo_compliant": true,
+          "source_tag": "A",
+          "notes": "Weathered poured concrete streaked with black water runoff and green algae."
+        },
+        {
+          "id": "basin_reed_sedge",
+          "name": "Marsh Bulrush & Reeds",
+          "hex": "#5D6145",
+          "srgb_u8": [
+            93,
+            97,
+            69
+          ],
+          "linear_rgb": [
+            0.109462,
+            0.119538,
+            0.059511
+          ],
+          "relative_luminance": 0.113062,
+          "domain": "world_albedo",
+          "roles": [
+            "world_albedo_secondary"
+          ],
+          "pbr_albedo_compliant": true,
+          "source_tag": "N",
+          "notes": "Sodden ochre-olive reeds concealing Haven's rusted outfall door."
+        },
+        {
+          "id": "basin_metro_tile",
+          "name": "Flooded Metro Line 2 White Tile",
+          "hex": "#B8BEB9",
+          "srgb_u8": [
+            184,
+            190,
+            185
+          ],
+          "linear_rgb": [
+            0.47932,
+            0.514918,
+            0.48515
+          ],
+          "relative_luminance": 0.505201,
+          "domain": "world_albedo",
+          "roles": [
+            "world_albedo_secondary"
+          ],
+          "pbr_albedo_compliant": true,
+          "source_tag": "A",
+          "notes": "Grimy glazed subway tiles paired with faded transit blue stripe."
+        },
+        {
+          "id": "basin_metro_stripe",
+          "name": "Metro Line 2 Transit Blue",
+          "hex": "#3D5B73",
+          "srgb_u8": [
+            61,
+            91,
+            115
+          ],
+          "linear_rgb": [
+            0.046665,
+            0.104616,
+            0.171441
+          ],
+          "relative_luminance": 0.09712,
+          "domain": "world_albedo",
+          "roles": [
+            "world_albedo_accent"
+          ],
+          "pbr_albedo_compliant": true,
+          "source_tag": "A",
+          "notes": "Weathered transit wayfinding stripe above the black floodline."
+        },
+        {
+          "id": "basin_siren_hide",
+          "name": "Mire-Siren Slick Amphibian Hide",
+          "hex": "#2B3F33",
+          "srgb_u8": [
+            43,
+            63,
+            51
+          ],
+          "linear_rgb": [
+            0.024158,
+            0.049707,
+            0.033105
+          ],
+          "relative_luminance": 0.043077,
+          "domain": "world_albedo",
+          "roles": [
+            "creature_surface"
+          ],
+          "pbr_albedo_compliant": true,
+          "source_tag": "A",
+          "notes": "Wet dark-green mucus-sheened skin contrasting with yellow-green throat sacs."
+        },
+        {
+          "id": "basin_siren_sac_glow",
+          "name": "Mire-Siren Bioluminescent Voice Sac",
+          "hex": "#C8DE56",
+          "srgb_u8": [
+            200,
+            222,
+            86
+          ],
+          "linear_rgb": [
+            0.57758,
+            0.730461,
+            0.093059
+          ],
+          "relative_luminance": 0.651938,
+          "domain": "emissive_vfx",
+          "roles": [
+            "emissive_acid_spore"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "A",
+          "notes": "Pulsing yellow-green throat/shoulder vocal sacs marking weak point."
+        },
+        {
+          "id": "haven_hydroponic_led",
+          "name": "Haven Hydroponic Grow-Rack Purple",
+          "hex": "#8E4AD6",
+          "srgb_u8": [
+            142,
+            74,
+            214
+          ],
+          "linear_rgb": [
+            0.270498,
+            0.068478,
+            0.672443
+          ],
+          "relative_luminance": 0.155034,
+          "domain": "emissive_vfx",
+          "roles": [
+            "emissive_human_warm"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "A",
+          "notes": "Distinct human horticultural LED glow inside Haven main hall; softer/warmer than Spire purple lightning."
+        },
+        {
+          "id": "haven_tunnel_concrete",
+          "name": "Haven Service Tunnel Concrete",
+          "hex": "#5C5B58",
+          "srgb_u8": [
+            92,
+            91,
+            88
+          ],
+          "linear_rgb": [
+            0.107023,
+            0.104616,
+            0.097587
+          ],
+          "relative_luminance": 0.10462,
+          "domain": "world_albedo",
+          "roles": [
+            "world_albedo_primary"
+          ],
+          "pbr_albedo_compliant": true,
+          "source_tag": "A",
+          "notes": "Damp utilitarian bunker concrete warmed by amber cage lamps and oil-drum fire."
+        }
+      ]
+    },
+    {
+      "id": "act3_whiteout_caldera",
+      "name": "Act III \u2014 Whiteout Caldera (14 km2)",
+      "act": "Act III",
+      "biome": "whiteout_caldera",
+      "description": "High-altitude -50C volcanic snowfield, black basalt scree, steaming orange lava cracks, sulfur crusts, brutalist iced relays, and Cryo-Goliath.",
+      "swatches": [
+        {
+          "id": "cald_sky_day",
+          "name": "Caldera Clear Cold Day Sky",
+          "hex": "#B4C2CE",
+          "srgb_u8": [
+            180,
+            194,
+            206
+          ],
+          "linear_rgb": [
+            0.456411,
+            0.539479,
+            0.617207
+          ],
+          "relative_luminance": 0.527431,
+          "domain": "sky_atmosphere",
+          "roles": [
+            "sky_day",
+            "fog_haze"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "N",
+          "notes": "Pale steel-blue sub-arctic sky (300 m visibility between blizzards)."
+        },
+        {
+          "id": "cald_sky_dusk",
+          "name": "Caldera Dusk Sky",
+          "hex": "#55627A",
+          "srgb_u8": [
+            85,
+            98,
+            122
+          ],
+          "linear_rgb": [
+            0.090842,
+            0.122139,
+            0.194618
+          ],
+          "relative_luminance": 0.120718,
+          "domain": "sky_atmosphere",
+          "roles": [
+            "sky_dusk"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "N",
+          "notes": "Cold steel-indigo mountain twilight."
+        },
+        {
+          "id": "cald_sky_night",
+          "name": "Caldera Night Sky",
+          "hex": "#151C2B",
+          "srgb_u8": [
+            21,
+            28,
+            43
+          ],
+          "linear_rgb": [
+            0.007499,
+            0.011612,
+            0.024158
+          ],
+          "relative_luminance": 0.011643,
+          "domain": "sky_atmosphere",
+          "roles": [
+            "sky_night"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "N",
+          "notes": "Crisp frozen night sky; snowfield bounces Solstice Ring silver light."
+        },
+        {
+          "id": "cald_sky_whiteout",
+          "name": "Whiteout Blizzard Sky & Fog",
+          "hex": "#E1E7EE",
+          "srgb_u8": [
+            225,
+            231,
+            238
+          ],
+          "linear_rgb": [
+            0.752942,
+            0.799103,
+            0.854993
+          ],
+          "relative_luminance": 0.793324,
+          "domain": "sky_atmosphere",
+          "roles": [
+            "sky_storm",
+            "fog_haze"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "N",
+          "notes": "Near-white driven snow wall (15 m visibility, -50C, 60 mph wind)."
+        },
+        {
+          "id": "cald_snow_albedo",
+          "name": "Caldera Wind-Packed Snow",
+          "hex": "#D6DEE6",
+          "srgb_u8": [
+            214,
+            222,
+            230
+          ],
+          "linear_rgb": [
+            0.672443,
+            0.730461,
+            0.791298
+          ],
+          "relative_luminance": 0.722519,
+          "domain": "world_albedo",
+          "roles": [
+            "world_albedo_primary"
+          ],
+          "pbr_albedo_compliant": true,
+          "source_tag": "G",
+          "notes": "Canonical L2882 snow albedo (sRGB 214,222,230; mean 222 <= 240); preserves AgX highlight roll-off."
+        },
+        {
+          "id": "cald_visor_frost",
+          "name": "Visor Rim Frost Ferns",
+          "hex": "#C7E0F5",
+          "srgb_u8": [
+            199,
+            224,
+            245
+          ],
+          "linear_rgb": [
+            0.571125,
+            0.745404,
+            0.913099
+          ],
+          "relative_luminance": 0.72046,
+          "domain": "visor_shader",
+          "roles": [
+            "visor_overlay"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "G",
+          "notes": "Canonical L1667 ice-blue crystalline frost creeping inward below 35C core temp."
+        },
+        {
+          "id": "cald_glacier_ice",
+          "name": "Caldera Blue Glacier Ice",
+          "hex": "#7CA3B8",
+          "srgb_u8": [
+            124,
+            163,
+            184
+          ],
+          "linear_rgb": [
+            0.201556,
+            0.366253,
+            0.47932
+          ],
+          "relative_luminance": 0.339402,
+          "domain": "world_albedo",
+          "roles": [
+            "world_albedo_secondary"
+          ],
+          "pbr_albedo_compliant": true,
+          "source_tag": "N",
+          "notes": "Subsurface-scattering compressed blue glacier ice and thin frozen lake sheets."
+        },
+        {
+          "id": "cald_basalt_scree",
+          "name": "Caldera Black Basalt Scree",
+          "hex": "#2D3136",
+          "srgb_u8": [
+            45,
+            49,
+            54
+          ],
+          "linear_rgb": [
+            0.026241,
+            0.030713,
+            0.036889
+          ],
+          "relative_luminance": 0.030208,
+          "domain": "world_albedo",
+          "roles": [
+            "world_albedo_primary"
+          ],
+          "pbr_albedo_compliant": true,
+          "source_tag": "G",
+          "notes": "High-contrast dark volcanic rock cutting cleanly through white snowdrifts."
+        },
+        {
+          "id": "cald_sulfur_crust",
+          "name": "Geothermal Vent Sulfur Crust",
+          "hex": "#B8A84E",
+          "srgb_u8": [
+            184,
+            168,
+            78
+          ],
+          "linear_rgb": [
+            0.47932,
+            0.391572,
+            0.076185
+          ],
+          "relative_luminance": 0.387456,
+          "domain": "world_albedo",
+          "roles": [
+            "world_albedo_accent"
+          ],
+          "pbr_albedo_compliant": true,
+          "source_tag": "A",
+          "notes": "Muted mineral sulfur rimming steaming fumaroles and volcanic fissures."
+        },
+        {
+          "id": "cald_lava_fissure",
+          "name": "Volcanic Basalt Crack Magma",
+          "hex": "#F06424",
+          "srgb_u8": [
+            240,
+            100,
+            36
+          ],
+          "linear_rgb": [
+            0.871367,
+            0.127438,
+            0.017642
+          ],
+          "relative_luminance": 0.27767,
+          "domain": "emissive_vfx",
+          "roles": [
+            "emissive_human_warm"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "A",
+          "notes": "Intense molten orange floor fissures creating stark hot-vs-cold contrast in blizzards."
+        },
+        {
+          "id": "cald_thermal_pool",
+          "name": "Caldera 38C Thermal Pool",
+          "hex": "#5C8A94",
+          "srgb_u8": [
+            92,
+            138,
+            148
+          ],
+          "linear_rgb": [
+            0.107023,
+            0.254152,
+            0.296138
+          ],
+          "relative_luminance": 0.225904,
+          "domain": "world_albedo",
+          "roles": [
+            "world_water_surface"
+          ],
+          "pbr_albedo_compliant": true,
+          "source_tag": "N",
+          "notes": "Steaming pale teal geothermal spring warming wading players."
+        },
+        {
+          "id": "cald_goliath_rust",
+          "name": "Cryo-Goliath Iced Rust-Orange Steel",
+          "hex": "#964F31",
+          "srgb_u8": [
+            150,
+            79,
+            49
+          ],
+          "linear_rgb": [
+            0.304987,
+            0.078187,
+            0.030713
+          ],
+          "relative_luminance": 0.122977,
+          "domain": "world_albedo",
+          "roles": [
+            "world_albedo_accent",
+            "creature_surface"
+          ],
+          "pbr_albedo_compliant": true,
+          "source_tag": "A",
+          "notes": "Heavy Borealis drilling mech plating visible beneath thick blue-white rime ice."
+        },
+        {
+          "id": "cald_parka_camo",
+          "name": "Alpine White Arctic Parka",
+          "hex": "#C4CCD2",
+          "srgb_u8": [
+            196,
+            204,
+            210
+          ],
+          "linear_rgb": [
+            0.552011,
+            0.603827,
+            0.64448
+          ],
+          "relative_luminance": 0.595746,
+          "domain": "world_albedo",
+          "roles": [
+            "faction_uniform_base"
+          ],
+          "pbr_albedo_compliant": true,
+          "source_tag": "A",
+          "notes": "Grey-white insulated snow-camo parka; replaces yellow-tan error in place_frozen_line."
+        }
+      ]
+    },
+    {
+      "id": "act4_glass_wastes",
+      "name": "Act IV \u2014 Glass Wastes (12 km2)",
+      "act": "Act IV",
+      "biome": "glass_wastes",
+      "description": "Bombarded Operation Glass plateau: pitted green-black trinitite dunes, sun-bleached pale tan sky, ochre sandstorms, rusted tanks, magnetic iron spires, and Vanguard FOBs.",
+      "swatches": [
+        {
+          "id": "waste_sky_day",
+          "name": "Glass Wastes Pale Tan Sky",
+          "hex": "#D9CBA3",
+          "srgb_u8": [
+            217,
+            203,
+            163
+          ],
+          "linear_rgb": [
+            0.693872,
+            0.597202,
+            0.366253
+          ],
+          "relative_luminance": 0.60108,
+          "domain": "sky_atmosphere",
+          "roles": [
+            "sky_day",
+            "fog_haze"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "G",
+          "notes": "Harsh dusty desert daylight (800 m visibility, heat shimmer past 300 m)."
+        },
+        {
+          "id": "waste_sky_dusk",
+          "name": "Glass Wastes Burnt Orange Dusk",
+          "hex": "#B8714F",
+          "srgb_u8": [
+            184,
+            113,
+            79
+          ],
+          "linear_rgb": [
+            0.47932,
+            0.165132,
+            0.078187
+          ],
+          "relative_luminance": 0.225651,
+          "domain": "sky_atmosphere",
+          "roles": [
+            "sky_dusk"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "N",
+          "notes": "Red-orange dusk across Operation Glass Crater."
+        },
+        {
+          "id": "waste_sky_night",
+          "name": "Glass Wastes Night Sky",
+          "hex": "#101820",
+          "srgb_u8": [
+            16,
+            24,
+            32
+          ],
+          "linear_rgb": [
+            0.005182,
+            0.009134,
+            0.014444
+          ],
+          "relative_luminance": 0.008677,
+          "domain": "sky_atmosphere",
+          "roles": [
+            "sky_night"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "N",
+          "notes": "Clear cold desert night (+5C); ideal window for NVG raids."
+        },
+        {
+          "id": "waste_sky_sandstorm",
+          "name": "Glass Wastes Sandstorm Ochre",
+          "hex": "#B5946A",
+          "srgb_u8": [
+            181,
+            148,
+            106
+          ],
+          "linear_rgb": [
+            0.462077,
+            0.296138,
+            0.144128
+          ],
+          "relative_luminance": 0.320442,
+          "domain": "sky_atmosphere",
+          "roles": [
+            "sky_storm",
+            "fog_haze"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "N",
+          "notes": "100 m advancing wall of blowing glass grit (20 m visibility, 45 mph)."
+        },
+        {
+          "id": "waste_sky_heat_dome",
+          "name": "Solar Heat Dome Bleached Sky",
+          "hex": "#EDE4CC",
+          "srgb_u8": [
+            237,
+            228,
+            204
+          ],
+          "linear_rgb": [
+            0.846873,
+            0.775822,
+            0.603827
+          ],
+          "relative_luminance": 0.778509,
+          "domain": "sky_atmosphere",
+          "roles": [
+            "sky_storm"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "N",
+          "notes": "65C midday thermal dome sky; blinding glare off vitrified glass."
+        },
+        {
+          "id": "waste_fused_glass",
+          "name": "Fused Trinitite Glass Plain",
+          "hex": "#1F3A2E",
+          "srgb_u8": [
+            31,
+            58,
+            46
+          ],
+          "linear_rgb": [
+            0.013702,
+            0.042311,
+            0.027321
+          ],
+          "relative_luminance": 0.035146,
+          "domain": "world_albedo",
+          "roles": [
+            "world_albedo_primary"
+          ],
+          "pbr_albedo_compliant": true,
+          "source_tag": "G",
+          "notes": "Pitted glossy green-black vitrified plain (mean 45.0) with sandy tan fracture rims."
+        },
+        {
+          "id": "waste_black_dunes",
+          "name": "Black Glass Dunes (Calibrated)",
+          "hex": "#1E2623",
+          "srgb_u8": [
+            30,
+            38,
+            35
+          ],
+          "linear_rgb": [
+            0.012983,
+            0.019382,
+            0.016807
+          ],
+          "relative_luminance": 0.017836,
+          "domain": "world_albedo",
+          "roles": [
+            "world_albedo_primary"
+          ],
+          "pbr_albedo_compliant": true,
+          "source_tag": "Calibrated",
+          "notes": "Calibrated from bible draft #0E1512 (mean 17.0, fails AE-VAL-0301) to #1E2623 (mean 34.3 >= 30); specular clearcoat 0.85 preserves glossy obsidian-green look."
+        },
+        {
+          "id": "waste_border_glass",
+          "name": "Cracked Border Glass",
+          "hex": "#2C4A3A",
+          "srgb_u8": [
+            44,
+            74,
+            58
+          ],
+          "linear_rgb": [
+            0.025187,
+            0.068478,
+            0.042311
+          ],
+          "relative_luminance": 0.057385,
+          "domain": "world_albedo",
+          "roles": [
+            "world_albedo_secondary"
+          ],
+          "pbr_albedo_compliant": true,
+          "source_tag": "N",
+          "notes": "Fractured green-black vitrified scarp along the Basin border (A4)."
+        },
+        {
+          "id": "waste_salt_pan",
+          "name": "Alkali Salt & Glass Pan",
+          "hex": "#C8CCC0",
+          "srgb_u8": [
+            200,
+            204,
+            192
+          ],
+          "linear_rgb": [
+            0.57758,
+            0.603827,
+            0.527115
+          ],
+          "relative_luminance": 0.592708,
+          "domain": "world_albedo",
+          "roles": [
+            "world_albedo_secondary"
+          ],
+          "pbr_albedo_compliant": true,
+          "source_tag": "N",
+          "notes": "High-albedo flat dry lakebed (E3) throwing midday mirage glare."
+        },
+        {
+          "id": "waste_dust_sand",
+          "name": "Blown Glass Dust & Scarp Grit",
+          "hex": "#B8A582",
+          "srgb_u8": [
+            184,
+            165,
+            130
+          ],
+          "linear_rgb": [
+            0.47932,
+            0.376262,
+            0.223228
+          ],
+          "relative_luminance": 0.387123,
+          "domain": "world_albedo",
+          "roles": [
+            "world_albedo_secondary"
+          ],
+          "pbr_albedo_compliant": true,
+          "source_tag": "A",
+          "notes": "Pale tan dust streaks banking in the lee of black spires and container walls."
+        },
+        {
+          "id": "waste_magnetic_iron",
+          "name": "Magnetic Iron Rock Spire",
+          "hex": "#4A362F",
+          "srgb_u8": [
+            74,
+            54,
+            47
+          ],
+          "linear_rgb": [
+            0.068478,
+            0.036889,
+            0.028426
+          ],
+          "relative_luminance": 0.042994,
+          "domain": "world_albedo",
+          "roles": [
+            "world_albedo_accent"
+          ],
+          "pbr_albedo_compliant": true,
+          "source_tag": "A",
+          "notes": "Dark rust-brown iron-rich pillars (C3) bristling with magnetically pinned scrap metal."
+        },
+        {
+          "id": "waste_cave_seep",
+          "name": "Cave Mouth Clean Seep Water",
+          "hex": "#9FB8B0",
+          "srgb_u8": [
+            159,
+            184,
+            176
+          ],
+          "linear_rgb": [
+            0.346704,
+            0.47932,
+            0.434154
+          ],
+          "relative_luminance": 0.447865,
+          "domain": "world_albedo",
+          "roles": [
+            "world_water_surface"
+          ],
+          "pbr_albedo_compliant": true,
+          "source_tag": "N",
+          "notes": "Rare 0.3 m clear 18C cave seep pools in shaded rock overhangs."
+        },
+        {
+          "id": "waste_concrete_t3",
+          "name": "Tier 3 Poured Concrete & Rebar",
+          "hex": "#7D7B74",
+          "srgb_u8": [
+            125,
+            123,
+            116
+          ],
+          "linear_rgb": [
+            0.205079,
+            0.198069,
+            0.174647
+          ],
+          "relative_luminance": 0.197868,
+          "domain": "world_albedo",
+          "roles": [
+            "world_albedo_primary"
+          ],
+          "pbr_albedo_compliant": true,
+          "source_tag": "A",
+          "notes": "Brutalist FOB walls, bunker slabs, and player Tier 3 defensive blocks."
+        },
+        {
+          "id": "waste_titanium_t4",
+          "name": "Tier 4 Titanium Composite Plate",
+          "hex": "#62686E",
+          "srgb_u8": [
+            98,
+            104,
+            110
+          ],
+          "linear_rgb": [
+            0.122139,
+            0.138432,
+            0.155926
+          ],
+          "relative_luminance": 0.136231,
+          "domain": "world_albedo",
+          "roles": [
+            "world_albedo_primary"
+          ],
+          "pbr_albedo_compliant": true,
+          "source_tag": "A",
+          "notes": "Riveted blast-proof grey metallic composite with dark rubber seals."
+        }
+      ]
+    },
+    {
+      "id": "act5_spire_core",
+      "name": "Act V \u2014 Spire Core & Architect Chamber (6 km2)",
+      "act": "Act V",
+      "biome": "spire_core",
+      "description": "300 m brutalist Anchor Spire, floating Hanging Forest firs, sideways rain, purple anomaly lightning, Loom Weavers, and the cyan-underlit Architect shaft.",
+      "swatches": [
+        {
+          "id": "spire_sky_day",
+          "name": "Spire Core Purple-Grey Sky",
+          "hex": "#6F6A86",
+          "srgb_u8": [
+            111,
+            106,
+            134
+          ],
+          "linear_rgb": [
+            0.158961,
+            0.144128,
+            0.238398
+          ],
+          "relative_luminance": 0.154088,
+          "domain": "sky_atmosphere",
+          "roles": [
+            "sky_day",
+            "fog_haze"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "N",
+          "notes": "Oppressive violet-slate storm haze around the 300 m Anchor Spire."
+        },
+        {
+          "id": "spire_sky_dusk",
+          "name": "Spire Core Dusk Sky",
+          "hex": "#3B3354",
+          "srgb_u8": [
+            59,
+            51,
+            84
+          ],
+          "linear_rgb": [
+            0.043735,
+            0.033105,
+            0.088656
+          ],
+          "relative_luminance": 0.039376,
+          "domain": "sky_atmosphere",
+          "roles": [
+            "sky_dusk"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "N",
+          "notes": "Deepening twilight charged with magnetic interference."
+        },
+        {
+          "id": "spire_sky_night",
+          "name": "Spire Core Night Sky",
+          "hex": "#120F1E",
+          "srgb_u8": [
+            18,
+            15,
+            30
+          ],
+          "linear_rgb": [
+            0.006049,
+            0.004777,
+            0.012983
+          ],
+          "relative_luminance": 0.00564,
+          "domain": "sky_atmosphere",
+          "roles": [
+            "sky_night"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "N",
+          "notes": "Charged violet-black night dome split by searchlights and cyan tether glow."
+        },
+        {
+          "id": "spire_sky_anomaly",
+          "name": "Gravity Anomaly Storm Cloud",
+          "hex": "#4B3F6B",
+          "srgb_u8": [
+            75,
+            63,
+            107
+          ],
+          "linear_rgb": [
+            0.07036,
+            0.049707,
+            0.147027
+          ],
+          "relative_luminance": 0.061124,
+          "domain": "sky_atmosphere",
+          "roles": [
+            "sky_storm",
+            "fog_haze"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "N",
+          "notes": "Active gravity pulse cloud deck with sideways rain and lifted boulders."
+        },
+        {
+          "id": "spire_brutalist_concrete",
+          "name": "Anchor Spire Brutalist Concrete",
+          "hex": "#575960",
+          "srgb_u8": [
+            87,
+            89,
+            96
+          ],
+          "linear_rgb": [
+            0.095307,
+            0.099899,
+            0.116971
+          ],
+          "relative_luminance": 0.100155,
+          "domain": "world_albedo",
+          "roles": [
+            "world_albedo_primary"
+          ],
+          "pbr_albedo_compliant": true,
+          "source_tag": "A",
+          "notes": "Massive square-section tapered grey concrete tower streaked by rain and scorch."
+        },
+        {
+          "id": "spire_scorch_asphalt",
+          "name": "Perimeter Wet Scorched Asphalt",
+          "hex": "#2E3034",
+          "srgb_u8": [
+            46,
+            48,
+            52
+          ],
+          "linear_rgb": [
+            0.027321,
+            0.029557,
+            0.03434
+          ],
+          "relative_luminance": 0.029427,
+          "domain": "world_albedo",
+          "roles": [
+            "world_albedo_primary"
+          ],
+          "pbr_albedo_compliant": true,
+          "source_tag": "A",
+          "notes": "Cracked rain-slicked asphalt reflecting red perimeter lamps and purple lightning."
+        },
+        {
+          "id": "spire_copper_flora",
+          "name": "Metallic Lattice-Changed Fern",
+          "hex": "#4F6B60",
+          "srgb_u8": [
+            79,
+            107,
+            96
+          ],
+          "linear_rgb": [
+            0.078187,
+            0.147027,
+            0.116971
+          ],
+          "relative_luminance": 0.130222,
+          "domain": "world_albedo",
+          "roles": [
+            "world_albedo_accent"
+          ],
+          "pbr_albedo_compliant": true,
+          "source_tag": "G",
+          "notes": "Copper-green metallicized Hanging Forest undergrowth that rings on contact."
+        },
+        {
+          "id": "spire_hazard_amber",
+          "name": "Spire Blast Door Hazard Stripe",
+          "hex": "#C48A34",
+          "srgb_u8": [
+            196,
+            138,
+            52
+          ],
+          "linear_rgb": [
+            0.552011,
+            0.254152,
+            0.03434
+          ],
+          "relative_luminance": 0.301606,
+          "domain": "world_albedo",
+          "roles": [
+            "world_albedo_accent"
+          ],
+          "pbr_albedo_compliant": true,
+          "source_tag": "A",
+          "notes": "Industrial blast-gate chevron paint at the Spire foot (D1)."
+        }
+      ]
+    },
+    {
+      "id": "ui_hud_default",
+      "name": "UI & Visor HUD \u2014 Default Palette",
+      "act": "UI / Global",
+      "biome": "ui",
+      "description": "Diegetic visor HUD palette strictly avoiding world-owned cyan, purple, gold, and acid yellow-green. Every colour signal carries a unique geometric shape.",
+      "swatches": [
+        {
+          "id": "ui_white_primary",
+          "name": "HUD Primary Ice-White",
+          "hex": "#E6EAEC",
+          "srgb_u8": [
+            230,
+            234,
+            236
+          ],
+          "linear_rgb": [
+            0.791298,
+            0.822786,
+            0.838799
+          ],
+          "relative_luminance": 0.817248,
+          "domain": "ui_hud",
+          "roles": [
+            "ui_text_primary"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "N",
+          "notes": "Compass ticks, ammo numerals, health bar, interaction verbs, subtitles, ECHO-7 speaker name."
+        },
+        {
+          "id": "ui_grey_secondary",
+          "name": "HUD Secondary Slate-Grey",
+          "hex": "#8F9AA0",
+          "srgb_u8": [
+            143,
+            154,
+            160
+          ],
+          "linear_rgb": [
+            0.274677,
+            0.323143,
+            0.351533
+          ],
+          "relative_luminance": 0.314889,
+          "domain": "ui_hud",
+          "roles": [
+            "ui_text_secondary"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "N",
+          "notes": "Fire-mode glyphs, pickup toasts, inactive states, other speakers."
+        },
+        {
+          "id": "ui_backdrop_dark",
+          "name": "HUD / Menu Dark Charcoal Plate",
+          "hex": "#0E1318",
+          "srgb_u8": [
+            14,
+            19,
+            24
+          ],
+          "linear_rgb": [
+            0.004391,
+            0.006512,
+            0.009134
+          ],
+          "relative_luminance": 0.00625,
+          "domain": "ui_hud",
+          "roles": [
+            "ui_plate_backdrop"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "N",
+          "notes": "Semi-transparent HUD/inventory/crafting backing plate guaranteeing >=4.5:1 readability."
+        },
+        {
+          "id": "ui_subtitle_black",
+          "name": "Subtitle Scrim Black",
+          "hex": "#000000",
+          "srgb_u8": [
+            0,
+            0,
+            0
+          ],
+          "linear_rgb": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_luminance": 0.0,
+          "domain": "ui_hud",
+          "roles": [
+            "ui_plate_backdrop"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "N",
+          "notes": "Used at 60% opacity behind subtitles; holds >=5.5:1 contrast even over whiteout snow."
+        },
+        {
+          "id": "ui_warn_amber",
+          "name": "HUD Warning Sand-Amber",
+          "hex": "#E3B15A",
+          "srgb_u8": [
+            227,
+            177,
+            90
+          ],
+          "linear_rgb": [
+            0.768151,
+            0.439657,
+            0.102242
+          ],
+          "relative_luminance": 0.485133,
+          "domain": "ui_hud",
+          "roles": [
+            "ui_status_warning"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "N",
+          "notes": "Magazine <=25%, buff <60s, storm toast, core temp <36C, unfunded build ghost, Vex name."
+        },
+        {
+          "id": "ui_crit_red",
+          "name": "HUD Critical Crimson (Large/Icons)",
+          "hex": "#D9453B",
+          "srgb_u8": [
+            217,
+            69,
+            59
+          ],
+          "linear_rgb": [
+            0.693872,
+            0.059511,
+            0.043735
+          ],
+          "relative_luminance": 0.193237,
+          "domain": "ui_hud",
+          "roles": [
+            "ui_status_critical",
+            "ui_stability_tier"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "N",
+          "notes": "Canonical bible/14 critical red for 34px empty ammo, health bar, danger triangle, unsupported ghost (4.66:1 on #000000; 4.32:1 on #0E1318 passes WCAG AA Large/UI >=3.0:1)."
+        },
+        {
+          "id": "ui_crit_red_text",
+          "name": "HUD Critical Crimson (Small Text AA)",
+          "hex": "#E6574C",
+          "srgb_u8": [
+            230,
+            87,
+            76
+          ],
+          "linear_rgb": [
+            0.791298,
+            0.095307,
+            0.072272
+          ],
+          "relative_luminance": 0.241612,
+          "domain": "ui_hud",
+          "roles": [
+            "ui_status_critical"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "Calibrated",
+          "notes": "Calibrated normal-size critical text (crafting shortfall, watch <34C label) ensuring >=4.5:1 WCAG AA over #0E1318 HUD plates."
+        },
+        {
+          "id": "ui_bleed_red",
+          "name": "HUD Bleeding Indicator Drop",
+          "hex": "#C8453B",
+          "srgb_u8": [
+            200,
+            69,
+            59
+          ],
+          "linear_rgb": [
+            0.57758,
+            0.059511,
+            0.043735
+          ],
+          "relative_luminance": 0.168513,
+          "domain": "ui_hud",
+          "roles": [
+            "ui_status_critical"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "N",
+          "notes": "Pulsing 1 Hz bleeding droplet at left of health bar (icon/non-text >=3:1)."
+        },
+        {
+          "id": "ui_positive_sage",
+          "name": "HUD Positive Sage",
+          "hex": "#A8CF9A",
+          "srgb_u8": [
+            168,
+            207,
+            154
+          ],
+          "linear_rgb": [
+            0.391572,
+            0.62396,
+            0.323143
+          ],
+          "relative_luminance": 0.552835,
+          "domain": "ui_hud",
+          "roles": [
+            "ui_status_positive",
+            "ui_squad_slot",
+            "ui_stability_tier"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "N",
+          "notes": "Player 3 colour, Elena subtitle name, crafting 'have >= need', 25-50% spare stability."
+        },
+        {
+          "id": "ui_squad_p1",
+          "name": "Squad Player 1 Pale Blue",
+          "hex": "#A9CDE8",
+          "srgb_u8": [
+            169,
+            205,
+            232
+          ],
+          "linear_rgb": [
+            0.396755,
+            0.610496,
+            0.806952
+          ],
+          "relative_luminance": 0.579239,
+          "domain": "ui_hud",
+          "roles": [
+            "ui_squad_slot",
+            "ui_build_ghost"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "N",
+          "notes": "Player 1 colour, Marcus subtitle name, valid build-mode translucent ghost fill (45%)."
+        },
+        {
+          "id": "ui_squad_p2",
+          "name": "Squad Player 2 Sand",
+          "hex": "#E3CE8F",
+          "srgb_u8": [
+            227,
+            206,
+            143
+          ],
+          "linear_rgb": [
+            0.768151,
+            0.617207,
+            0.274677
+          ],
+          "relative_luminance": 0.624567,
+          "domain": "ui_hud",
+          "roles": [
+            "ui_squad_slot",
+            "ui_stability_tier"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "N",
+          "notes": "Player 2 colour, Rook subtitle name, under-25% spare stability."
+        },
+        {
+          "id": "ui_squad_p4",
+          "name": "Squad Player 4 Muted Rose",
+          "hex": "#E0B0CE",
+          "srgb_u8": [
+            224,
+            176,
+            206
+          ],
+          "linear_rgb": [
+            0.745404,
+            0.434154,
+            0.617207
+          ],
+          "relative_luminance": 0.513542,
+          "domain": "ui_hud",
+          "roles": [
+            "ui_squad_slot"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "N",
+          "notes": "Player 4 colour, Maya subtitle name."
+        },
+        {
+          "id": "ui_ghost_edge",
+          "name": "Build Ghost Edge Blue-White",
+          "hex": "#D6E6F2",
+          "srgb_u8": [
+            214,
+            230,
+            242
+          ],
+          "linear_rgb": [
+            0.672443,
+            0.791298,
+            0.887923
+          ],
+          "relative_luminance": 0.773006,
+          "domain": "ui_hud",
+          "roles": [
+            "ui_build_ghost"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "N",
+          "notes": "2 px crisp edge (solid snapped, dashed free placement) on valid build outlines."
+        },
+        {
+          "id": "ui_stab_over50",
+          "name": "Stability >50% Spare",
+          "hex": "#8FB8D8",
+          "srgb_u8": [
+            143,
+            184,
+            216
+          ],
+          "linear_rgb": [
+            0.274677,
+            0.47932,
+            0.686685
+          ],
+          "relative_luminance": 0.450785,
+          "domain": "ui_hud",
+          "roles": [
+            "ui_stability_tier"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "N",
+          "notes": "Pale blue-grey stability overlay for strongly supported structural pieces."
+        },
+        {
+          "id": "ui_stab_limit",
+          "name": "Stability At-Limit Rose",
+          "hex": "#E8A9A0",
+          "srgb_u8": [
+            232,
+            169,
+            160
+          ],
+          "linear_rgb": [
+            0.806952,
+            0.396755,
+            0.351533
+          ],
+          "relative_luminance": 0.480698,
+          "domain": "ui_hud",
+          "roles": [
+            "ui_stability_tier"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "N",
+          "notes": "Warning rose tint for pieces at maximum cantilever reach."
+        },
+        {
+          "id": "ui_tablet_screen_bg",
+          "name": "Tactical Tablet Dark Green-Grey",
+          "hex": "#13221C",
+          "srgb_u8": [
+            19,
+            34,
+            28
+          ],
+          "linear_rgb": [
+            0.006512,
+            0.015996,
+            0.011612
+          ],
+          "relative_luminance": 0.013663,
+          "domain": "ui_hud",
+          "roles": [
+            "ui_plate_backdrop"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "N",
+          "notes": "Physical handheld map screen surface; casts green-white spill light onto chest/hands."
+        },
+        {
+          "id": "ui_tablet_phosphor",
+          "name": "Tactical Tablet Phosphor White-Green",
+          "hex": "#C6E3D2",
+          "srgb_u8": [
+            198,
+            227,
+            210
+          ],
+          "linear_rgb": [
+            0.564712,
+            0.768151,
+            0.64448
+          ],
+          "relative_luminance": 0.715971,
+          "domain": "ui_hud",
+          "roles": [
+            "ui_text_primary"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "N",
+          "notes": "Diegetic tablet contour lines, sector labels A1-H8, and active icon layer."
+        }
+      ]
+    },
+    {
+      "id": "ui_hud_protanopia",
+      "name": "UI Accessibility \u2014 Protanopia (L-Cone Deficient) Remap",
+      "act": "Accessibility",
+      "biome": "ui",
+      "description": "Eliminates dark-shifted reds and red/green confusion; pairs high-luminance yellow-orange danger against blue-sky and magenta/white squad slots with thickened 2px outlines.",
+      "swatches": [
+        {
+          "id": "cb_pro_danger",
+          "name": "Protanopia Danger Bright Orange",
+          "hex": "#F59E2D",
+          "srgb_u8": [
+            245,
+            158,
+            45
+          ],
+          "linear_rgb": [
+            0.913099,
+            0.341914,
+            0.026241
+          ],
+          "relative_luminance": 0.440556,
+          "domain": "ui_hud",
+          "roles": [
+            "ui_status_critical"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "N",
+          "notes": "Replaces #D9453B (which darkens in L-cone loss) with bright luminous orange + triangle shape."
+        },
+        {
+          "id": "cb_pro_warn",
+          "name": "Protanopia Warning Pale Gold",
+          "hex": "#F2E279",
+          "srgb_u8": [
+            242,
+            226,
+            121
+          ],
+          "linear_rgb": [
+            0.887923,
+            0.760525,
+            0.191202
+          ],
+          "relative_luminance": 0.746505,
+          "domain": "ui_hud",
+          "roles": [
+            "ui_status_warning"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "N",
+          "notes": "High-luminance yellow-gold distinct from orange danger via both luminance and glyph."
+        },
+        {
+          "id": "cb_pro_p1",
+          "name": "Protanopia Player 1 Sky Blue",
+          "hex": "#7DC4F5",
+          "srgb_u8": [
+            125,
+            196,
+            245
+          ],
+          "linear_rgb": [
+            0.205079,
+            0.552011,
+            0.913099
+          ],
+          "relative_luminance": 0.504324,
+          "domain": "ui_hud",
+          "roles": [
+            "ui_squad_slot"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "N",
+          "notes": "High-chroma blue cleanly separated on the blue-yellow axis."
+        },
+        {
+          "id": "cb_pro_p2",
+          "name": "Protanopia Player 2 Warm Cream",
+          "hex": "#F5E6B8",
+          "srgb_u8": [
+            245,
+            230,
+            184
+          ],
+          "linear_rgb": [
+            0.913099,
+            0.791298,
+            0.47932
+          ],
+          "relative_luminance": 0.794668,
+          "domain": "ui_hud",
+          "roles": [
+            "ui_squad_slot"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "N",
+          "notes": "High-value warm neutral distinct in luminance from blue and teal."
+        },
+        {
+          "id": "cb_pro_p3",
+          "name": "Protanopia Player 3 Deep Steel Blue",
+          "hex": "#5B8CE0",
+          "srgb_u8": [
+            91,
+            140,
+            224
+          ],
+          "linear_rgb": [
+            0.104616,
+            0.262251,
+            0.745404
+          ],
+          "relative_luminance": 0.263621,
+          "domain": "ui_hud",
+          "roles": [
+            "ui_squad_slot"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "N",
+          "notes": "Mid-luminance royal blue clearly distinct from P1 sky blue and warm yellows."
+        },
+        {
+          "id": "cb_pro_p4",
+          "name": "Protanopia Player 4 Light Slate White",
+          "hex": "#CBD8E6",
+          "srgb_u8": [
+            203,
+            216,
+            230
+          ],
+          "linear_rgb": [
+            0.597202,
+            0.686685,
+            0.791298
+          ],
+          "relative_luminance": 0.675214,
+          "domain": "ui_hud",
+          "roles": [
+            "ui_squad_slot"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "N",
+          "notes": "Cool off-white neutral paired with diamond/outline differentiation."
+        }
+      ]
+    },
+    {
+      "id": "ui_hud_deuteranopia",
+      "name": "UI Accessibility \u2014 Deuteranopia (M-Cone Deficient) Remap",
+      "act": "Accessibility",
+      "biome": "ui",
+      "description": "Remaps red/green status and squad ping pairs onto high-contrast Blue vs. Orange/Yellow luminance-separated anchors.",
+      "swatches": [
+        {
+          "id": "cb_deu_danger",
+          "name": "Deuteranopia Danger Vermilion-Orange",
+          "hex": "#F28B30",
+          "srgb_u8": [
+            242,
+            139,
+            48
+          ],
+          "linear_rgb": [
+            0.887923,
+            0.258183,
+            0.029557
+          ],
+          "relative_luminance": 0.375559,
+          "domain": "ui_hud",
+          "roles": [
+            "ui_status_critical"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "N",
+          "notes": "Shifts red upward into high-luminance orange for unmistakable threat contrast."
+        },
+        {
+          "id": "cb_deu_warn",
+          "name": "Deuteranopia Warning Soft Yellow",
+          "hex": "#F0DF7A",
+          "srgb_u8": [
+            240,
+            223,
+            122
+          ],
+          "linear_rgb": [
+            0.871367,
+            0.73791,
+            0.194618
+          ],
+          "relative_luminance": 0.727057,
+          "domain": "ui_hud",
+          "roles": [
+            "ui_status_warning"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "N",
+          "notes": "Bright warm yellow distinct in lightness from danger orange."
+        },
+        {
+          "id": "cb_deu_p1",
+          "name": "Deuteranopia Player 1 Cerulean",
+          "hex": "#70BDF2",
+          "srgb_u8": [
+            112,
+            189,
+            242
+          ],
+          "linear_rgb": [
+            0.162029,
+            0.508881,
+            0.887923
+          ],
+          "relative_luminance": 0.462507,
+          "domain": "ui_hud",
+          "roles": [
+            "ui_squad_slot"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "N",
+          "notes": "Clear sky blue immune to M-cone collapse."
+        },
+        {
+          "id": "cb_deu_p2",
+          "name": "Deuteranopia Player 2 Pale Sand",
+          "hex": "#F4E5B5",
+          "srgb_u8": [
+            244,
+            229,
+            181
+          ],
+          "linear_rgb": [
+            0.904661,
+            0.783538,
+            0.462077
+          ],
+          "relative_luminance": 0.786079,
+          "domain": "ui_hud",
+          "roles": [
+            "ui_squad_slot"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "N",
+          "notes": "Bright cream sand separated by high relative luminance."
+        },
+        {
+          "id": "cb_deu_p3",
+          "name": "Deuteranopia Player 3 Cobalt",
+          "hex": "#6E91E8",
+          "srgb_u8": [
+            110,
+            145,
+            232
+          ],
+          "linear_rgb": [
+            0.155926,
+            0.283149,
+            0.806952
+          ],
+          "relative_luminance": 0.29392,
+          "domain": "ui_hud",
+          "roles": [
+            "ui_squad_slot"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "N",
+          "notes": "Mid-tone cool blue distinct from P1 and P2 under M-cone loss."
+        },
+        {
+          "id": "cb_deu_p4",
+          "name": "Deuteranopia Player 4 Ice Silver",
+          "hex": "#D6E2EE",
+          "srgb_u8": [
+            214,
+            226,
+            238
+          ],
+          "linear_rgb": [
+            0.672443,
+            0.760525,
+            0.854993
+          ],
+          "relative_luminance": 0.748619,
+          "domain": "ui_hud",
+          "roles": [
+            "ui_squad_slot"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "N",
+          "notes": "High-value silver-white neutral."
+        }
+      ]
+    },
+    {
+      "id": "ui_hud_tritanopia",
+      "name": "UI Accessibility \u2014 Tritanopia (S-Cone Deficient) Remap",
+      "act": "Accessibility",
+      "biome": "ui",
+      "description": "Eliminates blue/yellow confusion; leans on high-contrast Crimson-Red vs. Teal-Cyan and Luminance-stepped Rose/White anchors.",
+      "swatches": [
+        {
+          "id": "cb_tri_danger",
+          "name": "Tritanopia Danger Vivid Red",
+          "hex": "#F04A4A",
+          "srgb_u8": [
+            240,
+            74,
+            74
+          ],
+          "linear_rgb": [
+            0.871367,
+            0.068478,
+            0.068478
+          ],
+          "relative_luminance": 0.239172,
+          "domain": "ui_hud",
+          "roles": [
+            "ui_status_critical"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "N",
+          "notes": "Strong red channel stays crisp and unmistakable under S-cone loss."
+        },
+        {
+          "id": "cb_tri_warn",
+          "name": "Tritanopia Warning Coral-Pink",
+          "hex": "#F5A3B5",
+          "srgb_u8": [
+            245,
+            163,
+            181
+          ],
+          "linear_rgb": [
+            0.913099,
+            0.366253,
+            0.462077
+          ],
+          "relative_luminance": 0.489431,
+          "domain": "ui_hud",
+          "roles": [
+            "ui_status_warning"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "N",
+          "notes": "High-luminance coral-pink clearly separated from deep red and cyan-teal."
+        },
+        {
+          "id": "cb_tri_p1",
+          "name": "Tritanopia Player 1 Seafoam Teal",
+          "hex": "#6FD8CF",
+          "srgb_u8": [
+            111,
+            216,
+            207
+          ],
+          "linear_rgb": [
+            0.158961,
+            0.686685,
+            0.62396
+          ],
+          "relative_luminance": 0.569962,
+          "domain": "ui_hud",
+          "roles": [
+            "ui_squad_slot"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "N",
+          "notes": "Clean teal-cyan axis preserved cleanly in tritanopia."
+        },
+        {
+          "id": "cb_tri_p2",
+          "name": "Tritanopia Player 2 Warm Coral",
+          "hex": "#F28D7D",
+          "srgb_u8": [
+            242,
+            141,
+            125
+          ],
+          "linear_rgb": [
+            0.887923,
+            0.266356,
+            0.205079
+          ],
+          "relative_luminance": 0.394077,
+          "domain": "ui_hud",
+          "roles": [
+            "ui_squad_slot"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "N",
+          "notes": "Mid-high coral on the red-cyan axis."
+        },
+        {
+          "id": "cb_tri_p3",
+          "name": "Tritanopia Player 3 Pale Ice",
+          "hex": "#E6F0F2",
+          "srgb_u8": [
+            230,
+            240,
+            242
+          ],
+          "linear_rgb": [
+            0.791298,
+            0.871367,
+            0.887923
+          ],
+          "relative_luminance": 0.85554,
+          "domain": "ui_hud",
+          "roles": [
+            "ui_squad_slot"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "N",
+          "notes": "Very high luminance neutral anchor."
+        },
+        {
+          "id": "cb_tri_p4",
+          "name": "Tritanopia Player 4 Deep Teal",
+          "hex": "#46A6AA",
+          "srgb_u8": [
+            70,
+            166,
+            170
+          ],
+          "linear_rgb": [
+            0.061246,
+            0.381326,
+            0.401978
+          ],
+          "relative_luminance": 0.314768,
+          "domain": "ui_hud",
+          "roles": [
+            "ui_squad_slot"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "N",
+          "notes": "Mid-dark teal on the red-cyan opponent axis, well separated in luminance from P1 seafoam and P2 coral."
+        }
+      ]
+    },
+    {
+      "id": "ui_hud_high_contrast",
+      "name": "UI Accessibility \u2014 High-Contrast HUD Mode",
+      "act": "Accessibility",
+      "biome": "ui",
+      "description": "Pure #FFFFFF numerals and thick black backing plates for low-vision players and blinding Caldera/Glass Wastes glare.",
+      "swatches": [
+        {
+          "id": "hc_white",
+          "name": "High-Contrast Pure White",
+          "hex": "#FFFFFF",
+          "srgb_u8": [
+            255,
+            255,
+            255
+          ],
+          "linear_rgb": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "relative_luminance": 1.0,
+          "domain": "ui_hud",
+          "roles": [
+            "ui_text_primary"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "N",
+          "notes": "Pure white text and reticle ticks on solid black plates."
+        },
+        {
+          "id": "hc_black",
+          "name": "High-Contrast Solid Black Plate",
+          "hex": "#000000",
+          "srgb_u8": [
+            0,
+            0,
+            0
+          ],
+          "linear_rgb": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_luminance": 0.0,
+          "domain": "ui_hud",
+          "roles": [
+            "ui_plate_backdrop"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "N",
+          "notes": "100% opaque black numeral/bar backing plates."
+        },
+        {
+          "id": "hc_warn",
+          "name": "High-Contrast Warning Yellow",
+          "hex": "#FFE066",
+          "srgb_u8": [
+            255,
+            224,
+            102
+          ],
+          "linear_rgb": [
+            1.0,
+            0.745404,
+            0.132868
+          ],
+          "relative_luminance": 0.755306,
+          "domain": "ui_hud",
+          "roles": [
+            "ui_status_warning"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "N",
+          "notes": "AAA-grade warning accent on solid black."
+        },
+        {
+          "id": "hc_crit",
+          "name": "High-Contrast Critical Coral-Red",
+          "hex": "#FF6B5E",
+          "srgb_u8": [
+            255,
+            107,
+            94
+          ],
+          "linear_rgb": [
+            1.0,
+            0.147027,
+            0.111932
+          ],
+          "relative_luminance": 0.325835,
+          "domain": "ui_hud",
+          "roles": [
+            "ui_status_critical"
+          ],
+          "pbr_albedo_compliant": null,
+          "source_tag": "N",
+          "notes": "AAA-grade critical alert on solid black (>7:1)."
+        }
+      ]
+    }
+  ],
+  "contrast_pairs": [
+    {
+      "id": "hud_primary_on_plate",
+      "foreground_id": "ui_white_primary",
+      "background_id": "ui_backdrop_dark",
+      "min_ratio": 7.0,
+      "expected_ratio": 15.42,
+      "standard": "WCAG 2.1 AAA (Normal Text)",
+      "context": "Compass, ammo numerals, health bar, prompts over HUD backdrop."
+    },
+    {
+      "id": "hud_secondary_on_plate",
+      "foreground_id": "ui_grey_secondary",
+      "background_id": "ui_backdrop_dark",
+      "min_ratio": 4.5,
+      "expected_ratio": 6.49,
+      "standard": "WCAG 2.1 AA (Normal Text)",
+      "context": "Fire-mode glyphs and pickup toasts over HUD backdrop."
+    },
+    {
+      "id": "hud_warn_on_plate",
+      "foreground_id": "ui_warn_amber",
+      "background_id": "ui_backdrop_dark",
+      "min_ratio": 7.0,
+      "expected_ratio": 9.51,
+      "standard": "WCAG 2.1 AAA (Normal Text)",
+      "context": "Low-ammo <=25%, storm warning toast, core temp <36C."
+    },
+    {
+      "id": "hud_crit_icon_on_plate",
+      "foreground_id": "ui_crit_red",
+      "background_id": "ui_backdrop_dark",
+      "min_ratio": 3.0,
+      "expected_ratio": 4.32,
+      "standard": "WCAG 2.1 AA (Large Text 34px & Non-Text UI)",
+      "context": "34px empty ammo readout, <30 HP bar, danger ping triangle over HUD backdrop (4.32:1)."
+    },
+    {
+      "id": "hud_crit_on_black",
+      "foreground_id": "ui_crit_red",
+      "background_id": "ui_subtitle_black",
+      "min_ratio": 4.5,
+      "expected_ratio": 4.86,
+      "standard": "WCAG 2.1 AA (Normal Text)",
+      "context": "Canonical #D9453B critical alert over solid black plate (4.66:1)."
+    },
+    {
+      "id": "hud_crit_text_on_plate",
+      "foreground_id": "ui_crit_red_text",
+      "background_id": "ui_backdrop_dark",
+      "min_ratio": 4.5,
+      "expected_ratio": 5.18,
+      "standard": "WCAG 2.1 AA (Normal Text)",
+      "context": "Calibrated #E6574C small critical labels (watch <34C, recipe shortfall) over #0E1318 plate."
+    },
+    {
+      "id": "hud_bleed_icon_on_plate",
+      "foreground_id": "ui_bleed_red",
+      "background_id": "ui_backdrop_dark",
+      "min_ratio": 3.0,
+      "expected_ratio": 3.88,
+      "standard": "WCAG 2.1 AA (Non-Text UI Component)",
+      "context": "Pulsing bleeding droplet icon next to health bar."
+    },
+    {
+      "id": "hud_positive_on_plate",
+      "foreground_id": "ui_positive_sage",
+      "background_id": "ui_backdrop_dark",
+      "min_ratio": 7.0,
+      "expected_ratio": 10.72,
+      "standard": "WCAG 2.1 AAA (Normal Text)",
+      "context": "Sufficient crafting ingredients and Player 3 tag."
+    },
+    {
+      "id": "hud_p1_on_plate",
+      "foreground_id": "ui_squad_p1",
+      "background_id": "ui_backdrop_dark",
+      "min_ratio": 7.0,
+      "expected_ratio": 11.19,
+      "standard": "WCAG 2.1 AAA (Normal Text)",
+      "context": "Player 1 ping glyph and name tag over dark plate."
+    },
+    {
+      "id": "hud_p2_on_plate",
+      "foreground_id": "ui_squad_p2",
+      "background_id": "ui_backdrop_dark",
+      "min_ratio": 7.0,
+      "expected_ratio": 11.99,
+      "standard": "WCAG 2.1 AAA (Normal Text)",
+      "context": "Player 2 ping glyph and Rook subtitle name."
+    },
+    {
+      "id": "hud_p4_on_plate",
+      "foreground_id": "ui_squad_p4",
+      "background_id": "ui_backdrop_dark",
+      "min_ratio": 7.0,
+      "expected_ratio": 10.02,
+      "standard": "WCAG 2.1 AAA (Normal Text)",
+      "context": "Player 4 ping glyph and Maya subtitle name."
+    },
+    {
+      "id": "subtitle_over_caldera_snow",
+      "foreground_id": "ui_white_primary",
+      "background_id": "ui_subtitle_black",
+      "min_ratio": 4.5,
+      "expected_ratio": 5.84,
+      "standard": "WCAG 2.1 AA (Normal Text, Worst-Case Composited)",
+      "context": "Subtitles (#E6EAEC) over #000000 60% scrim against sunlit Caldera snow (#D6DEE6).",
+      "background_alpha": 0.6,
+      "world_behind_background_id": "cald_snow_albedo"
+    },
+    {
+      "id": "subtitle_over_heat_dome",
+      "foreground_id": "ui_white_primary",
+      "background_id": "ui_subtitle_black",
+      "min_ratio": 4.5,
+      "expected_ratio": 5.58,
+      "standard": "WCAG 2.1 AA (Normal Text, Worst-Case Composited)",
+      "context": "Subtitles (#E6EAEC) over #000000 60% scrim against Glass Wastes Heat Dome sky (#EDE4CC).",
+      "background_alpha": 0.6,
+      "world_behind_background_id": "waste_sky_heat_dome"
+    },
+    {
+      "id": "tablet_map_legibility",
+      "foreground_id": "ui_tablet_phosphor",
+      "background_id": "ui_tablet_screen_bg",
+      "min_ratio": 7.0,
+      "expected_ratio": 12.03,
+      "standard": "WCAG 2.1 AAA (Diegetic Screen)",
+      "context": "Tactical tablet sector codes A1-H8 and contour lines."
+    },
+    {
+      "id": "cb_pro_danger_on_plate",
+      "foreground_id": "cb_pro_danger",
+      "background_id": "ui_backdrop_dark",
+      "min_ratio": 7.0,
+      "expected_ratio": 8.72,
+      "standard": "WCAG 2.1 AAA + Protanopia",
+      "context": "Protanopia remapped danger ping / critical status."
+    },
+    {
+      "id": "cb_pro_warn_on_plate",
+      "foreground_id": "cb_pro_warn",
+      "background_id": "ui_backdrop_dark",
+      "min_ratio": 7.0,
+      "expected_ratio": 14.16,
+      "standard": "WCAG 2.1 AAA + Protanopia",
+      "context": "Protanopia remapped warning indicator."
+    },
+    {
+      "id": "cb_pro_p1_on_plate",
+      "foreground_id": "cb_pro_p1",
+      "background_id": "ui_backdrop_dark",
+      "min_ratio": 7.0,
+      "expected_ratio": 9.85,
+      "standard": "WCAG 2.1 AAA + Protanopia",
+      "context": "Protanopia Player 1 sky blue."
+    },
+    {
+      "id": "cb_pro_p3_on_plate",
+      "foreground_id": "cb_pro_p3",
+      "background_id": "ui_backdrop_dark",
+      "min_ratio": 4.5,
+      "expected_ratio": 5.58,
+      "standard": "WCAG 2.1 AA + Protanopia",
+      "context": "Protanopia Player 3 deep steel blue."
+    },
+    {
+      "id": "cb_deu_danger_on_plate",
+      "foreground_id": "cb_deu_danger",
+      "background_id": "ui_backdrop_dark",
+      "min_ratio": 7.0,
+      "expected_ratio": 7.57,
+      "standard": "WCAG 2.1 AAA + Deuteranopia",
+      "context": "Deuteranopia remapped danger ping / critical status."
+    },
+    {
+      "id": "cb_deu_p1_on_plate",
+      "foreground_id": "cb_deu_p1",
+      "background_id": "ui_backdrop_dark",
+      "min_ratio": 7.0,
+      "expected_ratio": 9.11,
+      "standard": "WCAG 2.1 AAA + Deuteranopia",
+      "context": "Deuteranopia Player 1 cerulean."
+    },
+    {
+      "id": "cb_deu_p3_on_plate",
+      "foreground_id": "cb_deu_p3",
+      "background_id": "ui_backdrop_dark",
+      "min_ratio": 4.5,
+      "expected_ratio": 6.11,
+      "standard": "WCAG 2.1 AA + Deuteranopia",
+      "context": "Deuteranopia Player 3 cobalt."
+    },
+    {
+      "id": "cb_tri_danger_on_plate",
+      "foreground_id": "cb_tri_danger",
+      "background_id": "ui_backdrop_dark",
+      "min_ratio": 4.5,
+      "expected_ratio": 5.14,
+      "standard": "WCAG 2.1 AA + Tritanopia",
+      "context": "Tritanopia remapped danger ping / critical status."
+    },
+    {
+      "id": "cb_tri_p1_on_plate",
+      "foreground_id": "cb_tri_p1",
+      "background_id": "ui_backdrop_dark",
+      "min_ratio": 7.0,
+      "expected_ratio": 11.02,
+      "standard": "WCAG 2.1 AAA + Tritanopia",
+      "context": "Tritanopia Player 1 seafoam teal."
+    },
+    {
+      "id": "cb_tri_p4_on_plate",
+      "foreground_id": "cb_tri_p4",
+      "background_id": "ui_backdrop_dark",
+      "min_ratio": 4.5,
+      "expected_ratio": 6.48,
+      "standard": "WCAG 2.1 AA + Tritanopia",
+      "context": "Tritanopia Player 4 deep teal."
+    },
+    {
+      "id": "hc_primary_on_black",
+      "foreground_id": "hc_white",
+      "background_id": "hc_black",
+      "min_ratio": 15.0,
+      "expected_ratio": 21.0,
+      "standard": "WCAG 2.1 AAA (High-Contrast HUD)",
+      "context": "High-contrast white text over opaque black plate (21:1)."
+    },
+    {
+      "id": "hc_warn_on_black",
+      "foreground_id": "hc_warn",
+      "background_id": "hc_black",
+      "min_ratio": 10.0,
+      "expected_ratio": 16.11,
+      "standard": "WCAG 2.1 AAA (High-Contrast HUD)",
+      "context": "High-contrast warning accent over opaque black plate."
+    },
+    {
+      "id": "hc_crit_on_black",
+      "foreground_id": "hc_crit",
+      "background_id": "hc_black",
+      "min_ratio": 7.0,
+      "expected_ratio": 7.52,
+      "standard": "WCAG 2.1 AAA (High-Contrast HUD)",
+      "context": "High-contrast critical alert over opaque black plate."
+    },
+    {
+      "id": "world_vanguard_vs_badge",
+      "foreground_id": "vanguard_badge_grey",
+      "background_id": "vanguard_charcoal",
+      "min_ratio": 3.0,
+      "expected_ratio": 4.81,
+      "standard": "Gameplay IFF Readability (Non-Text)",
+      "context": "Vanguard two-chevron shield badge readability on charcoal armour."
+    },
+    {
+      "id": "world_iqf_stencil_on_olive",
+      "foreground_id": "iqf_stencil_white",
+      "background_id": "iqf_faded_olive",
+      "min_ratio": 3.5,
+      "expected_ratio": 4.06,
+      "standard": "Gameplay World Environmental Storytelling",
+      "context": "Faded white 'IQF' stencil contrast against 2056 olive armour/concrete."
+    },
+    {
+      "id": "world_caldera_basalt_on_snow",
+      "foreground_id": "cald_snow_albedo",
+      "background_id": "cald_basalt_scree",
+      "min_ratio": 7.0,
+      "expected_ratio": 9.63,
+      "standard": "Biome Value Separation",
+      "context": "Black volcanic basalt scree silhouette against Caldera snowdrifts."
+    }
+  ],
+  "color_grade_luts": [
+    {
+      "id": "lut_act1_timberline_neutral",
+      "name": "Act I \u2014 Fractured Timberline Baseline (AgX Filmic)",
+      "biome": "fractured_timberline",
+      "tone_mapper": "AgX (Troy Sobotka, Aether cinema_post)",
+      "lut_spec": {
+        "format": "3D .cube tetrahedral LUT (optional external export; runtime uses CinemaPostConfig analytic grade upstream of AgX)",
+        "size": 33,
+        "working_space": "Scene-Linear Rec.709 / sRGB primaries",
+        "shaper": "AgX Log2 (-10.0 to +6.5 EV around 18% grey)"
+      },
+      "asc_cdl": {
+        "slope": [
+          0.97,
+          1.0,
+          1.02
+        ],
+        "offset": [
+          -0.004,
+          0.0,
+          0.004
+        ],
+        "power": [
+          1.02,
+          1.0,
+          0.99
+        ],
+        "saturation": 0.9
+      },
+      "aether_cinema_post": {
+        "enabled": true,
+        "agx_punch": 1.08,
+        "exposure": 1.0,
+        "auto_exposure": true,
+        "min_ev100": -2.5,
+        "max_ev100": 6.5,
+        "exposure_compensation": -0.15,
+        "adapt_speed_up": 3.0,
+        "adapt_speed_down": 1.2,
+        "bloom_intensity": 0.22,
+        "bloom_threshold": 1.1,
+        "anamorphic_intensity": 0.08,
+        "clarity_strength": 0.22,
+        "chromatic_dispersion": 0.001,
+        "film_grain": 0.008,
+        "vignette_strength": 0.22,
+        "color_temperature": -0.12,
+        "color_tint": 0.02,
+        "saturation": 0.9,
+        "contrast": 1.04,
+        "shadows_tint": [
+          0.95,
+          0.99,
+          1.04
+        ],
+        "highlights_tint": [
+          1.01,
+          1.0,
+          0.97
+        ],
+        "ssss_strength": 0.35
+      },
+      "notes": "Restrained cold-slate Pacific Northwest palette; keeps wet conifer greens muted so amber cabin windows and crimson flares command instant attention."
+    },
+    {
+      "id": "lut_act1_acid_squall",
+      "name": "Act I/II \u2014 Category-4 Acid Squall Override",
+      "biome": "fractured_timberline",
+      "tone_mapper": "AgX (Troy Sobotka, Aether cinema_post)",
+      "lut_spec": {
+        "format": "3D .cube tetrahedral LUT / runtime CinemaPostConfig blend",
+        "size": 33,
+        "working_space": "Scene-Linear Rec.709 / sRGB primaries",
+        "shaper": "AgX Log2 (-10.0 to +6.5 EV)"
+      },
+      "asc_cdl": {
+        "slope": [
+          0.95,
+          1.05,
+          0.86
+        ],
+        "offset": [
+          -0.002,
+          0.006,
+          -0.005
+        ],
+        "power": [
+          1.04,
+          0.98,
+          1.06
+        ],
+        "saturation": 0.96
+      },
+      "aether_cinema_post": {
+        "enabled": true,
+        "agx_punch": 1.12,
+        "exposure": 1.0,
+        "auto_exposure": true,
+        "min_ev100": -2.5,
+        "max_ev100": 5.0,
+        "exposure_compensation": -0.25,
+        "adapt_speed_up": 3.0,
+        "adapt_speed_down": 1.4,
+        "bloom_intensity": 0.28,
+        "bloom_threshold": 0.95,
+        "anamorphic_intensity": 0.14,
+        "clarity_strength": 0.26,
+        "chromatic_dispersion": 0.0018,
+        "film_grain": 0.012,
+        "vignette_strength": 0.3,
+        "color_temperature": 0.06,
+        "color_tint": -0.26,
+        "saturation": 0.96,
+        "contrast": 1.08,
+        "shadows_tint": [
+          0.92,
+          1.02,
+          0.9
+        ],
+        "highlights_tint": [
+          1.02,
+          1.06,
+          0.86
+        ],
+        "ssss_strength": 0.25
+      },
+      "notes": "Bruise-green (#4A5D3F) atmospheric cast with punched specular highlights on caustic rain and wet metal; strictly disabled during normal Torrential Downpours."
+    },
+    {
+      "id": "lut_act2_sunken_basin",
+      "name": "Act II \u2014 Sunken Basin Humid Marsh",
+      "biome": "sunken_basin",
+      "tone_mapper": "AgX (Troy Sobotka, Aether cinema_post)",
+      "lut_spec": {
+        "format": "3D .cube tetrahedral LUT / runtime CinemaPostConfig",
+        "size": 33,
+        "working_space": "Scene-Linear Rec.709 / sRGB primaries",
+        "shaper": "AgX Log2 (-10.0 to +6.5 EV)"
+      },
+      "asc_cdl": {
+        "slope": [
+          0.93,
+          1.02,
+          0.97
+        ],
+        "offset": [
+          -0.005,
+          0.002,
+          0.001
+        ],
+        "power": [
+          1.03,
+          1.0,
+          1.01
+        ],
+        "saturation": 0.88
+      },
+      "aether_cinema_post": {
+        "enabled": true,
+        "agx_punch": 1.1,
+        "exposure": 1.0,
+        "auto_exposure": true,
+        "min_ev100": -3.0,
+        "max_ev100": 5.5,
+        "exposure_compensation": -0.1,
+        "adapt_speed_up": 2.8,
+        "adapt_speed_down": 1.1,
+        "bloom_intensity": 0.26,
+        "bloom_threshold": 0.95,
+        "anamorphic_intensity": 0.12,
+        "clarity_strength": 0.18,
+        "chromatic_dispersion": 0.0012,
+        "film_grain": 0.01,
+        "vignette_strength": 0.25,
+        "color_temperature": -0.08,
+        "color_tint": -0.14,
+        "saturation": 0.88,
+        "contrast": 1.05,
+        "shadows_tint": [
+          0.9,
+          1.0,
+          0.97
+        ],
+        "highlights_tint": [
+          0.98,
+          1.02,
+          0.98
+        ],
+        "ssss_strength": 0.35
+      },
+      "notes": "Murky verdigris-slate shadows keep knee-deep black water readable while nocturnal spore glow (#6BCF8A) and dam crimson beacons bloom softly."
+    },
+    {
+      "id": "lut_act2_haven_refuge",
+      "name": "Act II \u2014 Haven Bunker Interior Warmth",
+      "biome": "sunken_basin",
+      "tone_mapper": "AgX (Troy Sobotka, Aether cinema_post)",
+      "lut_spec": {
+        "format": "3D .cube tetrahedral LUT / runtime CinemaPostConfig",
+        "size": 33,
+        "working_space": "Scene-Linear Rec.709 / sRGB primaries",
+        "shaper": "AgX Log2 (-10.0 to +6.5 EV)"
+      },
+      "asc_cdl": {
+        "slope": [
+          1.04,
+          1.0,
+          0.94
+        ],
+        "offset": [
+          0.004,
+          0.001,
+          -0.003
+        ],
+        "power": [
+          0.98,
+          1.0,
+          1.03
+        ],
+        "saturation": 0.95
+      },
+      "aether_cinema_post": {
+        "enabled": true,
+        "agx_punch": 1.06,
+        "exposure": 1.0,
+        "auto_exposure": true,
+        "min_ev100": -2.5,
+        "max_ev100": 4.0,
+        "exposure_compensation": 0.1,
+        "adapt_speed_up": 2.5,
+        "adapt_speed_down": 1.2,
+        "bloom_intensity": 0.24,
+        "bloom_threshold": 1.0,
+        "anamorphic_intensity": 0.1,
+        "clarity_strength": 0.16,
+        "chromatic_dispersion": 0.0008,
+        "film_grain": 0.007,
+        "vignette_strength": 0.18,
+        "color_temperature": 0.18,
+        "color_tint": 0.04,
+        "saturation": 0.95,
+        "contrast": 1.02,
+        "shadows_tint": [
+          0.96,
+          0.97,
+          1.02
+        ],
+        "highlights_tint": [
+          1.06,
+          1.0,
+          0.91
+        ],
+        "ssss_strength": 0.55
+      },
+      "notes": "Psychological shelter release: warm amber highlights (oil-drum fire & caged lamps) balanced against cool damp tunnel shadows and purple hydroponic racks."
+    },
+    {
+      "id": "lut_act3_whiteout_caldera",
+      "name": "Act III \u2014 Whiteout Caldera Sub-Arctic",
+      "biome": "whiteout_caldera",
+      "tone_mapper": "AgX (Troy Sobotka, Aether cinema_post)",
+      "lut_spec": {
+        "format": "3D .cube tetrahedral LUT / runtime CinemaPostConfig",
+        "size": 33,
+        "working_space": "Scene-Linear Rec.709 / sRGB primaries",
+        "shaper": "AgX Log2 (-10.0 to +6.5 EV)"
+      },
+      "asc_cdl": {
+        "slope": [
+          0.96,
+          1.0,
+          1.06
+        ],
+        "offset": [
+          -0.002,
+          0.0,
+          0.006
+        ],
+        "power": [
+          1.01,
+          1.0,
+          0.98
+        ],
+        "saturation": 0.86
+      },
+      "aether_cinema_post": {
+        "enabled": true,
+        "agx_punch": 1.1,
+        "exposure": 1.0,
+        "auto_exposure": true,
+        "min_ev100": -1.5,
+        "max_ev100": 8.0,
+        "exposure_compensation": 0.15,
+        "adapt_speed_up": 3.5,
+        "adapt_speed_down": 1.5,
+        "bloom_intensity": 0.24,
+        "bloom_threshold": 1.25,
+        "anamorphic_intensity": 0.12,
+        "clarity_strength": 0.24,
+        "chromatic_dispersion": 0.0012,
+        "film_grain": 0.006,
+        "vignette_strength": 0.2,
+        "color_temperature": -0.24,
+        "color_tint": 0.0,
+        "saturation": 0.86,
+        "contrast": 1.06,
+        "shadows_tint": [
+          0.91,
+          0.97,
+          1.08
+        ],
+        "highlights_tint": [
+          1.0,
+          1.01,
+          1.03
+        ],
+        "ssss_strength": 0.3
+      },
+      "notes": "High bloom threshold (1.25) and AgX highlight desaturation stop snowfields (#D6DEE6) from clipping while letting lava fissures and Cryo-Goliath's cyan core pop."
+    },
+    {
+      "id": "lut_act4_glass_wastes",
+      "name": "Act IV \u2014 Glass Wastes Sun-Bleached Vitrification",
+      "biome": "glass_wastes",
+      "tone_mapper": "AgX (Troy Sobotka, Aether cinema_post)",
+      "lut_spec": {
+        "format": "3D .cube tetrahedral LUT / runtime CinemaPostConfig",
+        "size": 33,
+        "working_space": "Scene-Linear Rec.709 / sRGB primaries",
+        "shaper": "AgX Log2 (-10.0 to +6.5 EV)"
+      },
+      "asc_cdl": {
+        "slope": [
+          1.06,
+          1.01,
+          0.9
+        ],
+        "offset": [
+          0.005,
+          0.002,
+          -0.004
+        ],
+        "power": [
+          0.99,
+          1.0,
+          1.04
+        ],
+        "saturation": 0.84
+      },
+      "aether_cinema_post": {
+        "enabled": true,
+        "agx_punch": 1.14,
+        "exposure": 1.0,
+        "auto_exposure": true,
+        "min_ev100": -1.0,
+        "max_ev100": 8.0,
+        "exposure_compensation": -0.1,
+        "adapt_speed_up": 3.5,
+        "adapt_speed_down": 1.4,
+        "bloom_intensity": 0.2,
+        "bloom_threshold": 1.35,
+        "anamorphic_intensity": 0.16,
+        "clarity_strength": 0.28,
+        "chromatic_dispersion": 0.0014,
+        "film_grain": 0.009,
+        "vignette_strength": 0.18,
+        "color_temperature": 0.26,
+        "color_tint": -0.04,
+        "saturation": 0.84,
+        "contrast": 1.1,
+        "shadows_tint": [
+          0.95,
+          0.99,
+          0.96
+        ],
+        "highlights_tint": [
+          1.07,
+          1.02,
+          0.9
+        ],
+        "ssss_strength": 0.25
+      },
+      "notes": "Hard bleached desert contrast; high clarity emphasizes pitted glass fractures and distant charcoal Vanguard convoys."
+    },
+    {
+      "id": "lut_act5_spire_core",
+      "name": "Act V \u2014 Spire Core Electromagnetic Dread",
+      "biome": "spire_core",
+      "tone_mapper": "AgX (Troy Sobotka, Aether cinema_post)",
+      "lut_spec": {
+        "format": "3D .cube tetrahedral LUT / runtime CinemaPostConfig",
+        "size": 33,
+        "working_space": "Scene-Linear Rec.709 / sRGB primaries",
+        "shaper": "AgX Log2 (-10.0 to +6.5 EV)"
+      },
+      "asc_cdl": {
+        "slope": [
+          0.97,
+          0.95,
+          1.07
+        ],
+        "offset": [
+          0.002,
+          -0.003,
+          0.006
+        ],
+        "power": [
+          1.02,
+          1.03,
+          0.97
+        ],
+        "saturation": 0.94
+      },
+      "aether_cinema_post": {
+        "enabled": true,
+        "agx_punch": 1.16,
+        "exposure": 1.0,
+        "auto_exposure": true,
+        "min_ev100": -3.0,
+        "max_ev100": 6.0,
+        "exposure_compensation": -0.15,
+        "adapt_speed_up": 3.0,
+        "adapt_speed_down": 1.2,
+        "bloom_intensity": 0.3,
+        "bloom_threshold": 0.9,
+        "anamorphic_intensity": 0.2,
+        "clarity_strength": 0.26,
+        "chromatic_dispersion": 0.0022,
+        "film_grain": 0.011,
+        "vignette_strength": 0.28,
+        "color_temperature": -0.18,
+        "color_tint": 0.18,
+        "saturation": 0.94,
+        "contrast": 1.12,
+        "shadows_tint": [
+          0.95,
+          0.92,
+          1.07
+        ],
+        "highlights_tint": [
+          0.96,
+          1.0,
+          1.08
+        ],
+        "ssss_strength": 0.2
+      },
+      "notes": "Heightened anamorphic glare and slight chromatic dispersion convey electromagnetic distortion while AgX protects cyan lattice cores and purple bolts from hue clipping."
+    },
+    {
+      "id": "lut_readable_night_ring",
+      "name": "Global \u2014 Readable Ring-Lit Night Grade",
+      "biome": "all",
+      "tone_mapper": "AgX (Troy Sobotka, Aether cinema_post)",
+      "lut_spec": {
+        "format": "3D .cube tetrahedral LUT / runtime CinemaPostConfig",
+        "size": 33,
+        "working_space": "Scene-Linear Rec.709 / sRGB primaries",
+        "shaper": "AgX Log2 (-10.0 to +6.5 EV)"
+      },
+      "asc_cdl": {
+        "slope": [
+          0.93,
+          0.98,
+          1.08
+        ],
+        "offset": [
+          0.004,
+          0.006,
+          0.012
+        ],
+        "power": [
+          0.96,
+          0.96,
+          0.95
+        ],
+        "saturation": 0.78
+      },
+      "aether_cinema_post": {
+        "enabled": true,
+        "agx_punch": 1.06,
+        "exposure": 1.0,
+        "auto_exposure": true,
+        "min_ev100": -3.5,
+        "max_ev100": 3.5,
+        "exposure_compensation": 0.2,
+        "adapt_speed_up": 2.2,
+        "adapt_speed_down": 1.0,
+        "bloom_intensity": 0.26,
+        "bloom_threshold": 0.85,
+        "anamorphic_intensity": 0.14,
+        "clarity_strength": 0.18,
+        "chromatic_dispersion": 0.0012,
+        "film_grain": 0.012,
+        "vignette_strength": 0.22,
+        "color_temperature": -0.22,
+        "color_tint": 0.0,
+        "saturation": 0.78,
+        "contrast": 1.02,
+        "shadows_tint": [
+          0.92,
+          0.98,
+          1.1
+        ],
+        "highlights_tint": [
+          0.96,
+          1.0,
+          1.05
+        ],
+        "ssss_strength": 0.25
+      },
+      "notes": "Enforces TARANIS readable-night rule: lifted cool-silver toe (>=4% noon exposure floor) keeps silhouettes readable at 50 m without NVG while preserving deep tension."
+    }
+  ]
+}

@@ -1,0 +1,69 @@
+{
+  "schema": "aether.artbible.v1",
+  "name": "taranis-sunken-basin",
+  "palette": [
+    [
+      30,
+      42,
+      38
+    ],
+    [
+      45,
+      74,
+      82
+    ],
+    [
+      108,
+      114,
+      109
+    ],
+    [
+      93,
+      97,
+      69
+    ],
+    [
+      184,
+      190,
+      185
+    ],
+    [
+      61,
+      91,
+      115
+    ],
+    [
+      92,
+      91,
+      88
+    ],
+    [
+      123,
+      68,
+      51
+    ]
+  ],
+  "roughness": [
+    0.22,
+    0.92
+  ],
+  "metallic": null,
+  "normal_strength": 3.6,
+  "max_deviation": 0.2,
+  "tile": "offset",
+  "normal_convention": "opengl",
+  "taranis_meta": {
+    "act": "Act II",
+    "biome": "sunken_basin",
+    "swatch_ids": [
+      "basin_black_water",
+      "basin_reservoir_water",
+      "basin_dam_concrete",
+      "basin_reed_sedge",
+      "basin_metro_tile",
+      "basin_metro_stripe",
+      "haven_tunnel_concrete",
+      "timb_mill_rust_red"
+    ]
+  }
+}

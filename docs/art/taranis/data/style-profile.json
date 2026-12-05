@@ -1,0 +1,120 @@
+{
+  "schema": "aether.artbible.v1",
+  "name": "taranis-master",
+  "palette": [
+    [
+      59,
+      62,
+      66
+    ],
+    [
+      46,
+      61,
+      49
+    ],
+    [
+      76,
+      94,
+      62
+    ],
+    [
+      74,
+      62,
+      51
+    ],
+    [
+      110,
+      87,
+      66
+    ],
+    [
+      123,
+      68,
+      51
+    ],
+    [
+      108,
+      114,
+      109
+    ],
+    [
+      214,
+      222,
+      230
+    ],
+    [
+      31,
+      58,
+      46
+    ],
+    [
+      184,
+      165,
+      130
+    ],
+    [
+      125,
+      123,
+      116
+    ],
+    [
+      98,
+      104,
+      110
+    ],
+    [
+      59,
+      63,
+      67
+    ],
+    [
+      75,
+      84,
+      61
+    ],
+    [
+      35,
+      37,
+      40
+    ],
+    [
+      32,
+      36,
+      41
+    ]
+  ],
+  "roughness": [
+    0.24,
+    0.94
+  ],
+  "metallic": null,
+  "normal_strength": 3.8,
+  "max_deviation": 0.22,
+  "tile": "offset",
+  "normal_convention": "opengl",
+  "taranis_meta": {
+    "art_bible_doc": "docs/art/taranis/ART_BIBLE.md",
+    "color_profiles": "docs/art/taranis/data/color-profiles.json",
+    "material_library": "docs/art/taranis/data/material-library.json",
+    "lighting_presets": "docs/art/taranis/data/lighting-presets.json",
+    "artgen_coordination": "Conforms verbatim to crates/aether-artgen/src/style.rs (PR #814 aether.artbible.v1). Unknown keys like taranis_meta are ignored by RawStyle.",
+    "swatch_ids": [
+      "timb_wet_basalt",
+      "timb_conifer_needle",
+      "timb_fern_moss",
+      "timb_mud_duff",
+      "timb_pine_timber_t1",
+      "timb_mill_rust_red",
+      "basin_dam_concrete",
+      "cald_snow_albedo",
+      "waste_fused_glass",
+      "waste_dust_sand",
+      "waste_concrete_t3",
+      "waste_titanium_t4",
+      "vanguard_charcoal",
+      "squad_olive_webbing",
+      "wraith_matte_black",
+      "lattice_carbon_black"
+    ]
+  }
+}

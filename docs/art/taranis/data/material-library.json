@@ -1,0 +1,1328 @@
+{
+  "schema": "taranis.material_library.v1",
+  "game": "TARANIS",
+  "pbr_workflow": "glTF 2.0 Metallic-Roughness + Aether SubstrateBxdfModel / MaterialExtras",
+  "channel_packing": {
+    "albedo": "sRGB RGB8 (BC7 on cook), mean byte in [30, 240], zero baked AO or directional lighting (|r| < 0.85)",
+    "normal": "Linear tangent-space OpenGL +Y (BC5 on cook); flip_green=true only when importing DirectX/Unreal source maps",
+    "orm": "Linear RGB8 (BC7 on cook): R = Ambient Occlusion, G = Roughness (variance > 1e-6), B = Metallic (0.0 or 1.0 +/- 0.1)",
+    "height": "Linear R8/RGB8 (optional parallax/material synthesis)",
+    "emissive": "Linear HDR RGB (counts within the <=4 materials/mesh cap, never a fifth slot)"
+  },
+  "aether_validate_gates": {
+    "albedo_srgb_range": [
+      30,
+      240
+    ],
+    "metal_binary_tolerance": 0.1,
+    "roughness_nonflat": true,
+    "baked_light_pearson_r_max": 0.85,
+    "materials_per_mesh_max": 4
+  },
+  "materials": [
+    {
+      "id": "mat_t1_rough_pine_timber",
+      "name": "Tier 1 Rough Wet Pine Timber",
+      "category": "base_building",
+      "asset_class": "environment",
+      "aether_substrate_model": "StandardPbr",
+      "aether_procedural_kind": "weathered_timber",
+      "albedo_srgb_range": [
+        58,
+        128
+      ],
+      "albedo_linear_range": [
+        0.042311,
+        0.215861
+      ],
+      "representative_swatch_ids": [
+        "timb_pine_timber_t1",
+        "timb_fern_moss"
+      ],
+      "metallic_class": "dielectric",
+      "metallic_value": 0.0,
+      "metallic_binary_tolerance": 0.1,
+      "roughness_range": [
+        0.62,
+        0.94
+      ],
+      "ior": 1.5,
+      "specular_f0_dielectric": 0.04,
+      "normal_strength": 3.8,
+      "aether_material_extras": {
+        "detail_bump": 0.25
+      },
+      "weathering_response": {
+        "wet_albedo_scale": 0.58,
+        "wet_roughness_min": 0.18,
+        "wet_clearcoat": 0.28,
+        "acid_effect": "surface_char_pitting",
+        "snow_accumulation": true
+      },
+      "required_texture_maps": [
+        "albedo_srgb",
+        "normal_opengl_bc5",
+        "orm_linear_bc7"
+      ],
+      "penetration_resistance": 4,
+      "acoustic_absorption_lf_hf": [
+        0.35,
+        0.72
+      ],
+      "notes": "Starter log walls and foundations; moss strips in crevices (never painted AO); darkens heavily in rain."
+    },
+    {
+      "id": "mat_t2_resin_timber_steel",
+      "name": "Tier 2 Resin-Treated Plank & Riveted Iron",
+      "category": "base_building",
+      "asset_class": "environment",
+      "aether_substrate_model": "Clearcoat",
+      "aether_procedural_kind": "weathered_timber",
+      "albedo_srgb_range": [
+        45,
+        110
+      ],
+      "albedo_linear_range": [
+        0.026241,
+        0.155926
+      ],
+      "representative_swatch_ids": [
+        "timb_resin_plank_t2",
+        "timb_mill_rust_red"
+      ],
+      "metallic_class": "dielectric",
+      "metallic_value": 0.0,
+      "metallic_binary_tolerance": 0.1,
+      "roughness_range": [
+        0.34,
+        0.78
+      ],
+      "ior": 1.52,
+      "specular_f0_dielectric": 0.0426,
+      "normal_strength": 3.6,
+      "aether_material_extras": {
+        "clearcoat": 0.32,
+        "clearcoat_roughness": 0.24,
+        "detail_bump": 0.22
+      },
+      "weathering_response": {
+        "wet_albedo_scale": 0.72,
+        "wet_roughness_min": 0.12,
+        "wet_clearcoat": 0.55,
+        "acid_effect": "resin_blister_rust_bloom",
+        "snow_accumulation": true
+      },
+      "required_texture_maps": [
+        "albedo_srgb",
+        "normal_opengl_bc5",
+        "orm_linear_bc7"
+      ],
+      "penetration_resistance": 5,
+      "acoustic_absorption_lf_hf": [
+        0.45,
+        0.8
+      ],
+      "notes": "Amber pine-resin sealed planks with separate binary-metallic iron straps (metal=1.0 on rivet mask, 0.0 on wood)."
+    },
+    {
+      "id": "mat_t3_poured_concrete_rebar",
+      "name": "Tier 3 Poured Concrete & Exposed Rebar",
+      "category": "base_building",
+      "asset_class": "environment",
+      "aether_substrate_model": "StandardPbr",
+      "aether_procedural_kind": "reinforced_concrete",
+      "albedo_srgb_range": [
+        82,
+        148
+      ],
+      "albedo_linear_range": [
+        0.084376,
+        0.296138
+      ],
+      "representative_swatch_ids": [
+        "waste_concrete_t3",
+        "basin_dam_concrete",
+        "spire_brutalist_concrete"
+      ],
+      "metallic_class": "dielectric",
+      "metallic_value": 0.0,
+      "metallic_binary_tolerance": 0.1,
+      "roughness_range": [
+        0.68,
+        0.96
+      ],
+      "ior": 1.5,
+      "specular_f0_dielectric": 0.04,
+      "normal_strength": 2.8,
+      "aether_material_extras": {
+        "detail_bump": 0.3
+      },
+      "weathering_response": {
+        "wet_albedo_scale": 0.62,
+        "wet_roughness_min": 0.22,
+        "wet_clearcoat": 0.3,
+        "acid_effect": "carbonate_puddle_fizz_pitting",
+        "snow_accumulation": true
+      },
+      "required_texture_maps": [
+        "albedo_srgb",
+        "normal_opengl_bc5",
+        "orm_linear_bc7"
+      ],
+      "penetration_resistance": 9,
+      "acoustic_absorption_lf_hf": [
+        0.65,
+        0.92
+      ],
+      "notes": "Brutalist dam, Exclusion Wall, Spire, and Tier 3 bunker concrete; porous capillary darkening near floodlines."
+    },
+    {
+      "id": "mat_t4_titanium_composite",
+      "name": "Tier 4 Riveted Titanium Composite Plate",
+      "category": "base_building",
+      "asset_class": "environment",
+      "aether_substrate_model": "AnisotropicMetal",
+      "aether_procedural_kind": "brushed_steel",
+      "albedo_srgb_range": [
+        88,
+        142
+      ],
+      "albedo_linear_range": [
+        0.097587,
+        0.270498
+      ],
+      "representative_swatch_ids": [
+        "waste_titanium_t4"
+      ],
+      "metallic_class": "conductor",
+      "metallic_value": 1.0,
+      "metallic_binary_tolerance": 0.1,
+      "roughness_range": [
+        0.24,
+        0.52
+      ],
+      "ior": 1.5,
+      "specular_f0_dielectric": null,
+      "normal_strength": 2.4,
+      "aether_material_extras": {
+        "detail_bump": 0.16
+      },
+      "weathering_response": {
+        "wet_albedo_scale": 0.92,
+        "wet_roughness_min": 0.12,
+        "wet_clearcoat": 0.45,
+        "acid_effect": "immune_beading",
+        "snow_accumulation": true
+      },
+      "required_texture_maps": [
+        "albedo_srgb",
+        "normal_opengl_bc5",
+        "orm_linear_bc7"
+      ],
+      "penetration_resistance": 11,
+      "acoustic_absorption_lf_hf": [
+        0.8,
+        0.98
+      ],
+      "notes": "Endgame blast-proof bunker panels with separate dielectric rubber gasket trims (metal=0.0 on seals, 1.0 on plates)."
+    },
+    {
+      "id": "mat_pnw_wet_basalt",
+      "name": "PNW & Caldera Fractured Basalt",
+      "category": "terrain_natural",
+      "asset_class": "environment",
+      "aether_substrate_model": "StandardPbr",
+      "aether_procedural_kind": "masonry_stone",
+      "albedo_srgb_range": [
+        38,
+        86
+      ],
+      "albedo_linear_range": [
+        0.019382,
+        0.093059
+      ],
+      "representative_swatch_ids": [
+        "timb_wet_basalt",
+        "cald_basalt_scree"
+      ],
+      "metallic_class": "dielectric",
+      "metallic_value": 0.0,
+      "metallic_binary_tolerance": 0.1,
+      "roughness_range": [
+        0.58,
+        0.92
+      ],
+      "ior": 1.54,
+      "specular_f0_dielectric": 0.0452,
+      "normal_strength": 4.6,
+      "aether_material_extras": {
+        "detail_bump": 0.35
+      },
+      "weathering_response": {
+        "wet_albedo_scale": 0.55,
+        "wet_roughness_min": 0.14,
+        "wet_clearcoat": 0.4,
+        "acid_effect": "mineral_streaking",
+        "snow_accumulation": true
+      },
+      "required_texture_maps": [
+        "albedo_srgb",
+        "normal_opengl_bc5",
+        "orm_linear_bc7",
+        "height_linear"
+      ],
+      "penetration_resistance": 9,
+      "acoustic_absorption_lf_hf": [
+        0.6,
+        0.88
+      ],
+      "notes": "Columnar volcanic cliff rock and scree across Timberline gorges and Whiteout Caldera ridges."
+    },
+    {
+      "id": "mat_pnw_mud_duff",
+      "name": "Forest Mud & Pine-Needle Duff",
+      "category": "terrain_natural",
+      "asset_class": "environment",
+      "aether_substrate_model": "Clearcoat",
+      "aether_procedural_kind": null,
+      "albedo_srgb_range": [
+        42,
+        92
+      ],
+      "albedo_linear_range": [
+        0.023153,
+        0.107023
+      ],
+      "representative_swatch_ids": [
+        "timb_mud_duff"
+      ],
+      "metallic_class": "dielectric",
+      "metallic_value": 0.0,
+      "metallic_binary_tolerance": 0.1,
+      "roughness_range": [
+        0.45,
+        0.95
+      ],
+      "ior": 1.45,
+      "specular_f0_dielectric": 0.0337,
+      "normal_strength": 3.4,
+      "aether_material_extras": {
+        "clearcoat": 0.25,
+        "clearcoat_roughness": 0.12,
+        "detail_bump": 0.28
+      },
+      "weathering_response": {
+        "wet_albedo_scale": 0.52,
+        "wet_roughness_min": 0.08,
+        "wet_clearcoat": 0.78,
+        "acid_effect": "puddle_bubbling",
+        "snow_accumulation": true
+      },
+      "required_texture_maps": [
+        "albedo_srgb",
+        "normal_opengl_bc5",
+        "orm_linear_bc7",
+        "height_linear"
+      ],
+      "penetration_resistance": 1,
+      "acoustic_absorption_lf_hf": [
+        0.3,
+        0.65
+      ],
+      "notes": "Deformable mud trails and soaked needle floor; puddle cavities drop roughness to 0.08 with clearcoat water film."
+    },
+    {
+      "id": "mat_conifer_foliage_bark",
+      "name": "Douglas Fir Needles & Ferns",
+      "category": "foliage",
+      "asset_class": "foliage",
+      "aether_substrate_model": "StandardPbr",
+      "aether_procedural_kind": null,
+      "albedo_srgb_range": [
+        36,
+        98
+      ],
+      "albedo_linear_range": [
+        0.017642,
+        0.122139
+      ],
+      "representative_swatch_ids": [
+        "timb_conifer_needle",
+        "timb_fern_moss"
+      ],
+      "metallic_class": "dielectric",
+      "metallic_value": 0.0,
+      "metallic_binary_tolerance": 0.1,
+      "roughness_range": [
+        0.42,
+        0.78
+      ],
+      "ior": 1.42,
+      "specular_f0_dielectric": 0.0301,
+      "normal_strength": 2.2,
+      "aether_material_extras": {
+        "sss_color": [
+          0.22,
+          0.42,
+          0.14
+        ],
+        "sss_strength": 0.55,
+        "sss_wrap": 0.6
+      },
+      "weathering_response": {
+        "wet_albedo_scale": 0.74,
+        "wet_roughness_min": 0.18,
+        "wet_clearcoat": 0.35,
+        "acid_effect": "yellowing_drip",
+        "snow_accumulation": true
+      },
+      "required_texture_maps": [
+        "albedo_srgb",
+        "normal_opengl_bc5",
+        "orm_linear_bc7"
+      ],
+      "penetration_resistance": 0,
+      "acoustic_absorption_lf_hf": [
+        0.25,
+        0.75
+      ],
+      "notes": "Foliage cards and fir clusters under 8,000 tris; muted SSS keeps PNW canopy cold and damp rather than tropical."
+    },
+    {
+      "id": "mat_basin_black_water",
+      "name": "Sunken Basin Black Floodwater",
+      "category": "water",
+      "asset_class": "environment",
+      "aether_substrate_model": "Clearcoat",
+      "aether_procedural_kind": null,
+      "albedo_srgb_range": [
+        30,
+        62
+      ],
+      "albedo_linear_range": [
+        0.012983,
+        0.048172
+      ],
+      "representative_swatch_ids": [
+        "basin_black_water",
+        "basin_reservoir_water"
+      ],
+      "metallic_class": "dielectric",
+      "metallic_value": 0.0,
+      "metallic_binary_tolerance": 0.1,
+      "roughness_range": [
+        0.04,
+        0.16
+      ],
+      "ior": 1.333,
+      "specular_f0_dielectric": 0.0204,
+      "normal_strength": 1.4,
+      "aether_material_extras": {
+        "water_strength": 1.0,
+        "water_wave_scale": 2.2,
+        "water_wave_speed": 0.65,
+        "water_absorption": 0.88,
+        "ior": 1.333
+      },
+      "weathering_response": {
+        "wet_albedo_scale": 1.0,
+        "wet_roughness_min": 0.04,
+        "wet_clearcoat": 0.0,
+        "acid_effect": "surface_foam_fizz",
+        "snow_accumulation": false
+      },
+      "required_texture_maps": [
+        "normal_opengl_bc5",
+        "orm_linear_bc7"
+      ],
+      "penetration_resistance": null,
+      "acoustic_absorption_lf_hf": null,
+      "notes": "Opaque below 0.3 m; strong Beer-Lambert absorption with crisp MirrorDepth SSR for weapon lights and red flares."
+    },
+    {
+      "id": "mat_caldera_snow",
+      "name": "Caldera Wind-Packed & Drift Snow",
+      "category": "terrain_natural",
+      "asset_class": "environment",
+      "aether_substrate_model": "StandardPbr",
+      "aether_procedural_kind": null,
+      "albedo_srgb_range": [
+        188,
+        232
+      ],
+      "albedo_linear_range": [
+        0.502886,
+        0.806952
+      ],
+      "representative_swatch_ids": [
+        "cald_snow_albedo"
+      ],
+      "metallic_class": "dielectric",
+      "metallic_value": 0.0,
+      "metallic_binary_tolerance": 0.1,
+      "roughness_range": [
+        0.46,
+        0.82
+      ],
+      "ior": 1.31,
+      "specular_f0_dielectric": 0.018,
+      "normal_strength": 2.0,
+      "aether_material_extras": {
+        "sss_color": [
+          0.58,
+          0.76,
+          0.92
+        ],
+        "sss_strength": 0.42,
+        "sss_wrap": 0.5,
+        "detail_bump": 0.24
+      },
+      "weathering_response": {
+        "wet_albedo_scale": 0.86,
+        "wet_roughness_min": 0.32,
+        "wet_clearcoat": 0.15,
+        "acid_effect": "none",
+        "snow_accumulation": true
+      },
+      "required_texture_maps": [
+        "albedo_srgb",
+        "normal_opengl_bc5",
+        "orm_linear_bc7",
+        "height_linear"
+      ],
+      "penetration_resistance": 1,
+      "acoustic_absorption_lf_hf": [
+        0.45,
+        0.85
+      ],
+      "notes": "Stays below 240 sRGB ceiling (AE-VAL-0302) with cool blue subsurface scatter and micro-sparkle detail bump."
+    },
+    {
+      "id": "mat_caldera_glacier_ice",
+      "name": "Caldera Blue Glacier & Thin Lake Ice",
+      "category": "terrain_natural",
+      "asset_class": "environment",
+      "aether_substrate_model": "Clearcoat",
+      "aether_procedural_kind": null,
+      "albedo_srgb_range": [
+        102,
+        184
+      ],
+      "albedo_linear_range": [
+        0.132868,
+        0.47932
+      ],
+      "representative_swatch_ids": [
+        "cald_glacier_ice"
+      ],
+      "metallic_class": "dielectric",
+      "metallic_value": 0.0,
+      "metallic_binary_tolerance": 0.1,
+      "roughness_range": [
+        0.08,
+        0.34
+      ],
+      "ior": 1.31,
+      "specular_f0_dielectric": 0.018,
+      "normal_strength": 2.6,
+      "aether_material_extras": {
+        "sss_color": [
+          0.32,
+          0.62,
+          0.82
+        ],
+        "sss_strength": 0.65,
+        "sss_wrap": 0.55,
+        "clearcoat": 0.6,
+        "clearcoat_roughness": 0.08,
+        "ior": 1.31
+      },
+      "weathering_response": {
+        "wet_albedo_scale": 0.95,
+        "wet_roughness_min": 0.06,
+        "wet_clearcoat": 0.75,
+        "acid_effect": "none",
+        "snow_accumulation": true
+      },
+      "required_texture_maps": [
+        "albedo_srgb",
+        "normal_opengl_bc5",
+        "orm_linear_bc7"
+      ],
+      "penetration_resistance": 3,
+      "acoustic_absorption_lf_hf": [
+        0.5,
+        0.8
+      ],
+      "notes": "Used for F4 frozen lake sheets, Station Borealis icicles, and Cryo-Goliath shatterable ice plates."
+    },
+    {
+      "id": "mat_wastes_vitrified_glass",
+      "name": "Vitrified Green-Black Trinitite Glass",
+      "category": "terrain_natural",
+      "asset_class": "environment",
+      "aether_substrate_model": "Clearcoat",
+      "aether_procedural_kind": null,
+      "albedo_srgb_range": [
+        30,
+        82
+      ],
+      "albedo_linear_range": [
+        0.012983,
+        0.084376
+      ],
+      "representative_swatch_ids": [
+        "waste_fused_glass",
+        "waste_black_dunes",
+        "waste_border_glass"
+      ],
+      "metallic_class": "dielectric",
+      "metallic_value": 0.0,
+      "metallic_binary_tolerance": 0.1,
+      "roughness_range": [
+        0.1,
+        0.36
+      ],
+      "ior": 1.52,
+      "specular_f0_dielectric": 0.0426,
+      "normal_strength": 3.2,
+      "aether_material_extras": {
+        "clearcoat": 0.85,
+        "clearcoat_roughness": 0.09,
+        "ior": 1.52,
+        "detail_bump": 0.22
+      },
+      "weathering_response": {
+        "wet_albedo_scale": 0.94,
+        "wet_roughness_min": 0.06,
+        "wet_clearcoat": 0.9,
+        "acid_effect": "immune",
+        "snow_accumulation": false
+      },
+      "required_texture_maps": [
+        "albedo_srgb",
+        "normal_opengl_bc5",
+        "orm_linear_bc7",
+        "height_linear"
+      ],
+      "penetration_resistance": 4,
+      "acoustic_absorption_lf_hf": [
+        0.15,
+        0.3
+      ],
+      "notes": "Bubbly/pitted conchoidal glass crust with sandy tan edges (bible/08 s14); avoids mirror-smooth plastic look via pitted roughness variation."
+    },
+    {
+      "id": "mat_wastes_salt_dust",
+      "name": "Glass Wastes Salt Pan & Blown Grit",
+      "category": "terrain_natural",
+      "asset_class": "environment",
+      "aether_substrate_model": "StandardPbr",
+      "aether_procedural_kind": null,
+      "albedo_srgb_range": [
+        142,
+        212
+      ],
+      "albedo_linear_range": [
+        0.270498,
+        0.658375
+      ],
+      "representative_swatch_ids": [
+        "waste_salt_pan",
+        "waste_dust_sand"
+      ],
+      "metallic_class": "dielectric",
+      "metallic_value": 0.0,
+      "metallic_binary_tolerance": 0.1,
+      "roughness_range": [
+        0.72,
+        0.95
+      ],
+      "ior": 1.5,
+      "specular_f0_dielectric": 0.04,
+      "normal_strength": 2.4,
+      "aether_material_extras": {
+        "detail_bump": 0.32
+      },
+      "weathering_response": {
+        "wet_albedo_scale": 0.72,
+        "wet_roughness_min": 0.3,
+        "wet_clearcoat": 0.15,
+        "acid_effect": "none",
+        "snow_accumulation": false
+      },
+      "required_texture_maps": [
+        "albedo_srgb",
+        "normal_opengl_bc5",
+        "orm_linear_bc7"
+      ],
+      "penetration_resistance": 1,
+      "acoustic_absorption_lf_hf": [
+        0.2,
+        0.45
+      ],
+      "notes": "Alkali crust and wind-blown sand drifts banking against container walls and magnetic iron spires."
+    },
+    {
+      "id": "mat_wet_cracked_asphalt",
+      "name": "Ring Road Wet Cracked Asphalt",
+      "category": "terrain_natural",
+      "asset_class": "environment",
+      "aether_substrate_model": "Clearcoat",
+      "aether_procedural_kind": "wet_asphalt",
+      "albedo_srgb_range": [
+        36,
+        78
+      ],
+      "albedo_linear_range": [
+        0.017642,
+        0.076185
+      ],
+      "representative_swatch_ids": [
+        "spire_scorch_asphalt",
+        "timb_wet_basalt"
+      ],
+      "metallic_class": "dielectric",
+      "metallic_value": 0.0,
+      "metallic_binary_tolerance": 0.1,
+      "roughness_range": [
+        0.32,
+        0.86
+      ],
+      "ior": 1.5,
+      "specular_f0_dielectric": 0.04,
+      "normal_strength": 3.2,
+      "aether_material_extras": {
+        "clearcoat": 0.35,
+        "clearcoat_roughness": 0.08,
+        "detail_bump": 0.3
+      },
+      "weathering_response": {
+        "wet_albedo_scale": 0.56,
+        "wet_roughness_min": 0.07,
+        "wet_clearcoat": 0.82,
+        "acid_effect": "aggregate_pitting",
+        "snow_accumulation": true
+      },
+      "required_texture_maps": [
+        "albedo_srgb",
+        "normal_opengl_bc5",
+        "orm_linear_bc7"
+      ],
+      "penetration_resistance": 6,
+      "acoustic_absorption_lf_hf": [
+        0.55,
+        0.85
+      ],
+      "notes": "22 km Ring Road and Perimeter Gate tarmac; high-contrast puddle clearcoat mirrors flares, headlights, and Solstice Ring."
+    },
+    {
+      "id": "mat_corrugated_rusted_steel",
+      "name": "Oxidized Corrugated Tin & Industrial Steel",
+      "category": "industrial_prop",
+      "asset_class": "prop",
+      "aether_substrate_model": "StandardPbr",
+      "aether_procedural_kind": "corrugated_steel",
+      "albedo_srgb_range": [
+        52,
+        140
+      ],
+      "albedo_linear_range": [
+        0.03434,
+        0.262251
+      ],
+      "representative_swatch_ids": [
+        "timb_mill_rust_red",
+        "cald_goliath_rust",
+        "timb_ravager_hazard"
+      ],
+      "metallic_class": "conductor",
+      "metallic_value": 1.0,
+      "metallic_binary_tolerance": 0.1,
+      "roughness_range": [
+        0.32,
+        0.88
+      ],
+      "ior": 1.5,
+      "specular_f0_dielectric": null,
+      "normal_strength": 4.2,
+      "aether_material_extras": {
+        "detail_bump": 0.2
+      },
+      "weathering_response": {
+        "wet_albedo_scale": 0.76,
+        "wet_roughness_min": 0.18,
+        "wet_clearcoat": 0.38,
+        "acid_effect": "rapid_rust_bloom_paint_blister",
+        "snow_accumulation": true
+      },
+      "required_texture_maps": [
+        "albedo_srgb",
+        "normal_opengl_bc5",
+        "orm_linear_bc7"
+      ],
+      "penetration_resistance": 8,
+      "acoustic_absorption_lf_hf": [
+        0.7,
+        0.9
+      ],
+      "notes": "Mask metalness cleanly: bare steel 1.0, flaky rust/paint dielectric 0.0 (never grey mid-metal values that trigger AE-VAL-0303)."
+    },
+    {
+      "id": "mat_weapon_parkerized_steel",
+      "name": "Firearm Parkerized Gunmetal & Machined Steel",
+      "category": "weapon_gear",
+      "asset_class": "hero",
+      "aether_substrate_model": "AnisotropicMetal",
+      "aether_procedural_kind": "brushed_steel",
+      "albedo_srgb_range": [
+        42,
+        118
+      ],
+      "albedo_linear_range": [
+        0.023153,
+        0.181164
+      ],
+      "representative_swatch_ids": [
+        "weapon_gunmetal_matte"
+      ],
+      "metallic_class": "conductor",
+      "metallic_value": 1.0,
+      "metallic_binary_tolerance": 0.1,
+      "roughness_range": [
+        0.26,
+        0.56
+      ],
+      "ior": 1.5,
+      "specular_f0_dielectric": null,
+      "normal_strength": 2.2,
+      "aether_material_extras": {
+        "detail_bump": 0.14
+      },
+      "weathering_response": {
+        "wet_albedo_scale": 0.88,
+        "wet_roughness_min": 0.14,
+        "wet_clearcoat": 0.42,
+        "acid_effect": "bluing_dull_orange_speckle",
+        "snow_accumulation": true
+      },
+      "required_texture_maps": [
+        "albedo_srgb",
+        "normal_opengl_bc5",
+        "orm_linear_bc7"
+      ],
+      "penetration_resistance": 8,
+      "acoustic_absorption_lf_hf": null,
+      "notes": "VX-4 receiver, Valkyrie barrel, Aegis-01 rails; worn bright metal along chamfered edges, oil sheen on bolt carrier, zero camo."
+    },
+    {
+      "id": "mat_weapon_polymer_matte",
+      "name": "Tactical Ribbed Polymer & Rubber Grip",
+      "category": "weapon_gear",
+      "asset_class": "hero",
+      "aether_substrate_model": "StandardPbr",
+      "aether_procedural_kind": null,
+      "albedo_srgb_range": [
+        36,
+        72
+      ],
+      "albedo_linear_range": [
+        0.017642,
+        0.064803
+      ],
+      "representative_swatch_ids": [
+        "weapon_gunmetal_matte",
+        "wraith_matte_black"
+      ],
+      "metallic_class": "dielectric",
+      "metallic_value": 0.0,
+      "metallic_binary_tolerance": 0.1,
+      "roughness_range": [
+        0.52,
+        0.78
+      ],
+      "ior": 1.48,
+      "specular_f0_dielectric": 0.0375,
+      "normal_strength": 2.6,
+      "aether_material_extras": {
+        "detail_bump": 0.26
+      },
+      "weathering_response": {
+        "wet_albedo_scale": 0.82,
+        "wet_roughness_min": 0.22,
+        "wet_clearcoat": 0.34,
+        "acid_effect": "largely_unaffected",
+        "snow_accumulation": true
+      },
+      "required_texture_maps": [
+        "albedo_srgb",
+        "normal_opengl_bc5",
+        "orm_linear_bc7"
+      ],
+      "penetration_resistance": 2,
+      "acoustic_absorption_lf_hf": null,
+      "notes": "Ribbed polymer magazines, collapsible stocks, pistol grips, gas mask rubber, and tablet bumpers."
+    },
+    {
+      "id": "mat_heat_stained_titanium",
+      "name": "Heat-Stained Suppressor & Railgun Barrel",
+      "category": "weapon_gear",
+      "asset_class": "hero",
+      "aether_substrate_model": "ThinFilmIridescent",
+      "aether_procedural_kind": "brushed_steel",
+      "albedo_srgb_range": [
+        74,
+        152
+      ],
+      "albedo_linear_range": [
+        0.068478,
+        0.313989
+      ],
+      "representative_swatch_ids": [
+        "weapon_gunmetal_matte",
+        "waste_titanium_t4"
+      ],
+      "metallic_class": "conductor",
+      "metallic_value": 1.0,
+      "metallic_binary_tolerance": 0.1,
+      "roughness_range": [
+        0.2,
+        0.46
+      ],
+      "ior": 1.5,
+      "specular_f0_dielectric": null,
+      "normal_strength": 1.8,
+      "aether_material_extras": {
+        "detail_bump": 0.12
+      },
+      "weathering_response": {
+        "wet_albedo_scale": 0.9,
+        "wet_roughness_min": 0.12,
+        "wet_clearcoat": 0.35,
+        "acid_effect": "immune",
+        "snow_accumulation": false
+      },
+      "required_texture_maps": [
+        "albedo_srgb",
+        "normal_opengl_bc5",
+        "orm_linear_bc7"
+      ],
+      "penetration_resistance": 8,
+      "acoustic_absorption_lf_hf": null,
+      "notes": "Titanium Tactical Suppressor and Aegis-01 parallel rails; subtle straw-to-blue thermal oxide thin-film (360-520 nm) near muzzle."
+    },
+    {
+      "id": "mat_vehicle_armour_paint",
+      "name": "Matte Military Vehicle Paint (Rover / Vanguard)",
+      "category": "vehicle",
+      "asset_class": "hero",
+      "aether_substrate_model": "StandardPbr",
+      "aether_procedural_kind": null,
+      "albedo_srgb_range": [
+        46,
+        108
+      ],
+      "albedo_linear_range": [
+        0.027321,
+        0.14996
+      ],
+      "representative_swatch_ids": [
+        "rover_matte_green",
+        "vanguard_charcoal",
+        "iqf_faded_olive"
+      ],
+      "metallic_class": "dielectric",
+      "metallic_value": 0.0,
+      "metallic_binary_tolerance": 0.1,
+      "roughness_range": [
+        0.48,
+        0.82
+      ],
+      "ior": 1.5,
+      "specular_f0_dielectric": 0.04,
+      "normal_strength": 2.4,
+      "aether_material_extras": {
+        "detail_bump": 0.18
+      },
+      "weathering_response": {
+        "wet_albedo_scale": 0.74,
+        "wet_roughness_min": 0.16,
+        "wet_clearcoat": 0.52,
+        "acid_effect": "paint_speckle_blister",
+        "snow_accumulation": true
+      },
+      "required_texture_maps": [
+        "albedo_srgb",
+        "normal_opengl_bc5",
+        "orm_linear_bc7"
+      ],
+      "penetration_resistance": 3,
+      "acoustic_absorption_lf_hf": null,
+      "notes": "Matte CARC-style paint (dielectric 0.0) chipped to bare steel (conductor 1.0) on edges, mud-splattered lower panels; zero gloss chrome."
+    },
+    {
+      "id": "mat_tactical_ripstop_cloth",
+      "name": "Waterproof Ripstop, Gorka & Cordura Webbing",
+      "category": "character_gear",
+      "asset_class": "character",
+      "aether_substrate_model": "CharlieCloth",
+      "aether_procedural_kind": "ripstop_tactical_fabric",
+      "albedo_srgb_range": [
+        35,
+        198
+      ],
+      "albedo_linear_range": [
+        0.016807,
+        0.564712
+      ],
+      "representative_swatch_ids": [
+        "squad_surplus_shell",
+        "squad_olive_webbing",
+        "vanguard_charcoal",
+        "wraith_matte_black",
+        "cald_parka_camo",
+        "scavenger_sand_wrap"
+      ],
+      "metallic_class": "dielectric",
+      "metallic_value": 0.0,
+      "metallic_binary_tolerance": 0.1,
+      "roughness_range": [
+        0.58,
+        0.92
+      ],
+      "ior": 1.46,
+      "specular_f0_dielectric": 0.035,
+      "normal_strength": 2.6,
+      "aether_material_extras": {
+        "sheen_strength": 0.38,
+        "detail_bump": 0.28
+      },
+      "weathering_response": {
+        "wet_albedo_scale": 0.64,
+        "wet_roughness_min": 0.24,
+        "wet_clearcoat": 0.32,
+        "acid_effect": "seam_bleach_dulling",
+        "snow_accumulation": true
+      },
+      "required_texture_maps": [
+        "albedo_srgb",
+        "normal_opengl_bc5",
+        "orm_linear_bc7"
+      ],
+      "penetration_resistance": 0,
+      "acoustic_absorption_lf_hf": null,
+      "notes": "Grazing Charlie cloth sheen differentiates heavy canvas Gorka, nylon rain shells, Cordura plate carriers, and Wraith matte-black rigs."
+    },
+    {
+      "id": "mat_human_skin_weathered",
+      "name": "Weathered Human Skin (12-Tone Swatch Range)",
+      "category": "character_organic",
+      "asset_class": "character",
+      "aether_substrate_model": "SubsurfaceSkin",
+      "aether_procedural_kind": "human_skin_pores",
+      "albedo_srgb_range": [
+        62,
+        206
+      ],
+      "albedo_linear_range": [
+        0.048172,
+        0.617207
+      ],
+      "representative_swatch_ids": [
+        "haven_civilian_cloth"
+      ],
+      "metallic_class": "dielectric",
+      "metallic_value": 0.0,
+      "metallic_binary_tolerance": 0.1,
+      "roughness_range": [
+        0.34,
+        0.62
+      ],
+      "ior": 1.4,
+      "specular_f0_dielectric": 0.0278,
+      "normal_strength": 1.6,
+      "aether_material_extras": {
+        "sss_color": [
+          0.95,
+          0.25,
+          0.14
+        ],
+        "sss_strength": 0.65,
+        "sss_wrap": 0.55,
+        "clearcoat": 0.12,
+        "clearcoat_roughness": 0.22,
+        "detail_bump": 0.14
+      },
+      "weathering_response": {
+        "wet_albedo_scale": 0.88,
+        "wet_roughness_min": 0.18,
+        "wet_clearcoat": 0.48,
+        "acid_effect": "reddening_overlay",
+        "snow_accumulation": false
+      },
+      "required_texture_maps": [
+        "albedo_srgb",
+        "normal_opengl_bc5",
+        "orm_linear_bc7"
+      ],
+      "penetration_resistance": 0,
+      "acoustic_absorption_lf_hf": null,
+      "notes": "Burley/Jimenez SSSS across 12 skin tones; weathered cold-flush, mud/blood masks, scars (Rook left-neck burn, Elena split lip)."
+    },
+    {
+      "id": "mat_predator_matted_fur",
+      "name": "Matted Wet Wildlife Fur & Calloused Hide",
+      "category": "creature_organic",
+      "asset_class": "character",
+      "aether_substrate_model": "MarschnerHair",
+      "aether_procedural_kind": null,
+      "albedo_srgb_range": [
+        48,
+        196
+      ],
+      "albedo_linear_range": [
+        0.029557,
+        0.552011
+      ],
+      "representative_swatch_ids": [
+        "timb_stalker_fur",
+        "cald_parka_camo"
+      ],
+      "metallic_class": "dielectric",
+      "metallic_value": 0.0,
+      "metallic_binary_tolerance": 0.1,
+      "roughness_range": [
+        0.44,
+        0.84
+      ],
+      "ior": 1.55,
+      "specular_f0_dielectric": 0.0465,
+      "normal_strength": 3.0,
+      "aether_material_extras": {
+        "hair_strength": 0.72,
+        "hair_primary_shift": -0.08,
+        "hair_secondary_shift": 0.14,
+        "hair_scatter": 0.35
+      },
+      "weathering_response": {
+        "wet_albedo_scale": 0.66,
+        "wet_roughness_min": 0.22,
+        "wet_clearcoat": 0.3,
+        "acid_effect": "clumping",
+        "snow_accumulation": true
+      },
+      "required_texture_maps": [
+        "albedo_srgb",
+        "normal_opengl_bc5",
+        "orm_linear_bc7"
+      ],
+      "penetration_resistance": 0,
+      "acoustic_absorption_lf_hf": null,
+      "notes": "Timber-Stalkers, Alpha Ice Stalkers, Elk, and Goliath Boar bristle flanks; clumped specular in rain."
+    },
+    {
+      "id": "mat_amphibian_mucus_hide",
+      "name": "Mire-Siren & Bog Lurker Slick Hide",
+      "category": "creature_organic",
+      "asset_class": "character",
+      "aether_substrate_model": "Clearcoat",
+      "aether_procedural_kind": null,
+      "albedo_srgb_range": [
+        36,
+        94
+      ],
+      "albedo_linear_range": [
+        0.017642,
+        0.111932
+      ],
+      "representative_swatch_ids": [
+        "basin_siren_hide"
+      ],
+      "metallic_class": "dielectric",
+      "metallic_value": 0.0,
+      "metallic_binary_tolerance": 0.1,
+      "roughness_range": [
+        0.18,
+        0.48
+      ],
+      "ior": 1.38,
+      "specular_f0_dielectric": 0.0255,
+      "normal_strength": 2.8,
+      "aether_material_extras": {
+        "sss_color": [
+          0.35,
+          0.58,
+          0.22
+        ],
+        "sss_strength": 0.45,
+        "sss_wrap": 0.5,
+        "clearcoat": 0.78,
+        "clearcoat_roughness": 0.08
+      },
+      "weathering_response": {
+        "wet_albedo_scale": 0.85,
+        "wet_roughness_min": 0.08,
+        "wet_clearcoat": 0.9,
+        "acid_effect": "immune",
+        "snow_accumulation": false
+      },
+      "required_texture_maps": [
+        "albedo_srgb",
+        "normal_opengl_bc5",
+        "orm_linear_bc7",
+        "emissive_linear"
+      ],
+      "penetration_resistance": 0,
+      "acoustic_absorption_lf_hf": null,
+      "notes": "Always slick wet clearcoat catching flashlight beams; separate emissive mask drives yellow-green vocal sacs."
+    },
+    {
+      "id": "mat_lattice_carbon_glass",
+      "name": "AETHEL Braided Carbon Cable & Black Glass",
+      "category": "lattice_anomaly",
+      "asset_class": "hero",
+      "aether_substrate_model": "Clearcoat",
+      "aether_procedural_kind": null,
+      "albedo_srgb_range": [
+        32,
+        64
+      ],
+      "albedo_linear_range": [
+        0.014444,
+        0.051269
+      ],
+      "representative_swatch_ids": [
+        "lattice_carbon_black"
+      ],
+      "metallic_class": "dielectric",
+      "metallic_value": 0.0,
+      "metallic_binary_tolerance": 0.1,
+      "roughness_range": [
+        0.14,
+        0.42
+      ],
+      "ior": 1.62,
+      "specular_f0_dielectric": 0.056,
+      "normal_strength": 3.6,
+      "aether_material_extras": {
+        "clearcoat": 0.68,
+        "clearcoat_roughness": 0.1,
+        "ior": 1.62,
+        "detail_bump": 0.24
+      },
+      "weathering_response": {
+        "wet_albedo_scale": 0.94,
+        "wet_roughness_min": 0.08,
+        "wet_clearcoat": 0.85,
+        "acid_effect": "immune",
+        "snow_accumulation": false
+      },
+      "required_texture_maps": [
+        "albedo_srgb",
+        "normal_opengl_bc5",
+        "orm_linear_bc7",
+        "emissive_linear"
+      ],
+      "penetration_resistance": 10,
+      "acoustic_absorption_lf_hf": null,
+      "notes": "Cold carbon-black braided strands fused into pine roots, honeycomb caverns, Weavers, and Lattice Carbine; paired with pulsing cyan emissive veins."
+    },
+    {
+      "id": "mat_architect_cracked_gold",
+      "name": "Architect & Weaver Cracked Dull Gold",
+      "category": "lattice_anomaly",
+      "asset_class": "hero",
+      "aether_substrate_model": "AnisotropicMetal",
+      "aether_procedural_kind": null,
+      "albedo_srgb_range": [
+        118,
+        178
+      ],
+      "albedo_linear_range": [
+        0.181164,
+        0.445201
+      ],
+      "representative_swatch_ids": [
+        "architect_dull_gold"
+      ],
+      "metallic_class": "conductor",
+      "metallic_value": 1.0,
+      "metallic_binary_tolerance": 0.1,
+      "roughness_range": [
+        0.28,
+        0.54
+      ],
+      "ior": 1.5,
+      "specular_f0_dielectric": null,
+      "normal_strength": 2.6,
+      "aether_material_extras": {
+        "detail_bump": 0.16
+      },
+      "weathering_response": {
+        "wet_albedo_scale": 0.96,
+        "wet_roughness_min": 0.16,
+        "wet_clearcoat": 0.3,
+        "acid_effect": "immune",
+        "snow_accumulation": false
+      },
+      "required_texture_maps": [
+        "albedo_srgb",
+        "normal_opengl_bc5",
+        "orm_linear_bc7"
+      ],
+      "penetration_resistance": 10,
+      "acoustic_absorption_lf_hf": null,
+      "notes": "Ancient matte-satin metallic gold reserved EXCLUSIVELY for the Architect Node, Loom Weavers, tether collars, and the Ending 3 Lattice Carbine."
+    },
+    {
+      "id": "mat_aethelite_crystal",
+      "name": "Aethelite Cyan-Veined Black Crystal",
+      "category": "lattice_anomaly",
+      "asset_class": "prop",
+      "aether_substrate_model": "Clearcoat",
+      "aether_procedural_kind": null,
+      "albedo_srgb_range": [
+        32,
+        68
+      ],
+      "albedo_linear_range": [
+        0.014444,
+        0.057805
+      ],
+      "representative_swatch_ids": [
+        "lattice_carbon_black"
+      ],
+      "metallic_class": "dielectric",
+      "metallic_value": 0.0,
+      "metallic_binary_tolerance": 0.1,
+      "roughness_range": [
+        0.06,
+        0.24
+      ],
+      "ior": 1.75,
+      "specular_f0_dielectric": 0.0744,
+      "normal_strength": 2.4,
+      "aether_material_extras": {
+        "clearcoat": 0.92,
+        "clearcoat_roughness": 0.05,
+        "ior": 1.75
+      },
+      "weathering_response": {
+        "wet_albedo_scale": 1.0,
+        "wet_roughness_min": 0.05,
+        "wet_clearcoat": 0.95,
+        "acid_effect": "immune",
+        "snow_accumulation": false
+      },
+      "required_texture_maps": [
+        "albedo_srgb",
+        "normal_opengl_bc5",
+        "orm_linear_bc7",
+        "emissive_linear"
+      ],
+      "penetration_resistance": null,
+      "acoustic_absorption_lf_hf": null,
+      "notes": "Conchoidal black crystal with slow 10-second cyan internal vein pulse (#3CE6F2); always laid flat when placed as a prop."
+    }
+  ]
+}
