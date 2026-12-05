@@ -338,6 +338,7 @@ struct Grain {
     phase: f32,
 }
 
+#[allow(clippy::large_enum_variant)] // per-node state sits in one preallocated Vec built off the audio thread
 enum NodeState {
     None,
     Osc { phase: f32, rng_l: XorShift64, rng_r: XorShift64, pink_l: Pink, pink_r: Pink },

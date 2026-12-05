@@ -343,10 +343,8 @@ mod tests {
                 let t2 = (maxp - o) * inv;
                 let tmin = t1.min(t2).max_element();
                 let tmax = t1.max(t2).min_element();
-                if tmax >= tmin.max(0.0) && tmin <= max && tmin >= 0.0 {
-                    if best.is_none_or(|(t, _)| tmin < t) {
-                        best = Some((tmin, id));
-                    }
+                if tmax >= tmin.max(0.0) && tmin <= max && tmin >= 0.0 && best.is_none_or(|(t, _)| tmin < t) {
+                    best = Some((tmin, id));
                 }
             }
             best.map(|(_, id)| OcclusionHit::Body(id))

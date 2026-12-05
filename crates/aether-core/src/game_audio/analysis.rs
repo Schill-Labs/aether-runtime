@@ -160,7 +160,7 @@ pub fn analyze_buffer(mono: &[f32], sample_rate: u32) -> AnalysisReport {
     let mut tempo = 0.0;
     if flux.len() > 8 {
         let centred: Vec<f32> = flux.iter().map(|f| f - mean).collect();
-        let (lo, hi) = ((60.0 / 200.0 / frame_s) as usize, (60.0 / 60.0 / frame_s) as usize);
+        let (lo, hi) = ((60.0 / 200.0 / frame_s) as usize, (1.0 / frame_s) as usize);
         let mut best = (0usize, 0.0f32);
         for lag in lo.max(1)..hi.min(centred.len() / 2) {
             let ac: f32 = centred.iter().zip(&centred[lag..]).map(|(a, b)| a * b).sum::<f32>() / (centred.len() - lag) as f32;

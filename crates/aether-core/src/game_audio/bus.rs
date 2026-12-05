@@ -256,6 +256,7 @@ pub struct SendRuntime {
 }
 
 /// Preallocated effect with its parameters and DSP state.
+#[allow(clippy::large_enum_variant)] // lives in preallocated storage; boxing would allocate on the control path for no gain
 #[derive(Clone, Debug)]
 pub enum EffectRuntime {
     Eq { params: EqParams, dsp: StereoEq },

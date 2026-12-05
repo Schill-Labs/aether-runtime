@@ -229,6 +229,7 @@ pub struct DuckRt {
     pub release_s: f32,
 }
 
+#[allow(clippy::large_enum_variant)] // ring slots are preallocated; boxing would allocate on the control path
 pub enum Command {
     Play(PlayParams),
     Stop { id: u32, fade_frames: u32 },
@@ -802,7 +803,7 @@ impl AudioMixer {
         }
         self.sr = sr as f32;
         if let Some(g) = rebuild(self.sr) {
-            self.graph = Box::new(g);
+            *self.graph = g;
         }
     }
 
@@ -858,7 +859,7 @@ impl AudioMixer {
                         let mut k = (elapsed / beat - 1e-9).ceil().max(0.0) as u64;
                         if q == Quantize::NextBar {
                             let bpb = u64::from(self.clock.beats_per_bar.max(1));
-                            while (self.clock.base_beat + k) % bpb != 0 {
+                            while !(self.clock.base_beat + k).is_multiple_of(bpb) {
                                 k += 1;
                             }
                         }

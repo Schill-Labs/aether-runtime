@@ -57,7 +57,7 @@ fn quantised_play_starts_on_the_exact_beat_frame() {
     r.start = Quantize::NextBeat;
     rt.play(r).unwrap();
     let pcm = rt.mix_stereo(40_000);
-    let first = pcm.chunks_exact(2).position(|f| f[0].abs() > 1e-6 || f[1].abs() > 1e-6).expect("voice became audible");
+    let first = pcm.as_chunks::<2>().0.iter().position(|f| f[0].abs() > 1e-6 || f[1].abs() > 1e-6).expect("voice became audible");
     let abs = 10_000 + first;
     let expect = 24_000 + LIMITER_LOOKAHEAD as i64; // the master limiter delays everything by its look-ahead
     assert!((abs as i64 - expect).abs() <= 1, "started at frame {abs}, expected the next beat at {expect}");
@@ -186,13 +186,13 @@ fn a_far_source_on_the_right_is_louder_in_the_right_ear_and_quieter_than_a_near_
     };
     let near = play_at(&mut rt, 4.0, 0.0);
     let pcm = rt.mix_stereo(9_600);
-    let (l, r): (Vec<f32>, Vec<f32>) = pcm.chunks_exact(2).skip(2_000).map(|f| (f[0], f[1])).unzip();
+    let (l, r): (Vec<f32>, Vec<f32>) = pcm.as_chunks::<2>().0.iter().skip(2_000).map(|f| (f[0], f[1])).unzip();
     assert!(rms(&r) > rms(&l) * 2.0, "right {} left {}", rms(&r), rms(&l));
     rt.stop_voice(near);
     let _ = rt.mix_stereo(4_800);
     play_at(&mut rt, 40.0, 0.0);
     let far = rt.mix_stereo(9_600);
-    let far_r: Vec<f32> = far.chunks_exact(2).skip(2_000).map(|f| f[1]).collect();
+    let far_r: Vec<f32> = far.as_chunks::<2>().0.iter().skip(2_000).map(|f| f[1]).collect();
     assert!(rms(&far_r) < rms(&r) * 0.5, "distance attenuates: near {} far {}", rms(&r), rms(&far_r));
 }
 
@@ -210,7 +210,7 @@ fn convolution_bus_applies_the_impulse_response_with_its_latency() {
     rt.set_bus_graph(desc).unwrap();
     rt.play(req("click", "sfx")).unwrap();
     let pcm = rt.mix_stereo(12_000);
-    let peak_frame = pcm.chunks_exact(2).enumerate().max_by(|a, b| a.1[0].abs().total_cmp(&b.1[0].abs())).unwrap().0;
+    let peak_frame = pcm.as_chunks::<2>().0.iter().enumerate().max_by(|a, b| a.1[0].abs().total_cmp(&b.1[0].abs())).unwrap().0;
     // click at 100 + IR delay 2400 + convolver latency (one 256 block) + master limiter look-ahead
     let expect = 2_756 + LIMITER_LOOKAHEAD as i64;
     assert!((peak_frame as i64 - expect).abs() <= 3, "echo at {peak_frame}");

@@ -411,7 +411,21 @@ impl SoundEditor {
         let canvas = Rect::new(area.x, area.y + 26.0, area.w, (area.h - 54.0).max(20.0));
         ui.draw.push_rect([canvas.x, canvas.y, canvas.w, canvas.h], [0.06, 0.065, 0.08, 1.0], ui.palette.border, 1.0, 3.0);
         if let Some(g) = self.project.graphs.get(self.selected_graph).cloned() {
-            let pos = |id: u32| g.nodes.iter().find(|n| n.id == id).map(|n| (canvas.x + n.ui_pos[0], canvas.y + n.ui_pos[1]));
+            // Authored positions can be negative, overlapping or off the canvas. Use them (shifted so the
+            // top-left node is inside) when they fit without overlap; otherwise lay the nodes out on a grid.
+            let (min_x, min_y) = g.nodes.iter().fold((f32::MAX, f32::MAX), |m, n| (m.0.min(n.ui_pos[0]), m.1.min(n.ui_pos[1])));
+            let shifted: Vec<(f32, f32)> = g.nodes.iter().map(|n| (canvas.x + 8.0 + n.ui_pos[0] - min_x, canvas.y + 8.0 + n.ui_pos[1] - min_y)).collect();
+            let fits = shifted.iter().all(|&(x, y)| x + 100.0 <= canvas.right() && y + 28.0 <= canvas.bottom())
+                && shifted.iter().enumerate().all(|(i, a)| {
+                    shifted.iter().skip(i + 1).all(|b| (a.0 - b.0).abs() >= 104.0 || (a.1 - b.1).abs() >= 32.0)
+                });
+            let cols = (((canvas.w - 8.0) / 108.0).floor() as usize).max(1);
+            let slots: Vec<(f32, f32)> = if fits {
+                shifted
+            } else {
+                (0..g.nodes.len()).map(|k| (canvas.x + 8.0 + (k % cols) as f32 * 108.0, canvas.y + 8.0 + (k / cols) as f32 * 36.0)).collect()
+            };
+            let pos = |id: u32| g.nodes.iter().position(|n| n.id == id).map(|k| slots[k]);
             for e in &g.edges {
                 if let (Some((x1, y1)), Some((x2, y2))) = (pos(e.from), pos(e.to)) {
                     let (sx, sy, ex, ey) = (x1 + 100.0, y1 + 14.0, x2, y2 + 14.0);
@@ -421,8 +435,8 @@ impl SoundEditor {
                     ui.draw.push_rect([mid.min(ex), ey - 1.0, (ex - mid).abs().max(1.0), 2.0], ui.palette.accent_amber, ui.palette.accent_amber, 0.0, 0.0);
                 }
             }
-            for n in &g.nodes {
-                let r = Rect::new(canvas.x + n.ui_pos[0], canvas.y + n.ui_pos[1], 100.0, 28.0);
+            for (n, &(nx, ny)) in g.nodes.iter().zip(slots.iter()) {
+                let r = Rect::new(nx, ny, 100.0, 28.0);
                 if r.right() > canvas.right() || r.bottom() > canvas.bottom() {
                     continue;
                 }

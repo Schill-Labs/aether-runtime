@@ -583,10 +583,10 @@ pub struct Reverb {
 fn next_coprime_like(mut n: usize) -> usize {
     // Mutually-prime-ish lengths avoid comb alignment.
     n = n.max(5);
-    if n % 2 == 0 {
+    if n.is_multiple_of(2) {
         n += 1;
     }
-    while n % 3 == 0 || n % 5 == 0 || n % 7 == 0 {
+    while n.is_multiple_of(3) || n.is_multiple_of(5) || n.is_multiple_of(7) {
         n += 2;
     }
     n
@@ -625,8 +625,8 @@ impl Reverb {
         let rt60 = p.rt60_s.clamp(0.05, 20.0);
         let damp = p.damping.clamp(0.0, 0.98);
         let mut gains = [0.0f32; FDN_LINES];
-        for i in 0..FDN_LINES {
-            gains[i] = 10.0f32.powf(-3.0 * self.lens[i] as f32 / (sr * rt60));
+        for (g, &len) in gains.iter_mut().zip(self.lens.iter()) {
+            *g = 10.0f32.powf(-3.0 * len as f32 / (sr * rt60));
         }
         let pre_len = self.pre.len();
         let pre_d = ((p.predelay_ms * 0.001 * sr) as usize).min(pre_len - 1);
@@ -662,16 +662,16 @@ impl Reverb {
             let refl = sum * norm;
             let mut wl = 0.0f32;
             let mut wr = 0.0f32;
-            for k in 0..FDN_LINES {
-                let fed = outs[k] - refl + x * 0.35;
+            for (k, &o) in outs.iter().enumerate() {
+                let fed = o - refl + x * 0.35;
                 self.lines[k][self.pos[k]] = flush_denormal(fed);
                 self.pos[k] = (self.pos[k] + 1) % self.lens[k];
                 if k % 2 == 0 {
-                    wl += outs[k];
-                    wr -= outs[k] * 0.35;
+                    wl += o;
+                    wr -= o * 0.35;
                 } else {
-                    wr += outs[k];
-                    wl -= outs[k] * 0.35;
+                    wr += o;
+                    wl -= o * 0.35;
                 }
             }
             let g = 0.35 * wet;
@@ -923,8 +923,8 @@ impl LoudnessMeter {
             rms_acc += f64::from(a * a + b * b) * 0.5;
             let x = [a, b];
             let mut e = 0.0f32;
-            for c in 0..2 {
-                let y = self.st_pre[c].process(&self.pre, x[c]);
+            for (c, &xc) in x.iter().enumerate() {
+                let y = self.st_pre[c].process(&self.pre, xc);
                 let y = self.st_rlb[c].process(&self.rlb, y);
                 e += y * y;
             }

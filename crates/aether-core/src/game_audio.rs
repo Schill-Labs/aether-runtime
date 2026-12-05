@@ -1438,9 +1438,7 @@ impl GameAudioRuntime {
                     self.stop_music_voice(self.music.voice_next, 0.05);
                     self.stop_music_voice(self.music.voice_current, d);
                     self.music.voice_next = self.start_music_voice(&t, d);
-                    // the outgoing deck becomes "previous"; the new one is `next` until done
-                    let prev = self.music.voice_current;
-                    self.music.voice_current = prev;
+                    // the outgoing deck keeps `voice_current` until the fade completes; the new one is `next`
                 }
                 MusicOp::Stop => {
                     self.stop_music_voice(self.music.voice_current, 0.2);

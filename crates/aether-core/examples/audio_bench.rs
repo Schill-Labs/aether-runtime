@@ -67,7 +67,7 @@ fn latency_frames() -> usize {
     let mut first = None;
     for cb in 0..4 {
         mixer.render(&mut buf);
-        if let Some(i) = buf.chunks_exact(2).position(|f| f[0].abs() > 1e-6) {
+        if let Some(i) = buf.as_chunks::<2>().0.iter().position(|f| f[0].abs() > 1e-6) {
             first = Some(cb * BLOCK + i);
             break;
         }

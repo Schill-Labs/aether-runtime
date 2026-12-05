@@ -153,9 +153,11 @@ impl VoicePacket {
         match self.codec {
             VoiceCodec::Pcm16 => self
                 .payload
-                .chunks_exact(2)
+                .as_chunks::<2>()
+                .0
+                .iter()
                 .take(n)
-                .map(|c| f32::from(i16::from_le_bytes([c[0], c[1]])) / 32768.0)
+                .map(|c| f32::from(i16::from_le_bytes(*c)) / 32768.0)
                 .collect(),
             VoiceCodec::ImaAdpcm => {
                 let mut st = ImaState { predictor: i32::from(self.predictor), index: i32::from(self.index) };
@@ -341,10 +343,10 @@ impl VoiceChat {
     /// Feed one received packet; opens the speaker's voice on first use at `position`.
     pub fn receive(&mut self, rt: &mut GameAudioRuntime, bytes: &[u8], position: [f32; 3]) -> Result<(), AudioError> {
         let p = VoicePacket::from_bytes(bytes)?;
-        if !self.speakers.contains_key(&p.speaker) {
+        if let std::collections::hash_map::Entry::Vacant(slot) = self.speakers.entry(p.speaker) {
             let (writer, handle) = StreamHandle::live(p.sample_rate, 1, 1.0);
             let id = rt.start_stream_voice(handle, position)?;
-            self.speakers.insert(p.speaker, Speaker { writer, jitter: JitterBuffer::new(2), voice_id: id, sample_rate: p.sample_rate });
+            slot.insert(Speaker { writer, jitter: JitterBuffer::new(2), voice_id: id, sample_rate: p.sample_rate });
         }
         if let Some(s) = self.speakers.get_mut(&p.speaker) {
             s.jitter.push(p);
@@ -569,7 +571,7 @@ mod tests {
             chat.receive(&mut rt, &p.to_bytes(), [6.0, 0.0, 0.0]).unwrap();
             chat.pump(&mut rt, &positions);
             let pcm = rt.mix_stereo(960);
-            for f in pcm.chunks_exact(2) {
+            for f in pcm.as_chunks::<2>().0 {
                 left_e += f[0] * f[0];
                 right_e += f[1] * f[1];
             }

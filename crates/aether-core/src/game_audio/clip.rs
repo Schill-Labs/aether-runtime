@@ -133,7 +133,7 @@ impl ClipData {
         if self.channels == 1 {
             self.data.clone()
         } else {
-            self.data.chunks_exact(2).map(|f| 0.5 * (f[0] + f[1])).collect()
+            self.data.as_chunks::<2>().0.iter().map(|f| 0.5 * (f[0] + f[1])).collect()
         }
     }
 }
@@ -207,7 +207,7 @@ pub fn normalize_clip_name(name: &str) -> String {
     let trimmed = lower.strip_prefix("audio/").unwrap_or(&lower);
     let trimmed = trimmed.strip_prefix("builtin/").unwrap_or(trimmed);
     match trimmed.rsplit_once('.') {
-        Some((stem, ext)) if matches!(ext, "wav" | "ogg" | "flac" | "opus" | "mp3") => stem.to_string(),
+        Some((stem, "wav" | "ogg" | "flac" | "opus" | "mp3")) => stem.to_string(),
         _ => trimmed.to_string(),
     }
 }
