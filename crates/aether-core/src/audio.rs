@@ -641,7 +641,7 @@ fn validate_ogg_stream(bytes: &[u8]) -> Result<OggStreamInfo, String> {
     Ok(info)
 }
 
-fn append_symphonia_interleaved_f32(
+pub(crate) fn append_symphonia_interleaved_f32(
     buf: &symphonia::core::audio::GenericAudioBufferRef<'_>,
     out: &mut Vec<f32>,
 ) {
