@@ -1,6 +1,7 @@
 mod character_system;
 mod cli;
 mod pak_loader;
+mod player_systems;
 mod scene_runtime;
 mod server;
 mod weather_hook; // WEATHER HOOK
@@ -130,6 +131,20 @@ fn run_player(cfg: &CliConfig) -> Result<(), String> {
         return character_system::run_choreography_capture(cfg, choreo_path, out_dir);
     }
 
+    if let Some(prove_dir) = &cfg.prove_ui_dir {
+        let report = player_systems::run_prove_ui_suite(prove_dir, cfg.backend)?;
+        println!(
+            "aether-player prove-ui ok backend={} ui_1080p_ms={:.3} ui_4k_ms={:.3} input_p50_us={:.2} occ_delta_db={:.1} captures={}",
+            report.backend,
+            report.ui_1080p_mean_ms,
+            report.ui_4k_mean_ms,
+            report.input_latency_p50_us,
+            report.audio_occlusion_delta_db,
+            report.captures.len()
+        );
+        return Ok(());
+    }
+
     if let Some(frames) = cfg.smoke_frames {
         let (backend_name, rendered_frames, shader_keys) =
             run_offscreen_smoke(cfg, loaded_pak.as_ref(), frames)?;
@@ -239,23 +254,39 @@ fn run_offscreen_smoke(
 
 #[cfg(windows)]
 fn run_interactive(cfg: &CliConfig, pak: Option<&LoadedPak>) -> Result<(), String> {
+    // [ag/ui] imports for UI/input/audio hooks, DPI awareness, and scene AudioEngine device
+    use crate::player_systems::{win32_input, PlayerSystems};
+    use aether_core::game_input::RawInputEvent;
     use aether_core::{
         AudioDeviceConfig, AudioOutputDevice, FirstPersonRigInput, PlayerControlInput,
     };
     use aether_render::SurfaceRenderer;
+    use std::cell::{Cell, RefCell};
     use std::num::NonZeroIsize;
     use wgpu::rwh::{RawDisplayHandle, RawWindowHandle, Win32WindowHandle, WindowsDisplayHandle};
     use windows::core::{w, PCWSTR};
-    use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+    use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-    use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
+    use windows::Win32::UI::HiDpi::{
+        GetDpiForWindow, SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+    };
     use windows::Win32::UI::WindowsAndMessaging::{
         AdjustWindowRect, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
-        GetClientRect, GetCursorPos, GetForegroundWindow, LoadCursorW, PeekMessageW,
-        PostQuitMessage, RegisterClassW, ShowWindow, TranslateMessage, CW_USEDEFAULT, IDC_ARROW,
-        MSG, PM_REMOVE, SW_SHOW, WINDOW_EX_STYLE, WM_CLOSE, WM_DESTROY, WM_QUIT, WNDCLASSW,
-        WS_CAPTION, WS_MINIMIZEBOX, WS_SIZEBOX, WS_SYSMENU,
+        GetClientRect, LoadCursorW, PeekMessageW, PostQuitMessage, RegisterClassW, ShowWindow,
+        TranslateMessage, CW_USEDEFAULT, IDC_ARROW, MSG, PM_REMOVE, SW_SHOW, WINDOW_EX_STYLE,
+        WM_CLOSE, WM_DESTROY, WM_QUIT, WNDCLASSW, WS_CAPTION, WS_MINIMIZEBOX, WS_SIZEBOX,
+        WS_SYSMENU,
     };
+
+    // [ag/ui] Enable Per-Monitor-V2 DPI awareness before window creation
+    unsafe {
+        let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    }
+
+    thread_local! {
+        static RAW_EVENT_QUEUE: RefCell<Vec<RawInputEvent>> = const { RefCell::new(Vec::new()) };
+        static WINDOW_FOCUSED: Cell<bool> = const { Cell::new(true) };
+    }
 
     unsafe extern "system" fn wnd_proc(
         hwnd: HWND,
@@ -265,19 +296,39 @@ fn run_interactive(cfg: &CliConfig, pak: Option<&LoadedPak>) -> Result<(), Strin
     ) -> LRESULT {
         match msg {
             WM_CLOSE => {
+                win32_input::release_cursor_capture();
                 let _ = DestroyWindow(hwnd);
                 LRESULT(0)
             }
             WM_DESTROY => {
+                win32_input::release_cursor_capture();
                 PostQuitMessage(0);
                 LRESULT(0)
             }
-            _ => DefWindowProcW(hwnd, msg, wparam, lparam),
+            _ => {
+                let (handled, focus_change) = RAW_EVENT_QUEUE.with(|q| {
+                    win32_input::handle_window_message(msg, wparam, lparam, &mut q.borrow_mut())
+                });
+                if let Some(f) = focus_change {
+                    WINDOW_FOCUSED.with(|cell| cell.set(f));
+                }
+                if handled {
+                    LRESULT(0)
+                } else {
+                    DefWindowProcW(hwnd, msg, wparam, lparam)
+                }
+            }
         }
     }
 
     struct Win32Window(HWND, HINSTANCE);
     impl Win32Window {
+        /// Polled key state for the character system's extra bindings; only while focused.
+        fn is_key_down(&self, vk: i32) -> bool {
+            WINDOW_FOCUSED.with(Cell::get)
+                && unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(vk) } < 0
+        }
+
         fn open(width: u32, height: u32, title: PCWSTR) -> Result<Self, String> {
             unsafe {
                 let module = GetModuleHandleW(None)
@@ -354,10 +405,6 @@ fn run_interactive(cfg: &CliConfig, pak: Option<&LoadedPak>) -> Result<(), Strin
                     .map_err(|e| format!("failed to create wgpu surface: {e}"))
             }
         }
-
-        fn is_key_down(&self, vk: i32) -> bool {
-            unsafe { GetForegroundWindow() == self.0 && GetAsyncKeyState(vk) < 0 }
-        }
     }
 
     impl Drop for Win32Window {
@@ -369,6 +416,7 @@ fn run_interactive(cfg: &CliConfig, pak: Option<&LoadedPak>) -> Result<(), Strin
     }
 
     let window = Win32Window::open(cfg.width, cfg.height, w!("Aether Player"))?;
+    win32_input::register_raw_input_devices(window.0);
     let backends = selected_backends(cfg.backend);
     let instance = wgpu::Instance::new(preferred_instance_descriptor(backends));
     let mut cur_size = window.client_size();
@@ -394,7 +442,8 @@ fn run_interactive(cfg: &CliConfig, pak: Option<&LoadedPak>) -> Result<(), Strin
     runtime.upload_static_resources(surface_renderer.renderer_mut(), pak);
     runtime.sync_to_renderer(surface_renderer.renderer_mut());
 
-    let _audio_device =
+    // [ag/ui] Restore scene runtime's AudioEngine output device alongside PlayerSystems
+    let _scene_audio_device =
         AudioOutputDevice::open_engine(AudioDeviceConfig::default(), runtime.audio.clone()).ok();
 
     let mut char_sys = if cfg.character_mode {
@@ -409,8 +458,6 @@ fn run_interactive(cfg: &CliConfig, pak: Option<&LoadedPak>) -> Result<(), Strin
     } else {
         None
     };
-    let mut char_yaw = 0.0f32;
-    let mut char_pitch = 0.0f32;
     let mut light_enabled = false;
     let mut laser_enabled = false;
     let mut crouch_toggled = false;
@@ -422,7 +469,15 @@ fn run_interactive(cfg: &CliConfig, pak: Option<&LoadedPak>) -> Result<(), Strin
     let mut prev_c = false;
     let mut prev_z = false;
     let mut prev_space = false;
-    let mut prev_cursor: Option<POINT> = None;
+
+    // [ag/ui] Self-contained UI, input (KBM + raw mouse look + XInput + HID), and live spatial audio hook.
+    let mut player_sys = PlayerSystems::new(PlayerSystems::default_user_settings_path(), true);
+    player_sys.dpi_scale = (unsafe { GetDpiForWindow(window.0) }.max(96) as f32) / 96.0;
+    player_sys.sync_camera_angles_from(runtime.current_camera());
+    player_sys.attach_scene_exclusive(&runtime.scene, &runtime.audio);
+    if cfg.ui_demo {
+        player_sys.hud.fade.on_fire();
+    }
 
     let mut last_tick = Instant::now();
     let mut msg = MSG::default();
@@ -435,11 +490,6 @@ fn run_interactive(cfg: &CliConfig, pak: Option<&LoadedPak>) -> Result<(), Strin
                 let _ = TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }
-        }
-
-        if window.is_key_down(0x1B) {
-            // VK_ESCAPE
-            break;
         }
 
         let new_size = window.client_size();
@@ -472,32 +522,39 @@ fn run_interactive(cfg: &CliConfig, pak: Option<&LoadedPak>) -> Result<(), Strin
         let dt = frame_dt;
         last_tick = now;
 
-        // [ag/ui hook: input]
-        let w_down = window.is_key_down(b'W' as i32);
-        let s_down = window.is_key_down(b'S' as i32);
-        let d_down = window.is_key_down(b'D' as i32);
-        let a_down = window.is_key_down(b'A' as i32);
-        let e_down = window.is_key_down(b'E' as i32);
-        let q_down = window.is_key_down(b'Q' as i32);
-        let sprint = window.is_key_down(0x10);
-        let jump = window.is_key_down(0x20);
+        // [ag/ui] Hook 1: Feed input before tick (Esc opens Settings/Pause, not quit!).
+        // PlayerSystems is the single source of movement axes and camera look.
+        let raw_events = RAW_EVENT_QUEUE.with(|q| std::mem::take(&mut *q.borrow_mut()));
+        let frame_in = player_sys.poll_input_before_tick(dt, &raw_events);
+        if frame_in.should_quit {
+            break 'main_loop;
+        }
+        win32_input::sync_cursor_capture(
+            window.0,
+            frame_in.menu_open,
+            WINDOW_FOCUSED.with(Cell::get),
+        );
+        runtime.set_camera_orientation(player_sys.camera_yaw, player_sys.camera_pitch);
 
-        let fwd = (if w_down { 1.0 } else { 0.0 }) - (if s_down { 1.0 } else { 0.0 });
-        let right = (if d_down { 1.0 } else { 0.0 }) - (if a_down { 1.0 } else { 0.0 });
-        let up = (if e_down { 1.0 } else { 0.0 }) - (if q_down { 1.0 } else { 0.0 });
+        let active = !frame_in.menu_open;
+        let fwd = if active { frame_in.move_forward } else { 0.0 };
+        let right = if active { frame_in.move_right } else { 0.0 };
+        let up = if active { frame_in.move_up } else { 0.0 };
+        let sprint = active && frame_in.sprint;
+        let jump = active && frame_in.jump;
 
         // [ag/ui hook: simulation (canonical fixed-tick sim.rs accumulator)]
         let mut sim_input = aether_core::sim::SimInput::default();
-        if w_down {
+        if fwd > 0.0 {
             sim_input.keys.insert("KeyW".to_string());
         }
-        if s_down {
+        if fwd < 0.0 {
             sim_input.keys.insert("KeyS".to_string());
         }
-        if d_down {
+        if right > 0.0 {
             sim_input.keys.insert("KeyD".to_string());
         }
-        if a_down {
+        if right < 0.0 {
             sim_input.keys.insert("KeyA".to_string());
         }
         if sprint {
@@ -509,30 +566,16 @@ fn run_interactive(cfg: &CliConfig, pak: Option<&LoadedPak>) -> Result<(), Strin
         }
 
         if let Some(cs) = char_sys.as_mut() {
-            let mut cursor = POINT::default();
-            if unsafe { GetCursorPos(&mut cursor) }.is_ok() {
-                if let Some(prev) = prev_cursor {
-                    let dx = (cursor.x - prev.x) as f32;
-                    let dy = (cursor.y - prev.y) as f32;
-                    char_yaw -= dx * 0.003;
-                    char_pitch = (char_pitch - dy * 0.003).clamp(-1.45, 1.45);
-                }
-                prev_cursor = Some(cursor);
-            }
-            let arrow_yaw = (if window.is_key_down(0x25) { 1.0 } else { 0.0 })
-                - (if window.is_key_down(0x27) { 1.0 } else { 0.0 });
-            let arrow_pitch = (if window.is_key_down(0x26) { 1.0 } else { 0.0 })
-                - (if window.is_key_down(0x28) { 1.0 } else { 0.0 });
-            char_yaw += arrow_yaw * 1.8 * dt;
-            char_pitch = (char_pitch + arrow_pitch * 1.4 * dt).clamp(-1.45, 1.45);
-
-            let f_down = window.is_key_down(b'F' as i32);
-            let l_down = window.is_key_down(b'L' as i32);
-            let v_down = window.is_key_down(b'V' as i32);
-            let r_down = window.is_key_down(b'R' as i32);
-            let c_down = window.is_key_down(b'C' as i32);
-            let z_down = window.is_key_down(b'Z' as i32);
-            let space_down = window.is_key_down(0x20);
+            let char_yaw = player_sys.camera_yaw;
+            let char_pitch = player_sys.camera_pitch.clamp(-1.45, 1.45);
+            let key = |vk: i32| active && window.is_key_down(vk);
+            let f_down = key(b'F' as i32);
+            let l_down = key(b'L' as i32);
+            let v_down = key(b'V' as i32);
+            let r_down = key(b'R' as i32);
+            let c_down = key(b'C' as i32);
+            let z_down = key(b'Z' as i32);
+            let space_down = key(0x20);
 
             if f_down && !prev_f {
                 light_enabled = !light_enabled;
@@ -566,8 +609,8 @@ fn run_interactive(cfg: &CliConfig, pak: Option<&LoadedPak>) -> Result<(), Strin
             prev_z = z_down;
             prev_space = space_down;
 
-            let aiming = window.is_key_down(0x02);
-            let firing = window.is_key_down(0x01);
+            let aiming = key(0x02);
+            let firing = key(0x01);
 
             let ctrl_input = PlayerControlInput {
                 move_forward: fwd,
@@ -577,8 +620,8 @@ fn run_interactive(cfg: &CliConfig, pak: Option<&LoadedPak>) -> Result<(), Strin
                 sprint,
                 crouch: crouch_toggled,
                 prone: prone_toggled,
-                lean_left: window.is_key_down(b'Q' as i32),
-                lean_right: window.is_key_down(b'E' as i32),
+                lean_left: key(b'Q' as i32),
+                lean_right: key(b'E' as i32),
                 jump_pressed,
                 aiming,
                 hold_breath: sprint && aiming,
@@ -589,7 +632,7 @@ fn run_interactive(cfg: &CliConfig, pak: Option<&LoadedPak>) -> Result<(), Strin
                 aiming,
                 firing,
                 reload_pressed,
-                mag_check_held: window.is_key_down(b'G' as i32),
+                mag_check_held: key(b'G' as i32),
                 hold_breath: sprint && aiming,
                 light_enabled,
                 laser_enabled,
@@ -609,7 +652,7 @@ fn run_interactive(cfg: &CliConfig, pak: Option<&LoadedPak>) -> Result<(), Strin
                 let _ = runtime.step_with_input(frame_dt, &aether_core::sim::SimInput::default());
             } else if runtime.has_player() {
                 sim_input.control_mode = "character".to_string();
-                sim_input.yaw_rad = Some(runtime.player_yaw());
+                sim_input.yaw_rad = Some(player_sys.camera_yaw);
                 let _ = runtime.step_with_input(frame_dt, &sim_input);
             } else {
                 runtime.apply_camera_input(frame_dt, fwd, right, up, sprint);
@@ -629,12 +672,21 @@ fn run_interactive(cfg: &CliConfig, pak: Option<&LoadedPak>) -> Result<(), Strin
             }
         }
         weather_hook.tick_and_sync(frame_dt, &runtime, surface_renderer.renderer_mut()); // WEATHER HOOK
+        // [ag/ui] Hook 2: Tick spatial audio + occlusion with synced runtime camera
+        player_sys.tick_audio_after_tick(runtime.current_camera(), &runtime.parry, dt);
 
-        if let Err(err) = surface_renderer.present() {
+        // [ag/ui] Hook 3: Draw UI pass after 3D pass on the swapchain view, then stop latency clock after present
+        if let Err(err) = surface_renderer.present_with_overlay(|dev, queue, view, fmt, w, h| {
+            player_sys.draw_ui_after_3d(dev, queue, view, fmt, w, h);
+            Ok(())
+        }) {
+            win32_input::release_cursor_capture();
             return Err(format!("frame present failed: {err}"));
         }
+        player_sys.mark_frame_effects_applied();
     }
 
+    win32_input::release_cursor_capture();
     Ok(())
 }
 
@@ -935,6 +987,8 @@ mod tests {
             choreography: None,
             capture_dir: None,
             character_mode: false,
+            ui_demo: false,
+            prove_ui_dir: None,
         };
         let (_backend, frames, _keys) =
             run_offscreen_smoke(&cfg, Some(&loaded), 2).expect("offscreen smoke frames");
@@ -1177,5 +1231,80 @@ mod tests {
             (interp_x - curr_x * 0.5).abs() < 0.02,
             "render snapshot must interpolate halfway between prev (0.0) and curr ({curr_x}), got {interp_x}"
         );
+    }
+
+    #[test]
+    fn player_systems_hooks_handle_esc_menu_tab_inventory_and_audio_playback() {
+        use crate::player_systems::{ActiveOverlayScreen, PlayerSystems};
+        use aether_core::game_input::{KeyCode, RawInputEvent};
+        use aether_core::world_doc::AudioSourceRef;
+
+        let ok_prove = parse_cli(&["--prove-ui", "target/prove_test"], &[]).expect("parse --prove-ui");
+        assert!(matches!(ok_prove, CliAction::Run(c) if c.prove_ui_dir.is_some()));
+
+        let mut sys = PlayerSystems::new(
+            std::env::temp_dir().join("aether_player_test_settings.json"),
+            false,
+        );
+        // Attach a scene with a looping audio emitter -> must actually start playing!
+        let mut scene = UnifiedScene::new("AudioPlayTest");
+        let eid = scene.spawn("Campfire");
+        if let Some(e) = scene.entities.get_mut(&eid) {
+            e.audio = Some(AudioSourceRef {
+                clip_or_preset: "fire".into(),
+                volume: 0.9,
+                pitch: 1.0,
+                min_dist: 1.0,
+                max_dist: 40.0,
+                looping: true,
+                spatialized: true,
+            });
+        }
+        scene.propagate_transforms();
+        let rt_audio = std::sync::Arc::new(std::sync::Mutex::new(aether_core::audio::AudioEngine::new(48_000)));
+        sys.attach_scene_exclusive(&scene, &rt_audio);
+        assert!(rt_audio.lock().unwrap().sources().is_empty());
+        {
+            let mut eng = sys.audio.lock().unwrap();
+            assert!(!eng.voices.is_empty(), "scene audio emitter must be registered");
+            assert!(eng.voices[0].playing, "scene audio emitter must start playing");
+            let pcm = eng.mix_stereo(512);
+            let energy: f32 = pcm.iter().map(|s| s * s).sum();
+            assert!(energy > 1e-4, "playing scene emitter must produce audible PCM");
+        }
+
+        // Pressing Esc opens Settings (does NOT quit!)
+        let ts = sys.input.now_ns();
+        let frame = sys.poll_input_before_tick(
+            1.0 / 60.0,
+            &[RawInputEvent::Key {
+                key: KeyCode::Escape,
+                down: true,
+                timestamp_ns: ts,
+            }],
+        );
+        assert!(!frame.should_quit, "Esc must open Settings menu, not quit");
+        assert_eq!(sys.active_screen, ActiveOverlayScreen::Settings);
+        assert!(frame.menu_open);
+
+        // Pressing Esc again returns to HUD
+        let _ = sys.poll_input_before_tick(
+            1.0 / 60.0,
+            &[RawInputEvent::Key {
+                key: KeyCode::Escape,
+                down: false,
+                timestamp_ns: sys.input.now_ns(),
+            }],
+        );
+        let frame2 = sys.poll_input_before_tick(
+            1.0 / 60.0,
+            &[RawInputEvent::Key {
+                key: KeyCode::Escape,
+                down: true,
+                timestamp_ns: sys.input.now_ns(),
+            }],
+        );
+        assert_eq!(sys.active_screen, ActiveOverlayScreen::HudOnly);
+        assert!(!frame2.menu_open);
     }
 }

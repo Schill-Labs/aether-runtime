@@ -68,6 +68,7 @@ mod taa;
 mod temporal;
 pub mod terrain;
 mod texture;
+pub mod ui_pass;
 pub mod upscaler;
 pub mod visbuffer;
 pub mod volumetric_rt;
@@ -177,6 +178,7 @@ pub use terrain::{FoliageField, FoliageGpu, FoliageInstance, TerrainGpu, Terrain
 pub use texture::{
     IndexedMaterial, MaterialExtras, OpaqueBaseColor, PbrTextureSet, RgbaMap, TangentNormalMap,
 };
+pub use ui_pass::{encode_rgba_png, UiPassMetrics, UiRenderPass};
 pub use vr::{VrOpticsConfig, VrOutputMode, VrStereoCompositor};
 pub use weave::{demo_intent_grid, IntentSample, IntentWeaver, WeaveConfig, WeaveStats};
 pub use mat_graph::{

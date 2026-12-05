@@ -109,6 +109,8 @@ pub struct CliConfig {
     pub choreography: Option<PathBuf>,
     pub capture_dir: Option<PathBuf>,
     pub character_mode: bool,
+    pub ui_demo: bool,
+    pub prove_ui_dir: Option<PathBuf>,
 }
 
 #[derive(Clone, Debug)]
@@ -118,7 +120,7 @@ pub enum CliAction {
 }
 
 pub fn usage_text() -> &'static str {
-    "Usage: aether-player [--pak <path.apak> | --scene <path.aether>] [--weather-defs <path.json>] [--weather-capture-dir <dir>] [--key-hex <64-hex> | --key-env <VAR>] [--dedicated-server <addr> | --connect <addr>] [--session-key-hex <64-hex>] [--player-name <name>] [--smoke-frames <N>] [--benchmark-skinned <N>] [--character-showcase <dir>] [--choreography <json>] [--capture-dir <dir>] [--character-mode] [--dx12 | --vulkan] [--width <W>] [--height <H>] [--help]"
+    "Usage: aether-player [--pak <path.apak> | --scene <path.aether>] [--weather-defs <path.json>] [--weather-capture-dir <dir>] [--key-hex <64-hex> | --key-env <VAR>] [--dedicated-server <addr> | --connect <addr>] [--session-key-hex <64-hex>] [--player-name <name>] [--smoke-frames <N>] [--ui-demo] [--prove-ui <dir>] [--benchmark-skinned <N>] [--character-showcase <dir>] [--choreography <json>] [--capture-dir <dir>] [--character-mode] [--dx12 | --vulkan] [--width <W>] [--height <H>] [--help]"
 }
 
 pub fn parse_key_hex(hex_str: &str) -> Result<TitleKey, String> {
@@ -193,6 +195,8 @@ where
     let mut choreography: Option<PathBuf> = None;
     let mut capture_dir: Option<PathBuf> = None;
     let mut character_mode = false;
+    let mut ui_demo = false;
+    let mut prove_ui_dir: Option<PathBuf> = None;
 
     while let Some(arg) = iter.next() {
         match arg.as_str() {
@@ -364,6 +368,18 @@ where
             "--character-mode" => {
                 character_mode = true;
             }
+            "--ui-demo" => {
+                ui_demo = true;
+            }
+            "--prove-ui" => {
+                let val = iter
+                    .next()
+                    .ok_or_else(|| "--prove-ui requires an output directory path".to_string())?;
+                if val.trim().is_empty() {
+                    return Err("--prove-ui path cannot be empty".to_string());
+                }
+                prove_ui_dir = Some(PathBuf::from(val));
+            }
             other => {
                 return Err(format!("invalid argument '{other}'; {}", usage_text()));
             }
@@ -426,9 +442,11 @@ where
         && dedicated_server.is_none()
         && connect_addr.is_none()
         && !has_character_mode
+        && !ui_demo
+        && prove_ui_dir.is_none()
     {
         return Err(format!(
-            "either --pak <path.apak>, --scene <path.aether>, --dedicated-server <addr>, --connect <addr>, --benchmark-skinned <N>, --character-showcase <dir>, --choreography <json>, or --character-mode is required; {}",
+            "either --pak <path.apak>, --scene <path.aether>, --dedicated-server <addr>, --connect <addr>, --benchmark-skinned <N>, --character-showcase <dir>, --choreography <json>, --character-mode, --ui-demo, or --prove-ui <dir> is required; {}",
             usage_text()
         ));
     }
@@ -452,5 +470,7 @@ where
         choreography,
         capture_dir,
         character_mode,
+        ui_demo,
+        prove_ui_dir,
     })))
 }

@@ -22,7 +22,7 @@ use aether_render::{
     RenderWeatherDesc, Renderer, ShaderBytecodeKind, Vertex, VolumetricCloudsConfig,
     WeatherShaderState,
 };
-use glam::{EulerRot, Mat4, Quat, Vec3};
+use glam::{Mat4, Vec3};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
 
@@ -260,18 +260,6 @@ impl RuntimeState {
         resolve_player_entity(&self.scene, None, None).is_some()
     }
 
-    pub fn player_yaw(&self) -> f32 {
-        if let Some(pid) = resolve_player_entity(&self.scene, None, None) {
-            if let Some(ent) = self.scene.get(pid) {
-                let (yaw, _, _) = Quat::from_array(ent.transform.rotation)
-                    .normalize()
-                    .to_euler(EulerRot::YXZ);
-                return yaw;
-            }
-        }
-        0.0
-    }
-
     #[allow(dead_code)]
     pub fn world_hash(&self) -> String {
         self.scene.deterministic_world_hash()
@@ -411,6 +399,16 @@ impl RuntimeState {
                     }
                 }
             }
+        }
+    }
+
+    // [ag/ui] Sync player mouse/gamepad look yaw & pitch into runtime camera and AudioEngine listener.
+    pub fn set_camera_orientation(&mut self, yaw: f32, pitch: f32) {
+        if yaw.is_finite() {
+            self.cam_yaw = yaw;
+        }
+        if pitch.is_finite() {
+            self.cam_pitch = pitch.clamp(-1.45, 1.45);
         }
     }
 

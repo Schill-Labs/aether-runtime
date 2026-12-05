@@ -553,6 +553,7 @@ pub struct NativeAgentSession {
     sim_state: aether_core::sim::SimRuntimeState,
     eyes: Box<crate::agent_eyes::AgentEyesState>,
     quests: Box<crate::quest_tools::QuestToolState>, // QUEST HOOK
+    ui_input_audio: Box<crate::ui_input_audio_tools::UiInputAudioHostState>,
 }
 
 impl NativeAgentSession {
@@ -706,6 +707,7 @@ impl NativeAgentSession {
             sim_state: aether_core::sim::SimRuntimeState::new(crate::crash_capture::DEFAULT_SEED),
             eyes: Box::new(crate::agent_eyes::AgentEyesState::new(config.backend)),
             quests: Box::default(), // QUEST HOOK
+            ui_input_audio: Box::new(crate::ui_input_audio_tools::UiInputAudioHostState::new()),
         });
         let _ = session.sync_scene();
         session.sync_crash_context();
@@ -765,6 +767,27 @@ impl NativeAgentSession {
 
     pub(crate) fn eyes_state_mut(&mut self) -> &mut crate::agent_eyes::AgentEyesState {
         &mut self.eyes
+    }
+
+    pub(crate) fn ui_input_audio_mut(
+        &mut self,
+    ) -> &mut crate::ui_input_audio_tools::UiInputAudioHostState {
+        &mut self.ui_input_audio
+    }
+
+    pub(crate) fn ui_input_audio_and_renderer_mut(
+        &mut self,
+    ) -> (&mut crate::ui_input_audio_tools::UiInputAudioHostState, &mut Renderer) {
+        (&mut self.ui_input_audio, &mut self.renderer)
+    }
+
+    pub(crate) fn ui_input_audio_and_physics_mut(
+        &mut self,
+    ) -> (
+        &mut crate::ui_input_audio_tools::UiInputAudioHostState,
+        &aether_core::PhysicsWorld,
+    ) {
+        (&mut self.ui_input_audio, &self.physics)
     }
 
     pub(crate) fn greybox_brushes_pub(&self) -> &[aether_core::GreyboxBrush] {
@@ -1472,7 +1495,17 @@ impl NativeAgentSession {
                     "pick",
                     "compare_image",
                     "playtest_run",
-                    "playtest_replay"
+                    "playtest_replay",
+                    "ui_screen_set",
+                    "ui_bind_value",
+                    "ui_capture",
+                    "ui_inspect",
+                    "input_list_actions",
+                    "input_rebind",
+                    "input_inject_test",
+                    "audio_play_at",
+                    "audio_measure_loudness",
+                    "audio_music_control"
                 ],
                 "total_mcp_tools": McpDispatcher::tool_definitions().len(),
                 "note": "All standard aether.agent.v1 tools (boot_playable, run_plan, skill_latch, spawn, move, set_material, ecs_compose, observe, world_hash, undo_checkpoint, undo, step, etc.) are also dispatched in-process."
@@ -1515,6 +1548,16 @@ impl NativeAgentSession {
             "compare_image" => crate::agent_eyes::compare_image_cmd(&args),
             "playtest_run" => crate::agent_playtest::playtest_run_cmd(self, &args),
             "playtest_replay" => crate::agent_playtest::playtest_replay_cmd(self, &args),
+            "ui_screen_set" => crate::ui_input_audio_tools::ui_screen_set_cmd(self, &args),
+            "ui_bind_value" => crate::ui_input_audio_tools::ui_bind_value_cmd(self, &args),
+            "ui_capture" => crate::ui_input_audio_tools::ui_capture_cmd(self, &args),
+            "ui_inspect" => crate::ui_input_audio_tools::ui_inspect_cmd(self, &args),
+            "input_list_actions" => crate::ui_input_audio_tools::input_list_actions_cmd(self, &args),
+            "input_rebind" => crate::ui_input_audio_tools::input_rebind_cmd(self, &args),
+            "input_inject_test" => crate::ui_input_audio_tools::input_inject_test_cmd(self, &args),
+            "audio_play_at" => crate::ui_input_audio_tools::audio_play_at_cmd(self, &args),
+            "audio_measure_loudness" => crate::ui_input_audio_tools::audio_measure_loudness_cmd(self, &args),
+            "audio_music_control" => crate::ui_input_audio_tools::audio_music_control_cmd(self, &args),
             "native_set_atmosphere" => self.set_atmosphere_cmd(&args),
             "native_set_spot_lights" => self.set_spot_lights_cmd(&args),
             "native_physics_step" => self.physics_step_cmd(&args),

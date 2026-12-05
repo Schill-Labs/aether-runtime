@@ -134,6 +134,7 @@ dependencies = [
  "half",
  "meshopt",
  "naga",
+ "png",
  "pollster",
  "puffin",
  "rayon",

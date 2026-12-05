@@ -2861,6 +2861,7 @@ impl McpDispatcher {
             strict_schema_for::<PlaytestCriticArgs>(false),
         );
         crate::agent_eyes::register_eyes_and_proof_schemas(&mut push);
+        crate::ui_input_audio_tools::register_ui_input_audio_schemas(&mut push);
 
         // 4. Core typed `aether-agent` ToolRuntime tools
         push(

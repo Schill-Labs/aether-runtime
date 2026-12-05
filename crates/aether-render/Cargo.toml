@@ -26,6 +26,7 @@ glam.workspace = true
 half = "2"
 meshopt.workspace = true
 naga = { version = "30.0.2", features = ["wgsl-in", "spv-out", "hlsl-out"] }
+png = "0.17.16"
 pollster.workspace = true
 puffin = { version = "0.19.1", optional = true }
 rayon.workspace = true
