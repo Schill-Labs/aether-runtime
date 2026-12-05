@@ -1,7 +1,7 @@
 use crate::features::{facing, RootTransform};
 use crate::{ClipFrame, FeatureSchema, MotionError, TrajectorySample};
 use aether_diag::codes::{MM_CLIP, MM_QUERY};
-use glam::{DQuat, DVec3};
+use glam::DQuat;
 
 /// Uniformly sampled clip. A looping clip includes its cycle endpoint as the last
 /// frame. That frame defines cycle root motion and is never a search candidate.
@@ -261,18 +261,23 @@ fn index_clip(
     let start_root = RootTransform::from(clip.frames[0].root);
     let end_root = RootTransform::from(clip.frames[end].root);
     let cycle = end_root.then(start_root.inverse());
-    let first_candidate = usize::from(!clip.looping && !schema.bones.is_empty());
+    let needs_history = schema.bones.iter().any(|bone| bone.velocity_weight > 0.0);
+    let first_candidate = usize::from(!clip.looping && needs_history);
     let last_exclusive = if clip.looping { end } else { end + 1 };
     let initial_count = poses.len();
     for frame in first_candidate..last_exclusive {
-        if !clip.looping && frame as f64 + horizon > end as f64 {
+        let available = (end - frame) as f64;
+        if !clip.looping && horizon - available > horizon * f64::from(f32::EPSILON) {
             break;
         }
         let current = clip.frames[frame];
-        let (previous, previous_cycle) = if frame == 0 {
+        let (previous, previous_cycle) = if frame == 0 && clip.looping {
             (clip.frames[end - 1], cycle.inverse())
         } else {
-            (clip.frames[frame - 1], RootTransform::IDENTITY)
+            (
+                clip.frames[frame.saturating_sub(1)],
+                RootTransform::IDENTITY,
+            )
         };
         append_bones(schema, previous, current, previous_cycle, step, rows);
 
@@ -283,7 +288,7 @@ fn index_clip(
             let (loops, phase) = if clip.looping {
                 ((time / end as f64).floor() as u64, time % end as f64)
             } else {
-                (0, time)
+                (0, time.min(end as f64))
             };
             let left = phase.floor() as usize;
             let a = RootTransform::from(clip.frames[left].root);
@@ -322,9 +327,11 @@ fn append_bones(
 ) {
     let origin = current.root.position.as_dvec3();
     let inverse_rotation = DQuat::from_rotation_y(-RootTransform::from(current.root).yaw);
+    let previous_rotation = DQuat::from_rotation_y(previous_cycle.yaw);
     for bone in &schema.bones {
         let now = current.bone_positions[bone.joint].as_dvec3();
-        let before: DVec3 = previous_cycle.point(previous.bone_positions[bone.joint].as_dvec3());
+        let before = previous_cycle.position
+            + previous_rotation * previous.bone_positions[bone.joint].as_dvec3();
         row.extend((inverse_rotation * (now - origin)).to_array());
         row.extend((inverse_rotation * ((now - before) / dt)).to_array());
     }

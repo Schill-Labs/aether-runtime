@@ -259,6 +259,8 @@ codes! {
     (MM_SCHEMA, "AE-MM-0001", Severity::Error, "The motion feature schema is invalid.", None, false, false),
     (MM_CLIP, "AE-MM-0002", Severity::Error, "The motion database clip input is invalid.", None, false, false),
     (MM_QUERY, "AE-MM-0003", Severity::Error, "The motion search query is invalid.", None, false, false),
+    (MM_TRAJECTORY, "AE-MM-0004", Severity::Error, "The trajectory prediction input is invalid.", None, false, false),
+    (MM_BLEND, "AE-MM-0005", Severity::Error, "The inertial transition input or output is invalid.", None, false, false),
 }
 
 /// Every registered code in catalog order.

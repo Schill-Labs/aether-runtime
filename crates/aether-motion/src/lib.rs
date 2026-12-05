@@ -4,6 +4,8 @@
 
 mod database;
 mod features;
+mod inertial;
+mod trajectory;
 
 pub use database::{
     Clip, PoseDatabase, PoseId, PoseMatch, PoseQuery, SearchOptions, SearchScratch,
@@ -11,6 +13,8 @@ pub use database::{
 pub use features::{
     BoneChannel, ClipFrame, FeatureSchema, RootSample, TrajectoryChannel, TrajectorySample,
 };
+pub use inertial::{Inertialization, JointMotion};
+pub use trajectory::{GamepadInput, TrajectoryPredictor, TrajectorySettings};
 
 use aether_diag::{CodeInfo, Diagnostic};
 use std::fmt;
