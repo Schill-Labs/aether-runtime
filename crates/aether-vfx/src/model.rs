@@ -1010,7 +1010,7 @@ impl FloatCurve {
         for w in self.keys.windows(2) {
             if tc <= w[1].t {
                 if self.interpolation == CurveInterpolation::Step {
-                    return w[0].value;
+                    return if tc < w[1].t { w[0].value } else { w[1].value };
                 }
                 let span = (w[1].t - w[0].t).max(1.0e-6);
                 let mut f = ((tc - w[0].t) / span).clamp(0.0, 1.0);
