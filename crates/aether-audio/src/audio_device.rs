@@ -1832,6 +1832,8 @@ mod tests {
             },
         )
         .expect("open_cpal must succeed via cpal or HeadlessNull");
+        #[cfg(not(feature = "cpal-output"))]
+        assert_eq!(dev.backend(), AudioBackendKind::HeadlessNull);
         assert!(matches!(
             dev.backend(),
             AudioBackendKind::Cpal | AudioBackendKind::HeadlessNull

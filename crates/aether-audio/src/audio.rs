@@ -550,6 +550,7 @@ fn ogg_crc32(page: &[u8]) -> u32 {
 #[derive(Debug)]
 struct OggStreamInfo {
     is_vorbis: bool,
+    #[cfg(feature = "symphonia-decode")]
     is_opus: bool,
     has_vorbis_setup: bool,
     vorbis_sample_rate: u32,
@@ -565,6 +566,7 @@ fn validate_ogg_stream(bytes: &[u8]) -> Result<OggStreamInfo, String> {
     let mut page_count = 0usize;
     let mut info = OggStreamInfo {
         is_vorbis: false,
+        #[cfg(feature = "symphonia-decode")]
         is_opus: false,
         has_vorbis_setup: false,
         vorbis_sample_rate: 0,
@@ -621,6 +623,7 @@ fn validate_ogg_stream(bytes: &[u8]) -> Result<OggStreamInfo, String> {
                 payload[15],
             ]);
         }
+        #[cfg(feature = "symphonia-decode")]
         if (header_type & 0x02) != 0 && payload.starts_with(b"OpusHead") && payload.len() >= 19 {
             info.is_opus = true;
         }
@@ -787,8 +790,21 @@ pub fn decode_audio_bytes(
 
     #[cfg(not(feature = "symphonia-decode"))]
     {
+        if let Some(ref oi) = ogg_info {
+            if oi.is_vorbis && !oi.has_vorbis_setup && oi.audio_page_count == 0 {
+                return Err(format!(
+                    "{detected_ext} invalid audio stream parameters: sample_rate={}, channels={}",
+                    oi.vorbis_sample_rate, oi.vorbis_channels
+                ));
+            }
+        }
+        let kind = if detected_ext == "wav" {
+            "non-16-bit wav"
+        } else {
+            detected_ext
+        };
         Err(format!(
-            "{detected_ext} decoding requires the `symphonia-decode` feature of `aether-audio`"
+            "{kind} decoding requires the `symphonia-decode` feature of `aether-audio`"
         ))
     }
 
