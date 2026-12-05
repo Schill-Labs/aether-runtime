@@ -1,0 +1,47 @@
+{
+  "schema": "aether.visual.v1",
+  "profiles": {
+    "gpu": {
+      "mean_delta_e_max": 2.0,
+      "p99_abs_diff_max": 3,
+      "mae_max": 1.0,
+      "ssim_min": 0.99
+    },
+    "software": {
+      "mean_delta_e_max": 12.0,
+      "p99_abs_diff_max": 32,
+      "mae_max": 12.0,
+      "ssim_min": 0.9
+    }
+  },
+  "cases": [
+    {
+      "id": "greybox_hero",
+      "scene": "procedural:greybox",
+      "camera": {
+        "eye": [4.0, 2.2, 6.0],
+        "target": [0.0, 0.8, 0.0],
+        "fovy_deg": 40.0
+      },
+      "width": 512,
+      "height": 288,
+      "expect": "pass",
+      "note": "Iron hero box, three-quarter view, TAA off. Bless on a GPU machine; no golden is committed until then."
+    },
+    {
+      "id": "greybox_hero_roughness",
+      "scene": "procedural:greybox",
+      "camera": {
+        "eye": [4.0, 2.2, 6.0],
+        "target": [0.0, 0.8, 0.0],
+        "fovy_deg": 40.0
+      },
+      "width": 512,
+      "height": 288,
+      "expect": "fail",
+      "compares_to": "greybox_hero",
+      "perturb": { "roughness_delta": 0.3 },
+      "note": "Same shot with material roughness +0.3. Must exceed the gpu profile. Not a golden."
+    }
+  ]
+}

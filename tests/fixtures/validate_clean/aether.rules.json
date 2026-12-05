@@ -1,0 +1,11 @@
+{
+  "schema": "aether.rules.v1",
+  "budgets": {
+    "lod.min_levels": 1
+  },
+  "folders": {
+    "props/": {
+      "class": "prop"
+    }
+  }
+}

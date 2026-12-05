@@ -1,0 +1,12 @@
+[package]
+name = "aether-validate"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Project validation rules for the Aether asset pipeline"
+
+[dependencies]
+aether-diag = { path = "../aether-diag" }
+serde.workspace = true
+serde_json.workspace = true

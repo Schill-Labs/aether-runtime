@@ -1,0 +1,38 @@
+{
+  "schema": "aether.jiggle.v1",
+  "fixed_dt": 0.016666668,
+  "substeps": 4,
+  "gravity": [0.0, -9.81, 0.0],
+  "wind": [2.0, 0.0, 0.35],
+  "wind_variation": 0.25,
+  "teleport_distance": 1.5,
+  "max_speed": 24.0,
+  "chains": [
+    {
+      "name": "ponytail",
+      "preset": "hair",
+      "bones": [0, 1, 2, 3, 4, 5],
+      "weight": 1.0,
+      "lod_distance": 30.0,
+      "per_bone": [
+        {},
+        {},
+        {},
+        { "stiffness": 0.16 },
+        { "stiffness": 0.12, "angle_limit_deg": 60.0 },
+        { "stiffness": 0.08, "angle_limit_deg": 70.0 }
+      ]
+    }
+  ],
+  "colliders": [
+    { "kind": "sphere", "bone": 0, "center": [0.0, 0.0, 0.0], "radius": 0.06 },
+    {
+      "kind": "capsule",
+      "bone": 0,
+      "a": [0.0, -0.02, -0.08],
+      "b": [0.0, -0.45, -0.08],
+      "radius": 0.07
+    },
+    { "kind": "plane", "bone": 0, "point": [0.0, -1.2, 0.0], "normal": [0.0, 1.0, 0.0] }
+  ]
+}

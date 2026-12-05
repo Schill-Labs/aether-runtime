@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use uuid::{Uuid, Version};
 
-pub const ASSET_META_SCHEMA_VERSION: u32 = 1;
+pub const ASSET_META_SCHEMA_VERSION: u32 = 2;
 pub const ASSET_META_EXT: &str = ".aether.meta";
 
 /// Persistent 128-bit RFC 4122 UUID asset identifier (non-nil).
@@ -280,16 +280,16 @@ impl AssetRegistry {
                 existing.kind = kind_trimmed.to_string();
                 changed = true;
             }
+            let before_schema = existing.schema_version;
+            let before_settings = existing.import_settings.clone();
             if let Some(settings) = import_settings {
-                for (k, v) in settings {
-                    if existing.import_settings.get(&k) != Some(&v) {
-                        existing.import_settings.insert(k, v);
-                        changed = true;
-                    }
-                }
+                crate::import_preset::merge_caller_settings(&mut existing, &settings);
+            } else {
+                crate::import_preset::migrate_meta(&mut existing);
             }
-            if existing.schema_version == 0 {
-                existing.schema_version = ASSET_META_SCHEMA_VERSION;
+            if existing.schema_version != before_schema
+                || existing.import_settings != before_settings
+            {
                 changed = true;
             }
             if changed {
@@ -298,7 +298,7 @@ impl AssetRegistry {
             return Ok(existing);
         }
 
-        let meta = AssetMeta {
+        let mut meta = AssetMeta {
             schema_version: ASSET_META_SCHEMA_VERSION,
             asset_id: AssetId::new_v4(),
             kind: kind_trimmed.to_string(),
@@ -306,6 +306,7 @@ impl AssetRegistry {
             import_settings: import_settings.unwrap_or_default(),
             ai_provenance: None,
         };
+        crate::import_preset::migrate_meta(&mut meta);
         Self::write_meta_file(&sidecar, &meta)?;
         Ok(meta)
     }
@@ -419,7 +420,8 @@ impl AssetRegistry {
                 }
                 n as u32
             }
-            None => ASSET_META_SCHEMA_VERSION,
+            // Sidecars written before schema_version existed are v1.
+            None => 1,
         };
 
         // Validate import_settings is an object if present.
@@ -677,7 +679,7 @@ mod tests {
         settings.insert("scale".to_string(), Value::from(1.0));
         let meta1 = AssetRegistry::load_or_create_meta(&asset_a, "mesh", Some(settings))
             .expect("create meta");
-        assert_eq!(meta1.schema_version, 1);
+        assert_eq!(meta1.schema_version, ASSET_META_SCHEMA_VERSION);
         assert_eq!(meta1.kind, "mesh");
         assert_eq!(meta1.source_hash.len(), 64);
 

@@ -1,0 +1,10 @@
+newmtl baked
+map_Kd ../textures/T_Baked.ppm
+newmtl dark
+map_Kd ../textures/T_Dark.ppm
+newmtl missing
+map_Kd ../textures/T_Missing.ppm
+newmtl orm
+map_ORM ../textures/T_Crate_ORM.ppm
+newmtl normal
+map_Bump ../textures/T_Huge_N.ppm

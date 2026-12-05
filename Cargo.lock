@@ -47,6 +47,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "aether-assetkit"
+version = "0.1.0"
+dependencies = [
+ "aether-core",
+ "aether-diag",
+ "aether-host",
+ "aether-render",
+ "aether-validate",
+ "parry3d",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "aether-core"
 version = "0.1.0"
 dependencies = [
@@ -88,6 +103,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "aether-diag"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "aether-editor"
 version = "0.1.0"
 dependencies = [
@@ -104,6 +127,7 @@ dependencies = [
  "aether-agent",
  "aether-core",
  "aether-crash",
+ "aether-diag",
  "aether-editor",
  "aether-pak",
  "aether-render",
@@ -218,6 +242,15 @@ dependencies = [
  "serde_json",
  "wgpu",
  "windows",
+]
+
+[[package]]
+name = "aether-validate"
+version = "0.1.0"
+dependencies = [
+ "aether-diag",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

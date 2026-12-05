@@ -1,0 +1,115 @@
+{
+  "schema": "aether.asset.v1",
+  "command": "inspect",
+  "ok": true,
+  "asset": "ASSET/SM_Tri.obj",
+  "type": "mesh",
+  "triangles": 1,
+  "vertices": 3,
+  "materials": [
+    "default"
+  ],
+  "textures": [
+    {
+      "name": "image[0]",
+      "width": 2,
+      "height": 2
+    },
+    {
+      "name": "image[1]",
+      "width": 2,
+      "height": 2
+    }
+  ],
+  "lods": [
+    {
+      "level": 0,
+      "path": "SM_Tri.obj",
+      "triangles": 1
+    }
+  ],
+  "bounds": {
+    "min": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "max": [
+      1.0,
+      1.0,
+      0.0
+    ]
+  },
+  "settings": [
+    {
+      "field": "preset",
+      "value": "mesh",
+      "source": "default"
+    },
+    {
+      "field": "scale",
+      "value": 1.0,
+      "source": "default"
+    },
+    {
+      "field": "up_axis",
+      "value": "Y",
+      "source": "default"
+    },
+    {
+      "field": "flip_green",
+      "value": false,
+      "source": "default"
+    },
+    {
+      "field": "channel_convention",
+      "value": "gltf",
+      "source": "default"
+    },
+    {
+      "field": "lods",
+      "value": [
+        1.0,
+        0.5,
+        0.25
+      ],
+      "source": "default"
+    },
+    {
+      "field": "collision",
+      "value": "box",
+      "source": "default"
+    },
+    {
+      "field": "uv2",
+      "value": false,
+      "source": "default"
+    },
+    {
+      "field": "tex_max_px",
+      "value": 2048,
+      "source": "default"
+    },
+    {
+      "field": "compress",
+      "value": "bc7",
+      "source": "default"
+    },
+    {
+      "field": "srgb",
+      "value": null,
+      "source": "default"
+    }
+  ],
+  "derived_key": "f80dab8abf4ce0844cdc2935eae7f9fd7d8eeee0a54ad6521d12ac1183ce8af6",
+  "report": {
+    "schema": "aether.diag.v1",
+    "ok": true,
+    "diagnostics": [],
+    "stats": {
+      "errors": 0,
+      "infos": 0,
+      "warnings": 0
+    }
+  }
+}
