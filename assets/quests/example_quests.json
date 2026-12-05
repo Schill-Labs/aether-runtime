@@ -1,0 +1,193 @@
+{
+  "schema_version": 1,
+  "flags": [
+    { "id": "station.opened", "type": "flag", "scope": "world", "default": false },
+    { "id": "station.route", "type": "text", "scope": "party" },
+    { "id": "station.crates_found", "type": "counter", "scope": "world", "default": 0 },
+    { "id": "player.briefed", "type": "flag", "scope": "player", "default": false }
+  ],
+  "areas": [{"id": "station.yard", "center": [30.0, 0.0, 0.0], "radius": 6.0}],
+  "quests": [
+    {
+      "id": "example.outpost",
+      "title": "Set up the outpost",
+      "scope": "party",
+      "autostart": true,
+      "start_step": "arrive",
+      "steps": [
+        {
+          "id": "arrive",
+          "title": "Get inside",
+          "objectives": [
+            {
+              "id": "gate",
+              "title": "Open the main gate",
+              "goal": { "type": "interact", "tag": "gate.main" }
+            }
+          ],
+          "on_complete": [{"type": "grant_xp", "amount": 10}],
+          "next": "gather"
+        },
+        {
+          "id": "gather",
+          "title": "Gather supplies",
+          "objectives": [
+            {
+              "id": "locker",
+              "title": "Open the locker",
+              "goal": { "type": "interact", "tag": "locker" }
+            },
+            {
+              "id": "part",
+              "title": "Find two parts",
+              "goal": { "type": "collect", "item": "part", "count": 2 }
+            },
+            {
+              "id": "plank",
+              "title": "Collect planks",
+              "goal": { "type": "collect", "item": "plank", "count": 5 }
+            }
+          ],
+          "on_complete": [
+            { "type": "start_timer", "timer": "countdown", "seconds": 120 },
+            { "type": "emit", "name": "ui.banner", "params": {"text": "countdown_started"} }
+          ],
+          "next": "build"
+        },
+        {
+          "id": "build",
+          "title": "Fortify",
+          "objectives": [
+            { "id": "platforms", "goal": {"type": "build", "piece": "platform", "count": 2} },
+            { "id": "barriers", "goal": {"type": "build", "piece": "barrier", "count": 4} },
+            { "id": "beacon", "goal": {"type": "build", "piece": "beacon", "count": 1} },
+            {
+              "id": "switch",
+              "title": "Switch the beacon on",
+              "goal": { "type": "interact", "tag": "beacon.switch" }
+            },
+            { "id": "closed", "goal": {"type": "event", "name": "perimeter.closed"} }
+          ],
+          "on_complete": [{"type": "set_flag", "id": "station.opened", "value": true}],
+          "next": "hold"
+        },
+        {
+          "id": "hold",
+          "title": "Wait for the signal",
+          "objectives": [
+            {
+              "id": "countdown",
+              "title": "The countdown ends",
+              "goal": { "type": "timer", "timer": "countdown" }
+            },
+            {
+              "id": "hold_out",
+              "title": "Stay standing",
+              "goal": { "type": "survive", "seconds": 60 }
+            }
+          ],
+          "fail_when": [{"id": "squad_down", "when": [{"type": "all_players_down"}], "outcome": "restart_step"}],
+          "on_complete": [{"type": "grant_xp", "amount": 50}],
+          "next": "defend"
+        },
+        {
+          "id": "defend",
+          "title": "Defend the outpost",
+          "objectives": [
+            {
+              "id": "repel",
+              "title": "Clear the last wave",
+              "goal": { "type": "event", "name": "encounter.cleared.final_wave" }
+            }
+          ],
+          "on_enter": [{"type": "encounter", "event": "final_wave"}],
+          "fail_when": [
+            {
+              "id": "squad_down",
+              "when": [{"type": "all_players_down"}],
+              "outcome": "restart_step"
+            },
+            {
+              "id": "ran_off",
+              "when": [{"type": "event_seen", "name": "encounter.abandoned.final_wave"}],
+              "outcome": "restart_step"
+            }
+          ],
+          "on_complete": [{"type": "grant_item", "item": "medal", "count": 1}]
+        }
+      ],
+      "on_complete": [{"type": "start_quest", "quest": "example.supply_line"}]
+    },
+    {
+      "id": "example.supply_line",
+      "title": "Open a supply line",
+      "scope": "party",
+      "prerequisites": [{"type": "flag", "test": {"id": "station.opened", "value": true}}],
+      "start_step": "choose",
+      "steps": [
+        {
+          "id": "choose",
+          "title": "Choose a route",
+          "complete_when": "any",
+          "objectives": [
+            { "id": "road", "goal": {"type": "interact", "tag": "sign.road"} },
+            { "id": "river", "goal": {"type": "interact", "tag": "sign.river"} }
+          ],
+          "branches": [{"when": [{"type": "objective_done", "objective": "road"}], "next": "bridge"}],
+          "next": "boats"
+        },
+        {
+          "id": "bridge",
+          "objectives": [{"id": "span", "goal": {"type": "build", "piece": "bridge", "count": 2}}],
+          "on_complete": [{"type": "set_flag", "id": "station.route", "scope": "party", "value": "road"}],
+          "next": "regroup"
+        },
+        {
+          "id": "boats",
+          "objectives": [{"id": "rope", "goal": {"type": "collect", "item": "rope", "count": 3}}],
+          "on_complete": [{"type": "set_flag", "id": "station.route", "scope": "party", "value": "river"}],
+          "next": "regroup"
+        },
+        {
+          "id": "regroup",
+          "title": "Everyone to the yard",
+          "objectives": [
+            {
+              "id": "yard",
+              "credit": "each_player",
+              "goal": { "type": "reach_area", "area": "station.yard" }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "example.briefing",
+      "title": "Read the briefing",
+      "scope": "player",
+      "autostart": true,
+      "start_step": "read",
+      "steps": [
+        {
+          "id": "read",
+          "objectives": [{"id": "board", "goal": {"type": "interact", "tag": "notice_board"}}],
+          "on_complete": [{"type": "set_flag", "id": "player.briefed", "scope": "player", "value": true}]
+        }
+      ]
+    },
+    {
+      "id": "example.crates",
+      "title": "Find the crates",
+      "scope": "world",
+      "autostart": true,
+      "start_step": "find",
+      "steps": [
+        {
+          "id": "find",
+          "objectives": [{"id": "crates", "goal": {"type": "interact", "tag": "crate", "count": 3}}],
+          "on_complete": [{"type": "add_counter", "id": "station.crates_found", "amount": 3}]
+        }
+      ]
+    }
+  ]
+}

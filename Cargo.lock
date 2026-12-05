@@ -58,6 +58,7 @@ dependencies = [
  "puffin",
  "rayon",
  "rerecast",
+ "schemars",
  "serde",
  "serde_json",
  "sha2",
