@@ -97,6 +97,7 @@ const SPAWN_KINDS: &[&str] = &[
     "directional_light",
     "camera",
 ];
+const JIGGLE_PRESETS: &[&str] = &["hair", "tail", "soft_body", "accessory", "cape", "ear", "strap"];
 const SPACES: ParamKind = ParamKind::Enum(&["world", "local"]);
 const MODES: ParamKind = ParamKind::Enum(&["replace", "add", "remove", "toggle"]);
 const IDS: Param = p("ids", Ids, "Entities to act on; defaults to the selection");
@@ -164,6 +165,26 @@ const REGISTRY: &[CommandSpec] = &[
     cmd!("remove_component", "Remove component", "Details", Edit, "Remove a component.", [
         IDS,
         req("component", ParamKind::Enum(fields::COMPONENTS), "Component"),
+    ]),
+    cmd!("jiggle_add_chain", "Add jiggle chain", "Details", Edit, "Add a jiggle chain over the picked bones (root first, in skeleton parent order).", [
+        IDS,
+        req("bones", Array, "Joint indices, root first"),
+        p("preset", ParamKind::Enum(JIGGLE_PRESETS), "Preset (default hair)"),
+        p("name", Text, "Chain name"),
+    ]),
+    cmd!("jiggle_remove_chain", "Remove jiggle chain", "Details", Edit, "Remove one jiggle chain by index.", [
+        IDS,
+        req("chain", Integer, "Chain index"),
+    ]),
+    cmd!("jiggle_add_collider", "Add jiggle collider", "Details", Edit, "Add a sphere or capsule collider on a joint.", [
+        IDS,
+        req("bone", Integer, "Joint index"),
+        p("kind", ParamKind::Enum(&["sphere", "capsule"]), "Shape (default sphere)"),
+        p("radius", Number, "Radius in metres (default 0.1)"),
+    ]),
+    cmd!("jiggle_remove_collider", "Remove jiggle collider", "Details", Edit, "Remove one jiggle collider by index.", [
+        IDS,
+        req("collider", Integer, "Collider index"),
     ]),
     cmd!("translate", "Move", "Transform", Edit, "Move by a delta in metres. Children follow.", [
         IDS,
@@ -1203,6 +1224,51 @@ fn run(
                 }
             }
             Ok(json!({ "count": ids.len() }))
+        }
+        "jiggle_add_chain" | "jiggle_remove_chain" | "jiggle_add_collider" | "jiggle_remove_collider" => {
+            let ids = targets(session, tx.scene(), a, "ids")?;
+            let mut made = Vec::new();
+            for &id in &ids {
+                let e = tx.entity(id)?;
+                if e.jiggle.is_none() {
+                    return Err(format!("entity {} has no jiggle component", id.0));
+                }
+                match name {
+                    "jiggle_add_chain" => {
+                        let bones: Vec<usize> = a
+                            .req_value("bones")?
+                            .as_array()
+                            .ok_or("bones must be a list of joint indices")?
+                            .iter()
+                            .map(|v| v.as_u64().map(|v| v as usize).ok_or("bones must be joint indices"))
+                            .collect::<Result<_, _>>()?;
+                        made.push(crate::jiggle_fields::add_chain(
+                            e,
+                            &bones,
+                            a.str("preset").unwrap_or("hair"),
+                            a.str("name"),
+                        )?);
+                    }
+                    "jiggle_remove_chain" => {
+                        let n = a.int("chain").filter(|n| *n >= 0).ok_or("chain must be an index")?;
+                        crate::jiggle_fields::remove_chain(e, n as usize)?;
+                    }
+                    "jiggle_add_collider" => {
+                        let bone = a.int("bone").filter(|n| *n >= 0).ok_or("bone must be a joint index")?;
+                        made.push(crate::jiggle_fields::add_collider(
+                            e,
+                            a.str("kind").unwrap_or("sphere"),
+                            bone as usize,
+                            a.f32("radius").unwrap_or(0.1),
+                        )?);
+                    }
+                    _ => {
+                        let n = a.int("collider").filter(|n| *n >= 0).ok_or("collider must be an index")?;
+                        crate::jiggle_fields::remove_collider(e, n as usize)?;
+                    }
+                }
+            }
+            Ok(json!({ "count": ids.len(), "index": made }))
         }
         "translate" | "rotate" | "scale" => {
             let ids = targets(session, tx.scene(), a, "ids")?;

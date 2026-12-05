@@ -283,6 +283,11 @@ pub const ENTITY_FIELDS: &[FieldSpec] = &[
         "ms",
         num(0.0, 2000.0)
     ),
+    f!("jiggle.enabled", "Jiggle enabled", "", Bool),
+    f!("jiggle.time_scale", "Jiggle time scale", "x", num(0.0, 16.0)),
+    f!("jiggle.wind_scale", "Jiggle wind scale", "x", num(0.0, 16.0)),
+    f!("jiggle.asset", "Jiggle asset", "", OptionalText),
+    f!("jiggle.document", "Jiggle document", "", ReadOnly),
 ];
 
 pub const MATERIAL_FIELDS: &[FieldSpec] = &[
@@ -388,6 +393,7 @@ pub const COMPONENTS: &[&str] = &[
     "audio",
     "script",
     "network",
+    "jiggle",
 ];
 
 pub fn field_specs() -> &'static [FieldSpec] {
@@ -513,6 +519,7 @@ fn component_value(e: &UnifiedEntity, component: &str) -> Value {
         "audio" => serde_json::to_value(&e.audio),
         "script" => serde_json::to_value(&e.script),
         "network" => serde_json::to_value(&e.network),
+        "jiggle" => serde_json::to_value(&e.jiggle),
         _ => Ok(Value::Null),
     };
     v.unwrap_or(Value::Null)
@@ -528,6 +535,9 @@ pub fn get(scene: &UnifiedScene, id: EntityId, path: &str) -> Result<Value, Stri
             .material
             .ok_or_else(|| format!("entity {} has no material", id.0))?;
         return get_material(scene, mid, field);
+    }
+    if crate::jiggle_fields::handles(path) {
+        return crate::jiggle_fields::get(e, path);
     }
     find_spec(ENTITY_FIELDS, path)?;
     Ok(match path {
@@ -629,6 +639,11 @@ pub fn set(tx: &mut Tx<'_>, id: EntityId, path: &str, value: &Value) -> Result<(
         };
         return set_material(tx, mid, field, value);
     }
+    if crate::jiggle_fields::handles(path) {
+        let spec = crate::jiggle_fields::spec(path).ok_or_else(|| format!("unknown field '{path}'"))?;
+        validate(spec, value)?;
+        return crate::jiggle_fields::set(tx.entity(id)?, path, value);
+    }
     let spec = find_spec(ENTITY_FIELDS, path)?;
     validate(spec, value)?;
     let e = tx.entity(id)?;
@@ -663,6 +678,7 @@ pub fn set(tx: &mut Tx<'_>, id: EntityId, path: &str, value: &Value) -> Result<(
                 "audio" => patch_component!(e, audio, key, value, component),
                 "script" => patch_component!(e, script, key, value, component),
                 "network" => patch_component!(e, network, key, value, component),
+                "jiggle" => patch_component!(e, jiggle, key, value, component),
                 _ => return Err(format!("unknown component '{component}'")),
             }
         }
@@ -713,6 +729,7 @@ pub fn add_component(tx: &mut Tx<'_>, id: EntityId, component: &str) -> Result<(
                 ..Default::default()
             })
         }
+        "jiggle" => e.jiggle = Some(crate::jiggle_fields::new_component()),
         _ => e.network = Some(NetworkReplicationComponent::default()),
     }
     Ok(())
@@ -734,6 +751,7 @@ pub fn remove_component(tx: &mut Tx<'_>, id: EntityId, component: &str) -> Resul
         "nav" => e.nav = None,
         "audio" => e.audio = None,
         "script" => e.script = None,
+        "jiggle" => e.jiggle = None,
         _ => e.network = None,
     }
     Ok(())
@@ -751,6 +769,7 @@ pub fn describe(scene: &UnifiedScene, id: EntityId) -> Vec<(String, &'static Fie
             out.push((spec.path.to_string(), spec, v));
         }
     }
+    crate::jiggle_fields::describe_into(e, &mut out);
     if let Some(mid) = e.material {
         for spec in MATERIAL_FIELDS {
             if let Ok(v) = get_material(scene, mid, spec.path) {

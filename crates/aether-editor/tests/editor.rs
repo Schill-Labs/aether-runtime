@@ -338,6 +338,48 @@ fn every_edit_command_undoes_and_redoes_exactly() {
     step(
         &mut s,
         &mut scene,
+        "add_component",
+        json!({"ids": [a], "component": "jiggle"}),
+    );
+    step(
+        &mut s,
+        &mut scene,
+        "jiggle_add_chain",
+        json!({"ids": [a], "bones": [3, 4, 5], "preset": "cape", "name": "cloak"}),
+    );
+    step(
+        &mut s,
+        &mut scene,
+        "set",
+        json!({"ids": [a], "field": "jiggle.chain.0.stiffness", "value": 0.4}),
+    );
+    step(
+        &mut s,
+        &mut scene,
+        "jiggle_add_collider",
+        json!({"ids": [a], "bone": 1, "kind": "capsule", "radius": 0.2}),
+    );
+    step(
+        &mut s,
+        &mut scene,
+        "jiggle_remove_collider",
+        json!({"ids": [a], "collider": 0}),
+    );
+    step(
+        &mut s,
+        &mut scene,
+        "jiggle_remove_chain",
+        json!({"ids": [a], "chain": 0}),
+    );
+    step(
+        &mut s,
+        &mut scene,
+        "remove_component",
+        json!({"ids": [a], "component": "jiggle"}),
+    );
+    step(
+        &mut s,
+        &mut scene,
         "translate",
         json!({"ids": [a, b], "delta": [1.0, 0.0, 2.0]}),
     );

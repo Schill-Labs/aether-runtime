@@ -11,6 +11,7 @@
 
 pub mod commands;
 pub mod fields;
+pub mod jiggle_fields;
 pub mod history;
 pub mod math;
 pub mod pick;
