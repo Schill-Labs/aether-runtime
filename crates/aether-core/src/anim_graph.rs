@@ -602,6 +602,9 @@ pub struct CPoseAsset {
     pub base: Option<Vec<JointPose>>,
 }
 
+/// A linked layer slot: layer name, (option name, root node) choices, active node (`usize::MAX` = none).
+pub type LinkedSlot = (String, Vec<(String, usize)>, usize);
+
 /// Immutable compiled graph shared by all instances of one character type.
 pub struct CompiledGraph {
     pub asset: AnimGraphAsset,
@@ -622,7 +625,7 @@ pub struct CompiledGraph {
     pub sync_groups: Vec<String>,
     pub slots: Vec<String>,
     pub montages: Vec<CMontage>,
-    pub linked: Vec<(String, Vec<(String, usize)>, usize)>,
+    pub linked: Vec<LinkedSlot>,
     pub rigs: Vec<CompiledRig>,
     pub topo: RigTopology,
     pub pose_assets: Vec<CPoseAsset>,
@@ -676,18 +679,18 @@ fn build_mask(def: &MaskDef, names: &[String], parents: &[i32], find: &dyn Fn(&s
     let mut w: Vec<f32> = vec![if def.include.is_empty() { 1.0 } else { 0.0 }; n];
     for inc in &def.include {
         let r = find(inc).ok_or_else(|| format!("mask bone '{inc}' not in skeleton"))?;
-        for j in 0..n {
+        for (j, wj) in w.iter_mut().enumerate() {
             if let Some(d) = depth_under(r, j) {
                 let v: f32 = if def.feather == 0 { 1.0 } else { ((d + 1) as f32 / (def.feather + 1) as f32).min(1.0) };
-                w[j] = w[j].max(v);
+                *wj = wj.max(v);
             }
         }
     }
     for exc in &def.exclude {
         let r = find(exc).ok_or_else(|| format!("mask exclude bone '{exc}' not in skeleton"))?;
-        for j in 0..n {
+        for (j, wj) in w.iter_mut().enumerate() {
             if depth_under(r, j).is_some() {
-                w[j] = 0.0;
+                *wj = 0.0;
             }
         }
     }
@@ -763,11 +766,7 @@ fn clip_variant(clips: &mut Vec<AuthoredClip>, base: &[AuthoredClip], idx: usize
         return i;
     }
     let mut c = base[idx].clone();
-    if root_motion {
-        c.root_motion.enabled = true;
-    } else {
-        c.root_motion.enabled = false;
-    }
+    c.root_motion.enabled = root_motion;
     clips.push(c);
     let i = clips.len() - 1;
     cache.insert((idx, root_motion), i);
@@ -1173,7 +1172,7 @@ pub fn compile_graph(asset: &AnimGraphAsset, inp: &CompileInputs<'_>) -> Result<
         })
         .collect();
 
-    let mut linked: Vec<(String, Vec<(String, usize)>, usize)> = linked_names.iter().map(|n| (n.clone(), Vec::new(), usize::MAX)).collect();
+    let mut linked: Vec<LinkedSlot> = linked_names.iter().map(|n| (n.clone(), Vec::new(), usize::MAX)).collect();
     for l in &asset.linked_layers {
         let li = linked.iter().position(|(n, _, _)| n == &l.layer).ok_or_else(|| format!("linked layer '{}' has no Linked node", l.layer))?;
         for (_, n) in &l.options {
@@ -1278,7 +1277,7 @@ fn compile_cond(c: &Condition, asset: &AnimGraphAsset, curves: &[String], ctx: &
 }
 
 /// Child node ids of a node (for tree validation and traversal).
-pub fn children_of(n: &CNode, linked: &[(String, Vec<(String, usize)>, usize)]) -> Vec<usize> {
+pub fn children_of(n: &CNode, linked: &[LinkedSlot]) -> Vec<usize> {
     match n {
         CNode::Clip { .. } | CNode::Bs1 { .. } | CNode::Bs2 { .. } | CNode::MotionMatch { .. } => vec![],
         CNode::Blend { a, b, .. } => vec![*a, *b],

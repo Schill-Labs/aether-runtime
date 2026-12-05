@@ -200,17 +200,12 @@ impl ClipCurve {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct RootMotionSettings {
     pub enabled: bool,
     pub root_joint: usize,
 }
 
-impl Default for RootMotionSettings {
-    fn default() -> Self {
-        Self { enabled: false, root_joint: 0 }
-    }
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum AdditiveSpace {
@@ -428,16 +423,16 @@ impl AuthoredClip {
                     world[j] = pw * out.r[j];
                     delta_world[j] = (world[j] * self.additive_ref_world[j].inverse()).normalize();
                 }
-                for j in 0..n {
-                    out.t[j] -= refp[j].translation;
-                    out.s[j] /= refp[j].scale.max(Vec3::splat(1.0e-6));
-                    out.r[j] = delta_world[j];
+                out.r[..n].copy_from_slice(&delta_world[..n]);
+                for (j, rp) in refp.iter().enumerate().take(n) {
+                    out.t[j] -= rp.translation;
+                    out.s[j] /= rp.scale.max(Vec3::splat(1.0e-6));
                 }
             } else {
-                for j in 0..n {
-                    out.t[j] -= refp[j].translation;
-                    out.r[j] = (out.r[j] * refp[j].rotation.inverse()).normalize();
-                    out.s[j] /= refp[j].scale.max(Vec3::splat(1.0e-6));
+                for (j, rp) in refp.iter().enumerate().take(n) {
+                    out.t[j] -= rp.translation;
+                    out.r[j] = (out.r[j] * rp.rotation.inverse()).normalize();
+                    out.s[j] /= rp.scale.max(Vec3::splat(1.0e-6));
                 }
             }
         }

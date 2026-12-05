@@ -356,9 +356,9 @@ fn hinge_bend_hint(fk: &ChainFk, limits: &[Option<JointLimit>], rest: &[Quat]) -
 
 fn clamp_all(fk: &mut ChainFk, limits: &[Option<JointLimit>], rest: &[Quat]) {
     let mut changed = false;
-    for i in 0..fk.local_rot.len() {
+    for (i, rest_i) in rest.iter().enumerate().take(fk.local_rot.len()) {
         if let Some(Some(l)) = limits.get(i) {
-            let c = l.clamp(rest[i], fk.local_rot[i]);
+            let c = l.clamp(*rest_i, fk.local_rot[i]);
             if c.dot(fk.local_rot[i]).abs() < 0.999_999 {
                 fk.local_rot[i] = c;
                 changed = true;

@@ -13,6 +13,7 @@ pub mod acoustics;
 pub mod anim_budget;
 pub mod anim_clip;
 pub mod anim_compress;
+pub mod anim_crowd;
 pub mod anim_digital_human;
 pub mod anim_editor;
 pub mod anim_gltf;

@@ -946,3 +946,64 @@ fn socket_follows_the_animated_joint() {
     assert!((off.w_axis.truncate().distance(hand.w_axis.truncate()) - 0.1).abs() < 1.0e-4);
     assert!(i.socket_world("Nope", Mat4::IDENTITY).is_none());
 }
+
+#[test]
+fn shared_group_serves_many_followers_from_few_leaders() {
+    use crate::anim_crowd::{LeaderSpec, SharedAnimGroup};
+    let g = build(&locomotion_sm(TransitionMode::Inertial)).unwrap();
+    let specs = vec![
+        LeaderSpec { params: vec![("speed".into(), 0.0)], warmup_s: 0.0 },
+        LeaderSpec { params: vec![("speed".into(), 1.0)], warmup_s: 0.0 },
+        LeaderSpec { params: vec![("speed".into(), 1.0)], warmup_s: 0.37 },
+    ];
+    let mut grp = SharedAnimGroup::new(g.clone(), specs);
+    for _ in 0..90 {
+        grp.tick(DT);
+    }
+    // followers asking for a gait land on a leader that plays it, spread over equal leaders
+    let idle = grp.pick(&[("speed", 0.0)], 5);
+    assert_eq!(idle, 0);
+    let walkers: std::collections::BTreeSet<usize> = (0..10).map(|k| grp.pick(&[("speed", 1.0)], k)).collect();
+    assert_eq!(walkers, [1usize, 2].into_iter().collect());
+    // the two walking leaders are out of phase, so the crowd does not move in lock step
+    assert!(grp.skin(1) != grp.skin(2));
+    // and a follower's pose is exactly the leader's evaluated pose
+    let mut solo = AnimGraphInstance::new(g);
+    solo.set_float("speed", 1.0);
+    for _ in 0..90 {
+        solo.tick(DT);
+    }
+    assert_eq!(solo.skin_matrices(), grp.skin(1));
+}
+
+#[test]
+fn vat_bake_matches_skinning_and_quantises_within_bounds() {
+    use crate::anim_crowd::bake_vat;
+    let (ch, _) = character();
+    let mesh = crate::anim_gltf::GltfSkinMesh {
+        positions: vec![[0.0, 1.0, 0.0], [0.0, 0.5, 0.0]],
+        normals: vec![[0.0, 1.0, 0.0]; 2],
+        uvs: vec![[0.0; 2]; 2],
+        tangents: vec![[1.0, 0.0, 0.0, 1.0]; 2],
+        indices: vec![0, 1, 0],
+        joints: vec![[0, 0, 0, 0], [5, 6, 0, 0]],
+        weights: vec![[1.0, 0.0, 0.0, 0.0], [0.5, 0.5, 0.0, 0.0]],
+        morph_deltas: vec![],
+    };
+    let clip = ch.clips.iter().find(|c| c.clip.name == "walk").unwrap().clip.clone();
+    let bake = bake_vat(&ch.skeleton, &mesh, &clip, 30.0);
+    assert_eq!(bake.frames, 30);
+    // the hips vertex rides the hips: it travels with the walk clip's translation
+    let hips_z0 = bake.sample(0, 0.0)[2];
+    let hips_z1 = bake.sample(0, 0.5)[2];
+    assert!((hips_z1 - hips_z0 - 0.75).abs() < 0.05, "{hips_z0} -> {hips_z1}");
+    // 16 bit texels decode to within one quantisation step
+    let tex = bake.to_rgba16();
+    for (p, t) in bake.positions.iter().zip(&tex) {
+        let d = bake.decode_rgba16(*t);
+        for a in 0..3 {
+            assert!((d[a] - p[a]).abs() <= (bake.bounds_max[a] - bake.bounds_min[a]) / 65535.0 + 1.0e-6);
+        }
+    }
+    assert_eq!(bake.memory_bytes(), 30 * 2 * 8);
+}

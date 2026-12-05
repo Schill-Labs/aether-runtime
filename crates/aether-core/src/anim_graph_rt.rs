@@ -619,10 +619,8 @@ impl AnimGraphInstance {
     /// Apply replicated state: starts missing montages, corrects drift larger than `snap_s`.
     pub fn apply_montage_snapshots(&mut self, snaps: &[MontageSnapshot], snap_s: f32) {
         for s in snaps {
-            if !self.is_montage_playing(&s.montage) {
-                if s.blending_out || !self.play_montage_at(&s.montage, s.rate, Some(&s.section)) {
-                    continue;
-                }
+            if !self.is_montage_playing(&s.montage) && (s.blending_out || !self.play_montage_at(&s.montage, s.rate, Some(&s.section))) {
+                continue;
             }
             let g = self.graph.clone();
             for m in &mut self.montages {
@@ -673,9 +671,7 @@ impl AnimGraphInstance {
         self.root_tick = RootXf::IDENTITY;
         self.leaves.clear();
         self.w.fill(0.0);
-        for p in &mut self.sync_leader_phase {
-            *p = None;
-        }
+        self.sync_leader_phase.fill(None);
         self.update_node(&g, g.asset.root, dt, 1.0);
         self.update_montages(&g, dt);
         self.advance_leaves(&g, dt);
@@ -745,7 +741,7 @@ impl AnimGraphInstance {
         }
     }
 
-    fn cond_true(&self, g: &CompiledGraph, c: &CCond, state_time: f32, norm: Option<f32>) -> bool {
+    fn cond_true(&self, c: &CCond, state_time: f32, norm: Option<f32>) -> bool {
         match c {
             CCond::Param(i, op, v) => op.test(self.param(*i), *v),
             CCond::Flag(i, v) => (self.param(*i) > 0.5) == *v,
@@ -757,8 +753,8 @@ impl AnimGraphInstance {
             CCond::StateTime(op, s) => op.test(state_time, *s),
             CCond::NormalizedTime(op, v) => op.test(norm.unwrap_or(1.0), *v),
             CCond::Notify(n) => self.fired_prev.iter().any(|f| f == n),
-            CCond::AnyOf(v) => v.iter().any(|c| self.cond_true(g, c, state_time, norm)),
-            CCond::Not(b) => !self.cond_true(g, b, state_time, norm),
+            CCond::AnyOf(v) => v.iter().any(|c| self.cond_true(c, state_time, norm)),
+            CCond::Not(b) => !self.cond_true(b, state_time, norm),
         }
     }
 
@@ -846,7 +842,7 @@ impl AnimGraphInstance {
                         continue;
                     }
                 }
-                if t.conditions.iter().all(|c| self.cond_true(g, c, rt.state_time, norm)) && best.is_none_or(|b| t.priority > b.priority) {
+                if t.conditions.iter().all(|c| self.cond_true(c, rt.state_time, norm)) && best.is_none_or(|b| t.priority > b.priority) {
                     best = Some(t);
                 }
             }
@@ -1172,7 +1168,7 @@ impl AnimGraphInstance {
             }
         }
         let c = &g.clips[clips[rt.clip as usize]];
-        let prev = if jumped { rt.t } else { rt.t };
+        let prev = rt.t;
         let cur = prev + dt;
         let delta = c.root_delta(prev, cur, true);
         fire_notifies(&c.notifies, &mut rt.active, prev, cur, c.duration, true, !rt.started || jumped, w, &c.name, &mut self.events);

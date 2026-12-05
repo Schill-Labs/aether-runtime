@@ -451,24 +451,24 @@ pub fn load_gltf_character(bytes: &[u8], resolve: &dyn Fn(&str) -> Option<Vec<u8
             let base = gm.positions.len() as u32;
             let (pos, _) = doc.read_f32(acc("POSITION").ok_or("primitive without POSITION")?)?;
             let vcount = pos.len() / 3;
-            gm.positions.extend(pos.chunks_exact(3).map(|c| [c[0], c[1], c[2]]));
+            gm.positions.extend(pos.as_chunks::<3>().0.iter().copied());
             match acc("NORMAL") {
-                Some(a) => gm.normals.extend(doc.read_f32(a)?.0.chunks_exact(3).map(|c| [c[0], c[1], c[2]])),
+                Some(a) => gm.normals.extend(doc.read_f32(a)?.0.as_chunks::<3>().0.iter().copied()),
                 None => gm.normals.extend(std::iter::repeat_n([0.0, 1.0, 0.0], vcount)),
             }
             match acc("TEXCOORD_0") {
-                Some(a) => gm.uvs.extend(doc.read_f32(a)?.0.chunks_exact(2).map(|c| [c[0], c[1]])),
+                Some(a) => gm.uvs.extend(doc.read_f32(a)?.0.as_chunks::<2>().0.iter().copied()),
                 None => gm.uvs.extend(std::iter::repeat_n([0.0, 0.0], vcount)),
             }
             match acc("TANGENT") {
-                Some(a) => gm.tangents.extend(doc.read_f32(a)?.0.chunks_exact(4).map(|c| [c[0], c[1], c[2], c[3]])),
+                Some(a) => gm.tangents.extend(doc.read_f32(a)?.0.as_chunks::<4>().0.iter().copied()),
                 None => gm.tangents.extend(std::iter::repeat_n([1.0, 0.0, 0.0, 1.0], vcount)),
             }
             match (acc("JOINTS_0"), acc("WEIGHTS_0")) {
                 (Some(j), Some(w)) => {
                     let jr = doc.read_f32(j)?.0;
                     let wr = doc.read_f32(w)?.0;
-                    for (jc, wc) in jr.chunks_exact(4).zip(wr.chunks_exact(4)) {
+                    for (jc, wc) in jr.as_chunks::<4>().0.iter().zip(wr.as_chunks::<4>().0.iter()) {
                         let mut jj = [0u16; 4];
                         for k in 0..4 {
                             let si = (jc[k] as usize).min(skin_joints.len() - 1);
@@ -557,9 +557,9 @@ pub fn load_gltf_character(bytes: &[u8], resolve: &dyn Fn(&str) -> Option<Vec<u8
             let (t2, d2) = if cubic { resample_cubic(&times, &data, comps, 60.0) } else { (times.clone(), data.clone()) };
             let interpolation = if step { Interpolation::Step } else { Interpolation::Linear };
             let values = match path {
-                "translation" => ChannelValues::Translation(d2.chunks_exact(3).map(v3).collect()),
-                "scale" => ChannelValues::Scale(d2.chunks_exact(3).map(v3).collect()),
-                "rotation" => ChannelValues::Rotation(d2.chunks_exact(4).map(|c| Quat::from_xyzw(c[0], c[1], c[2], c[3]).normalize()).collect()),
+                "translation" => ChannelValues::Translation(d2.as_chunks::<3>().0.iter().map(|c| v3(c)).collect()),
+                "scale" => ChannelValues::Scale(d2.as_chunks::<3>().0.iter().map(|c| v3(c)).collect()),
+                "rotation" => ChannelValues::Rotation(d2.as_chunks::<4>().0.iter().map(|c| Quat::from_xyzw(c[0], c[1], c[2], c[3]).normalize()).collect()),
                 other => {
                     warnings.push(format!("clip '{name}': unsupported path '{other}'"));
                     continue;
@@ -656,7 +656,7 @@ struct GlbBuf {
 
 impl GlbBuf {
     fn push(&mut self, data: &[f32], ty: &str, count: usize, minmax: bool) -> usize {
-        while self.bin.len() % 4 != 0 {
+        while !self.bin.len().is_multiple_of(4) {
             self.bin.push(0);
         }
         let off = self.bin.len();
@@ -711,10 +711,10 @@ impl ProceduralGlb {
                 None => roots.push(i),
             }
         }
-        for i in 0..jn {
+        for (i, ch) in children.iter().enumerate().take(jn) {
             let mut n = serde_json::json!({"name":self.joint_names[i],"translation":self.joint_rest_t[i]});
-            if !children[i].is_empty() {
-                n["children"] = serde_json::json!(children[i]);
+            if !ch.is_empty() {
+                n["children"] = serde_json::json!(ch);
             }
             nodes.push(n);
         }
@@ -731,8 +731,7 @@ impl ProceduralGlb {
         let mut jnt: Vec<f32> = Vec::new();
         let mut wgt: Vec<f32> = Vec::new();
         let mut idx: Vec<f32> = Vec::new();
-        for i in 0..jn {
-            let w = world[i];
+        for (i, w) in world.iter().copied().enumerate() {
             let b = (i * 3) as f32;
             pos.extend_from_slice(&[w.x, w.y, w.z, w.x + 0.1, w.y, w.z, w.x, w.y + 0.1, w.z]);
             for _ in 0..3 {
@@ -828,7 +827,7 @@ impl ProceduralGlb {
             "buffers":[{"byteLength":b.bin.len()}],
         });
         let mut jb = serde_json::to_vec(&json).unwrap();
-        while jb.len() % 4 != 0 {
+        while !jb.len().is_multiple_of(4) {
             jb.push(b' ');
         }
         while b.bin.len() % 4 != 0 {

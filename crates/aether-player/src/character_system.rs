@@ -1090,6 +1090,7 @@ impl SceneAnimatedCharacterSystem {
     /// Discover every entity in `scene` with an enabled `SmartAnimComponent`, build its
     /// `SmartAnimController` and skinned mesh via fallible preset constructors, and cache its
     /// `RenderMeshAsset` once.
+    #[cfg(test)]
     pub fn from_scene(scene: &UnifiedScene) -> Result<Self, String> {
         Self::from_scene_with_assets(scene, None)
     }

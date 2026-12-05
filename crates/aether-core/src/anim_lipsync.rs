@@ -107,9 +107,11 @@ const ENV_BINS: usize = 110;
 const ENV_STEP_HZ: f32 = 40.0;
 const LIFTER: usize = 36;
 
+type DftTables = (Vec<f32>, Vec<f32>);
+
 /// `[bin][sample]` cosine and sine tables of the analysis DFT (built once).
-fn dft_tables(win: usize) -> &'static (Vec<f32>, Vec<f32>) {
-    static T: std::sync::OnceLock<(usize, (Vec<f32>, Vec<f32>))> = std::sync::OnceLock::new();
+fn dft_tables(win: usize) -> &'static DftTables {
+    static T: std::sync::OnceLock<(usize, DftTables)> = std::sync::OnceLock::new();
     let t = T.get_or_init(|| {
         let mut c = Vec::with_capacity(ENV_BINS * win);
         let mut s = Vec::with_capacity(ENV_BINS * win);

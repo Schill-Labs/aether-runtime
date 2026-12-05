@@ -387,7 +387,7 @@ impl PoseSearchDb {
                 let sp = velocity.length();
                 let r = sp / turn_rate;
                 let hd = velocity.x.atan2(velocity.y);
-                (r * ((hd + a).cos() * -1.0 + hd.cos()), r * ((hd + a).sin() - hd.sin()))
+                (r * (-(hd + a).cos() + hd.cos()), r * ((hd + a).sin() - hd.sin()))
             } else {
                 (velocity.x * t, velocity.y * t)
             };

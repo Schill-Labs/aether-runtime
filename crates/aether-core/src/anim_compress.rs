@@ -63,6 +63,9 @@ enum Track {
     Animated(AnimTrack),
 }
 
+/// Per-component compression input: values, axis tolerance, rest value, is-rotation.
+type CompSpec = (Vec<[f32; 3]>, f32, [f32; 3], bool);
+
 #[derive(Clone, Debug, PartialEq)]
 struct AnimTrack {
     /// Ascending sample indices that carry a key; always contains `0` and `samples - 1`.
@@ -77,8 +80,8 @@ struct AnimTrack {
 impl AnimTrack {
     fn decode(&self, k: usize) -> [f32; 3] {
         let mut out = [0.0; 3];
-        for a in 0..3 {
-            out[a] = if self.bits[a] == 0 {
+        for (a, o) in out.iter_mut().enumerate() {
+            *o = if self.bits[a] == 0 {
                 self.min[a] + self.extent[a] * 0.5
             } else {
                 let maxq = ((1u32 << self.bits[a]) - 1) as f32;
@@ -340,7 +343,7 @@ impl CompressedClip {
             for (j, s) in samples.iter().enumerate() {
                 let sh = shell[j];
                 let axis_t = budget / 3.0f32.sqrt() * 0.5;
-                let comps: [(Vec<[f32; 3]>, f32, [f32; 3], bool); 3] = [
+                let comps: [CompSpec; 3] = [
                     (s.iter().map(|p| p.translation.to_array()).collect(), axis_t, rest[j].translation.to_array(), false),
                     (s.iter().map(|p| xyz_from_quat(p.rotation)).collect(), axis_t / sh * 0.5, xyz_from_quat(rest[j].rotation), true),
                     (s.iter().map(|p| p.scale.to_array()).collect(), axis_t / sh, rest[j].scale.to_array(), false),
@@ -528,8 +531,8 @@ impl CompressedClip {
                     }
                     let mut w = BitWriter::new();
                     for q in &a.q {
-                        for ax in 0..3 {
-                            w.put(q[ax] as u32, a.bits[ax] as u32);
+                        for (qv, bits) in q.iter().zip(a.bits.iter()) {
+                            w.put(*qv as u32, *bits as u32);
                         }
                     }
                     let packed = w.finish();
