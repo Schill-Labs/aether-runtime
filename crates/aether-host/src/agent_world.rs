@@ -27,7 +27,7 @@ use schemars::visit::{visit_schema_object, Visitor};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
@@ -62,7 +62,9 @@ impl AgentWorldState {
 
     fn clear_terrain_physics(&mut self, parry_world: &mut ParryPhysicsWorld) {
         for (_, old_id) in std::mem::take(&mut self.physics_tile_ids) {
-            parry_world.remove_body(old_id);
+            if parry_world.is_heightfield(old_id) {
+                parry_world.remove_body(old_id);
+            }
         }
     }
 
@@ -75,7 +77,11 @@ impl AgentWorldState {
             return Ok(());
         };
         for &coord in coords {
-            if let Some(old_id) = self.physics_tile_ids.remove(&coord) {
+            if let Some(old_id) = self
+                .physics_tile_ids
+                .remove(&coord)
+                .filter(|&id| parry_world.is_heightfield(id))
+            {
                 parry_world.remove_body(old_id);
             }
             if terrain.tiles.contains_key(&coord) {
@@ -191,7 +197,7 @@ struct WorldPlaceSplineArgs {
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 struct WorldForestScatterArgs {
-    /// Cell coordinates `[[cx, cz], ...]` to scatter (omit to scatter all loaded/existing tiles).
+    /// Cell coordinates `[[cx, cz], ...]` to scatter (up to 4096 unique cells, or omit for all tiles).
     cells: Option<Vec<[i32; 2]>>,
     /// Tree density per km² (default `100000.0`).
     density_per_km2: Option<f32>,
@@ -205,7 +211,7 @@ struct WorldForestScatterArgs {
     allowed_layers_mask: Option<u8>,
     /// Regrowth time in simulation seconds (default `600.0`).
     regrow_duration_s: Option<f64>,
-    /// Regrowth block radius near buildings in metres (default `6.0`).
+    /// Regrowth block radius near buildings in metres (clamped to 0..=500, default `6.0`).
     regrow_block_radius_m: Option<f32>,
     /// Optional circular exclusion zones `[[x, z, radius_m], ...]`.
     exclusion_circles: Option<Vec<[f64; 3]>>,
@@ -587,11 +593,19 @@ pub(crate) fn world_init_or_import_cmd(
         None
     };
 
+    // Init has no query position. Warm the nine tiles nearest the physics origin.
+    let tile_center_distance_sq = |coord| {
+        let (x, z) = terrain.config.tile_origin_world(coord);
+        let half_tile = terrain.config.tile_size_m * 0.5;
+        (x + half_tile).powi(2) + (z + half_tile).powi(2)
+    };
+    let mut init_sync = tile_coords;
+    init_sync.sort_by(|&a, &b| tile_center_distance_sq(a).total_cmp(&tile_center_distance_sq(b)));
+    init_sync.truncate(9);
+
     state.terrain = Some(terrain);
     state.clear_terrain_physics(parry_world);
     state.cell_trees.clear();
-    // Sync initial tiles (up to 9 nearest tiles to keep init fast; sculpted tiles sync on demand).
-    let init_sync: Vec<(i32, i32)> = tile_coords.iter().copied().take(9).collect();
     state.sync_tiles_to_physics(parry_world, &init_sync)?;
 
     Ok(json!({
@@ -786,11 +800,11 @@ pub(crate) fn world_forest_scatter_cmd(
         sp.regrow_duration_s = r;
     }
     if let Some(rb) = parsed.regrow_block_radius_m {
-        sp.regrow_block_radius_m = rb.max(0.0);
+        sp.regrow_block_radius_m = rb.clamp(0.0, 500.0);
     }
-    state.species = vec![sp];
+    let species = vec![sp];
 
-    if let Some(circles) = parsed.exclusion_circles {
+    let next_exclusions = if let Some(circles) = parsed.exclusion_circles {
         const MAX_EXCLUSION_CIRCLES: usize = 64;
         if circles.len() > MAX_EXCLUSION_CIRCLES {
             return Err(world_err(
@@ -818,12 +832,28 @@ pub(crate) fn world_forest_scatter_cmd(
                 kind: ExclusionKind::Clearing,
             });
         }
-        // Replace exclusions instead of piling them up across repeated scatter calls.
-        state.exclusions = next_exclusions;
-    }
+        Some(next_exclusions)
+    } else {
+        None
+    };
+    let exclusions = next_exclusions.as_deref().unwrap_or(&state.exclusions);
 
-    let targets: Vec<(i32, i32)> = match parsed.cells {
-        Some(list) => list.into_iter().map(|c| (c[0], c[1])).collect(),
+    let targets: BTreeSet<(i32, i32)> = match parsed.cells {
+        Some(list) => {
+            const MAX_SCATTER_CELLS: usize = 4096;
+            let mut cells = BTreeSet::new();
+            for [x, z] in list {
+                cells.insert((x, z));
+                if cells.len() > MAX_SCATTER_CELLS {
+                    return Err(world_err(
+                        TOOL,
+                        "cells",
+                        &format!("unique cell count exceeds maximum {MAX_SCATTER_CELLS}"),
+                    ));
+                }
+            }
+            cells
+        }
         None => terrain.tiles.keys().copied().collect(),
     };
 
@@ -842,8 +872,8 @@ pub(crate) fn world_forest_scatter_cmd(
             let trees = scatter_cell_trees(
                 tile,
                 &terrain.config,
-                &state.species,
-                &state.exclusions,
+                &species,
+                exclusions,
                 state.seed,
                 Some(&state.deltas),
                 state.sim_time_s,
@@ -862,6 +892,10 @@ pub(crate) fn world_forest_scatter_cmd(
             per_cell.insert(format!("{}_{}", coord.0, coord.1), json!(trees.len()));
             staged.push((coord, trees));
         }
+    }
+    state.species = species;
+    if let Some(exclusions) = next_exclusions {
+        state.exclusions = exclusions;
     }
     for (coord, trees) in staged {
         state.cell_trees.insert(coord, trees);
@@ -966,7 +1000,11 @@ pub(crate) fn world_query_surface_cmd(
         return Err(world_err(TOOL, "world", "call world_init_or_import first"));
     };
     let sample = terrain.query_surface(parsed.x, parsed.z);
-    if !state.physics_tile_ids.contains_key(&sample.tile) {
+    if state
+        .physics_tile_ids
+        .get(&sample.tile)
+        .is_none_or(|&id| !parry_world.is_heightfield(id))
+    {
         let _ = state.sync_tiles_to_physics(parry_world, &[sample.tile]);
     }
     let ray_y = parry_world
@@ -1187,5 +1225,117 @@ pub(crate) fn world_tree_action_cmd(
             "action",
             &format!("unknown action '{other}'"),
         )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn initialized_world(world_size_m: f64) -> (AgentWorldState, ParryPhysicsWorld) {
+        let mut state = AgentWorldState::new();
+        let mut physics = ParryPhysicsWorld::default();
+        world_init_or_import_cmd(
+            &mut state,
+            &mut physics,
+            &json!({ "world_size_m": world_size_m, "samples_per_tile": 5 }),
+        )
+        .unwrap();
+        (state, physics)
+    }
+
+    #[test]
+    fn terrain_colliders_recover_after_physics_clear() {
+        let (mut state, mut physics) = initialized_world(4000.0);
+        assert_eq!(physics.body_count(), 9);
+        assert!(state.physics_tile_ids.contains_key(&(2, 1)));
+        assert!(!state.physics_tile_ids.contains_key(&(1, 3)));
+        let old_id = state.physics_tile_ids[&(0, 0)];
+        physics.clear();
+        let unrelated = physics
+            .add_box([0.0, -50.0, 0.0], [1.0; 3], 0.0)
+            .unwrap();
+        world_terrain_sculpt_cmd(
+            &mut state,
+            &mut physics,
+            &json!({ "op": "raise", "x": 500.0, "z": 500.0, "radius_m": 100.0 }),
+        )
+        .unwrap();
+        assert!(physics.bodies_state().iter().any(|body| body.id == unrelated));
+        assert!(unrelated > old_id);
+        assert_eq!(physics.body_count(), 2);
+
+        let old_query_id = state.physics_tile_ids[&(1, 1)];
+        state.physics_tile_ids.insert((0, 1), unrelated);
+        for (coord, x, z) in [
+            ((0, 0), 500.0, 500.0),
+            ((1, 1), 1500.0, 1500.0),
+            ((0, 1), 500.0, 1500.0),
+        ] {
+            let result =
+                world_query_surface_cmd(&mut state, &mut physics, &json!({ "x": x, "z": z }))
+                    .unwrap();
+            let height = result["surface"]["height_m"].as_f64().unwrap();
+            let ray_y = result["physics_raycast_y"].as_f64().unwrap();
+            assert!((ray_y - height).abs() < 0.25, "tile {coord:?}: {ray_y} vs {height}");
+        }
+        assert_ne!(state.physics_tile_ids[&(1, 1)], old_query_id);
+        assert_ne!(state.physics_tile_ids[&(0, 1)], unrelated);
+        assert!(physics.bodies_state().iter().any(|body| body.id == unrelated));
+        assert_eq!(physics.body_count(), 4);
+    }
+
+    #[test]
+    fn over_budget_forest_scatter_preserves_state() {
+        let (mut state, _) = initialized_world(3000.0);
+        world_forest_scatter_cmd(
+            &mut state,
+            &json!({
+                "cells": [[0, 0]], "density_per_km2": 16.0,
+                "min_height_m": 0.0, "max_height_m": 1500.0,
+                "max_slope_deg": 90.0, "allowed_layers_mask": 255,
+                "exclusion_circles": [[5000.0, 5000.0, 10.0]]
+            }),
+        )
+        .unwrap();
+        let species = state.species.clone();
+        let exclusions = state.exclusions.clone();
+        let trees = state.cell_trees.clone();
+        let err = world_forest_scatter_cmd(
+            &mut state,
+            &json!({
+                "density_per_km2": 250000.0,
+                "min_height_m": 0.0, "max_height_m": 1500.0,
+                "max_slope_deg": 90.0, "allowed_layers_mask": 255,
+                "exclusion_circles": []
+            }),
+        )
+        .unwrap_err();
+        assert!(err.contains("exceeds maximum 2000000"), "{err}");
+        assert_eq!(state.species, species);
+        assert_eq!(state.exclusions, exclusions);
+        assert_eq!(state.cell_trees, trees);
+    }
+
+    #[test]
+    fn forest_scatter_counts_unique_cells_and_caps_targets() {
+        let (mut state, _) = initialized_world(1000.0);
+        let mut args = json!({
+            "cells": [[0, 0]], "density_per_km2": 16.0,
+            "min_height_m": 0.0, "max_height_m": 1500.0,
+            "max_slope_deg": 90.0, "allowed_layers_mask": 255,
+            "regrow_block_radius_m": 1000.0
+        });
+        let single = world_forest_scatter_cmd(&mut state, &args).unwrap();
+        assert_eq!(single["total_trees"], 16);
+
+        args["cells"] = json!([[0, 0], [0, 0], [0, 0]]);
+        let repeated = world_forest_scatter_cmd(&mut state, &args).unwrap();
+        assert_eq!(repeated, single);
+        assert_eq!(state.species[0].regrow_block_radius_m, 500.0);
+
+        args["cells"] = json!((0..=4096).map(|x| [x, 0]).collect::<Vec<_>>());
+        let err = world_forest_scatter_cmd(&mut state, &args).unwrap_err();
+        assert!(err.contains("exceeds maximum 4096"), "{err}");
     }
 }

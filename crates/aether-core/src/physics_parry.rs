@@ -241,7 +241,7 @@ pub struct ParryStepStats {
 pub struct ParryPhysicsWorld {
     pub gravity: [f32; 3],
     bodies: Vec<ParryBody>,
-    next_id: u32,
+    next_id: u64,
     last_contacts: usize,
 }
 
@@ -263,8 +263,17 @@ impl ParryPhysicsWorld {
 
     pub fn clear(&mut self) {
         self.bodies.clear();
-        self.next_id = 1;
         self.last_contacts = 0;
+    }
+
+    /// Returns whether the ID currently refers to a heightfield collider.
+    pub fn is_heightfield(&self, id: u32) -> bool {
+        // Bodies are appended in ID order and removal preserves that order.
+        self.bodies
+            .binary_search_by_key(&id, |body| body.id)
+            .is_ok_and(|index| {
+                matches!(self.bodies[index].kind, ParryColliderKind::HeightField { .. })
+            })
     }
 
     pub fn body_count(&self) -> usize {
@@ -287,10 +296,10 @@ impl ParryPhysicsWorld {
             .collect()
     }
 
-    fn alloc_id(&mut self) -> u32 {
-        let id = self.next_id;
-        self.next_id = self.next_id.wrapping_add(1).max(1);
-        id
+    fn alloc_id(&mut self) -> Result<u32, String> {
+        let id = u32::try_from(self.next_id).map_err(|_| "physics body IDs exhausted".to_string())?;
+        self.next_id += 1;
+        Ok(id)
     }
 
     /// Add an infinite static ground/wall plane defined by `normal * x = offset`.
@@ -302,7 +311,7 @@ impl ParryPhysicsWorld {
         let n = n
             .try_normalize()
             .ok_or_else(|| "plane normal must be non-zero".to_string())?;
-        let id = self.alloc_id();
+        let id = self.alloc_id()?;
         let pos = (n * offset).to_array();
         let shape = SharedShape::new(HalfSpace::new(to_parry_vec(n)));
         self.bodies.push(ParryBody {
@@ -343,7 +352,7 @@ impl ParryPhysicsWorld {
         }
         let dynamic = mass > 0.0;
         let inv_mass = if dynamic { 1.0 / mass.max(1e-4) } else { 0.0 };
-        let id = self.alloc_id();
+        let id = self.alloc_id()?;
         let shape = SharedShape::new(Ball::new(radius));
         self.bodies.push(ParryBody {
             id,
@@ -378,7 +387,7 @@ impl ParryPhysicsWorld {
         }
         let dynamic = mass > 0.0;
         let inv_mass = if dynamic { 1.0 / mass.max(1e-4) } else { 0.0 };
-        let id = self.alloc_id();
+        let id = self.alloc_id()?;
         let shape = SharedShape::new(Cuboid::new(to_parry_vec(he)));
         self.bodies.push(ParryBody {
             id,
@@ -410,7 +419,7 @@ impl ParryPhysicsWorld {
         let tri_count = indices.len();
         let trimesh = TriMesh::new(vertices, indices)
             .map_err(|e| format!("parry3d TriMesh::new failed: {e}"))?;
-        let id = self.alloc_id();
+        let id = self.alloc_id()?;
         self.bodies.push(ParryBody {
             id,
             dynamic: false,
@@ -436,10 +445,13 @@ impl ParryPhysicsWorld {
         params: &ParryVhacdParams,
     ) -> Result<Vec<u32>, String> {
         let hulls = decompose_convex_hulls_vhacd(triangles, params)?;
+        if self.next_id + hulls.len() as u64 > u64::from(u32::MAX) + 1 {
+            return Err("physics body IDs exhausted".to_string());
+        }
         let mut ids = Vec::with_capacity(hulls.len());
         for hull in hulls {
             let vcount = hull.vertices.len();
-            let id = self.alloc_id();
+            let id = self.alloc_id()?;
             self.bodies.push(ParryBody {
                 id,
                 dynamic: false,

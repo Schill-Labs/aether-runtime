@@ -37,7 +37,7 @@ const SPLINE_CLEARING_R: f32 = 72.0;
 
 /// Ensure the neutral 8x8 km (64 sectors of 1 km²) test world exists on disk at `world_dir`.
 /// Generated through the 16-bit heightmap import path with a dense forest region (100k+ trees/km²),
-/// a carved river spline, a graded road spline, a cave hole, and a 220 m wide-profile survey pylon.
+/// a carved river spline, a graded road spline, a cave hole, and a 165 m wide-profile survey pylon.
 pub fn ensure_test_world_on_disk(world_dir: &Path) -> Result<(), String> {
     let store = WorldDiskStore::new(world_dir);
     if store.manifest_path().is_file() {
@@ -2065,7 +2065,10 @@ mod tests {
 
     #[test]
     fn fixed_step_walking_matches_across_30hz_and_120hz() {
-        let dir = std::env::temp_dir().join("aether_player_walk_fixed_step_test");
+        let dir = std::env::temp_dir().join(format!(
+            "aether_player_walk_fixed_step_test_{}",
+            std::process::id()
+        ));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
 
