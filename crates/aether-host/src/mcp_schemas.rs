@@ -3116,6 +3116,42 @@ impl McpDispatcher {
             strict_schema_for::<EmptyArgs>(true),
         );
 
+        push(
+            "jiggle_schema",
+            "Return the aether.jiggle.v1 authoring JSON schema (chains, presets, colliders, cross links, wind).",
+            strict_schema_for::<crate::jiggle_tools::JiggleSchemaArgs>(true),
+        );
+        push(
+            "jiggle_presets",
+            "List the jiggle presets (hair, tail, soft_body, accessory, cape, ear, strap) with their parameters and the editor slider ranges.",
+            strict_schema_for::<crate::jiggle_tools::JigglePresetsArgs>(true),
+        );
+        push(
+            "jiggle_validate",
+            "Validate a jiggle document (or an entity's component) and, with an entity, check bone indices and parent order against its skeleton. Returns coded diagnostics.",
+            strict_schema_for::<crate::jiggle_tools::JiggleValidateArgs>(false),
+        );
+        push(
+            "jiggle_get",
+            "Read an entity's jiggle component: document, flags, scales, validation result and chain summary.",
+            strict_schema_for::<crate::jiggle_tools::JiggleGetArgs>(false),
+        );
+        push(
+            "jiggle_set",
+            "Add or change an entity's jiggle component (inline document or asset, enabled, time_scale, wind_scale). Validated against the entity's skeleton first; undoable.",
+            strict_schema_for::<crate::jiggle_tools::JiggleSetArgs>(false),
+        );
+        push(
+            "jiggle_remove",
+            "Remove an entity's jiggle component. Undoable.",
+            strict_schema_for::<crate::jiggle_tools::JiggleRemoveArgs>(false),
+        );
+        push(
+            "jiggle_simulate",
+            "Run a jiggle document headless for N frames (walk, stop, optional wind) and report lag, overshoot, settle frame, segment error and a determinism hash.",
+            strict_schema_for::<crate::jiggle_tools::JiggleSimulateArgs>(false),
+        );
+
         // QUEST HOOK: see quest_tools.rs
         push(
             "quest_snapshot",

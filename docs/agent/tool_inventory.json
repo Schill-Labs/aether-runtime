@@ -5893,5 +5893,61 @@
     "handler": "crates/aether-host/src/quest_tools.rs:305 QuestToolState::call arm \"quest_edit\"",
     "note": "one live edit to flags, quests, Director or definitions; optional save of definitions to files; session state only, outside scene undo and project files",
     "surface": "aether-host"
+  },
+  {
+    "tool": "jiggle_schema",
+    "class": "real",
+    "module": "crates/aether-host/src/jiggle_tools.rs",
+    "handler": "crates/aether-host/src/app.rs jiggle_tool_cmd -> jiggle_tools::call_read",
+    "note": "aether.jiggle.v1 authoring JSON schema",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "jiggle_presets",
+    "class": "real",
+    "module": "crates/aether-host/src/jiggle_tools.rs",
+    "handler": "crates/aether-host/src/app.rs jiggle_tool_cmd -> jiggle_tools::call_read",
+    "note": "preset parameter sets and editor slider ranges",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "jiggle_validate",
+    "class": "real",
+    "module": "crates/aether-host/src/jiggle_tools.rs",
+    "handler": "crates/aether-host/src/app.rs jiggle_tool_cmd -> jiggle_tools::call_read",
+    "note": "document or entity component checked against the entity skeleton (bone count, parent order); coded diagnostics",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "jiggle_get",
+    "class": "real",
+    "module": "crates/aether-host/src/jiggle_tools.rs",
+    "handler": "crates/aether-host/src/app.rs jiggle_tool_cmd -> jiggle_tools::call_read",
+    "note": "entity jiggle component with validation and chain summary",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "jiggle_set",
+    "class": "real",
+    "module": "crates/aether-host/src/jiggle_tools.rs",
+    "handler": "crates/aether-host/src/app.rs jiggle_tool_cmd -> jiggle_tools::call_write",
+    "note": "add or change the jiggle component; validated first, undoable, scene untouched on error",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "jiggle_remove",
+    "class": "real",
+    "module": "crates/aether-host/src/jiggle_tools.rs",
+    "handler": "crates/aether-host/src/app.rs jiggle_tool_cmd -> jiggle_tools::call_write",
+    "note": "remove the jiggle component; undoable",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "jiggle_simulate",
+    "class": "real",
+    "module": "crates/aether-host/src/jiggle_tools.rs",
+    "handler": "crates/aether-host/src/app.rs jiggle_tool_cmd -> jiggle_tools::call_read",
+    "note": "headless walk-stop (optional wind) run with lag, overshoot, settle frame, segment error and determinism hash",
+    "surface": "aether-host"
   }
 ]

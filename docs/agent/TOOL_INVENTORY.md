@@ -44,6 +44,22 @@ Handled by `crates/aether-host/src/quest_tools.rs` over `aether_core::quest_worl
 
 The totals above this section were taken before these twelve were added; with them the distinct exposed names go from 393 to 405.
 
+## Added later: jiggle physics tools (7, aether-host, real)
+
+Handled by `crates/aether-host/src/jiggle_tools.rs` over `aether_core::jiggle` and `aether_core::jiggle_runtime`. `jiggle_set` and `jiggle_remove` run inside one scene undo step and change nothing on error. See `docs/parity/jiggle.md`.
+
+| Tool | What it does |
+|---|---|
+| `jiggle_schema` | the aether.jiggle.v1 authoring JSON schema |
+| `jiggle_presets` | preset parameter sets and the editor slider ranges |
+| `jiggle_validate` | checks a document (or an entity's component) and, with an entity, its bone indices and parent order against the skeleton |
+| `jiggle_get` | an entity's jiggle component with validation result and chain summary |
+| `jiggle_set` | adds or changes the component; validated first; undoable |
+| `jiggle_remove` | removes the component; undoable |
+| `jiggle_simulate` | headless walk-and-stop run (optional wind): lag, overshoot, settle frame, segment error, determinism hash |
+
+With these seven the distinct exposed names go from 405 to 412.
+
 ## Real tools by area
 
 Area is assigned from the tool name; a tool appears once. `real` means the result depends on engine state, not that the feature is complete.

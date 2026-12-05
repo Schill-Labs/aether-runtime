@@ -22,6 +22,7 @@ pub mod orb_rush;
 pub mod profiler;
 pub mod project_porter;
 pub mod ptex_import;
+pub mod jiggle_tools; // jiggle physics: schema, validate, set/get/remove, presets, headless simulate
 pub mod quest_tools; // QUEST HOOK: flag, quest and Director agent tools
 pub mod shipped;
 pub mod studio;

@@ -1844,6 +1844,7 @@ impl NativeAgentSession {
             "narrative_get_state" => Ok(self.narrative_get_state_cmd()),
             "native_narrative" => self.narrative_cmd(&args),
             "native_quest" => self.quest_cmd(&args),
+            t if crate::jiggle_tools::TOOLS.contains(&t) => self.jiggle_tool_cmd(t, &args),
             // QUEST HOOK: see quest_tools.rs
             t if crate::quest_tools::TOOLS.contains(&t) => self.quests.call(t, &args),
             "native_locale" => self.locale_cmd(&args),
@@ -12398,6 +12399,35 @@ impl NativeAgentSession {
         self.renderer.set_cinematic_post(aux.cinematic_post);
         self.renderer.set_local_fog_volumes(&aux.local_fog_volumes);
         self.renderer.set_decals(&aux.renderer_decals);
+    }
+
+    /// Jiggle agent tools. Writes run inside one undo step and leave the scene untouched on error.
+    fn jiggle_tool_cmd(&mut self, tool: &str, args: &Value) -> Result<Value, String> {
+        if !crate::jiggle_tools::is_write(tool) {
+            return crate::jiggle_tools::call_read(tool, args, &self.unified.scene);
+        }
+        let implicit_tx = if self.unified.scene.active_tx_depth() == 0 {
+            let aux = self.capture_aux_snapshot();
+            Some(self.unified.begin_tx(&format!("jiggle:{tool}"), aux))
+        } else {
+            None
+        };
+        match crate::jiggle_tools::call_write(tool, args, &mut self.unified.scene) {
+            Ok(out) => {
+                let _ = self.force_sync_unified_scene();
+                if let Some(tx) = implicit_tx {
+                    let aux_after = self.capture_aux_snapshot();
+                    let _ = self.unified.commit_with_aux(tx, aux_after);
+                }
+                Ok(out)
+            }
+            Err(e) => {
+                if let Some(tx) = implicit_tx {
+                    let _ = self.unified.rollback(tx);
+                }
+                Err(e)
+            }
+        }
     }
 
     fn begin_tx_cmd(&mut self, args: &Value) -> Result<Value, String> {
