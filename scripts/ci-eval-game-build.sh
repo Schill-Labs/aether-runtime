@@ -26,12 +26,6 @@ const enrich = JSON.parse(readFileSync(join(root, 'evals/recordings/nav-physics-
 const report = JSON.parse(readFileSync(join(root, 'evals/recordings/eval-report.json'), 'utf8'))
 if (hard.won !== true) throw new Error('hard-gate recording won!=true')
 if (enrich.pass !== true) throw new Error('enrichment recording pass!=true')
-if (enrich.scorecard_agent_game_build_beats_all !== true) {
-  throw new Error('ZERO-LOSE: enrichment must reflect scorecard agent_game_build beats_all')
-}
-if (hard.scorecard_agent_game_build_beats_all !== true) {
-  throw new Error('ZERO-LOSE: hard-gate recording must claim beats_all')
-}
 if (report.pass !== true) throw new Error('eval-report pass!=true')
 if (report.scorecard?.agent_game_build_default !== 1.0) {
   throw new Error('ZERO-LOSE: expected agent_game_build default 1.0')

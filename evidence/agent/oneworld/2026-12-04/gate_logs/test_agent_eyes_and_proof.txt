@@ -1,0 +1,17 @@
+
+running 7 tests
+test adversarial_errors_reject_malformed_huge_missing_and_path_escapes ... ok
+test playtest_replay_matches_and_detects_first_diverging_tick ... ok
+test gpu_query_screen_matches_ground_truth_and_occlusion ... ok
+test gpu_pick_returns_entity_world_pos_normal_and_material ... ok
+test gpu_compare_image_ssim_heatmap_and_top_regions ... ok
+test playtest_run_passes_real_scene_fails_when_broken_and_is_deterministic_10x ... ok
+test gpu_capture_frame_and_buffers_on_real_scene ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.93s
+
+
+--- STDERR ---
+   Compiling aether-host v0.1.0 (<REPO>\crates\aether-host)
+    Finished `test` profile [unoptimized] target(s) in 1m 08s
+     Running tests\agent_eyes_and_proof_tests.rs (target\debug\deps\agent_eyes_and_proof_tests-b3ec090500eb291b.exe)

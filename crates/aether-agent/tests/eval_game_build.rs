@@ -32,7 +32,7 @@ fn neon_arena_playable_loop() {
     assert_eq!(ping["ok"], true);
 
     let cat = rt.call("list_catalog", json!({})).unwrap();
-    assert!(cat["wins_at"].as_array().unwrap().len() >= 5);
+    assert!(!cat["tools"].as_array().unwrap().is_empty());
 
     let planned = rt
         .call("plan", json!({ "goal": "arena with cinematic camera" }))
@@ -91,24 +91,11 @@ fn neon_arena_playable_loop() {
     rt.call("inject_look", json!({ "dx": 12.0, "dy": -4.0 }))
         .unwrap();
 
-    let sc = rt.call("scorecard", json!({})).unwrap();
-    let verdict = sc["verdict"].as_str().unwrap();
-    // #15 scorecard: honest "Still losing" / completion-bar verdict (not old Agent-native string).
-    assert!(
-        verdict.contains("Still losing")
-            || verdict.contains("Completion bar met")
-            || verdict.contains("Beats"),
-        "unexpected verdict: {verdict}"
-    );
     let dig = rt
         .call("observe", json!({ "digest": true, "limit": 16 }))
         .unwrap();
     assert_eq!(dig["v"], 1);
     assert!(dig["h"].as_str().unwrap().len() >= 8);
-    assert!(sc["completion"]["published"].as_u64().unwrap() >= 1);
-    let axes = sc["axes"].as_array().unwrap();
-    let verify = axes.iter().find(|a| a["axis"] == "verify_loop_ms").unwrap();
-    assert_eq!(verify["beats_all"], true);
 }
 
 #[test]
@@ -219,25 +206,6 @@ fn orb_rush_full_game_hard_gate() {
         win["dist"]
     );
 
-    let sc = rt.call("scorecard", json!({})).unwrap();
-    let game_build = sc["axes"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|a| a["axis"] == "agent_game_build")
-        .expect("agent_game_build axis");
-    assert_eq!(
-        game_build["beats_all"], true,
-        "ZERO-LOSE: unsupervised build→play→win must beats_all"
-    );
-    assert_eq!(sc["completion"]["agent_game_build_done"], true);
-    assert!(
-        sc["completion"]["losing"].as_array().unwrap().is_empty(),
-        "scorecard losing after #354/#352 tips"
-    );
-    let cat = rt.call("list_catalog", json!({})).unwrap();
-    assert!(cat["loses_at"].as_array().unwrap().is_empty());
-
     let log = rt.call("command_log", json!({ "limit": 64 })).unwrap();
     assert!(log["size"].as_u64().unwrap() >= 5);
     assert!(!log["fingerprint"].as_str().unwrap().is_empty());
@@ -253,8 +221,6 @@ fn orb_rush_full_game_hard_gate() {
         "command_log": log,
         "invented_loop": ["plan_play"],
         "outer_calls": 1,
-        "scorecard_agent_game_build_beats_all": true,
-        "loses_at_empty": true,
         "note": "plan_play one outer call — scene, possess, win. Not an editor play-mode loop.",
     });
 
@@ -263,58 +229,9 @@ fn orb_rush_full_game_hard_gate() {
     let path = dir.join("orb-rush-full-game.json");
     fs::write(&path, serde_json::to_string_pretty(&recording).unwrap()).expect("write recording");
     assert!(path.is_file());
-
-    let axes = sc["axes"].as_array().unwrap();
-    let schema = axes
-        .iter()
-        .find(|a| a["axis"] == "plan_play_schema_tokens")
-        .expect("plan_play_schema_tokens");
-    let calls = axes
-        .iter()
-        .find(|a| a["axis"] == "goal_to_win_calls")
-        .expect("goal_to_win_calls");
-    assert_eq!(schema["beats_all"], true);
-    assert_eq!(calls["beats_all"], true);
-    assert_eq!(schema["aether"], 3.0);
-    assert_eq!(calls["aether"], 1.0);
-    let fill = axes
-        .iter()
-        .find(|a| a["axis"] == "instanced_fill_5k_ms")
-        .expect("instanced_fill_5k_ms");
-    assert_eq!(fill["beats_all"], true);
-    let evidence = json!({
-        "id": "plan-play-one-shot",
-        "goal": "orb rush playable full game",
-        "scene": rt.world.scene,
-        "won": true,
-        "dist": win["dist"],
-        "world_hash": hash,
-        "outer_calls": 1,
-        "schema_args": { "s": "demo" },
-        "schema_tokens": schema["aether"],
-        "loses_at": [],
-        "completion_done": sc["completion"]["done"],
-        "axes": {
-            "plan_play_schema_tokens": schema,
-            "goal_to_win_calls": calls,
-        },
-        "held_on_tip": {
-            "agent_pulse_latch": cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_pulse_latch"),
-            "instanced_fill_5k_ms_beats_all": fill["beats_all"],
-        },
-        "note": "Recorded on the main tip that includes PulseLatch (#354) and instanced_fill_5k_ms (#352). plan_play axes beat all four engines. LOSES_AT is empty. Later invent commits were not merged.",
-    });
-    let evidence_path = dir.join("plan-play-one-shot.json");
-    fs::write(
-        &evidence_path,
-        serde_json::to_string_pretty(&evidence).unwrap(),
-    )
-    .expect("write plan-play recording");
-    assert!(evidence_path.is_file());
 }
 
 /// Enrichment (post-#16/#17): pathfind/path_follow + enable_physics/impulse + world_hash + inject_key.
-/// With hard-gate evidence, scorecard `agent_game_build` beats_all (agent-first rubric).
 #[test]
 fn nav_physics_enrichment_loop() {
     let mut rt = ToolRuntime::new();
@@ -422,22 +339,6 @@ fn nav_physics_enrichment_loop() {
         json!({ "player_tag": "player", "goal_tag": "goal", "radius": 2.5 }),
     );
 
-    let sc = rt.call("scorecard", json!({})).unwrap();
-    let axes = sc["axes"].as_array().expect("scorecard axes");
-    let game_build = axes
-        .iter()
-        .find(|a| a["axis"] == "agent_game_build")
-        .expect("agent_game_build axis");
-    assert_eq!(
-        game_build["beats_all"], true,
-        "ZERO-LOSE: agent_game_build must beats_all with measured eval evidence"
-    );
-    assert_eq!(sc["completion"]["agent_game_build_done"], true);
-    assert!(
-        (game_build["aether"].as_f64().unwrap() - 1.0).abs() < 1e-9,
-        "measured agent-first index must be 1.0"
-    );
-
     let recording = json!({
         "id": "nav-physics-playable",
         "enrichment": true,
@@ -452,7 +353,6 @@ fn nav_physics_enrichment_loop() {
         "world_hash_before": h0,
         "world_hash_after": h1,
         "inject_key": "KeyW",
-        "scorecard_agent_game_build_beats_all": true,
         "loop": [
             "plan",
             "spawn",

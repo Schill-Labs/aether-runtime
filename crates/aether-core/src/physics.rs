@@ -377,6 +377,26 @@ impl PhysicsWorld {
         id
     }
 
+    pub fn remove_body(&mut self, id: u32) -> bool {
+        let Some(pos) = self.bodies.iter().position(|b| b.id == id) else {
+            return false;
+        };
+        self.bodies.remove(pos);
+        self.body_aabbs.remove(pos);
+        self.plane_indices.clear();
+        let mut finite = Vec::with_capacity(self.bodies.len());
+        for (i, b) in self.bodies.iter().enumerate() {
+            if matches!(b.collider, Collider::Plane { .. }) {
+                self.plane_indices.push(i);
+            } else {
+                finite.push(i);
+            }
+        }
+        self.bvh.build(&self.body_aabbs, &finite);
+        self.active_triggers.retain(|&(a, b)| a != id && b != id);
+        true
+    }
+
     pub fn add_trimesh(&mut self, id: u32, mesh: TriMeshCollider) -> u32 {
         let bounds = mesh.bounds().unwrap_or((Vec3::ZERO, Vec3::ZERO));
         self.trimeshes.push(TriMeshEntry {

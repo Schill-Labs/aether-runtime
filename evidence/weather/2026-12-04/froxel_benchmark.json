@@ -1,0 +1,27 @@
+{
+  "frames_averaged": 16,
+  "froxel_grid": [
+    160,
+    90,
+    128
+  ],
+  "resolution": [
+    1920,
+    1080
+  ],
+  "schema": "aether.weather.froxel_benchmark/1",
+  "workloads": {
+    "1_front_1_spot": {
+      "composite_ms": 0.031984,
+      "inject_ms": 0.0592,
+      "integrate_ms": 0.030927999999999997,
+      "total_ms": 0.122112
+    },
+    "4_fronts_8_lights": {
+      "composite_ms": 0.031872,
+      "inject_ms": 0.13769599999999999,
+      "integrate_ms": 0.031056,
+      "total_ms": 0.20062399999999997
+    }
+  }
+}

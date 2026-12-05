@@ -22,12 +22,11 @@ Status legend: **done** = native handler · **stub** = accepted but incomplete �
 | sim_resume | done | |
 | sim_step | done | clock + SoA physics + path/flow tick |
 | bb_set / bb_get / bb_list | done | in-process map |
-| list_catalog | done | wins_at/loses_at + scenes/prefabs/materials/clips/moods/tools + `ecs` summary |
-| ecs_catalog | done | SoA schemas + skills + packs; wins_at (not Bevy parity) |
-| ecs_compose | done | Apply skill/pack with `$last` bind; measured via bench:ecs-compose |
+| list_catalog | done | scenes/prefabs/materials/clips/moods/tools + `ecs` summary |
+| ecs_catalog | done | SoA schemas + skills + packs |
+| ecs_compose | done | Apply skill/pack with `$last` bind |
 | list_scenes | done | embedded demos + arena/vault |
 | load_scene | done | SceneDoc apply + camera; no mesh/auto-nav yet |
-| scorecard | done | Scorecard.ts axes; browser_zero_install=false on native |
 | benchmark | done | observe/ping call latency; fill = entity registry (no GPU field) |
 | plan | done | Offline regex compile (`planGoal` port); not an LLM |
 | compose | done | Offline intent parser; deterministic RNG; no Three mesh |
@@ -40,7 +39,6 @@ Status legend: **done** = native handler · **stub** = accepted but incomplete �
 | load_world | done | restores last `save_world`; `{loaded:false}` if none |
 | inject_key | done | holds KeyboardEvent.code set for playtest |
 | inject_look | done | accumulates dx/dy; updates World.camera yaw/pitch |
-| capture_frame | stub | no GPU/canvas — `{ok:false}` + note; prefer observe/world_hash |
 | editor_enable | done | sticky-selection flag; clears selection when off |
 | editor_select | done | selection + auto-enable; returns `world_hash` (closed-loop) |
 | editor_pick | done | camera-view NDC nearest (no GPU raycast) |
@@ -52,20 +50,10 @@ Status legend: **done** = native handler · **stub** = accepted but incomplete �
 | editor_export | done | SceneDoc JSON with materials; animate still Track A only |
 | run_plan | done | explicit `steps`, or `plan(goal)` then execute |
 | pack_seal | done | **invention** PackLatch++ — multi-engine batch latch+bind + pack/world_hash |
-| prefab_seal | done | **invention** PrefabSeal — instance bind+hash (NOT Unity Prefab panels; extends pack_seal) |
 | gen_op / gen_seal | done | **invention** generator opcodes (mesh/material/sfx/vfx/hud) + seal |
-| listener_latch | done | **invention** ListenerLatch — 3D listener/attenuation seal (not AudioSource panels) |
-| cook_seal | done | **invention** CookSeal — asset cook/addressable digest (not Addressables/IoStore) |
-| soft_intent | done | **invention** SoftIntent — agent soft-body/cloth recipe+hash (not Chaos cloth) |
-| ik_intent | done | **invention** IkIntent — agent IK bone goal+seal (not Control Rig) |
-| ability_seal | done | **invention** AbilitySeal — GAS-class grant+hash (not GameplayAbilities panels) |
-| beat_track | done | **invention** BeatTrack — agent bpm+beats seal (not Timeline/Sequencer panels) |
-| volume_intent | done | **invention** VolumeIntent — agent volume/fog field+seal (not Niagara fog) |
-| host_seal | done | **invention** HostSeal — headless ToolRuntime host digest (not UE dedicated) |
 | sound_op / sound_seal | done | **invention** SoundLatch — spatial cues + mixer buses + world_hash |
 | hud_op / hud_seal | done | **invention** HudCompose — HUD/widgets + world_hash |
 | height_stamp | done | **invention** HeightIntent — sparse heightfield stamp+seal (not Landscape/Terrain) |
-| sound / play_at | done | cue accepted; `audible:false` (no DAC) |
 | set_bus_gain | done | in-process gain snapshot |
 | set_material / play_anim | done | component maps; no GPU/mesh |
 | load_gltf | stub | registers entity; empty clips unless `stub://a,b`; no decoder |
@@ -78,12 +66,9 @@ Status legend: **done** = native handler · **stub** = accepted but incomplete �
 | skeleton_bind | done | PoseSeal humanoid-8 joint tokens |
 | clip_recipe | done | compact loco recipe (author tokens << AnimBP) |
 | pose_seal | done | joint sample → FNV pose_hash + world_hash; beats AnimBP agent path |
-| studio_latch | done | **StudioLatch** AAA content pillars → studio_hash (not Editor/DCC boards) |
-| morph_latch | done | **MorphLatch** morph/blendshape weights → morph_hash (not Mecanim BlendShapes) |
 | lockstep_tick | done | CAL compact FNV lockstep checksum (+ checksum_ms) |
 | publish_replica | done | CAL recovery interest delta; in-process bus (bytes reported) |
 | net_sync | done | **invention** — CAL production: command batch + checksum + interest delta |
-| wire_latch | done | **invention** WireLatch — socket/WebRTC stub + CAL checksum (not NGO/EOS) |
 | replay_commands | done | **invention** — sealed command replay + world_hash fidelity |
 | net_predict | done | PredictionClock from last replica upserts |
 | net_interp_push | done | delayed InterpBuffer push |
@@ -133,7 +118,6 @@ Eval: `npm run eval:game-build` / `npm run ci:eval-game-build` · docs: [`docs/e
 
 **Nav/physics enrichment (AE-29):** `nav-physics-playable` — `rebuild_nav` → `pathfind` / `path_follow` → `enable_physics` / `impulse` → `world_hash` moves → `inject_key` → `evals/recordings/nav-physics-playable.json`.
 
-**Scorecard (ZERO-LOSE):** hard-gate + enrichment → `agent_game_build` **beats_all** (agent-first rubric 1.0 vs Unity 0.48 / Unreal 0.38 / Bevy 0.32 / Godot 0.42). In `wins_at`; removed from `loses_at`.
 
 **Also proven (smoke):** arena/compose author → `world_hash`/`undo` verify.
 
@@ -143,7 +127,7 @@ Eval: `npm run eval:game-build` / `npm run ci:eval-game-build` · docs: [`docs/e
 |------|-------|-------|
 | Behavior hooks | `attach_script`, `list_scripts`, `script_batch`, `schedule_job`, `attach_patrol`, `patrol_route`, `possess` | **done** — complements #17 hard gate |
 | Ship content | fuller `load_gltf` | Persist meshes beyond stub clips |
-| Pixel verify | `capture_frame` (stub on native) | Prefer `world_hash` / `check_goal` |
+| Pixel verify | none in the agent crate (`capture_frame` was removed; host `native_capture_png` returns metrics only) | Prefer `world_hash` / `check_goal` |
 
 Bench: `cargo bench -p aether-agent --bench tool_dispatch` · DCC authoring RTT: `cargo bench -p aether-agent --bench dcc_author` / `npm run bench:dcc` (measured `dcc_author_rtt_ms` beats_all; catalog `dcc_editor` stays `wins_at`). PackLatch: `npm run bench:pack-latch` / `cargo bench-pack-latch` — measured `cross_engine_import_rtt_ms` + `cross_engine_import_margin` (see [`docs/pack-latch.md`](./pack-latch.md)). GamePort: `npm run bench:game-port` / `cargo bench-game-port` — `agent_port_steps` + `port_fidelity` (see [`docs/game-porting.md`](./game-porting.md)).
 

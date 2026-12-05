@@ -8,7 +8,7 @@ use super::mesh::NavMesh;
 use glam::Vec3;
 use rayon::prelude::*;
 use std::cmp::Ordering;
-use std::collections::{BinaryHeap, HashMap, VecDeque};
+use std::collections::{BinaryHeap, BTreeMap, HashMap, VecDeque};
 
 const INVALID_CON: u32 = u32::MAX;
 
@@ -102,15 +102,23 @@ impl Heightfield {
     /// Rasterize triangles using exact Sutherland-Hodgman XZ cell clipping so slanted ramps
     /// and thin stairs produce gap-free multi-layer solid spans.
     pub fn rasterize_triangles(&mut self, tris: &[[Vec3; 3]], walkable_cos: f32) {
+        self.rasterize_areas(tris.iter().map(|&tri| (tri, 1)), walkable_cos);
+    }
+
+    fn rasterize_areas(
+        &mut self,
+        tris: impl IntoIterator<Item = ([Vec3; 3], u8)>,
+        walkable_cos: f32,
+    ) {
         let max_voxels_y = u16::MAX - 2;
-        for &tri in tris {
+        for (tri, walkable_area) in tris {
             let e1 = tri[1] - tri[0];
             let e2 = tri[2] - tri[0];
             let n = e1.cross(e2).normalize_or_zero();
             if n.length_squared() < 0.5 {
                 continue;
             }
-            let area = if n.y >= walkable_cos { 1u8 } else { 0u8 };
+            let area = if n.y >= walkable_cos { walkable_area } else { 0u8 };
 
             let tmin = tri[0].min(tri[1]).min(tri[2]);
             let tmax = tri[0].max(tri[1]).max(tri[2]);
@@ -522,6 +530,13 @@ pub struct NavPath3D {
     pub total_length: f32,
 }
 
+pub(super) struct PolyRoute {
+    pub start: Vec3,
+    pub end: Vec3,
+    pub polys: Vec<u32>,
+    pub links: Vec<(NavLink3D, Option<u64>)>,
+}
+
 #[derive(Clone, Debug)]
 pub struct NavMesh3D {
     pub config: RecastConfig,
@@ -533,6 +548,8 @@ pub struct NavMesh3D {
     tiles_x: usize,
     tiles_z: usize,
     poly_index: HashMap<u32, usize>,
+    link_ids: HashMap<(u32, usize), u64>,
+    streamed_leap_distance: Option<f32>,
 }
 
 impl NavMesh3D {
@@ -573,6 +590,8 @@ impl NavMesh3D {
             tiles_x,
             tiles_z,
             poly_index: HashMap::new(),
+            link_ids: HashMap::new(),
+            streamed_leap_distance: None,
         };
         nav.rebuild_global_poly_graph();
         nav
@@ -655,6 +674,28 @@ impl NavMesh3D {
         rebuilt
     }
 
+    pub(super) fn streamed(config: RecastConfig, leap_distance: f32) -> Self {
+        Self {
+            config,
+            tiles: Vec::new(),
+            polys: Vec::new(),
+            off_mesh_links: Vec::new(),
+            dynamic_obstacles: Vec::new(),
+            source_tris: Vec::new(),
+            tiles_x: 0,
+            tiles_z: 0,
+            poly_index: HashMap::new(),
+            link_ids: HashMap::new(),
+            streamed_leap_distance: Some(leap_distance),
+        }
+    }
+
+    pub(super) fn set_streamed_tiles(&mut self, tiles: Vec<NavTile3D>, links: Vec<OffMeshLink>) {
+        self.tiles = tiles;
+        self.off_mesh_links = links;
+        self.rebuild_global_poly_graph();
+    }
+
     fn rebuild_global_poly_graph(&mut self) {
         self.polys.clear();
         self.poly_index.clear();
@@ -672,16 +713,29 @@ impl NavMesh3D {
         }
 
         // Stitch portals within tiles and across adjacent tile borders
-        let climb_tol = self.config.agent_climb + self.config.cell_height * 1.5;
+        let climb_tol = if self.tiles_x == 0 {
+            self.config.agent_climb + 1e-4
+        } else {
+            self.config.agent_climb + self.config.cell_height * 1.5
+        };
         let edge_tol = self.config.cell_size * 0.65;
-        let n = self.polys.len();
-        for i in 0..n {
-            for j in (i + 1)..n {
-                let ti = self.polys[i].tile;
-                let tj = self.polys[j].tile;
-                if (ti.0 - tj.0).abs() > 1 || (ti.1 - tj.1).abs() > 1 {
-                    continue;
+        let mut by_tile = BTreeMap::<_, Vec<usize>>::new();
+        for (index, poly) in self.polys.iter().enumerate() {
+            by_tile.entry(poly.tile).or_default().push(index);
+        }
+        for i in 0..self.polys.len() {
+            let (x, z) = self.polys[i].tile;
+            let mut adjacent = Vec::new();
+            for dx in -1..=1 {
+                for dz in -1..=1 {
+                    if let Some(indices) = by_tile.get(&(x.saturating_add(dx), z.saturating_add(dz))) {
+                        adjacent.extend(indices.iter().copied().filter(|&j| j > i));
+                    }
                 }
+            }
+            adjacent.sort_unstable();
+            adjacent.dedup();
+            for j in adjacent {
                 if (self.polys[i].center.y - self.polys[j].center.y).abs() > climb_tol * 4.0 {
                     // Quick reject only when vertical separation exceeds tile slope span
                     let min_yi = self.polys[i].verts.iter().map(|v| v.y).fold(f32::INFINITY, f32::min);
@@ -716,23 +770,32 @@ impl NavMesh3D {
     }
 
     fn attach_off_mesh_links(&mut self) {
+        self.link_ids.clear();
         // Remove previous off-mesh links before re-attaching
         for p in &mut self.polys {
             p.neighbors.retain(|l| !l.off_mesh);
         }
         let links = self.off_mesh_links.clone();
         for link in links {
-            let ext = Vec3::new(link.radius.max(0.8), 1.5, link.radius.max(0.8));
+            let ext = if self.streamed_leap_distance.is_some() {
+                Vec3::new(link.radius, self.config.cell_height + 1e-4, link.radius)
+            } else {
+                Vec3::new(link.radius.max(0.8), 1.5, link.radius.max(0.8))
+            };
             let Some((start_id, start_pt)) = self.nearest_poly(link.start, ext) else {
                 continue;
             };
             let Some((end_id, end_pt)) = self.nearest_poly(link.end, ext) else {
                 continue;
             };
-            if start_id == end_id {
+            if start_id == end_id
+                || (link.tag == "leap" && self.streamed_leap_distance.is_some_and(|limit| start_pt.distance(end_pt) > limit + 1e-4))
+                || (link.tag == "drop" && self.streamed_leap_distance.is_some() && end_pt.y >= start_pt.y)
+            {
                 continue;
             }
             if let Some(&si) = self.poly_index.get(&start_id) {
+                self.link_ids.insert((start_id, self.polys[si].neighbors.len()), link.id);
                 self.polys[si].neighbors.push(NavLink3D {
                     target_poly: end_id,
                     portal_a: start_pt,
@@ -743,6 +806,7 @@ impl NavMesh3D {
             }
             if link.bidirectional {
                 if let Some(&ei) = self.poly_index.get(&end_id) {
+                    self.link_ids.insert((end_id, self.polys[ei].neighbors.len()), link.id);
                     self.polys[ei].neighbors.push(NavLink3D {
                         target_poly: start_id,
                         portal_a: end_pt,
@@ -790,19 +854,33 @@ impl NavMesh3D {
         best.map(|(_, id, pt)| (id, pt))
     }
 
+    pub(super) fn poly_normal(&self, id: u32) -> Vec3 {
+        self.polys[self.poly_index[&id]].normal
+    }
+
     /// 3D A* pathfinding across multi-story floors, stairs, ramps, and off-mesh links,
     /// followed by 3D portal funnel string-pulling.
     pub fn find_path(&self, start: Vec3, goal: Vec3, extents: Vec3) -> Option<NavPath3D> {
+        let route = self.trace_path(start, goal, extents, [1.0; 3])?;
+        let waypoints = if route.links.is_empty() {
+            vec![route.start, route.end]
+        } else {
+            let links: Vec<_> = route.links.into_iter().map(|(link, _)| link).collect();
+            self.string_pull_3d(route.start, route.end, &route.polys, &links)
+        };
+        let total_length = waypoints.windows(2).map(|w| w[0].distance(w[1])).sum();
+        Some(NavPath3D { waypoints, poly_ids: route.polys, total_length })
+    }
+
+    pub(super) fn trace_path(
+        &self,
+        start: Vec3,
+        goal: Vec3,
+        extents: Vec3,
+        area_costs: [f32; 3],
+    ) -> Option<PolyRoute> {
         let (start_id, start_pt) = self.nearest_poly(start, extents)?;
         let (goal_id, goal_pt) = self.nearest_poly(goal, extents)?;
-        if start_id == goal_id {
-            let len = start_pt.distance(goal_pt);
-            return Some(NavPath3D {
-                waypoints: vec![start_pt, goal_pt],
-                poly_ids: vec![start_id],
-                total_length: len,
-            });
-        }
 
         #[derive(Copy, Clone, PartialEq)]
         struct Node {
@@ -812,7 +890,7 @@ impl NavMesh3D {
         impl Eq for Node {}
         impl Ord for Node {
             fn cmp(&self, other: &Self) -> Ordering {
-                other.f.total_cmp(&self.f)
+                other.f.total_cmp(&self.f).then_with(|| other.id.cmp(&self.id))
             }
         }
         impl PartialOrd for Node {
@@ -822,11 +900,14 @@ impl NavMesh3D {
         }
 
         let mut g_score: HashMap<u32, f32> = HashMap::new();
-        let mut came_from: HashMap<u32, (u32, NavLink3D)> = HashMap::new();
+        let mut came_from: HashMap<u32, (u32, usize)> = HashMap::new();
         let mut open = BinaryHeap::new();
 
         g_score.insert(start_id, 0.0);
-        let h0 = self.polys[*self.poly_index.get(&start_id)?].center.distance(goal_pt);
+        let heuristic = |center: Vec3| {
+            if self.off_mesh_links.is_empty() { center.distance(self.polys[self.poly_index[&goal_id]].center) } else { 0.0 }
+        };
+        let h0 = heuristic(self.polys[*self.poly_index.get(&start_id)?].center);
         open.push(Node { f: h0, id: start_id });
 
         let mut found = false;
@@ -837,22 +918,23 @@ impl NavMesh3D {
             }
             let cur_g = g_score.get(&cur).copied().unwrap_or(f32::INFINITY);
             let cur_poly = &self.polys[*self.poly_index.get(&cur)?];
-            for link in &cur_poly.neighbors {
+            for (index, link) in cur_poly.neighbors.iter().enumerate() {
                 let mid = 0.5 * (link.portal_a + link.portal_b);
+                let next = &self.polys[*self.poly_index.get(&link.target_poly)?];
+                let here_cost = area_costs.get(usize::from(cur_poly.area)).copied().unwrap_or(1.0);
+                let there_cost = area_costs.get(usize::from(next.area)).copied().unwrap_or(1.0);
                 let step_cost = if link.off_mesh {
                     link.portal_a.distance(link.portal_b) * link.cost_scale
                 } else {
-                    (cur_poly.center.distance(mid)
-                        + mid.distance(self.polys[*self.poly_index.get(&link.target_poly)?].center))
+                    (cur_poly.center.distance(mid) * here_cost
+                        + mid.distance(next.center) * there_cost)
                         * link.cost_scale
                 };
                 let tent_g = cur_g + step_cost.max(1e-4);
                 if tent_g < g_score.get(&link.target_poly).copied().unwrap_or(f32::INFINITY) {
                     g_score.insert(link.target_poly, tent_g);
-                    came_from.insert(link.target_poly, (cur, link.clone()));
-                    let h = self.polys[*self.poly_index.get(&link.target_poly)?]
-                        .center
-                        .distance(goal_pt);
+                    came_from.insert(link.target_poly, (cur, index));
+                    let h = heuristic(next.center);
                     open.push(Node {
                         f: tent_g + h,
                         id: link.target_poly,
@@ -867,21 +949,16 @@ impl NavMesh3D {
         let mut poly_ids = vec![goal_id];
         let mut links = Vec::new();
         let mut c = goal_id;
-        while let Some((prev, link)) = came_from.get(&c) {
-            links.push(link.clone());
-            poly_ids.push(*prev);
-            c = *prev;
+        while let Some(&(prev, index)) = came_from.get(&c) {
+            let link = self.polys[*self.poly_index.get(&prev)?].neighbors[index].clone();
+            links.push((link, self.link_ids.get(&(prev, index)).copied()));
+            poly_ids.push(prev);
+            c = prev;
         }
         poly_ids.reverse();
         links.reverse();
 
-        let waypoints = self.string_pull_3d(start_pt, goal_pt, &poly_ids, &links);
-        let total_length: f32 = waypoints.windows(2).map(|w| w[0].distance(w[1])).sum();
-        Some(NavPath3D {
-            waypoints,
-            poly_ids,
-            total_length,
-        })
+        Some(PolyRoute { start: start_pt, end: goal_pt, polys: poly_ids, links })
     }
 
     fn string_pull_3d(
@@ -1019,11 +1096,26 @@ fn build_single_tile(
     triangles: &[[Vec3; 3]],
     obstacles: &[DynamicObstacle3D],
 ) -> NavTile3D {
+    bake_area_tile(config, (tx, tz), triangles.iter().map(|&tri| (tri, 1)), obstacles, false)
+}
+
+pub(super) fn bake_area_tile(
+    config: &RecastConfig,
+    (tx, tz): (i32, i32),
+    triangles: impl IntoIterator<Item = ([Vec3; 3], u8)>,
+    obstacles: &[DynamicObstacle3D],
+    conservative_clearance: bool,
+) -> NavTile3D {
     let cs = config.cell_size.max(0.05);
     let ch = config.cell_height.max(0.02);
     let ts = config.tile_size.max(4);
     let tile_world = ts as f32 * cs;
-    let border = ((config.agent_radius / cs).ceil() as usize).clamp(1, 4);
+    let radius_cells = (config.agent_radius / cs).ceil() as usize;
+    let border = if conservative_clearance {
+        radius_cells + 1
+    } else {
+        radius_cells.clamp(1, 4)
+    };
 
     let tile_min_x = config.bounds_min.x + tx as f32 * tile_world;
     let tile_min_z = config.bounds_min.z + tz as f32 * tile_world;
@@ -1045,14 +1137,19 @@ fn build_single_tile(
 
     // Filter triangles overlapping this tile's padded XZ footprint
     let mut local_tris = Vec::new();
-    for &tri in triangles {
+    for (tri, area) in triangles {
         let tmin = tri[0].min(tri[1]).min(tri[2]);
         let tmax = tri[0].max(tri[1]).max(tri[2]);
         if tmax.x >= origin.x && tmin.x <= max_x && tmax.z >= origin.z && tmin.z <= max_z {
-            local_tris.push(tri);
+            local_tris.push((tri, area));
         }
     }
-    hf.rasterize_triangles(&local_tris, walkable_cos);
+    hf.rasterize_areas(local_tris, walkable_cos);
+    for span in hf.columns.iter_mut().flatten() {
+        if span.area == 3 {
+            span.area = 0;
+        }
+    }
 
     // Rasterize dynamic obstacles overlapping this tile
     for obs in obstacles {
@@ -1089,9 +1186,14 @@ fn build_single_tile(
     }
 
     let walk_h = (config.agent_height / ch).ceil().max(1.0) as u16;
-    let walk_c = (config.agent_climb / ch).floor().max(1.0) as u16;
+    let min_climb = if conservative_clearance { 0.0 } else { 1.0 };
+    let walk_c = (config.agent_climb / ch).floor().max(min_climb) as u16;
     let mut chf = CompactHeightfield::build(&hf, walk_h, walk_c);
-    let erode_r = (config.agent_radius / cs).floor() as u16;
+    let erode_r = if conservative_clearance {
+        radius_cells as u16
+    } else {
+        (config.agent_radius / cs).floor() as u16
+    };
     chf.erode_walkable_area(erode_r);
     chf.build_regions();
 
@@ -1153,7 +1255,7 @@ fn extract_tile_polys(
                     }
                     let ni = nb as usize;
                     let ns = chf.spans[ni];
-                    if ns.area == 0 || used[ni] || ns.region != s0.region {
+                    if ns.area != s0.area || used[ni] || ns.region != s0.region {
                         break;
                     }
                     let step_dy = (ns.y as i32 - chf.spans[prev_idx].y as i32).abs();
@@ -1187,7 +1289,7 @@ fn extract_tile_polys(
                         }
                         let ni = nb as usize;
                         let ns = chf.spans[ni];
-                        if ns.area == 0 || used[ni] || ns.region != s0.region {
+                        if ns.area != s0.area || used[ni] || ns.region != s0.region {
                             ok = false;
                             break;
                         }

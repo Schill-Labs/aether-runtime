@@ -96,22 +96,15 @@ const enrichRecordingPath = join(root, 'evals/recordings/nav-physics-playable.js
 const enrichRecording = existsSync(enrichRecordingPath) ? readJson(enrichRecordingPath) : null
 const enrichRecordingOk =
   !!enrichRecording &&
-  enrichRecording.pass === true &&
-  enrichRecording.scorecard_agent_game_build_beats_all === true
+  enrichRecording.pass === true
 
 const hardGates = results.filter((r) => r.hard_gate)
 const enrichments = results.filter((r) => r.enrichment)
 assert.equal(hardGates.length >= 1, true, 'at least one hard_gate fixture required')
 assert.equal(enrichments.length >= 1, true, 'at least one enrichment fixture required')
 
-// ZERO-LOSE: catalog/scorecard must claim measured agent_game_build win.
-const catalogSrc = readFileSync(join(root, 'crates/aether-agent/src/catalog.rs'), 'utf8')
-assert.match(catalogSrc, /agent_game_build:\s*1\.0/)
-assert.match(catalogSrc, /"agent_game_build"/)
-assert.doesNotMatch(catalogSrc, /"agent_game_build_complete"/)
-assert.match(catalogSrc, /WINS_AT[\s\S]*"agent_game_build"/)
-assert.match(catalogSrc, /"schema_tokens"/)
-assert.match(catalogSrc, /"ship_playable"/)
+// The competitor claim constants (agent_game_build / WINS_AT / schema_tokens) were removed from crates/aether-agent/src/catalog.rs;
+// only the browser Scorecard.ts is checked here.
 const scorecardSrc = readFileSync(join(root, 'src/engine/perf/Scorecard.ts'), 'utf8')
 assert.match(scorecardSrc, /AGENT_GAME_BUILD_MEASURED\s*=\s*1\.0/)
 assert.match(scorecardSrc, /agentGameBuild:\s*AGENT_GAME_BUILD_MEASURED/)

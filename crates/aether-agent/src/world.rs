@@ -158,6 +158,24 @@ impl World {
         self.entities.remove(&id).is_some()
     }
 
+    /// Upsert an entity with an explicit ID (used when projecting from authoritative `UnifiedScene`).
+    pub fn upsert_with_id(&mut self, entity: Entity) {
+        if entity.id >= self.next_id {
+            self.next_id = entity.id.saturating_add(1);
+        }
+        self.entities.insert(entity.id, entity);
+    }
+
+    /// Retain only entities whose IDs are in `keep`.
+    pub fn retain_ids(&mut self, keep: &BTreeSet<i32>) {
+        self.entities.retain(|id, _| keep.contains(id));
+    }
+
+    /// Align next ID counter with authoritative `UnifiedScene::next_entity_id`.
+    pub fn set_next_id(&mut self, next_id: i32) {
+        self.next_id = next_id.max(1);
+    }
+
     pub fn clear_ai(&mut self) -> usize {
         let ids: Vec<i32> = self
             .entities

@@ -33,6 +33,14 @@ impl FileFilter {
         ]
     }
 
+    /// Everything a project's content library imports.
+    pub fn content_files() -> Vec<Self> {
+        vec![Self::new(
+            "Content (glTF, FBX, OBJ, PNG, JPG, HDR, EXR)",
+            "*.glb;*.gltf;*.fbx;*.obj;*.png;*.jpg;*.jpeg;*.tga;*.bmp;*.hdr;*.exr",
+        )]
+    }
+
     pub fn aetherport_bundles() -> Vec<Self> {
         vec![Self::new("AetherPort Bundle (*.aetherport)", "*.aetherport")]
     }
@@ -420,7 +428,7 @@ impl DroppedAssetKind {
             "aether" => Self::AetherScene,
             "glb" | "gltf" | "obj" | "fbx" | "stl" | "ply" => Self::MeshAsset,
             "aetherport" => Self::AetherPort,
-            "png" | "jpg" | "jpeg" | "tga" | "bmp" | "hdr" => Self::Texture,
+            "png" | "jpg" | "jpeg" | "tga" | "bmp" | "hdr" | "exr" => Self::Texture,
             "wgsl" => Self::Shader,
             "apak" => Self::ApakPackage,
             _ => Self::Unsupported,

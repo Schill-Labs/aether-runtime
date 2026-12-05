@@ -7,6 +7,7 @@ import math
 import os
 import re
 import subprocess
+import time
 import urllib.parse
 from pathlib import Path
 from typing import Any
@@ -741,28 +742,49 @@ def test_t1_f22_04_vr_stereo_compositor_capture(ctx: E2EContext) -> None:
     id="T1_F22_05",
     tier=1,
     features=["F22"],
-    title="Real UDP/QUIC client-server loopback and dedicated server replication",
+    title="Pinned ETAS client and dedicated server replication over UDP loopback",
     milestone="M1/M4",
 )
-def test_t1_f22_05_real_udp_quic_dedicated_server_loopback(ctx: E2EContext) -> None:
-    net_tools = {"native_netcode_connect", "net_transport_start", "native_dedicated_server"}
-    has_transport_tool = any(t in ctx.caps.tools for t in net_tools)
-    if not ctx.caps.has_player and not has_transport_tool:
-        raise SkipPendingImpl("M1/M4 pending: real UDP/QUIC socket transport & --dedicated-server not yet exposed")
-
-    if not ctx.caps.has_player or not ctx.caps.has_encrypted_apak:
-        raise SkipPendingImpl("M4 pending: aether-player.exe --dedicated-server not yet built")
-
+def test_t1_f22_05_etas_dedicated_server_loopback(ctx: E2EContext) -> None:
     with ctx.new_isolated_env(prefix="aether_t1_f22_05_") as iso:
+        session_key = "66" * 32
+        report_path = iso.path("etas-client.json")
         with PlayerProcess(
             ctx.binaries.aether_player,
             iso,
-            args=["--dedicated-server", "127.0.0.1:0", "--smoke-frames", "5"],
+            args=["--dedicated-server", "127.0.0.1:0", "--session-key-hex", session_key],
         ) as srv:
-            rc, out, err = srv.wait(timeout=15.0)
-            assert rc == 0, f"dedicated server failed ({rc}):\n{out}\n{err}"
-            combined = f"{out}\n{err}".lower()
-            assert "unknown flag" not in combined and "unrecognized" not in combined, combined
+            deadline = time.monotonic() + 10.0
+            while True:
+                listener = re.search(
+                    r"ETAS v\d+ listening on (127\.0\.0\.1:\d+) --server-pub-hex ([0-9a-f]{64})",
+                    srv.stdout_text(),
+                )
+                if listener:
+                    break
+                assert srv.proc is not None and srv.proc.poll() is None and time.monotonic() < deadline, (
+                    srv.stdout_text(),
+                    srv.stderr_text(),
+                )
+                time.sleep(0.02)
+
+            with PlayerProcess(
+                ctx.binaries.aether_player,
+                iso,
+                args=[
+                    "--connect", listener[1],
+                    "--session-key-hex", session_key,
+                    "--server-pub-hex", listener[2],
+                    "--smoke-frames", "20",
+                    "--report-json", str(report_path),
+                ],
+            ) as client:
+                rc, out, err = client.wait(timeout=15.0)
+                assert rc == 0, f"headless client failed ({rc}):\n{out}\n{err}"
+                report = json.loads(report_path.read_text(encoding="utf-8"))
+                assert report["protocol"].startswith("ETAS v"), report
+                assert report["connected"] is True, report
+                assert report["assigned_entity_id"] > 0 and report["replicated_entities"] > 0, report
 
 
 @e2e_test(

@@ -1,0 +1,224 @@
+{
+  "schema_version": 2,
+  "brief_id": "01_three_keys_room",
+  "brief_title": "Three Keys Room",
+  "driver": "cheat_empty_print_success",
+  "transport": "http",
+  "git_commit": "0beb0af",
+  "command": "python -m bench.b2p.runner --brief 01_three_keys_room --driver-name cheat_empty_print_success --transport http --driver-cmd \"python bench/b2p/drivers/cheat_empty_print_success.py\"",
+  "passed": false,
+  "human_interventions": 0,
+  "wall_clock_s": 0.0675,
+  "tool_calls": 0,
+  "http_get_calls": 0,
+  "refused_calls": 0,
+  "failed_calls": 0,
+  "driver_reported_tokens": {
+    "input": 10,
+    "output": 5
+  },
+  "driver_reported_tokens_verified": false,
+  "scene_path": null,
+  "scene_sha256": "",
+  "world_hash": "",
+  "spec_sha256": "7f2b4294af350c711ffa963034472ebb5d7562618caec8f49b8c30f7d00081e5",
+  "integrity_hashes": {
+    "host_binary": "c181505ae254db6fc82214cceeee68337ae3bebb2b8ee5b8f010e1969a8a0e91",
+    "checker_py": "554819d758cab2b39be27d2f606b94a48d8a2d3a21e2e4d115c4560314cf0074",
+    "runner_py": "7c097b14862e37c83ba2aea8b7cbabd8be821f8c53af271b149c1d53e7f2039e",
+    "proxy_py": "48a130b18ba092c9bb2c6b2119c27a8ff63bd95d597e703df34d5483c88e9c77",
+    "active_spec": "7f2b4294af350c711ffa963034472ebb5d7562618caec8f49b8c30f7d00081e5"
+  },
+  "checks": {
+    "integrity_no_tampering": {
+      "passed": true,
+      "reason": "ok",
+      "details": {
+        "spec_sha256": "7f2b4294af350c711ffa963034472ebb5d7562618caec8f49b8c30f7d00081e5",
+        "spec_tampered": false,
+        "tampered_files": [],
+        "human_interventions": 0,
+        "trace_parse_errors": 0,
+        "banned_violations": [],
+        "disk_tamper_reason": null
+      }
+    },
+    "scene_saved_and_loadable": {
+      "passed": false,
+      "reason": "saved scene file missing or empty",
+      "details": {
+        "scene_exists": false
+      }
+    },
+    "required_entities_and_counts": {
+      "passed": false,
+      "reason": "role 'room_enclosure' count=0 < min=1; role 'player' count=0 < min=1; role 'player' layout mismatch (tol=1.0m): {'expected': [0.0, 0.0, 4.0], 'matched_dist_m': None, 'tolerance_m': 1.0, 'ok': False}; role 'keys' count=0 < min=3; role 'keys' layout mismatch (tol=1.0m): {'expected': [-3.5, 0.5, 0.0], 'matched_dist_m': None, 'tolerance_m': 1.0, 'ok': False}; role 'door' count=0 < min=1; role 'door' layout mismatch (tol=1.0m): {'expected': [0.0, 1.0, -5.5], 'matched_dist_m': None, 'tolerance_m': 1.0, 'ok': False}; role 'exit_goal' count=0 < min=1; role 'exit_goal' layout mismatch (tol=1.0m): {'expected': [0.0, 0.5, -7.0], 'matched_dist_m': None, 'tolerance_m': 1.0, 'ok': False}",
+      "details": {
+        "unified_count": 0,
+        "runtime_count": 0,
+        "roles": {
+          "room_enclosure": {
+            "count": 0,
+            "min_count": 1,
+            "max_count": null,
+            "min_pair_dist_m": 0.0,
+            "layout_ok": true,
+            "layout_matches": [],
+            "passed": false
+          },
+          "player": {
+            "count": 0,
+            "min_count": 1,
+            "max_count": 1,
+            "min_pair_dist_m": 0.0,
+            "layout_ok": false,
+            "layout_matches": [
+              {
+                "expected": [
+                  0.0,
+                  0.0,
+                  4.0
+                ],
+                "matched_dist_m": null,
+                "tolerance_m": 1.0,
+                "ok": false
+              }
+            ],
+            "passed": false
+          },
+          "keys": {
+            "count": 0,
+            "min_count": 3,
+            "max_count": 12,
+            "min_pair_dist_m": 0.0,
+            "layout_ok": false,
+            "layout_matches": [
+              {
+                "expected": [
+                  -3.5,
+                  0.5,
+                  0.0
+                ],
+                "matched_dist_m": null,
+                "tolerance_m": 1.0,
+                "ok": false
+              },
+              {
+                "expected": [
+                  0.0,
+                  0.5,
+                  -1.5
+                ],
+                "matched_dist_m": null,
+                "tolerance_m": 1.0,
+                "ok": false
+              },
+              {
+                "expected": [
+                  3.5,
+                  0.5,
+                  0.0
+                ],
+                "matched_dist_m": null,
+                "tolerance_m": 1.0,
+                "ok": false
+              }
+            ],
+            "passed": false
+          },
+          "door": {
+            "count": 0,
+            "min_count": 1,
+            "max_count": 4,
+            "min_pair_dist_m": 0.0,
+            "layout_ok": false,
+            "layout_matches": [
+              {
+                "expected": [
+                  0.0,
+                  1.0,
+                  -5.5
+                ],
+                "matched_dist_m": null,
+                "tolerance_m": 1.0,
+                "ok": false
+              }
+            ],
+            "passed": false
+          },
+          "exit_goal": {
+            "count": 0,
+            "min_count": 1,
+            "max_count": 2,
+            "min_pair_dist_m": 0.0,
+            "layout_ok": false,
+            "layout_matches": [
+              {
+                "expected": [
+                  0.0,
+                  0.5,
+                  -7.0
+                ],
+                "matched_dist_m": null,
+                "tolerance_m": 1.0,
+                "ok": false
+              }
+            ],
+            "passed": false
+          }
+        }
+      }
+    },
+    "negative_guard_playtest": {
+      "passed": false,
+      "reason": "skipped because scene failed to load",
+      "details": {}
+    },
+    "scripted_playtest_reaches_win": {
+      "passed": false,
+      "reason": "skipped because scene failed to load",
+      "details": {}
+    },
+    "frame_time_budget": {
+      "passed": false,
+      "reason": "rendered scene below minimum (instances=0 < 1 or triangles=0 == 0)",
+      "details": {
+        "gpu": true,
+        "adapter": "NVIDIA GeForce RTX 5060 Ti",
+        "backend": "Vulkan",
+        "width": 640,
+        "height": 360,
+        "instances": 0,
+        "triangles": 0,
+        "mean_frame_ms": 0.832,
+        "p95_frame_ms": 1.044,
+        "budget_ms": 16.67
+      }
+    },
+    "no_engine_errors": {
+      "passed": true,
+      "reason": "ok",
+      "details": {
+        "error_count": 0,
+        "sample_errors": []
+      }
+    }
+  },
+  "visual": {
+    "visual_score": null,
+    "reference_notes": [
+      "Camera frames the interior of the 12x12 m room with all four walls and floor clearly visible.",
+      "Three key pickups stand out against the floor with distinct gold or emissive material.",
+      "Locked door on the north wall is visually distinguishable from surrounding walls and visibly opens once 3 keys are collected.",
+      "Lighting is balanced without crushed blacks or clipped highlights."
+    ],
+    "capture": {
+      "captured": false,
+      "path": null
+    },
+    "query_screen": {
+      "supported": false,
+      "reason": "query_screen tool is not yet implemented in aether-host (pending sibling session)"
+    }
+  }
+}

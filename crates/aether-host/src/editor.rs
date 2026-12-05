@@ -4,9 +4,10 @@
 //! `TerrainSystem` + `FoliageField`, `MorphTargetRig` + `AnimStateMachine` + `BehaviorTree` +
 //! `AiPerception`, `CharacterController` + `JointSolver` + `VehicleRig` + CCD + Fracture,
 //! `GpuParticleConfig` + `WaterWakeSim`, `HrtfSpatializer` + `AcousticWorld` + `AudioMixer` +
-//! IMA-ADPCM, `NetSession`, `UiLayoutEngine` + `LocaleTable` + `ColorblindMode`,
+//! IMA-ADPCM, `EtasLocalSim` (ETAS v12), `UiLayoutEngine` + `LocaleTable` + `ColorblindMode`,
 //! BC7 + `.apak` Standalone Game Packaging, and Live Telemetry Profiling.
 
+use aether_core::etas_net::EtasLocalSim;
 use aether_core::world_doc::{
     EntityId, MaterialGraphDef, MaterialShaderModel, MeshRef, UnifiedEntity, UnifiedScene,
 };
@@ -14,13 +15,12 @@ use aether_core::{
     decode_ima_adpcm, encode_ima_adpcm, fracture_box_mesh, lock_feet_to_ground, ccd_sweep_sphere,
     AcousticWorld, AiPerception, AnimChannel, AnimStateMachine, AnimTransition, AnimationClip,
     AudioCue, AudioMixer, BehaviorTree, Blackboard, BtNode, CameraKeyframe, ChannelValues,
-    CharacterController, ClientInput, ColorblindMode, CompareOp, EditorCommand, EntityNode,
-    EventCue, FocusDir, HrtfSpatializer, InputSystem, Interpolation, Joint, JointConstraint,
-    JointKind, JointSolver, LogicAction, LogicContext, LogicGraph, LogicNodeKind, LogicTrigger,
-    MathOpKind, MixerBus, MorphTargetRig, NetSession, ObstacleAabb, PrefabDef, PrefabNodeSpec,
-    PrefabOverride, QuantizedDelta, ReplicatedEntity, ReverbZone, SceneGraph, SensorConfig,
-    Sequencer, Skeleton, UiLayoutEngine, UiNode, UiNodeKind, UndoStack, VehicleRig, WeatherCue,
-    Anchor,
+    CharacterController, ColorblindMode, CompareOp, EditorCommand, EntityNode, EventCue, FocusDir,
+    HrtfSpatializer, InputSystem, Interpolation, Joint, JointConstraint, JointKind, JointSolver,
+    LogicAction, LogicContext, LogicGraph, LogicNodeKind, LogicTrigger, MathOpKind, MixerBus,
+    MorphTargetRig, ObstacleAabb, PrefabDef, PrefabNodeSpec, PrefabOverride, ReverbZone,
+    SceneGraph, SensorConfig, Sequencer, Skeleton, UiLayoutEngine, UiNode, UiNodeKind, UndoStack,
+    VehicleRig, WeatherCue, Anchor,
 };
 use aether_render::{
     compile_material_graph, compress_rgb_f32_to_bc6h_ufloat, compress_rgba_to_bc7_mode6,
@@ -66,7 +66,7 @@ pub struct EditorState {
     pub char_ctrl: CharacterController,
     pub joints: JointSolver,
     pub vehicle: VehicleRig,
-    pub net: NetSession,
+    pub net: EtasLocalSim,
     pub acoustics: AcousticWorld,
     pub mixer: AudioMixer,
     pub terrain: Option<TerrainSystem>,
@@ -299,28 +299,8 @@ impl EditorState {
         let mut acoustics = AcousticWorld::default();
         acoustics.add_zone(ReverbZone::new(Vec3::ZERO, 40.0, 0.72, 0.35));
 
-        // Starter NetSession with local player + 1 remote NPC
-        let mut net = NetSession::new(1, 60.0);
-        net.upsert_entity(
-            0,
-            ReplicatedEntity {
-                id: 1,
-                pos: Vec3::new(0.0, 0.0, 0.0),
-                vel: Vec3::ZERO,
-                rot_yaw: 0.0,
-                health: 100.0,
-            },
-        );
-        net.upsert_entity(
-            0,
-            ReplicatedEntity {
-                id: 2,
-                pos: Vec3::new(6.0, 0.0, -4.0),
-                vel: Vec3::ZERO,
-                rot_yaw: 0.5,
-                health: 100.0,
-            },
-        );
+        // Starter ETAS v12 in-memory simulation (local player + remote NPC)
+        let net = EtasLocalSim::new();
 
         Self {
             scene,
@@ -1524,7 +1504,7 @@ impl EditorState {
         }))
     }
 
-    /// 9. `native_netcode_sim`
+    /// 9. `native_netcode_sim` (backed by ETAS v12 over `InMemoryTransport`)
     pub fn handle_netcode_sim(&mut self, args: &Value) -> Result<Value, String> {
         let t0 = Instant::now();
         let ticks = args["ticks"].as_u64().unwrap_or(10).clamp(1, 120) as u32;
@@ -1532,73 +1512,21 @@ impl EditorState {
         let move_z = args["move_z"].as_f64().unwrap_or(0.0) as f32;
         let interest_radius = args["interest_radius"].as_f64().unwrap_or(20.0) as f32;
 
-        let start_tick = self.net_tick;
-        let prev_entity = self
-            .net
-            .entities
-            .get(&self.net.local_entity_id)
-            .copied()
-            .unwrap_or(ReplicatedEntity {
-                id: self.net.local_entity_id,
-                pos: Vec3::ZERO,
-                vel: Vec3::ZERO,
-                rot_yaw: 0.0,
-                health: 100.0,
-            });
-
-        // Client prediction for `ticks` frames
-        for _ in 0..ticks {
-            self.net_tick += 1;
-            self.net.predict_local_input(ClientInput {
-                tick: self.net_tick,
-                move_x,
-                move_z,
-                jump: false,
-            });
-            if let Some(&cur) = self.net.entities.get(&self.net.local_entity_id) {
-                self.net.upsert_entity(self.net_tick, cur);
-            }
-        }
-
-        // Simulate authoritative server ack from 3 ticks ago with slight correction, then reconcile
-        let auth_tick = self.net_tick.saturating_sub(3.min(ticks));
-        let auth_state = self
-            .net
-            .rewind_entity_to_tick(self.net.local_entity_id, auth_tick)
-            .unwrap_or(prev_entity);
-        let replayed = self.net.reconcile_with_server(
-            auth_tick,
-            auth_state.pos + Vec3::new(0.05, 0.0, 0.0),
-            auth_state.vel,
-        );
-
-        let cur_entity = self
-            .net
-            .entities
-            .get(&self.net.local_entity_id)
-            .copied()
-            .unwrap_or(prev_entity);
-        let delta = QuantizedDelta::encode(&prev_entity, &cur_entity);
-        let reconstructed = delta.apply(&prev_entity);
-
-        let rewind_tick = start_tick + (ticks / 2);
-        let rewound = self
-            .net
-            .rewind_entity_to_tick(self.net.local_entity_id, rewind_tick);
-        let relevant = self.net.relevant_entities(cur_entity.pos, interest_radius);
-
+        let step = self.net.step_sim(ticks, move_x, move_z, interest_radius);
+        self.net_tick = step.current_tick;
         self.last_cpu_tick_ms = t0.elapsed().as_secs_f64() * 1000.0;
 
         Ok(json!({
             "ok": true,
-            "current_tick": self.net_tick,
-            "replayed_inputs": replayed,
-            "local_pos": cur_entity.pos.to_array(),
-            "reconstructed_pos": reconstructed.pos.to_array(),
-            "rewound_tick": rewind_tick,
-            "rewound_pos": rewound.map(|e| e.pos.to_array()),
-            "relevant_entities": relevant,
-            "entity_count": self.net.entities.len(),
+            "protocol": "ETAS v12",
+            "current_tick": step.current_tick,
+            "replayed_inputs": step.replayed_inputs,
+            "local_pos": step.local_pos,
+            "reconstructed_pos": step.reconstructed_pos,
+            "rewound_tick": step.rewound_tick,
+            "rewound_pos": step.rewound_pos,
+            "relevant_entities": step.relevant_entities,
+            "entity_count": step.entity_count,
         }))
     }
 
@@ -1747,6 +1675,44 @@ impl EditorState {
             false,
             false,
             0,
+            None,
+        )
+    }
+
+    /// Cook a package holding the scene's real geometry, textures and sky, as gathered by
+    /// [`crate::shipped::collect`]. This is the export the editor viewport shows.
+    pub fn cook_shipped_scene(
+        &mut self,
+        output_dir: &Path,
+        shipped: &crate::shipped::ShippedAssets,
+        title_key: Option<&[u8; 32]>,
+        platform_target: PlatformTarget,
+    ) -> Result<Value, String> {
+        let snapshot = json!({
+            "entity_count": shipped.scene.len(),
+            "platform_target": platform_target.profile().display_name,
+        });
+        let key_source = if title_key.is_some() {
+            "explicit"
+        } else {
+            "none"
+        };
+        let bundle = scene_shader_bundle(&shipped.scene)?;
+        self.cook_scene_package_internal(
+            output_dir,
+            &shipped.scene,
+            Some(&bundle),
+            title_key,
+            platform_target,
+            4,
+            &snapshot,
+            key_source,
+            None,
+            &[],
+            false,
+            false,
+            0,
+            Some(shipped),
         )
     }
 
@@ -2051,6 +2017,7 @@ impl EditorState {
             provenance,
             validate_orm,
             orm_checked_files,
+            None,
         )
     }
 
@@ -2136,6 +2103,7 @@ impl EditorState {
         provenance: bool,
         validate_orm: bool,
         orm_checked_files: usize,
+        shipped: Option<&crate::shipped::ShippedAssets>,
     ) -> Result<Value, String> {
         let t0 = Instant::now();
         let (albedo_rgba, normal_rgba, orm_rgba) = synthesize_pbr_textures(tex_dim);
@@ -2179,10 +2147,25 @@ impl EditorState {
                 }
             }
         }
+        if let Some(assets) = shipped {
+            bc7_entries.clear();
+            raw_total = 0;
+            for t in &assets.textures {
+                raw_total += t.rgba.len() as u64;
+                bc7_entries.push((
+                    t.name.clone(),
+                    [t.width, t.height],
+                    compress_rgba_to_bc7_mode6(t.width, t.height, &t.rgba),
+                ));
+            }
+        }
         let bc7_total: u64 = bc7_entries.iter().map(|(_, _, b)| b.len() as u64).sum();
 
         // Cook BC6H HDR sky panorama environment.
-        let (env_w, env_h, env_rgb) = build_hdr_sky_panorama(project_snapshot);
+        let (env_w, env_h, env_rgb) = match shipped {
+            Some(s) => s.environment.clone(),
+            None => build_hdr_sky_panorama(project_snapshot),
+        };
         let bc6h_env = compress_rgb_f32_to_bc6h_ufloat(env_w, env_h, &env_rgb);
         let bc6h_total = bc6h_env.len() as u64;
         let hdr_raw_total = (env_rgb.len() * std::mem::size_of::<f32>()) as u64;
@@ -2192,8 +2175,14 @@ impl EditorState {
         let savings_ratio = raw_total as f64 / bc7_total.max(1) as f64;
 
         // Cook meshes from UnifiedScene entities, TerrainSystem, and snapshot meshes.
-        let cooked_meshes =
-            collect_cooked_meshes(unified_scene, self.terrain.as_ref(), project_snapshot);
+        let shipped_meshes = shipped.map(|s| {
+            json!({"meshes": s.meshes.iter().map(|m| m.to_json()).collect::<Vec<_>>()})
+        });
+        let cooked_meshes = collect_cooked_meshes(
+            unified_scene,
+            self.terrain.as_ref(),
+            shipped_meshes.as_ref().unwrap_or(project_snapshot),
+        );
         let meshes_bytes = serde_json::to_vec(&cooked_meshes).map_err(|e| e.to_string())?;
 
         // Build or reuse PrecompiledShaderBundle (WGSL + SPIR-V + optional DXIL).
@@ -3716,7 +3705,7 @@ fn synthesize_pbr_textures(tex_dim: u32) -> (Vec<u8>, Vec<u8>, Vec<u8>) {
     (albedo_rgba, normal_rgba, orm_rgba)
 }
 
-fn build_hdr_sky_panorama(project_snapshot: &Value) -> (u32, u32, Vec<f32>) {
+pub(crate) fn build_hdr_sky_panorama(project_snapshot: &Value) -> (u32, u32, Vec<f32>) {
     if let Some(hdr) = project_snapshot.get("hdr_env") {
         if let (Some(w), Some(h), Some(rgb_arr)) = (
             hdr.get("width").and_then(Value::as_u64),
@@ -3914,6 +3903,17 @@ fn build_cooked_box(he: [f32; 3]) -> (Vec<Value>, Vec<u32>, Vec<[f32; 2]>, Vec<[
         indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
     }
     (vertices, indices, texcoords, tangents)
+}
+
+/// The shader bundle a cook of `scene` would pack.
+///
+/// Only materials with a node graph get a shader of their own. The player draws every material it
+/// finds a shader for through the graph path, which reads nothing but the graph, so a plain
+/// material must not have one or it loses its textures, metallic and roughness.
+pub fn scene_shader_bundle(scene: &UnifiedScene) -> Result<PrecompiledShaderBundle, String> {
+    let mut graphed = scene.clone();
+    graphed.materials.retain(|_, m| !m.graph_nodes.is_empty());
+    compile_scene_shader_bundle(&graphed).map(|(bundle, _)| bundle)
 }
 
 fn compile_scene_shader_bundle(

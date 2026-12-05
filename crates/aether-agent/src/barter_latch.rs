@@ -57,71 +57,7 @@ pub fn seal(
     }))
 }
 
-pub fn schema_tokens() -> f64 {
-    estimate_tokens(&json!({"id": "t", "give": "a", "take": "b"})) as f64
-}
 
-fn step_call(tool: &str, scene: &str) -> Value {
-    json!({"tool": tool, "args": {"scene": scene}})
-}
 
-fn loop_tokens(steps: &[(&str, &str)]) -> f64 {
-    steps.iter().map(|(t, s)| estimate_tokens(&step_call(t, s))).sum::<u32>() as f64
-}
 
-pub fn literature_token_baselines() -> (f64, f64, f64, f64) {
-    (
-        loop_tokens(&[
-            ("give", "Assets/Scripts/TradeGive.cs"),
-            ("take", "Assets/Scripts/TradeTake.cs"),
-            ("ui", "Assets/Scripts/TradeUI.cs"),
-            ("play", "Assets/Scenes/Game.unity"),
-        ]),
-        loop_tokens(&[
-            ("give", "/Game/BP/TradeGive"),
-            ("take", "/Game/BP/TradeTake"),
-            ("ui", "/Game/BP/TradeUI"),
-            ("gamemode", "/Game/BP/Game"),
-            ("pie", "/Game/Maps/Game"),
-        ]),
-        loop_tokens(&[
-            ("give", "crates/game/src/trade.rs"),
-            ("take", "crates/game/src/trade.rs"),
-            ("cargo_run", "crates/game"),
-        ]),
-        loop_tokens(&[
-            ("give", "res://trade_give.gd"),
-            ("take", "res://trade_take.gd"),
-            ("play", "res://game.tscn"),
-        ]),
-    )
-}
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn swaps_give_for_take() {
-        let mut world = World::new();
-        let mut bb = BTreeMap::new();
-        let item = world.spawn("a", ["a".into()], 3.0, 1.0, 2.0, 0.0, 1.0);
-        let out = seal(&mut world, &mut bb, "t", "a", "b").unwrap();
-        assert_eq!(out["steps"], 1);
-        assert_eq!(out["schema_tokens"], 8);
-        assert_eq!(out["spent"], item);
-        assert!(world.get(item).is_none());
-        let got = world.tagged("b").next().unwrap();
-        assert_eq!(got.x, 3.0);
-        assert_eq!(got.z, 2.0);
-        assert_eq!(bb["playable.traded"]["give"], "a");
-        assert_eq!(bb["playable.traded"]["take"], "b");
-        assert!(seal(&mut world, &mut bb, "t", "a", "b").is_err());
-        assert!(seal(&mut world, &mut bb, "t", "b", "b").is_err());
-        let aether = schema_tokens();
-        let (u, ue, be, g) = literature_token_baselines();
-        assert_eq!(aether, 8.0);
-        assert_eq!((u, ue, be, g), (62.0, 67.0, 43.0, 41.0));
-        assert!(g / aether >= 2.0);
-    }
-}

@@ -1,0 +1,13 @@
+{
+  "actor_count": 2,
+  "backend": "Wgpu",
+  "connected": true,
+  "frames_presented": 1076,
+  "late_join_ms": 0.0,
+  "object_count": 18,
+  "player_name": "DX12_Host",
+  "role": "etas_listen_server",
+  "rx_bps": 17432.03818912462,
+  "tx_bps": 12739.627880102882,
+  "world_hash_hex": "76b8d792cd6d6a66acd8b682dc3efd6f295ac6020006f66102c5c645a1ac53f5"
+}

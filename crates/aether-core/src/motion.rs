@@ -334,6 +334,52 @@ impl MotionDatabase {
         best
     }
 
+    /// Find the lowest-cost matching clip & frame among entries where `allowed_clip(clip_id)` is true.
+    pub fn search_filtered(
+        &self,
+        query: &MotionFeature,
+        trajectory_weight: f32,
+        pose_weight: f32,
+        current_clip: Option<(usize, f32)>,
+        continuity_bonus: f32,
+        mut allowed_clip: impl FnMut(usize) -> bool,
+    ) -> Option<MotionMatch> {
+        let mut best: Option<MotionMatch> = None;
+        for e in &self.entries {
+            if !allowed_clip(e.clip_id) {
+                continue;
+            }
+            let mut traj_cost = 0.0f32;
+            for k in 0..3 {
+                let dx = e.future_pos_xz[k][0] - query.future_pos_xz[k][0];
+                let dz = e.future_pos_xz[k][1] - query.future_pos_xz[k][1];
+                traj_cost += dx * dx + dz * dz;
+                let fx = e.future_dir_xz[k][0] - query.future_dir_xz[k][0];
+                let fz = e.future_dir_xz[k][1] - query.future_dir_xz[k][1];
+                traj_cost += (fx * fx + fz * fz) * 0.65;
+            }
+            let lf = Vec3::from_array(e.left_foot_pos) - Vec3::from_array(query.left_foot_pos);
+            let rf = Vec3::from_array(e.right_foot_pos) - Vec3::from_array(query.right_foot_pos);
+            let hv = Vec3::from_array(e.hip_velocity) - Vec3::from_array(query.hip_velocity);
+            let pose_cost = lf.length_squared() + rf.length_squared() + hv.length_squared() * 0.5;
+
+            let mut cost = traj_cost * trajectory_weight + pose_cost * pose_weight;
+            if let Some((cid, ctime)) = current_clip {
+                if cid == e.clip_id && (e.frame_time - ctime).abs() < 0.08 {
+                    cost = (cost - continuity_bonus.max(0.0)).max(0.0);
+                }
+            }
+            if best.is_none_or(|b| cost < b.cost) {
+                best = Some(MotionMatch {
+                    clip_id: e.clip_id,
+                    frame_time: e.frame_time,
+                    cost,
+                });
+            }
+        }
+        best
+    }
+
     /// Sample `clip` at `sample_dt` intervals and push `MotionFeature` trajectory & foot entries.
     #[allow(clippy::too_many_arguments)]
     pub fn build_from_clip(
@@ -384,6 +430,110 @@ impl MotionDatabase {
                 let rel = inv_rot * (f_pos - root_pos);
                 let fwd = (inv_rot * (f_rot * Vec3::Z)).normalize_or_zero();
                 future_pos_xz[k] = [rel.x, rel.z];
+                let flen = (fwd.x * fwd.x + fwd.z * fwd.z).sqrt();
+                if flen > 1e-4 {
+                    future_dir_xz[k] = [fwd.x / flen, fwd.z / flen];
+                } else {
+                    future_dir_xz[k] = [0.0, 1.0];
+                }
+            }
+
+            self.push(MotionFeature {
+                clip_id,
+                frame_time: t,
+                future_pos_xz,
+                future_dir_xz,
+                left_foot_pos: lf_local.to_array(),
+                right_foot_pos: rf_local.to_array(),
+                hip_velocity: hip_vel.to_array(),
+            });
+        }
+    }
+
+    /// Sample `clip` at `sample_dt` intervals and push `MotionFeature` entries with synthesized
+    /// character-local trajectory & velocity from `nominal_vel_local` and `nominal_yaw_rate`
+    /// combined with any clip root delta.
+    #[allow(clippy::too_many_arguments)]
+    pub fn build_from_clip_with_motion(
+        &mut self,
+        clip_id: usize,
+        clip: &AnimationClip,
+        skeleton: &Skeleton,
+        root_joint: usize,
+        left_foot_joint: usize,
+        right_foot_joint: usize,
+        sample_dt: f32,
+        nominal_vel_local: Vec3,
+        nominal_yaw_rate: f32,
+    ) {
+        let dt = if sample_dt.is_finite() {
+            sample_dt.clamp(0.02, 0.25)
+        } else {
+            0.05
+        };
+        let nom_vel = Vec3::new(
+            if nominal_vel_local.x.is_finite() { nominal_vel_local.x } else { 0.0 },
+            if nominal_vel_local.y.is_finite() { nominal_vel_local.y } else { 0.0 },
+            if nominal_vel_local.z.is_finite() { nominal_vel_local.z } else { 0.0 },
+        );
+        let yaw_rate = if nominal_yaw_rate.is_finite() {
+            nominal_yaw_rate.clamp(-20.0, 20.0)
+        } else {
+            0.0
+        };
+        let dur = clip.duration.max(dt);
+        let steps = ((dur / dt).floor() as usize).max(1);
+        let root_idx = root_joint.min(skeleton.joints.len().saturating_sub(1));
+        let lf_idx = left_foot_joint.min(skeleton.joints.len().saturating_sub(1));
+        let rf_idx = right_foot_joint.min(skeleton.joints.len().saturating_sub(1));
+
+        for s in 0..=steps {
+            let t = (s as f32 * dt).min(dur);
+            let poses = clip.sample_clamped(skeleton, t);
+            let wm = skeleton.compute_world_matrices(&poses);
+            if wm.is_empty() {
+                break;
+            }
+            let root_pos = wm[root_idx].transform_point3(Vec3::ZERO);
+            let (_, root_rot, _) = wm[root_idx].to_scale_rotation_translation();
+            let inv_rot = root_rot.normalize().inverse();
+
+            let prev_t = (t - dt).max(0.0);
+            let prev_wm = skeleton.compute_world_matrices(&clip.sample_clamped(skeleton, prev_t));
+            let prev_root = prev_wm[root_idx].transform_point3(Vec3::ZERO);
+            let vel_dt = (t - prev_t).max(1e-4);
+            let clip_vel = inv_rot * ((root_pos - prev_root) / vel_dt);
+            let hip_vel = clip_vel + nom_vel;
+
+            let lf_local = inv_rot * (wm[lf_idx].transform_point3(Vec3::ZERO) - root_pos);
+            let rf_local = inv_rot * (wm[rf_idx].transform_point3(Vec3::ZERO) - root_pos);
+
+            let mut future_pos_xz = [[0.0f32; 2]; 3];
+            let mut future_dir_xz = [[0.0f32; 2]; 3];
+            for (k, &offset) in [0.2f32, 0.4, 0.6].iter().enumerate() {
+                let ft = (t + offset).min(dur);
+                let fp = clip.sample_clamped(skeleton, ft);
+                let fwm = skeleton.compute_world_matrices(&fp);
+                let f_pos = fwm[root_idx].transform_point3(Vec3::ZERO);
+                let (_, f_rot, _) = fwm[root_idx].to_scale_rotation_translation();
+                let clip_rel = inv_rot * (f_pos - root_pos);
+
+                let (syn_x, syn_z) = if yaw_rate.abs() > 1e-4 {
+                    let ang = yaw_rate * offset;
+                    let s_w = ang.sin() / yaw_rate;
+                    let c_w = (1.0 - ang.cos()) / yaw_rate;
+                    (
+                        nom_vel.x * s_w + nom_vel.z * c_w,
+                        -nom_vel.x * c_w + nom_vel.z * s_w,
+                    )
+                } else {
+                    (nom_vel.x * offset, nom_vel.z * offset)
+                };
+
+                future_pos_xz[k] = [clip_rel.x + syn_x, clip_rel.z + syn_z];
+
+                let yaw_q = Quat::from_rotation_y(yaw_rate * offset);
+                let fwd = (yaw_q * (inv_rot * (f_rot * Vec3::Z))).normalize_or_zero();
                 let flen = (fwd.x * fwd.x + fwd.z * fwd.z).sqrt();
                 if flen > 1e-4 {
                     future_dir_xz[k] = [fwd.x / flen, fwd.z / flen];
@@ -708,7 +858,15 @@ pub fn solve_hand_weapon_ik(
         let res = solve_two_bone_ik(sp, l1, l2, dst, pole);
         if w > 1e-5 {
             align_bone_chain_dir(skeleton, poses, world_mats, s, e, ep.lerp(res.mid_pos, w));
-            align_bone_chain_dir(skeleton, poses, world_mats, e, h, hp.lerp(res.end_pos, w));
+            let hp_after = world_mats[h].transform_point3(Vec3::ZERO);
+            align_bone_chain_dir(
+                skeleton,
+                poses,
+                world_mats,
+                e,
+                h,
+                hp_after.lerp(res.end_pos, w),
+            );
         }
         res
     };

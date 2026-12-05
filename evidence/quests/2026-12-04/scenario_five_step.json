@@ -1,0 +1,660 @@
+{
+  "agents_restored_at_second_load": 7,
+  "agents_spawned_total": 8,
+  "completed_steps": [
+    "arrive",
+    "gather",
+    "build",
+    "hold",
+    "defend"
+  ],
+  "dt_s": 0.5,
+  "final_state_equals_uninterrupted_run": true,
+  "hold_save_bytes": 2532,
+  "processes": 3,
+  "resumed_from": [
+    "hold",
+    "defend"
+  ],
+  "scenario": "five-step example quest, two players plus a late joiner, saved twice",
+  "seed": 4242,
+  "simulated_s": 192.0,
+  "uninterrupted_log": [
+    {
+      "quest": {
+        "kind": "quest_started",
+        "owner": {
+          "player": 1
+        },
+        "quest": "example.briefing"
+      },
+      "t": 0.5
+    },
+    {
+      "quest": {
+        "kind": "step_entered",
+        "owner": {
+          "player": 1
+        },
+        "quest": "example.briefing",
+        "step": "read"
+      },
+      "t": 0.5
+    },
+    {
+      "quest": {
+        "kind": "quest_started",
+        "owner": {
+          "player": 2
+        },
+        "quest": "example.briefing"
+      },
+      "t": 0.5
+    },
+    {
+      "quest": {
+        "kind": "step_entered",
+        "owner": {
+          "player": 2
+        },
+        "quest": "example.briefing",
+        "step": "read"
+      },
+      "t": 0.5
+    },
+    {
+      "quest": {
+        "kind": "quest_started",
+        "owner": "world",
+        "quest": "example.crates"
+      },
+      "t": 0.5
+    },
+    {
+      "quest": {
+        "kind": "step_entered",
+        "owner": "world",
+        "quest": "example.crates",
+        "step": "find"
+      },
+      "t": 0.5
+    },
+    {
+      "quest": {
+        "kind": "quest_started",
+        "owner": {
+          "party": 1
+        },
+        "quest": "example.outpost"
+      },
+      "t": 0.5
+    },
+    {
+      "quest": {
+        "kind": "step_entered",
+        "owner": {
+          "party": 1
+        },
+        "quest": "example.outpost",
+        "step": "arrive"
+      },
+      "t": 0.5
+    },
+    {
+      "quest": {
+        "kind": "objective_completed",
+        "objective": "gate",
+        "owner": {
+          "party": 1
+        },
+        "quest": "example.outpost",
+        "step": "arrive"
+      },
+      "t": 4.5
+    },
+    {
+      "quest": {
+        "amount": 10,
+        "kind": "grant_xp",
+        "owner": {
+          "party": 1
+        },
+        "players": [
+          1,
+          2
+        ],
+        "quest": "example.outpost"
+      },
+      "t": 4.5
+    },
+    {
+      "quest": {
+        "kind": "step_completed",
+        "owner": {
+          "party": 1
+        },
+        "quest": "example.outpost",
+        "step": "arrive"
+      },
+      "t": 4.5
+    },
+    {
+      "quest": {
+        "kind": "step_entered",
+        "owner": {
+          "party": 1
+        },
+        "quest": "example.outpost",
+        "step": "gather"
+      },
+      "t": 4.5
+    },
+    {
+      "quest": {
+        "kind": "quest_started",
+        "owner": {
+          "player": 3
+        },
+        "quest": "example.briefing"
+      },
+      "t": 6.5
+    },
+    {
+      "quest": {
+        "kind": "step_entered",
+        "owner": {
+          "player": 3
+        },
+        "quest": "example.briefing",
+        "step": "read"
+      },
+      "t": 6.5
+    },
+    {
+      "quest": {
+        "kind": "objective_completed",
+        "objective": "locker",
+        "owner": {
+          "party": 1
+        },
+        "quest": "example.outpost",
+        "step": "gather"
+      },
+      "t": 10.5
+    },
+    {
+      "quest": {
+        "kind": "objective_completed",
+        "objective": "part",
+        "owner": {
+          "party": 1
+        },
+        "quest": "example.outpost",
+        "step": "gather"
+      },
+      "t": 13.5
+    },
+    {
+      "quest": {
+        "kind": "objective_completed",
+        "objective": "plank",
+        "owner": {
+          "party": 1
+        },
+        "quest": "example.outpost",
+        "step": "gather"
+      },
+      "t": 22.5
+    },
+    {
+      "quest": {
+        "kind": "emit",
+        "name": "ui.banner",
+        "owner": {
+          "party": 1
+        },
+        "params": {
+          "text": "countdown_started"
+        },
+        "players": [
+          1,
+          2,
+          3
+        ],
+        "quest": "example.outpost"
+      },
+      "t": 22.5
+    },
+    {
+      "quest": {
+        "kind": "step_completed",
+        "owner": {
+          "party": 1
+        },
+        "quest": "example.outpost",
+        "step": "gather"
+      },
+      "t": 22.5
+    },
+    {
+      "quest": {
+        "kind": "step_entered",
+        "owner": {
+          "party": 1
+        },
+        "quest": "example.outpost",
+        "step": "build"
+      },
+      "t": 22.5
+    },
+    {
+      "quest": {
+        "kind": "objective_completed",
+        "objective": "platforms",
+        "owner": {
+          "party": 1
+        },
+        "quest": "example.outpost",
+        "step": "build"
+      },
+      "t": 32.5
+    },
+    {
+      "quest": {
+        "kind": "objective_completed",
+        "objective": "barriers",
+        "owner": {
+          "party": 1
+        },
+        "quest": "example.outpost",
+        "step": "build"
+      },
+      "t": 42.5
+    },
+    {
+      "quest": {
+        "kind": "objective_completed",
+        "objective": "beacon",
+        "owner": {
+          "party": 1
+        },
+        "quest": "example.outpost",
+        "step": "build"
+      },
+      "t": 52.5
+    },
+    {
+      "quest": {
+        "kind": "objective_completed",
+        "objective": "switch",
+        "owner": {
+          "party": 1
+        },
+        "quest": "example.outpost",
+        "step": "build"
+      },
+      "t": 57.5
+    },
+    {
+      "quest": {
+        "kind": "objective_completed",
+        "objective": "closed",
+        "owner": {
+          "party": 1
+        },
+        "quest": "example.outpost",
+        "step": "build"
+      },
+      "t": 57.5
+    },
+    {
+      "quest": {
+        "kind": "step_completed",
+        "owner": {
+          "party": 1
+        },
+        "quest": "example.outpost",
+        "step": "build"
+      },
+      "t": 57.5
+    },
+    {
+      "quest": {
+        "kind": "step_entered",
+        "owner": {
+          "party": 1
+        },
+        "quest": "example.outpost",
+        "step": "hold"
+      },
+      "t": 57.5
+    },
+    {
+      "quest": {
+        "kind": "objective_completed",
+        "objective": "hold_out",
+        "owner": {
+          "party": 1
+        },
+        "quest": "example.outpost",
+        "step": "hold"
+      },
+      "t": 117.0
+    },
+    {
+      "director": {
+        "event": "birds",
+        "event_id": 1,
+        "forced": false,
+        "kind": "event_started",
+        "params": {},
+        "players": [
+          1,
+          2,
+          3
+        ]
+      },
+      "t": 120.0
+    },
+    {
+      "quest": {
+        "kind": "objective_completed",
+        "objective": "countdown",
+        "owner": {
+          "party": 1
+        },
+        "quest": "example.outpost",
+        "step": "hold"
+      },
+      "t": 142.0
+    },
+    {
+      "quest": {
+        "amount": 50,
+        "kind": "grant_xp",
+        "owner": {
+          "party": 1
+        },
+        "players": [
+          1,
+          2,
+          3
+        ],
+        "quest": "example.outpost"
+      },
+      "t": 142.0
+    },
+    {
+      "quest": {
+        "kind": "step_completed",
+        "owner": {
+          "party": 1
+        },
+        "quest": "example.outpost",
+        "step": "hold"
+      },
+      "t": 142.0
+    },
+    {
+      "quest": {
+        "kind": "step_entered",
+        "owner": {
+          "party": 1
+        },
+        "quest": "example.outpost",
+        "step": "defend"
+      },
+      "t": 142.0
+    },
+    {
+      "quest": {
+        "event": "final_wave",
+        "kind": "encounter",
+        "owner": {
+          "party": 1
+        },
+        "players": [
+          1,
+          2,
+          3
+        ],
+        "quest": "example.outpost"
+      },
+      "t": 142.0
+    },
+    {
+      "director": {
+        "event": "final_wave",
+        "event_id": 2,
+        "forced": true,
+        "kind": "event_started",
+        "params": {},
+        "players": [
+          1,
+          2,
+          3
+        ]
+      },
+      "t": 144.0
+    },
+    {
+      "director": {
+        "agent": 1,
+        "archetype": "grunt",
+        "event_id": 2,
+        "kind": "spawned",
+        "nearest_player_m": 31.725461959838867,
+        "position": [
+          -17.100051879882812,
+          0.0,
+          29.901493072509766
+        ]
+      },
+      "t": 144.0
+    },
+    {
+      "director": {
+        "agent": 2,
+        "archetype": "grunt",
+        "event_id": 2,
+        "kind": "spawned",
+        "nearest_player_m": 32.822853088378906,
+        "position": [
+          -19.909257888793945,
+          0.0,
+          29.506330490112305
+        ]
+      },
+      "t": 144.0
+    },
+    {
+      "director": {
+        "agent": 3,
+        "archetype": "grunt",
+        "event_id": 2,
+        "kind": "spawned",
+        "nearest_player_m": 32.98337936401367,
+        "position": [
+          -17.961214065551758,
+          0.0,
+          30.864213943481445
+        ]
+      },
+      "t": 144.0
+    },
+    {
+      "director": {
+        "agent": 4,
+        "archetype": "grunt",
+        "event_id": 2,
+        "kind": "spawned",
+        "nearest_player_m": 32.266624450683594,
+        "position": [
+          -16.59646224975586,
+          0.0,
+          30.776351928710938
+        ]
+      },
+      "t": 144.0
+    },
+    {
+      "director": {
+        "agent": 5,
+        "archetype": "grunt",
+        "event_id": 2,
+        "kind": "spawned",
+        "nearest_player_m": 34.33336639404297,
+        "position": [
+          -20.616649627685547,
+          0.0,
+          30.847885131835938
+        ]
+      },
+      "t": 144.0
+    },
+    {
+      "director": {
+        "agent": 6,
+        "archetype": "grunt",
+        "event_id": 2,
+        "kind": "spawned",
+        "nearest_player_m": 31.61678123474121,
+        "position": [
+          -19.25086212158203,
+          0.0,
+          28.49582290649414
+        ]
+      },
+      "t": 144.0
+    },
+    {
+      "director": {
+        "agent": 7,
+        "archetype": "grunt",
+        "event_id": 2,
+        "kind": "spawned",
+        "nearest_player_m": 34.43340301513672,
+        "position": [
+          -17.423812866210938,
+          0.0,
+          32.785797119140625
+        ]
+      },
+      "t": 144.0
+    },
+    {
+      "director": {
+        "agent": 8,
+        "archetype": "grunt",
+        "event_id": 2,
+        "kind": "spawned",
+        "nearest_player_m": 34.79673767089844,
+        "position": [
+          -19.378679275512695,
+          0.0,
+          32.146217346191406
+        ]
+      },
+      "t": 144.0
+    },
+    {
+      "director": {
+        "event": "birds",
+        "event_id": 1,
+        "kind": "event_ended",
+        "outcome": "cleared",
+        "players": [
+          1,
+          2,
+          3
+        ]
+      },
+      "t": 150.0
+    },
+    {
+      "quest": {
+        "kind": "objective_completed",
+        "objective": "repel",
+        "owner": {
+          "party": 1
+        },
+        "quest": "example.outpost",
+        "step": "defend"
+      },
+      "t": 192.0
+    },
+    {
+      "quest": {
+        "count": 1,
+        "item": "medal",
+        "kind": "grant_item",
+        "owner": {
+          "party": 1
+        },
+        "players": [
+          1,
+          2,
+          3
+        ],
+        "quest": "example.outpost"
+      },
+      "t": 192.0
+    },
+    {
+      "quest": {
+        "kind": "step_completed",
+        "owner": {
+          "party": 1
+        },
+        "quest": "example.outpost",
+        "step": "defend"
+      },
+      "t": 192.0
+    },
+    {
+      "quest": {
+        "kind": "quest_completed",
+        "owner": {
+          "party": 1
+        },
+        "quest": "example.outpost"
+      },
+      "t": 192.0
+    },
+    {
+      "quest": {
+        "kind": "quest_started",
+        "owner": {
+          "party": 1
+        },
+        "quest": "example.supply_line"
+      },
+      "t": 192.0
+    },
+    {
+      "quest": {
+        "kind": "step_entered",
+        "owner": {
+          "party": 1
+        },
+        "quest": "example.supply_line",
+        "step": "choose"
+      },
+      "t": 192.0
+    },
+    {
+      "director": {
+        "event": "final_wave",
+        "event_id": 2,
+        "kind": "event_ended",
+        "outcome": "cleared",
+        "players": [
+          1,
+          2,
+          3
+        ]
+      },
+      "t": 192.0
+    }
+  ]
+}

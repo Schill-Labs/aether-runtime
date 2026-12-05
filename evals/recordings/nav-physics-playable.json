@@ -22,7 +22,6 @@
   "path_follow_ok": true,
   "path_length": 2,
   "path_via": "navmesh",
-  "scorecard_agent_game_build_beats_all": true,
   "soa_slots": 1,
   "world_hash_after": "7516b432",
   "world_hash_before": "f019fa00"

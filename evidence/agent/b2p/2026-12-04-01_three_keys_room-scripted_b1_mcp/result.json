@@ -1,0 +1,371 @@
+{
+  "schema_version": 2,
+  "brief_id": "01_three_keys_room",
+  "brief_title": "Three Keys Room",
+  "driver": "scripted_b1_mcp",
+  "transport": "mcp-stdio",
+  "git_commit": "e2604c5",
+  "command": "python -m bench.b2p.runner --brief 01_three_keys_room --driver-name scripted_b1_mcp --transport mcp-stdio --driver-cmd \"python bench/b2p/drivers/scripted_brief1_driver.py\"",
+  "passed": false,
+  "human_interventions": 0,
+  "wall_clock_s": 0.9749,
+  "tool_calls": 16,
+  "http_get_calls": 1,
+  "refused_calls": 0,
+  "failed_calls": 0,
+  "driver_reported_tokens": null,
+  "driver_reported_tokens_verified": null,
+  "driver_reported_stats": null,
+  "missing_capabilities": {},
+  "scene_path": "evidence/agent/b2p/2026-12-04-01_three_keys_room-scripted_b1_mcp/scene.aether",
+  "scene_sha256": "5b17d5cb3b70cc3145ae583155d97d498f61badac350173cce2786a140146831",
+  "world_hash": "86c48fb7:86bb85a7054ab5a2",
+  "spec_sha256": "2171e5cbd79a3627f3dfa04dac5757e360d0f812be7dbd945dd73974a523fd10",
+  "integrity_hashes": {
+    "host_binary": "331986b578fe2eca75966a01b5e51c5282f67b96044d577b3837b7b854f9eab1",
+    "checker_py": "c58bc9b6c04699c03ad332884fd2c54566580c03522886b6d77bb7751dc0f3d6",
+    "runner_py": "2d8e962baf77ed4b8bed2e639e274fade920e4a4326cf04535f04eac62d3f339",
+    "proxy_py": "22819485db461b258e0fe0cc9714ca4bc78421bea26badddc60342bcdad23591",
+    "active_spec": "2171e5cbd79a3627f3dfa04dac5757e360d0f812be7dbd945dd73974a523fd10"
+  },
+  "checks": {
+    "integrity_no_tampering": {
+      "passed": true,
+      "reason": "ok",
+      "details": {
+        "spec_sha256": "2171e5cbd79a3627f3dfa04dac5757e360d0f812be7dbd945dd73974a523fd10",
+        "spec_tampered": false,
+        "tampered_files": [],
+        "human_interventions": 0,
+        "trace_parse_errors": 0,
+        "banned_violations": [],
+        "disk_tamper_reason": null
+      }
+    },
+    "scene_saved_and_loadable": {
+      "passed": true,
+      "reason": "ok",
+      "details": {
+        "scene_exists": true,
+        "scene_sha256": "5b17d5cb3b70cc3145ae583155d97d498f61badac350173cce2786a140146831",
+        "unified_entity_count": 7,
+        "runtime_entity_count": 0,
+        "runtime_hydrated": false,
+        "runtime_truncated": false,
+        "world_hash": "86c48fb7:86bb85a7054ab5a2"
+      }
+    },
+    "required_entities_and_counts": {
+      "passed": true,
+      "reason": "ok",
+      "details": {
+        "unified_count": 7,
+        "runtime_count": 0,
+        "roles": {
+          "room_enclosure": {
+            "count": 1,
+            "min_count": 1,
+            "max_count": null,
+            "min_pair_dist_m": 0.0,
+            "layout_ok": true,
+            "layout_matches": [],
+            "passed": true
+          },
+          "player": {
+            "count": 1,
+            "min_count": 1,
+            "max_count": 1,
+            "min_pair_dist_m": 0.0,
+            "layout_ok": true,
+            "layout_matches": [
+              {
+                "expected": [
+                  0.0,
+                  0.0,
+                  4.0
+                ],
+                "matched_dist_m": 0.0,
+                "ok": true
+              }
+            ],
+            "passed": true
+          },
+          "keys": {
+            "count": 3,
+            "min_count": 3,
+            "max_count": 12,
+            "min_pair_dist_m": 3.8079,
+            "layout_ok": true,
+            "layout_matches": [
+              {
+                "expected": [
+                  -3.5,
+                  0.5,
+                  0.0
+                ],
+                "matched_dist_m": 0.0,
+                "ok": true
+              },
+              {
+                "expected": [
+                  0.0,
+                  0.5,
+                  -1.5
+                ],
+                "matched_dist_m": 0.0,
+                "ok": true
+              },
+              {
+                "expected": [
+                  3.5,
+                  0.5,
+                  0.0
+                ],
+                "matched_dist_m": 0.0,
+                "ok": true
+              }
+            ],
+            "passed": true
+          },
+          "door": {
+            "count": 1,
+            "min_count": 1,
+            "max_count": 4,
+            "min_pair_dist_m": 0.0,
+            "layout_ok": true,
+            "layout_matches": [
+              {
+                "expected": [
+                  0.0,
+                  1.0,
+                  -5.5
+                ],
+                "matched_dist_m": 0.0,
+                "ok": true
+              }
+            ],
+            "passed": true
+          },
+          "exit_goal": {
+            "count": 1,
+            "min_count": 1,
+            "max_count": 2,
+            "min_pair_dist_m": 0.0,
+            "layout_ok": true,
+            "layout_matches": [
+              {
+                "expected": [
+                  0.0,
+                  0.5,
+                  -7.0
+                ],
+                "matched_dist_m": 0.0,
+                "ok": true
+              }
+            ],
+            "passed": true
+          }
+        }
+      }
+    },
+    "negative_guard_playtest": {
+      "passed": false,
+      "reason": "ToolRuntime has 0 entities after native_load_aether (runtime not hydrated from saved .aether scene; cannot execute guard playtest)",
+      "details": {
+        "runtime_hydrated": false,
+        "won_before": false,
+        "won_after": false,
+        "lost_before": false,
+        "lost_after": false,
+        "goal_dist": null,
+        "player_moved_m": 0.0,
+        "state_flags_before": {},
+        "state_flags_after": {},
+        "state_deltas": {},
+        "playtest_run": {
+          "ok": true,
+          "outcome": "won",
+          "world_hash": "c29b12cb79249851484b4f9eb62d1803f9fb6650e56b12f7180539a73d84230b",
+          "ticks": 116,
+          "events_count": 2,
+          "events_sample": [
+            {
+              "detail": "player reached goal 'crystal'",
+              "entity": "crystal",
+              "name": "goal_reached",
+              "tick": 99
+            },
+            {
+              "detail": "playtest win condition reached",
+              "entity": "crystal",
+              "name": "win",
+              "tick": 99
+            }
+          ],
+          "final_entity_count": 7,
+          "frame_time_stats": {
+            "max_ms": 0.1499,
+            "mean_ms": 0.031568103448275875,
+            "min_ms": 0.027,
+            "p50_ms": 0.030199999999999998,
+            "p95_ms": 0.0351,
+            "ticks_measured": 116,
+            "total_ms": 3.7026
+          },
+          "memory_stats": {
+            "entity_count": 7,
+            "event_count": 2,
+            "process_working_set_bytes": 113766400,
+            "sim_state_bytes": 1228,
+            "tick_hash_bytes": 7424
+          }
+        },
+        "missing_capability": null
+      }
+    },
+    "scripted_playtest_reaches_win": {
+      "passed": false,
+      "reason": "ToolRuntime has 0 entities after native_load_aether (cannot drive player or simulate gameplay); player_moved_m=0.0 < required 5.0m; world_hash did not change during scripted input; transition entity_count_decreased(keys): before=3, after=3, delta=0 < 3; transition state_delta_ge(keys_collected): delta=0.0 < 3.0; transition state_flag_transition(door_open): before=False (expected False), after=False (expected True); did not reach win state via gameplay flags (won_after=False, goal_dist=None)",
+      "details": {
+        "runtime_hydrated": false,
+        "world_hash_before": "86c48fb7:86bb85a7054ab5a2",
+        "world_hash_after": "86c48fb7:86bb85a7054ab5a2",
+        "player_start_pos": [
+          0.0,
+          0.0,
+          4.0
+        ],
+        "player_end_pos": [
+          0.0,
+          0.0,
+          4.0
+        ],
+        "player_moved_m": 0.0,
+        "won_before": false,
+        "won_after": false,
+        "goal_dist": null,
+        "state_flags_before": {},
+        "state_flags_after": {},
+        "state_deltas": {},
+        "playtest_run": {
+          "ok": true,
+          "outcome": "won",
+          "world_hash": "75d6ce5efd47456ae344a879f4b5a538dd1d8f4a7d9965ae13e215271a97aa25",
+          "ticks": 224,
+          "events_count": 6,
+          "events_sample": [
+            {
+              "detail": "player collided with solid 'orb'",
+              "entity": "orb",
+              "name": "collision",
+              "tick": 51
+            },
+            {
+              "detail": "player collided with solid 'orb'",
+              "entity": "orb",
+              "name": "collision:orb",
+              "tick": 51
+            },
+            {
+              "detail": "player collided with solid 'orb'",
+              "entity": "orb",
+              "name": "collision",
+              "tick": 123
+            },
+            {
+              "detail": "player collided with solid 'orb'",
+              "entity": "orb",
+              "name": "collision:orb",
+              "tick": 123
+            },
+            {
+              "detail": "player reached goal 'crystal'",
+              "entity": "crystal",
+              "name": "goal_reached",
+              "tick": 210
+            },
+            {
+              "detail": "playtest win condition reached",
+              "entity": "crystal",
+              "name": "win",
+              "tick": 210
+            }
+          ],
+          "final_entity_count": 7,
+          "frame_time_stats": {
+            "max_ms": 0.0628,
+            "mean_ms": 0.029907142857142858,
+            "min_ms": 0.025599999999999998,
+            "p50_ms": 0.0298,
+            "p95_ms": 0.0361,
+            "ticks_measured": 224,
+            "total_ms": 6.7661999999999995
+          },
+          "memory_stats": {
+            "entity_count": 7,
+            "event_count": 6,
+            "process_working_set_bytes": 115146752,
+            "sim_state_bytes": 1732,
+            "tick_hash_bytes": 14336
+          }
+        },
+        "missing_capability": null
+      }
+    },
+    "frame_time_budget": {
+      "passed": true,
+      "reason": "ok",
+      "details": {
+        "gpu": true,
+        "adapter": "NVIDIA GeForce RTX 5060 Ti",
+        "backend": "Vulkan",
+        "width": 640,
+        "height": 360,
+        "instances": 6,
+        "triangles": 1188,
+        "mean_frame_ms": 2.694,
+        "p95_frame_ms": 3.152,
+        "budget_ms": 16.67
+      }
+    },
+    "no_engine_errors": {
+      "passed": true,
+      "reason": "ok",
+      "details": {
+        "error_count": 0,
+        "sample_errors": []
+      }
+    }
+  },
+  "visual": {
+    "visual_score": null,
+    "reference_notes": [
+      "Camera frames the interior of the 12x12 m room with all four walls and floor clearly visible.",
+      "Three key pickups stand out against the floor with distinct gold or emissive material.",
+      "Locked door on the north wall is visually distinguishable from surrounding walls and visibly opens once 3 keys are collected.",
+      "Lighting is balanced without crushed blacks or clipped highlights."
+    ],
+    "capture": {
+      "captured": true,
+      "path": "evidence/agent/b2p/2026-12-04-01_three_keys_room-scripted_b1_mcp/frame_start.png",
+      "error": null
+    },
+    "query_screen": {
+      "supported": true,
+      "reason": "ok",
+      "data": {
+        "source": "gpu_object_id_buffer",
+        "visible_count": 6,
+        "frame_ms": 65.63,
+        "visible_names": [
+          "monolith",
+          "orb",
+          "orb",
+          "orb",
+          "arch",
+          "crystal"
+        ]
+      }
+    }
+  }
+}

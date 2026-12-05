@@ -621,8 +621,8 @@ impl NativeDlssDx12 {
 
         let [color, depth, motion, output] =
             [frame.color, frame.depth, frame.motion_vectors, &self.output]
-                .map(|t| unsafe { t.as_hal::<Dx12>() });
-        let raw = |t: &wgpu::hal::dx12::Texture| unsafe { t.raw_resource().as_raw() };
+                .map(|t| unsafe { crate::dx12_upscale::raw_dx12_texture(t) });
+        let raw = |resource: &*mut c_void| *resource;
         let (Some(color), Some(depth), Some(motion), Some(output)) = (color, depth, motion, output)
         else {
             return Err("DLSS requires native DX12 textures".to_string());

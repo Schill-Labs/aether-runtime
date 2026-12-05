@@ -2009,6 +2009,13 @@ struct NativeAiOrchestrateAssetArgs {
     simulate_stage_error: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct SetControlModeArgs {
+    mode: String,
+    #[serde(default)]
+    speed: Option<f32>,
+}
+
 // ============================================================================
 // Tool Entry + Catalog + Deterministic Validator
 // ============================================================================
@@ -2461,8 +2468,114 @@ impl McpDispatcher {
         );
         push(
             "native_survival_build",
-            "Place or damage 3D socket-snapped base-building pieces with structural stability.",
+            "Place or damage lattice base-building pieces with structural stability.",
             strict_schema_for::<NativeSurvivalBuildArgs>(false),
+        );
+        // Data-driven definitions, transactional inventory, and lattice building tools
+        push(
+            "defs_load",
+            "Load and watch a content-pack directory of JSON definitions.",
+            strict_schema_for::<crate::data_building_tools::DefsLoadArgs>(false),
+        );
+        push(
+            "defs_list",
+            "List loaded definition records, optionally filtered by kind, prefix, or tunability.",
+            strict_schema_for::<crate::data_building_tools::DefsListArgs>(false),
+        );
+        push(
+            "defs_get",
+            "Get a full definition record by kind and stable string ID.",
+            strict_schema_for::<crate::data_building_tools::DefsGetArgs>(false),
+        );
+        push(
+            "defs_validate",
+            "Validate a content-pack directory (or the currently loaded pack) with file/record/field errors.",
+            strict_schema_for::<crate::data_building_tools::DefsValidateArgs>(false),
+        );
+        push(
+            "defs_set_field",
+            "Live-edit one field on a loaded definition record (validated before commit).",
+            strict_schema_for::<crate::data_building_tools::DefsSetFieldArgs>(false),
+        );
+        push(
+            "defs_reload",
+            "Atomically hot-reload the watched content-pack directory (broken files rejected, old values kept).",
+            strict_schema_for::<crate::data_building_tools::DefsReloadArgs>(false),
+        );
+        push(
+            "defs_explain",
+            "Explain which file, record, and live override a live definition value came from.",
+            strict_schema_for::<crate::data_building_tools::DefsExplainArgs>(false),
+        );
+        push(
+            "inventory_create",
+            "Create a slot inventory container (player, crate, station, vehicle, drop bag).",
+            strict_schema_for::<crate::data_building_tools::InventoryCreateArgs>(false),
+        );
+        push(
+            "inventory_grant",
+            "Atomically grant items into a container by stable item_id.",
+            strict_schema_for::<crate::data_building_tools::InventoryGrantArgs>(false),
+        );
+        push(
+            "inventory_transfer",
+            "Atomically move, split, merge, transfer, drop, or pick up inventory items.",
+            strict_schema_for::<crate::data_building_tools::InventoryTransferArgs>(false),
+        );
+        push(
+            "inventory_inspect",
+            "Inspect one container or all containers, weights, and world item totals.",
+            strict_schema_for::<crate::data_building_tools::InventoryInspectArgs>(false),
+        );
+        push(
+            "craft_execute",
+            "Craft a recipe transactionally drawing inputs from containers within radius.",
+            strict_schema_for::<crate::data_building_tools::CraftExecuteArgs>(false),
+        );
+        push(
+            "build_preview",
+            "Preview placement of a lattice building piece and report valid or exact failure reasons.",
+            strict_schema_for::<crate::data_building_tools::BuildPlaceArgs>(false),
+        );
+        push(
+            "build_place",
+            "Place a lattice building piece or ghost, paying materials from inventories.",
+            strict_schema_for::<crate::data_building_tools::BuildPlaceArgs>(false),
+        );
+        push(
+            "build_upgrade",
+            "Upgrade a placed building piece in place to a higher tier with atomic material swap.",
+            strict_schema_for::<crate::data_building_tools::BuildUpgradeArgs>(false),
+        );
+        push(
+            "build_damage",
+            "Damage a building piece directly or simulate generic sky/intensity hazards.",
+            strict_schema_for::<crate::data_building_tools::BuildDamageArgs>(false),
+        );
+        push(
+            "build_repair",
+            "Repair a damaged building piece paying proportional materials from inventories.",
+            strict_schema_for::<crate::data_building_tools::BuildRepairArgs>(false),
+        );
+        push(
+            "build_remove",
+            "Demolish a placed building piece with 100% material refund and stability check.",
+            strict_schema_for::<crate::data_building_tools::BuildRemoveArgs>(false),
+        );
+        push(
+            "build_inspect_stability",
+            "Inspect structural stability, storeys, cantilever, creaking timers, and shelter closure.",
+            strict_schema_for::<crate::data_building_tools::BuildInspectStabilityArgs>(false),
+        );
+        push(
+            "build_place_station",
+            "Place a crafting/utility station (e.g. stove, workbench, repair core) checking placement rules.",
+            strict_schema_for::<crate::data_building_tools::BuildPlaceStationArgs>(false),
+        );
+        push(
+            "build_step",
+            "Advance building creaking collapse timers into physics debris and material piles.",
+            strict_schema_for::<crate::data_building_tools::BuildStepArgs>(false),
         );
         push(
             "native_human_ai_step",
@@ -2616,7 +2729,7 @@ impl McpDispatcher {
         );
         push(
             "native_script",
-            "Compile, hot-reload, call, or fuel-guarded evaluate Aether bytecode scripts.",
+            "Compile, hot-reload, inspect, call, or fuel-guarded evaluate Aether bytecode scripts attached to UnifiedScene with live world/physics/game-var bindings.",
             strict_schema_for::<NativeScriptArgs>(false),
         );
         push(
@@ -2798,12 +2911,12 @@ impl McpDispatcher {
         );
         push(
             "unified_undo",
-            "Undo the last committed UnifiedScene transaction and resync editor, runtime, and GPU.",
+            "Deprecated: use ed_undo, the editor history that covers every editor command. This older stack only holds begin_tx/commit transactions, with their lights, sky and GPU state.",
             strict_schema_for::<EmptyArgs>(true),
         );
         push(
             "unified_redo",
-            "Redo the previously undone UnifiedScene transaction and resync editor, runtime, and GPU.",
+            "Deprecated: use ed_redo. Redoes the last unified_undo of the older transaction stack.",
             strict_schema_for::<EmptyArgs>(true),
         );
 
@@ -2853,6 +2966,9 @@ impl McpDispatcher {
             "Run closed-loop NavMesh3D/PhysicsWorld/CharacterController playtest verification and/or failure-to-repair plan generation.",
             strict_schema_for::<PlaytestCriticArgs>(false),
         );
+        crate::agent_eyes::register_eyes_and_proof_schemas(&mut push);
+        crate::ui_input_audio_tools::register_ui_input_audio_schemas(&mut push);
+        crate::agent_world::register_world_tools_schemas(&mut push);
 
         // 4. Core typed `aether-agent` ToolRuntime tools
         push(
@@ -2897,7 +3013,7 @@ impl McpDispatcher {
         );
         push(
             "undo",
-            "Restore the previous runtime world undo checkpoint.",
+            "Restore the previous runtime world undo checkpoint. Not the editor history; scene edits are undone with ed_undo.",
             strict_schema_for::<EmptyArgs>(true),
         );
         push(
@@ -2917,8 +3033,13 @@ impl McpDispatcher {
         );
         push(
             "sim_step",
-            "Advance runtime simulation by N seconds.",
+            "Advance the unified simulation by N seconds using a fixed-timestep accumulator (FIXED_DT = 1/60 s, carrying remainder between calls; input -> scripts & logic graph -> character controller & ParryPhysicsWorld -> gameplay state & ToolRuntime subsystems -> renderer sync).",
             strict_schema_for::<SimStepArgs>(false),
+        );
+        push(
+            "set_control_mode",
+            "Switch pawn control mode ('fly' or 'character') and optionally set declared horizontal player movement speed (m/s).",
+            strict_schema_for::<SetControlModeArgs>(false),
         );
         push(
             "run_plan",
@@ -2956,6 +3077,90 @@ impl McpDispatcher {
             strict_schema_for::<EmptyArgs>(true),
         );
 
+        // QUEST HOOK: see quest_tools.rs
+        push(
+            "quest_snapshot",
+            "Read the whole live quest world: flags, players, quests and Director, optionally with definitions and the edit schema.",
+            strict_schema_for::<crate::quest_tools::QuestSnapshotArgs>(false),
+        );
+
+        push(
+            "quest_edit",
+            "Apply one live edit to flags, quests, the Director or the definitions of the session quest world, and optionally save definitions to files.",
+            strict_schema_for::<crate::quest_tools::QuestEditArgs>(false),
+        );
+
+        push(
+            "quest_load",
+            "Load quest packs and Director tuning (project-relative .json files or inline JSON) into the session quest world; validated as a whole.",
+            strict_schema_for::<crate::quest_tools::QuestLoadArgs>(false),
+        );
+
+        push(
+            "quest_reload",
+            "Re-read watched quest and Director files that changed; invalid files leave the running definitions untouched.",
+            strict_schema_for::<EmptyArgs>(true),
+        );
+
+        push(
+            "quest_inspect",
+            "Read loaded quests, running instances with objective progress, and players of the session quest world.",
+            strict_schema_for::<crate::quest_tools::QuestInspectArgs>(false),
+        );
+
+        push(
+            "quest_advance",
+            "Feed gameplay events and a simulated world into the session quest world and let time pass; returns quest, Director and flag changes.",
+            strict_schema_for::<crate::quest_tools::QuestAdvanceArgs>(false),
+        );
+
+        push(
+            "quest_control",
+            "Start, advance, fail or reset a quest instance of the session quest world.",
+            strict_schema_for::<crate::quest_tools::QuestControlArgs>(false),
+        );
+
+        push(
+            "world_flags",
+            "Read, write and diff typed world flags and counters of the session quest world.",
+            strict_schema_for::<crate::quest_tools::WorldFlagsArgs>(false),
+        );
+
+        push(
+            "director_inspect",
+            "Read the encounter Director: tension groups, events, tracked agents.",
+            strict_schema_for::<EmptyArgs>(true),
+        );
+
+        push(
+            "director_control",
+            "Request an encounter or set the Director tier, difficulty or tension.",
+            strict_schema_for::<crate::quest_tools::DirectorControlArgs>(false),
+        );
+
+        push(
+            "quest_save",
+            "Save flags, quest progress and Director state of the session quest world to a .questsave file inside the project folder.",
+            strict_schema_for::<crate::quest_tools::QuestFileArgs>(false),
+        );
+
+        push(
+            "quest_restore",
+            "Restore a .questsave file written by quest_save; the same definitions must be loaded first.",
+            strict_schema_for::<crate::quest_tools::QuestFileArgs>(false),
+        );
+
+        // Every editor command, as `ed_<name>`, with a schema derived from the command registry.
+        for spec in crate::editor_commands::all() {
+            let name: &'static str = Box::leak(
+                format!("{}{}", crate::editor_commands::TOOL_PREFIX, spec.name).into_boxed_str(),
+            );
+            let schema: RootSchema =
+                serde_json::from_value(crate::editor_commands::args_schema(spec))
+                    .expect("editor command schema");
+            push(name, &format!("Editor: {}", spec.doc), schema);
+        }
+
         // 5. All remaining unique `ToolRuntime` tools from `aether_agent::NATIVE_DONE`
         for &tool_name in NATIVE_DONE {
             push(
@@ -2980,6 +3185,12 @@ impl McpDispatcher {
 // ============================================================================
 
 fn format_domain_validation_error(tool: &str, err: String) -> String {
+    if let Some(formatted) = crate::agent_eyes::format_eyes_validation_error(tool, err.clone()) {
+        return formatted;
+    }
+    if let Some(formatted) = crate::agent_world::format_world_validation_error(tool, err.clone()) {
+        return formatted;
+    }
     if err.contains("at $.render_scale") {
         return format!("render scale out of range [0.5, 1.0]: {err}");
     }

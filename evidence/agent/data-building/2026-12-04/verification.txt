@@ -1,0 +1,31 @@
+# AG_BRIEF_4 verification
+
+Date 2026-12-04
+Built-in pack sample_neutral_pack
+Pinned Rust toolchain 1.99.1
+Cargo environment CARGO_PROFILE_DEV_DEBUG=0, CARGO_PROFILE_TEST_DEBUG=0, CARGO_INCREMENTAL=0
+
+PASS  cargo build -j 2 --locked -p aether-host --bin aether-host
+PASS  node evidence/agent/data-building/2026-12-04/run_proof_and_challenger.mjs
+      result.json records the GPU frame, the hazard response and matching fresh-process
+      world hashes for native_save_slot and native_load_aether.
+      tool_log.jsonl records 42 calls with temporary paths replaced by <temp_path>.
+      challenger_log.json records 11 passing checks, including corrupt loads,
+      placement without a payer, and refunds after a definition rename.
+      cabin_t1.png was regenerated, visually checked and verified against the recorded SHA-256.
+
+PASS  cargo test -j 2 -p aether-core
+      289 passed, 0 failed, 1 ignored across the library and integration suites.
+PASS  cargo test -j 2 -p aether-host --lib
+      127 passed, 0 failed, 0 ignored.
+      Both corrupt-load regressions and the slot and .aether round trips passed.
+
+FAIL  cargo clippy --locked -j 2 --workspace --all-targets -- -D warnings -A clippy::needless_range_loop
+      Exit 101. All three diagnostics are in the unchanged crates/aether-host/src/agent_eyes.rs.
+        901   clippy::type_complexity
+        2291  clippy::chunks_exact_to_as_chunks
+        2296  clippy::chunks_exact_to_as_chunks
+
+PASS  Supplemental workspace Clippy with the same command plus
+      -A clippy::type_complexity -A clippy::chunks_exact_to_as_chunks
+      Exit 0. The additional allowances were command-line only.

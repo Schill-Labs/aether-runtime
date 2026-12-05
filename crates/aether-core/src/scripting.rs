@@ -8,6 +8,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 use std::time::Instant;
 
+pub use crate::script_api::vm::ScriptWorldHost;
+
 /// Error returned during script lexing, parsing, AST lowering, or compilation.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ScriptError {
@@ -527,11 +529,13 @@ impl Parser {
                     };
                     let val = match self.advance().kind {
                         TokenKind::Number(n) => n * sign,
+                        TokenKind::KwTrue => 1.0 * sign,
+                        TokenKind::KwFalse => 0.0,
                         other => {
                             return Err(ScriptError {
                                 line: self.peek().line,
                                 col: self.peek().col,
-                                message: format!("expected numeric literal in var decl, got {other:?}"),
+                                message: format!("expected numeric or bool literal in var decl, got {other:?}"),
                             });
                         }
                     };
@@ -2064,6 +2068,7 @@ pub enum ScriptValue {
     Number(f32),
     Bool(bool),
     Str(String),
+    World(crate::script_api::Value),
 }
 
 impl ScriptValue {
@@ -2078,6 +2083,9 @@ impl ScriptValue {
                 }
             }
             Self::Str(_) => 0.0,
+            Self::World(crate::script_api::Value::Number(n)) => *n as f32,
+            Self::World(crate::script_api::Value::Integer(n)) => *n as f32,
+            Self::World(_) => 0.0,
         }
     }
 
@@ -2086,6 +2094,9 @@ impl ScriptValue {
             Self::Number(n) => *n != 0.0,
             Self::Bool(b) => *b,
             Self::Str(s) => !s.is_empty(),
+            Self::World(crate::script_api::Value::Number(n)) => *n != 0.0,
+            Self::World(crate::script_api::Value::Integer(n)) => *n != 0,
+            Self::World(value) => *value != crate::script_api::Value::Nil,
         }
     }
 

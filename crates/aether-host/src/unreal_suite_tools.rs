@@ -10,9 +10,13 @@ use aether_core::control_rig::{ControlRig, ControlRigPreset, MotionMatchingRig};
 use aether_core::etas_net::{
     face_ij_to_hilbert, hilbert_to_face_ij, ClaimedTime, EtasCellId, EtasClientAction,
     EtasCustodian, EtasCustodyLedger, EtasCustodyMove, EtasDecisionKey, EtasEntityHandoff,
-    EtasEpoch, EtasInputPacket, EtasSealedDatagram, EtasServerEngine, EtasShardId,
-    EtasShardMachine, EtasTimingConfig, EtasZoneEntry, EtasZoneTable, EventTime, PosMm, VelMmS,
-    ViewTime, WireTime, ETAS_PROTOCOL_VERSION,
+    EtasEpoch, EtasInputPacket, EtasServerEngine, EtasShardId, EtasShardMachine, EtasTimingConfig,
+    EtasZoneEntry, EtasZoneTable, EventTime, PosMm, VelMmS, ViewTime, WireTime,
+    ETAS_PROTOCOL_VERSION,
+};
+use aether_core::net_crypto::{
+    random_bytes_32, sha256_transcript, x25519_diffie_hellman, x25519_public_key,
+    ServerIdentityKey, SessionCipher,
 };
 use aether_core::gameplay_systems::{AbilitySystemComponent, MassCrowdWorld, StateTreeGraph};
 use aether_core::hair_groom::{HairGroomPreset, HairGroomSim};
@@ -849,19 +853,55 @@ impl UnrealSuiteState {
                 }))
             }
             "seal_roundtrip" => {
-                let payload = arg_str(args, "payload").unwrap_or("etas-v11-frame");
-                let nonce = arg_u64(args, "nonce", u64::from(self.next_etas_seq()));
-                let key_byte = arg_u64(args, "key_byte", 0x42) as u8;
-                let key = [key_byte; 32];
-                let sealed = EtasSealedDatagram::seal(&key, nonce, payload.as_bytes());
-                let (opened_nonce, opened_payload) = EtasSealedDatagram::open(&key, &sealed)?;
-                let verified = opened_nonce == nonce && opened_payload == payload.as_bytes();
+                let payload = arg_str(args, "payload").unwrap_or("etas-v12-frame");
+                let session_key = random_bytes_32();
+                let server_id = ServerIdentityKey::generate();
+                let c_priv = random_bytes_32();
+                let s_priv = random_bytes_32();
+                let dh_ee = x25519_diffie_hellman(&c_priv, &x25519_public_key(&s_priv))
+                    .map_err(|e| e.to_string())?;
+                let dh_es = server_id
+                    .dh(&x25519_public_key(&c_priv))
+                    .map_err(|e| e.to_string())?;
+                let cn = random_bytes_32();
+                let sn = random_bytes_32();
+                let sid = u64::from(self.next_etas_seq()).max(1);
+                let transcript = sha256_transcript(&[&cn, &sn, &server_id.public_key()]);
+                let mut client_cipher = SessionCipher::derive(
+                    true,
+                    &session_key,
+                    &dh_ee,
+                    &dh_es,
+                    &server_id.public_key(),
+                    &cn,
+                    &sn,
+                    sid,
+                    &transcript,
+                );
+                let mut server_cipher = SessionCipher::derive(
+                    false,
+                    &session_key,
+                    &dh_ee,
+                    &dh_es,
+                    &server_id.public_key(),
+                    &cn,
+                    &sn,
+                    sid,
+                    &transcript,
+                );
+                let (nonce, sealed) = client_cipher
+                    .seal_packet(ETAS_PROTOCOL_VERSION, payload.as_bytes())
+                    .map_err(|e| e.to_string())?;
+                let opened_payload = server_cipher
+                    .open_packet(ETAS_PROTOCOL_VERSION, nonce, &sealed)
+                    .map_err(|e| e.to_string())?;
+                let verified = opened_payload == payload.as_bytes();
                 Ok(json!({
                     "ok": true,
                     "action": "seal_roundtrip",
                     "protocol_version": ETAS_PROTOCOL_VERSION,
                     "sealed_bytes": sealed.len(),
-                    "nonce": opened_nonce,
+                    "nonce": nonce,
                     "payload_len": opened_payload.len(),
                     "verified": verified,
                 }))

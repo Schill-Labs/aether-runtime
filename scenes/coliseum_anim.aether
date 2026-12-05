@@ -1,0 +1,8073 @@
+aether_scene v1 "ColiseumAnimSlice" next_entity_id=432 next_material_id=6 active_camera=431
+weather {
+  preset = "Clear"
+  time_of_day_hour = 10.5
+  latitude_deg = 37.7
+  day_of_year = 172
+  cloud_coverage = 0.12
+  cloud_density = 0.35
+  fog_density = 0.002
+  fog_height_falloff = 0.12
+  fog_color = [0.68, 0.78, 0.92]
+  rain_intensity = 0
+  snow_intensity = 0
+  wind_direction_xz = [0.8, 0.6]
+  wind_speed = 3
+  gust_strength = 1.5
+  surface_wetness = 0
+  puddle_level = 0
+  snow_coverage = 0
+  temperature_c = 22
+  humidity = 0.35
+}
+material 1 "ColiseumSandLight" {
+  preset = "ColiseumSandLight"
+  shader_model = StandardPbr
+  base_color = [0.66, 0.6, 0.5, 1]
+  metallic = 0.02
+  roughness = 0.84
+  emissive = [0, 0, 0]
+  ior = 1.5
+  sss_color = [1, 0.35, 0.25]
+  sss_strength = 0
+  sss_wrap = 0.35
+  clearcoat = 0
+  clearcoat_roughness = 0.1
+  hair_strength = 0
+  hair_primary_shift = -0.08
+  hair_secondary_shift = 0.12
+  hair_scatter = 0.35
+  sheen_strength = 0
+  water_strength = 0
+  water_wave_scale = 1
+  water_wave_speed = 1
+  water_absorption = 0.35
+  detail_bump = 0
+  alpha_cutoff = 0.5
+  double_sided = false
+  alpha_blend = false
+}
+material 2 "ColiseumStoneWarm" {
+  preset = "ColiseumStoneWarm"
+  shader_model = StandardPbr
+  base_color = [0.5, 0.45, 0.37, 1]
+  metallic = 0.03
+  roughness = 0.86
+  emissive = [0, 0, 0]
+  ior = 1.5
+  sss_color = [1, 0.35, 0.25]
+  sss_strength = 0
+  sss_wrap = 0.35
+  clearcoat = 0
+  clearcoat_roughness = 0.1
+  hair_strength = 0
+  hair_primary_shift = -0.08
+  hair_secondary_shift = 0.12
+  hair_scatter = 0.35
+  sheen_strength = 0
+  water_strength = 0
+  water_wave_scale = 1
+  water_wave_speed = 1
+  water_absorption = 0.35
+  detail_bump = 0
+  alpha_cutoff = 0.5
+  double_sided = false
+  alpha_blend = false
+}
+material 3 "ColiseumSandstonePillar" {
+  preset = "ColiseumSandstonePillar"
+  shader_model = StandardPbr
+  base_color = [0.64, 0.57, 0.46, 1]
+  metallic = 0.04
+  roughness = 0.78
+  emissive = [0, 0, 0]
+  ior = 1.5
+  sss_color = [1, 0.35, 0.25]
+  sss_strength = 0
+  sss_wrap = 0.35
+  clearcoat = 0
+  clearcoat_roughness = 0.1
+  hair_strength = 0
+  hair_primary_shift = -0.08
+  hair_secondary_shift = 0.12
+  hair_scatter = 0.35
+  sheen_strength = 0
+  water_strength = 0
+  water_wave_scale = 1
+  water_wave_speed = 1
+  water_absorption = 0.35
+  detail_bump = 0
+  alpha_cutoff = 0.5
+  double_sided = false
+  alpha_blend = false
+}
+material 4 "ColiseumHeroArmor" {
+  preset = "ColiseumHeroArmor"
+  shader_model = StandardPbr
+  base_color = [0.24, 0.3, 0.38, 1]
+  metallic = 0.22
+  roughness = 0.48
+  emissive = [0, 0, 0]
+  ior = 1.5
+  sss_color = [1, 0.35, 0.25]
+  sss_strength = 0
+  sss_wrap = 0.35
+  clearcoat = 0
+  clearcoat_roughness = 0.1
+  hair_strength = 0
+  hair_primary_shift = -0.08
+  hair_secondary_shift = 0.12
+  hair_scatter = 0.35
+  sheen_strength = 0
+  water_strength = 0
+  water_wave_scale = 1
+  water_wave_speed = 1
+  water_absorption = 0.35
+  detail_bump = 0
+  alpha_cutoff = 0.5
+  double_sided = false
+  alpha_blend = false
+}
+material 5 "DarkGunmetal" {
+  preset = "DarkGunmetal"
+  shader_model = StandardPbr
+  base_color = [0.14, 0.15, 0.17, 1]
+  metallic = 0.82
+  roughness = 0.32
+  emissive = [0, 0, 0]
+  ior = 1.5
+  sss_color = [1, 0.35, 0.25]
+  sss_strength = 0
+  sss_wrap = 0.35
+  clearcoat = 0
+  clearcoat_roughness = 0.1
+  hair_strength = 0
+  hair_primary_shift = -0.08
+  hair_secondary_shift = 0.12
+  hair_scatter = 0.35
+  sheen_strength = 0
+  water_strength = 0
+  water_wave_scale = 1
+  water_wave_speed = 1
+  water_absorption = 0.35
+  detail_bump = 0
+  alpha_cutoff = 0.5
+  double_sided = false
+  alpha_blend = false
+}
+entity 1 "FloorTile_-8_-4" {
+  parent = none
+  visible = true
+  t = [-7.5, -0.05, -3.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 2 "FloorTile_-7_-4" {
+  parent = none
+  visible = true
+  t = [-6.5, -0.05, -3.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 3 "FloorTile_-6_-4" {
+  parent = none
+  visible = true
+  t = [-5.5, -0.05, -3.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 4 "FloorTile_-5_-4" {
+  parent = none
+  visible = true
+  t = [-4.5, -0.05, -3.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 5 "FloorTile_-4_-4" {
+  parent = none
+  visible = true
+  t = [-3.5, -0.05, -3.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 6 "FloorTile_-3_-4" {
+  parent = none
+  visible = true
+  t = [-2.5, -0.05, -3.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 7 "FloorTile_-2_-4" {
+  parent = none
+  visible = true
+  t = [-1.5, -0.05, -3.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 8 "FloorTile_-1_-4" {
+  parent = none
+  visible = true
+  t = [-0.5, -0.05, -3.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 9 "FloorTile_0_-4" {
+  parent = none
+  visible = true
+  t = [0.5, -0.05, -3.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 10 "FloorTile_1_-4" {
+  parent = none
+  visible = true
+  t = [1.5, -0.05, -3.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 11 "FloorTile_2_-4" {
+  parent = none
+  visible = true
+  t = [2.5, -0.05, -3.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 12 "FloorTile_3_-4" {
+  parent = none
+  visible = true
+  t = [3.5, -0.05, -3.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 13 "FloorTile_4_-4" {
+  parent = none
+  visible = true
+  t = [4.5, -0.05, -3.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 14 "FloorTile_5_-4" {
+  parent = none
+  visible = true
+  t = [5.5, -0.05, -3.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 15 "FloorTile_6_-4" {
+  parent = none
+  visible = true
+  t = [6.5, -0.05, -3.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 16 "FloorTile_7_-4" {
+  parent = none
+  visible = true
+  t = [7.5, -0.05, -3.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 17 "FloorTile_-8_-3" {
+  parent = none
+  visible = true
+  t = [-7.5, -0.05, -2.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 18 "FloorTile_-7_-3" {
+  parent = none
+  visible = true
+  t = [-6.5, -0.05, -2.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 19 "FloorTile_-6_-3" {
+  parent = none
+  visible = true
+  t = [-5.5, -0.05, -2.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 20 "FloorTile_-5_-3" {
+  parent = none
+  visible = true
+  t = [-4.5, -0.05, -2.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 21 "FloorTile_-4_-3" {
+  parent = none
+  visible = true
+  t = [-3.5, -0.05, -2.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 22 "FloorTile_-3_-3" {
+  parent = none
+  visible = true
+  t = [-2.5, -0.05, -2.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 23 "FloorTile_-2_-3" {
+  parent = none
+  visible = true
+  t = [-1.5, -0.05, -2.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 24 "FloorTile_-1_-3" {
+  parent = none
+  visible = true
+  t = [-0.5, -0.05, -2.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 25 "FloorTile_0_-3" {
+  parent = none
+  visible = true
+  t = [0.5, -0.05, -2.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 26 "FloorTile_1_-3" {
+  parent = none
+  visible = true
+  t = [1.5, -0.05, -2.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 27 "FloorTile_2_-3" {
+  parent = none
+  visible = true
+  t = [2.5, -0.05, -2.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 28 "FloorTile_3_-3" {
+  parent = none
+  visible = true
+  t = [3.5, -0.05, -2.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 29 "FloorTile_4_-3" {
+  parent = none
+  visible = true
+  t = [4.5, -0.05, -2.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 30 "FloorTile_5_-3" {
+  parent = none
+  visible = true
+  t = [5.5, -0.05, -2.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 31 "FloorTile_6_-3" {
+  parent = none
+  visible = true
+  t = [6.5, -0.05, -2.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 32 "FloorTile_7_-3" {
+  parent = none
+  visible = true
+  t = [7.5, -0.05, -2.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 33 "FloorTile_-8_-2" {
+  parent = none
+  visible = true
+  t = [-7.5, -0.05, -1.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 34 "FloorTile_-7_-2" {
+  parent = none
+  visible = true
+  t = [-6.5, -0.05, -1.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 35 "FloorTile_-6_-2" {
+  parent = none
+  visible = true
+  t = [-5.5, -0.05, -1.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 36 "FloorTile_-5_-2" {
+  parent = none
+  visible = true
+  t = [-4.5, -0.05, -1.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 37 "FloorTile_-4_-2" {
+  parent = none
+  visible = true
+  t = [-3.5, -0.05, -1.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 38 "FloorTile_-3_-2" {
+  parent = none
+  visible = true
+  t = [-2.5, -0.05, -1.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 39 "FloorTile_-2_-2" {
+  parent = none
+  visible = true
+  t = [-1.5, -0.05, -1.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 40 "FloorTile_-1_-2" {
+  parent = none
+  visible = true
+  t = [-0.5, -0.05, -1.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 41 "FloorTile_0_-2" {
+  parent = none
+  visible = true
+  t = [0.5, -0.05, -1.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 42 "FloorTile_1_-2" {
+  parent = none
+  visible = true
+  t = [1.5, -0.05, -1.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 43 "FloorTile_2_-2" {
+  parent = none
+  visible = true
+  t = [2.5, -0.05, -1.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 44 "FloorTile_3_-2" {
+  parent = none
+  visible = true
+  t = [3.5, -0.05, -1.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 45 "FloorTile_4_-2" {
+  parent = none
+  visible = true
+  t = [4.5, -0.05, -1.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 46 "FloorTile_5_-2" {
+  parent = none
+  visible = true
+  t = [5.5, -0.05, -1.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 47 "FloorTile_6_-2" {
+  parent = none
+  visible = true
+  t = [6.5, -0.05, -1.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 48 "FloorTile_7_-2" {
+  parent = none
+  visible = true
+  t = [7.5, -0.05, -1.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 49 "FloorTile_-8_-1" {
+  parent = none
+  visible = true
+  t = [-7.5, -0.05, -0.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 50 "FloorTile_-7_-1" {
+  parent = none
+  visible = true
+  t = [-6.5, -0.05, -0.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 51 "FloorTile_-6_-1" {
+  parent = none
+  visible = true
+  t = [-5.5, -0.05, -0.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 52 "FloorTile_-5_-1" {
+  parent = none
+  visible = true
+  t = [-4.5, -0.05, -0.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 53 "FloorTile_-4_-1" {
+  parent = none
+  visible = true
+  t = [-3.5, -0.05, -0.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 54 "FloorTile_-3_-1" {
+  parent = none
+  visible = true
+  t = [-2.5, -0.05, -0.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 55 "FloorTile_-2_-1" {
+  parent = none
+  visible = true
+  t = [-1.5, -0.05, -0.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 56 "FloorTile_-1_-1" {
+  parent = none
+  visible = true
+  t = [-0.5, -0.05, -0.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 57 "FloorTile_0_-1" {
+  parent = none
+  visible = true
+  t = [0.5, -0.05, -0.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 58 "FloorTile_1_-1" {
+  parent = none
+  visible = true
+  t = [1.5, -0.05, -0.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 59 "FloorTile_2_-1" {
+  parent = none
+  visible = true
+  t = [2.5, -0.05, -0.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 60 "FloorTile_3_-1" {
+  parent = none
+  visible = true
+  t = [3.5, -0.05, -0.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 61 "FloorTile_4_-1" {
+  parent = none
+  visible = true
+  t = [4.5, -0.05, -0.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 62 "FloorTile_5_-1" {
+  parent = none
+  visible = true
+  t = [5.5, -0.05, -0.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 63 "FloorTile_6_-1" {
+  parent = none
+  visible = true
+  t = [6.5, -0.05, -0.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 64 "FloorTile_7_-1" {
+  parent = none
+  visible = true
+  t = [7.5, -0.05, -0.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 65 "FloorTile_-8_0" {
+  parent = none
+  visible = true
+  t = [-7.5, -0.05, 0.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 66 "FloorTile_-7_0" {
+  parent = none
+  visible = true
+  t = [-6.5, -0.05, 0.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 67 "FloorTile_-6_0" {
+  parent = none
+  visible = true
+  t = [-5.5, -0.05, 0.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 68 "FloorTile_-5_0" {
+  parent = none
+  visible = true
+  t = [-4.5, -0.05, 0.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 69 "FloorTile_-4_0" {
+  parent = none
+  visible = true
+  t = [-3.5, -0.05, 0.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 70 "FloorTile_-3_0" {
+  parent = none
+  visible = true
+  t = [-2.5, -0.05, 0.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 71 "FloorTile_-2_0" {
+  parent = none
+  visible = true
+  t = [-1.5, -0.05, 0.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 72 "FloorTile_-1_0" {
+  parent = none
+  visible = true
+  t = [-0.5, -0.05, 0.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 73 "FloorTile_0_0" {
+  parent = none
+  visible = true
+  t = [0.5, -0.05, 0.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 74 "FloorTile_1_0" {
+  parent = none
+  visible = true
+  t = [1.5, -0.05, 0.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 75 "FloorTile_2_0" {
+  parent = none
+  visible = true
+  t = [2.5, -0.05, 0.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 76 "FloorTile_3_0" {
+  parent = none
+  visible = true
+  t = [3.5, -0.05, 0.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 77 "FloorTile_4_0" {
+  parent = none
+  visible = true
+  t = [4.5, -0.05, 0.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 78 "FloorTile_5_0" {
+  parent = none
+  visible = true
+  t = [5.5, -0.05, 0.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 79 "FloorTile_6_0" {
+  parent = none
+  visible = true
+  t = [6.5, -0.05, 0.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 80 "FloorTile_7_0" {
+  parent = none
+  visible = true
+  t = [7.5, -0.05, 0.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 81 "FloorTile_-8_1" {
+  parent = none
+  visible = true
+  t = [-7.5, -0.05, 1.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 82 "FloorTile_-7_1" {
+  parent = none
+  visible = true
+  t = [-6.5, -0.05, 1.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 83 "FloorTile_-6_1" {
+  parent = none
+  visible = true
+  t = [-5.5, -0.05, 1.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 84 "FloorTile_-5_1" {
+  parent = none
+  visible = true
+  t = [-4.5, -0.05, 1.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 85 "FloorTile_-4_1" {
+  parent = none
+  visible = true
+  t = [-3.5, -0.05, 1.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 86 "FloorTile_-3_1" {
+  parent = none
+  visible = true
+  t = [-2.5, -0.05, 1.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 87 "FloorTile_-2_1" {
+  parent = none
+  visible = true
+  t = [-1.5, -0.05, 1.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 88 "FloorTile_-1_1" {
+  parent = none
+  visible = true
+  t = [-0.5, -0.05, 1.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 89 "FloorTile_0_1" {
+  parent = none
+  visible = true
+  t = [0.5, -0.05, 1.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 90 "FloorTile_1_1" {
+  parent = none
+  visible = true
+  t = [1.5, -0.05, 1.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 91 "FloorTile_2_1" {
+  parent = none
+  visible = true
+  t = [2.5, -0.05, 1.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 92 "FloorTile_3_1" {
+  parent = none
+  visible = true
+  t = [3.5, -0.05, 1.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 93 "FloorTile_4_1" {
+  parent = none
+  visible = true
+  t = [4.5, -0.05, 1.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 94 "FloorTile_5_1" {
+  parent = none
+  visible = true
+  t = [5.5, -0.05, 1.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 95 "FloorTile_6_1" {
+  parent = none
+  visible = true
+  t = [6.5, -0.05, 1.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 96 "FloorTile_7_1" {
+  parent = none
+  visible = true
+  t = [7.5, -0.05, 1.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 97 "FloorTile_-8_2" {
+  parent = none
+  visible = true
+  t = [-7.5, -0.05, 2.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 98 "FloorTile_-7_2" {
+  parent = none
+  visible = true
+  t = [-6.5, -0.05, 2.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 99 "FloorTile_-6_2" {
+  parent = none
+  visible = true
+  t = [-5.5, -0.05, 2.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 100 "FloorTile_-5_2" {
+  parent = none
+  visible = true
+  t = [-4.5, -0.05, 2.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 101 "FloorTile_-4_2" {
+  parent = none
+  visible = true
+  t = [-3.5, -0.05, 2.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 102 "FloorTile_-3_2" {
+  parent = none
+  visible = true
+  t = [-2.5, -0.05, 2.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 103 "FloorTile_-2_2" {
+  parent = none
+  visible = true
+  t = [-1.5, -0.05, 2.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 104 "FloorTile_-1_2" {
+  parent = none
+  visible = true
+  t = [-0.5, -0.05, 2.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 105 "FloorTile_0_2" {
+  parent = none
+  visible = true
+  t = [0.5, -0.05, 2.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 106 "FloorTile_1_2" {
+  parent = none
+  visible = true
+  t = [1.5, -0.05, 2.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 107 "FloorTile_2_2" {
+  parent = none
+  visible = true
+  t = [2.5, -0.05, 2.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 108 "FloorTile_3_2" {
+  parent = none
+  visible = true
+  t = [3.5, -0.05, 2.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 109 "FloorTile_4_2" {
+  parent = none
+  visible = true
+  t = [4.5, -0.05, 2.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 110 "FloorTile_5_2" {
+  parent = none
+  visible = true
+  t = [5.5, -0.05, 2.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 111 "FloorTile_6_2" {
+  parent = none
+  visible = true
+  t = [6.5, -0.05, 2.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 112 "FloorTile_7_2" {
+  parent = none
+  visible = true
+  t = [7.5, -0.05, 2.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 113 "FloorTile_-8_3" {
+  parent = none
+  visible = true
+  t = [-7.5, -0.05, 3.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 114 "FloorTile_-7_3" {
+  parent = none
+  visible = true
+  t = [-6.5, -0.05, 3.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 115 "FloorTile_-6_3" {
+  parent = none
+  visible = true
+  t = [-5.5, -0.05, 3.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 116 "FloorTile_-5_3" {
+  parent = none
+  visible = true
+  t = [-4.5, -0.05, 3.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 117 "FloorTile_-4_3" {
+  parent = none
+  visible = true
+  t = [-3.5, -0.05, 3.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 118 "FloorTile_-3_3" {
+  parent = none
+  visible = true
+  t = [-2.5, -0.05, 3.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 119 "FloorTile_-2_3" {
+  parent = none
+  visible = true
+  t = [-1.5, -0.05, 3.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 120 "FloorTile_-1_3" {
+  parent = none
+  visible = true
+  t = [-0.5, -0.05, 3.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 121 "FloorTile_0_3" {
+  parent = none
+  visible = true
+  t = [0.5, -0.05, 3.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 122 "FloorTile_1_3" {
+  parent = none
+  visible = true
+  t = [1.5, -0.05, 3.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 123 "FloorTile_2_3" {
+  parent = none
+  visible = true
+  t = [2.5, -0.05, 3.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 124 "FloorTile_3_3" {
+  parent = none
+  visible = true
+  t = [3.5, -0.05, 3.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 125 "FloorTile_4_3" {
+  parent = none
+  visible = true
+  t = [4.5, -0.05, 3.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 126 "FloorTile_5_3" {
+  parent = none
+  visible = true
+  t = [5.5, -0.05, 3.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 127 "FloorTile_6_3" {
+  parent = none
+  visible = true
+  t = [6.5, -0.05, 3.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 128 "FloorTile_7_3" {
+  parent = none
+  visible = true
+  t = [7.5, -0.05, 3.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 129 "FloorTile_-8_4" {
+  parent = none
+  visible = true
+  t = [-7.5, -0.05, 4.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 130 "FloorTile_-7_4" {
+  parent = none
+  visible = true
+  t = [-6.5, -0.05, 4.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 131 "FloorTile_-6_4" {
+  parent = none
+  visible = true
+  t = [-5.5, -0.05, 4.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 132 "FloorTile_-5_4" {
+  parent = none
+  visible = true
+  t = [-4.5, -0.05, 4.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 133 "FloorTile_-4_4" {
+  parent = none
+  visible = true
+  t = [-3.5, -0.05, 4.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 134 "FloorTile_-3_4" {
+  parent = none
+  visible = true
+  t = [-2.5, -0.05, 4.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 135 "FloorTile_-2_4" {
+  parent = none
+  visible = true
+  t = [-1.5, -0.05, 4.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 136 "FloorTile_-1_4" {
+  parent = none
+  visible = true
+  t = [-0.5, -0.05, 4.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 137 "FloorTile_0_4" {
+  parent = none
+  visible = true
+  t = [0.5, -0.05, 4.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 138 "FloorTile_1_4" {
+  parent = none
+  visible = true
+  t = [1.5, -0.05, 4.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 139 "FloorTile_2_4" {
+  parent = none
+  visible = true
+  t = [2.5, -0.05, 4.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 140 "FloorTile_3_4" {
+  parent = none
+  visible = true
+  t = [3.5, -0.05, 4.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 141 "FloorTile_4_4" {
+  parent = none
+  visible = true
+  t = [4.5, -0.05, 4.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 142 "FloorTile_5_4" {
+  parent = none
+  visible = true
+  t = [5.5, -0.05, 4.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 143 "FloorTile_6_4" {
+  parent = none
+  visible = true
+  t = [6.5, -0.05, 4.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 144 "FloorTile_7_4" {
+  parent = none
+  visible = true
+  t = [7.5, -0.05, 4.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 145 "FloorTile_-8_5" {
+  parent = none
+  visible = true
+  t = [-7.5, -0.05, 5.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 146 "FloorTile_-7_5" {
+  parent = none
+  visible = true
+  t = [-6.5, -0.05, 5.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 147 "FloorTile_-6_5" {
+  parent = none
+  visible = true
+  t = [-5.5, -0.05, 5.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 148 "FloorTile_-5_5" {
+  parent = none
+  visible = true
+  t = [-4.5, -0.05, 5.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 149 "FloorTile_-4_5" {
+  parent = none
+  visible = true
+  t = [-3.5, -0.05, 5.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 150 "FloorTile_-3_5" {
+  parent = none
+  visible = true
+  t = [-2.5, -0.05, 5.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 151 "FloorTile_-2_5" {
+  parent = none
+  visible = true
+  t = [-1.5, -0.05, 5.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 152 "FloorTile_-1_5" {
+  parent = none
+  visible = true
+  t = [-0.5, -0.05, 5.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 153 "FloorTile_0_5" {
+  parent = none
+  visible = true
+  t = [0.5, -0.05, 5.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 154 "FloorTile_1_5" {
+  parent = none
+  visible = true
+  t = [1.5, -0.05, 5.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 155 "FloorTile_2_5" {
+  parent = none
+  visible = true
+  t = [2.5, -0.05, 5.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 156 "FloorTile_3_5" {
+  parent = none
+  visible = true
+  t = [3.5, -0.05, 5.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 157 "FloorTile_4_5" {
+  parent = none
+  visible = true
+  t = [4.5, -0.05, 5.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 158 "FloorTile_5_5" {
+  parent = none
+  visible = true
+  t = [5.5, -0.05, 5.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 159 "FloorTile_6_5" {
+  parent = none
+  visible = true
+  t = [6.5, -0.05, 5.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 160 "FloorTile_7_5" {
+  parent = none
+  visible = true
+  t = [7.5, -0.05, 5.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 161 "FloorTile_-8_6" {
+  parent = none
+  visible = true
+  t = [-7.5, -0.05, 6.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 162 "FloorTile_-7_6" {
+  parent = none
+  visible = true
+  t = [-6.5, -0.05, 6.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 163 "FloorTile_-6_6" {
+  parent = none
+  visible = true
+  t = [-5.5, -0.05, 6.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 164 "FloorTile_-5_6" {
+  parent = none
+  visible = true
+  t = [-4.5, -0.05, 6.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 165 "FloorTile_-4_6" {
+  parent = none
+  visible = true
+  t = [-3.5, -0.05, 6.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 166 "FloorTile_-3_6" {
+  parent = none
+  visible = true
+  t = [-2.5, -0.05, 6.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 167 "FloorTile_-2_6" {
+  parent = none
+  visible = true
+  t = [-1.5, -0.05, 6.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 168 "FloorTile_-1_6" {
+  parent = none
+  visible = true
+  t = [-0.5, -0.05, 6.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 169 "FloorTile_0_6" {
+  parent = none
+  visible = true
+  t = [0.5, -0.05, 6.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 170 "FloorTile_1_6" {
+  parent = none
+  visible = true
+  t = [1.5, -0.05, 6.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 171 "FloorTile_2_6" {
+  parent = none
+  visible = true
+  t = [2.5, -0.05, 6.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 172 "FloorTile_3_6" {
+  parent = none
+  visible = true
+  t = [3.5, -0.05, 6.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 173 "FloorTile_4_6" {
+  parent = none
+  visible = true
+  t = [4.5, -0.05, 6.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 174 "FloorTile_5_6" {
+  parent = none
+  visible = true
+  t = [5.5, -0.05, 6.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 175 "FloorTile_6_6" {
+  parent = none
+  visible = true
+  t = [6.5, -0.05, 6.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 176 "FloorTile_7_6" {
+  parent = none
+  visible = true
+  t = [7.5, -0.05, 6.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 177 "FloorTile_-8_7" {
+  parent = none
+  visible = true
+  t = [-7.5, -0.05, 7.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 178 "FloorTile_-7_7" {
+  parent = none
+  visible = true
+  t = [-6.5, -0.05, 7.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 179 "FloorTile_-6_7" {
+  parent = none
+  visible = true
+  t = [-5.5, -0.05, 7.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 180 "FloorTile_-5_7" {
+  parent = none
+  visible = true
+  t = [-4.5, -0.05, 7.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 181 "FloorTile_-4_7" {
+  parent = none
+  visible = true
+  t = [-3.5, -0.05, 7.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 182 "FloorTile_-3_7" {
+  parent = none
+  visible = true
+  t = [-2.5, -0.05, 7.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 183 "FloorTile_-2_7" {
+  parent = none
+  visible = true
+  t = [-1.5, -0.05, 7.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 184 "FloorTile_-1_7" {
+  parent = none
+  visible = true
+  t = [-0.5, -0.05, 7.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 185 "FloorTile_0_7" {
+  parent = none
+  visible = true
+  t = [0.5, -0.05, 7.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 186 "FloorTile_1_7" {
+  parent = none
+  visible = true
+  t = [1.5, -0.05, 7.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 187 "FloorTile_2_7" {
+  parent = none
+  visible = true
+  t = [2.5, -0.05, 7.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 188 "FloorTile_3_7" {
+  parent = none
+  visible = true
+  t = [3.5, -0.05, 7.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 189 "FloorTile_4_7" {
+  parent = none
+  visible = true
+  t = [4.5, -0.05, 7.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 190 "FloorTile_5_7" {
+  parent = none
+  visible = true
+  t = [5.5, -0.05, 7.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 191 "FloorTile_6_7" {
+  parent = none
+  visible = true
+  t = [6.5, -0.05, 7.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 192 "FloorTile_7_7" {
+  parent = none
+  visible = true
+  t = [7.5, -0.05, 7.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 193 "FloorTile_-8_8" {
+  parent = none
+  visible = true
+  t = [-7.5, -0.05, 8.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 194 "FloorTile_-7_8" {
+  parent = none
+  visible = true
+  t = [-6.5, -0.05, 8.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 195 "FloorTile_-6_8" {
+  parent = none
+  visible = true
+  t = [-5.5, -0.05, 8.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 196 "FloorTile_-5_8" {
+  parent = none
+  visible = true
+  t = [-4.5, -0.05, 8.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 197 "FloorTile_-4_8" {
+  parent = none
+  visible = true
+  t = [-3.5, -0.05, 8.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 198 "FloorTile_-3_8" {
+  parent = none
+  visible = true
+  t = [-2.5, -0.05, 8.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 199 "FloorTile_-2_8" {
+  parent = none
+  visible = true
+  t = [-1.5, -0.05, 8.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 200 "FloorTile_-1_8" {
+  parent = none
+  visible = true
+  t = [-0.5, -0.05, 8.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 201 "FloorTile_0_8" {
+  parent = none
+  visible = true
+  t = [0.5, -0.05, 8.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 202 "FloorTile_1_8" {
+  parent = none
+  visible = true
+  t = [1.5, -0.05, 8.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 203 "FloorTile_2_8" {
+  parent = none
+  visible = true
+  t = [2.5, -0.05, 8.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 204 "FloorTile_3_8" {
+  parent = none
+  visible = true
+  t = [3.5, -0.05, 8.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 205 "FloorTile_4_8" {
+  parent = none
+  visible = true
+  t = [4.5, -0.05, 8.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 206 "FloorTile_5_8" {
+  parent = none
+  visible = true
+  t = [5.5, -0.05, 8.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 207 "FloorTile_6_8" {
+  parent = none
+  visible = true
+  t = [6.5, -0.05, 8.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 208 "FloorTile_7_8" {
+  parent = none
+  visible = true
+  t = [7.5, -0.05, 8.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 209 "FloorTile_-8_9" {
+  parent = none
+  visible = true
+  t = [-7.5, -0.05, 9.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 210 "FloorTile_-7_9" {
+  parent = none
+  visible = true
+  t = [-6.5, -0.05, 9.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 211 "FloorTile_-6_9" {
+  parent = none
+  visible = true
+  t = [-5.5, -0.05, 9.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 212 "FloorTile_-5_9" {
+  parent = none
+  visible = true
+  t = [-4.5, -0.05, 9.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 213 "FloorTile_-4_9" {
+  parent = none
+  visible = true
+  t = [-3.5, -0.05, 9.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 214 "FloorTile_-3_9" {
+  parent = none
+  visible = true
+  t = [-2.5, -0.05, 9.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 215 "FloorTile_-2_9" {
+  parent = none
+  visible = true
+  t = [-1.5, -0.05, 9.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 216 "FloorTile_-1_9" {
+  parent = none
+  visible = true
+  t = [-0.5, -0.05, 9.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 217 "FloorTile_0_9" {
+  parent = none
+  visible = true
+  t = [0.5, -0.05, 9.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 218 "FloorTile_1_9" {
+  parent = none
+  visible = true
+  t = [1.5, -0.05, 9.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 219 "FloorTile_2_9" {
+  parent = none
+  visible = true
+  t = [2.5, -0.05, 9.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 220 "FloorTile_3_9" {
+  parent = none
+  visible = true
+  t = [3.5, -0.05, 9.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 221 "FloorTile_4_9" {
+  parent = none
+  visible = true
+  t = [4.5, -0.05, 9.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 222 "FloorTile_5_9" {
+  parent = none
+  visible = true
+  t = [5.5, -0.05, 9.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 223 "FloorTile_6_9" {
+  parent = none
+  visible = true
+  t = [6.5, -0.05, 9.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 224 "FloorTile_7_9" {
+  parent = none
+  visible = true
+  t = [7.5, -0.05, 9.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 225 "FloorTile_-8_10" {
+  parent = none
+  visible = true
+  t = [-7.5, -0.05, 10.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 226 "FloorTile_-7_10" {
+  parent = none
+  visible = true
+  t = [-6.5, -0.05, 10.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 227 "FloorTile_-6_10" {
+  parent = none
+  visible = true
+  t = [-5.5, -0.05, 10.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 228 "FloorTile_-5_10" {
+  parent = none
+  visible = true
+  t = [-4.5, -0.05, 10.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 229 "FloorTile_-4_10" {
+  parent = none
+  visible = true
+  t = [-3.5, -0.05, 10.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 230 "FloorTile_-3_10" {
+  parent = none
+  visible = true
+  t = [-2.5, -0.05, 10.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 231 "FloorTile_-2_10" {
+  parent = none
+  visible = true
+  t = [-1.5, -0.05, 10.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 232 "FloorTile_-1_10" {
+  parent = none
+  visible = true
+  t = [-0.5, -0.05, 10.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 233 "FloorTile_0_10" {
+  parent = none
+  visible = true
+  t = [0.5, -0.05, 10.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 234 "FloorTile_1_10" {
+  parent = none
+  visible = true
+  t = [1.5, -0.05, 10.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 235 "FloorTile_2_10" {
+  parent = none
+  visible = true
+  t = [2.5, -0.05, 10.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 236 "FloorTile_3_10" {
+  parent = none
+  visible = true
+  t = [3.5, -0.05, 10.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 237 "FloorTile_4_10" {
+  parent = none
+  visible = true
+  t = [4.5, -0.05, 10.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 238 "FloorTile_5_10" {
+  parent = none
+  visible = true
+  t = [5.5, -0.05, 10.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 239 "FloorTile_6_10" {
+  parent = none
+  visible = true
+  t = [6.5, -0.05, 10.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 240 "FloorTile_7_10" {
+  parent = none
+  visible = true
+  t = [7.5, -0.05, 10.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 241 "FloorTile_-8_11" {
+  parent = none
+  visible = true
+  t = [-7.5, -0.05, 11.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 242 "FloorTile_-7_11" {
+  parent = none
+  visible = true
+  t = [-6.5, -0.05, 11.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 243 "FloorTile_-6_11" {
+  parent = none
+  visible = true
+  t = [-5.5, -0.05, 11.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 244 "FloorTile_-5_11" {
+  parent = none
+  visible = true
+  t = [-4.5, -0.05, 11.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 245 "FloorTile_-4_11" {
+  parent = none
+  visible = true
+  t = [-3.5, -0.05, 11.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 246 "FloorTile_-3_11" {
+  parent = none
+  visible = true
+  t = [-2.5, -0.05, 11.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 247 "FloorTile_-2_11" {
+  parent = none
+  visible = true
+  t = [-1.5, -0.05, 11.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 248 "FloorTile_-1_11" {
+  parent = none
+  visible = true
+  t = [-0.5, -0.05, 11.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 249 "FloorTile_0_11" {
+  parent = none
+  visible = true
+  t = [0.5, -0.05, 11.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 250 "FloorTile_1_11" {
+  parent = none
+  visible = true
+  t = [1.5, -0.05, 11.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 251 "FloorTile_2_11" {
+  parent = none
+  visible = true
+  t = [2.5, -0.05, 11.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 252 "FloorTile_3_11" {
+  parent = none
+  visible = true
+  t = [3.5, -0.05, 11.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 253 "FloorTile_4_11" {
+  parent = none
+  visible = true
+  t = [4.5, -0.05, 11.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 254 "FloorTile_5_11" {
+  parent = none
+  visible = true
+  t = [5.5, -0.05, 11.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 255 "FloorTile_6_11" {
+  parent = none
+  visible = true
+  t = [6.5, -0.05, 11.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 256 "FloorTile_7_11" {
+  parent = none
+  visible = true
+  t = [7.5, -0.05, 11.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 257 "FloorTile_-8_12" {
+  parent = none
+  visible = true
+  t = [-7.5, -0.05, 12.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 258 "FloorTile_-7_12" {
+  parent = none
+  visible = true
+  t = [-6.5, -0.05, 12.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 259 "FloorTile_-6_12" {
+  parent = none
+  visible = true
+  t = [-5.5, -0.05, 12.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 260 "FloorTile_-5_12" {
+  parent = none
+  visible = true
+  t = [-4.5, -0.05, 12.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 261 "FloorTile_-4_12" {
+  parent = none
+  visible = true
+  t = [-3.5, -0.05, 12.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 262 "FloorTile_-3_12" {
+  parent = none
+  visible = true
+  t = [-2.5, -0.05, 12.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 263 "FloorTile_-2_12" {
+  parent = none
+  visible = true
+  t = [-1.5, -0.05, 12.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 264 "FloorTile_-1_12" {
+  parent = none
+  visible = true
+  t = [-0.5, -0.05, 12.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 265 "FloorTile_0_12" {
+  parent = none
+  visible = true
+  t = [0.5, -0.05, 12.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 266 "FloorTile_1_12" {
+  parent = none
+  visible = true
+  t = [1.5, -0.05, 12.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 267 "FloorTile_2_12" {
+  parent = none
+  visible = true
+  t = [2.5, -0.05, 12.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 268 "FloorTile_3_12" {
+  parent = none
+  visible = true
+  t = [3.5, -0.05, 12.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 269 "FloorTile_4_12" {
+  parent = none
+  visible = true
+  t = [4.5, -0.05, 12.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 270 "FloorTile_5_12" {
+  parent = none
+  visible = true
+  t = [5.5, -0.05, 12.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 271 "FloorTile_6_12" {
+  parent = none
+  visible = true
+  t = [6.5, -0.05, 12.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 272 "FloorTile_7_12" {
+  parent = none
+  visible = true
+  t = [7.5, -0.05, 12.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 273 "FloorTile_-8_13" {
+  parent = none
+  visible = true
+  t = [-7.5, -0.05, 13.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 274 "FloorTile_-7_13" {
+  parent = none
+  visible = true
+  t = [-6.5, -0.05, 13.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 275 "FloorTile_-6_13" {
+  parent = none
+  visible = true
+  t = [-5.5, -0.05, 13.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 276 "FloorTile_-5_13" {
+  parent = none
+  visible = true
+  t = [-4.5, -0.05, 13.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 277 "FloorTile_-4_13" {
+  parent = none
+  visible = true
+  t = [-3.5, -0.05, 13.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 278 "FloorTile_-3_13" {
+  parent = none
+  visible = true
+  t = [-2.5, -0.05, 13.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 279 "FloorTile_-2_13" {
+  parent = none
+  visible = true
+  t = [-1.5, -0.05, 13.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 280 "FloorTile_-1_13" {
+  parent = none
+  visible = true
+  t = [-0.5, -0.05, 13.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 281 "FloorTile_0_13" {
+  parent = none
+  visible = true
+  t = [0.5, -0.05, 13.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 282 "FloorTile_1_13" {
+  parent = none
+  visible = true
+  t = [1.5, -0.05, 13.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 283 "FloorTile_2_13" {
+  parent = none
+  visible = true
+  t = [2.5, -0.05, 13.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 284 "FloorTile_3_13" {
+  parent = none
+  visible = true
+  t = [3.5, -0.05, 13.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 285 "FloorTile_4_13" {
+  parent = none
+  visible = true
+  t = [4.5, -0.05, 13.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 286 "FloorTile_5_13" {
+  parent = none
+  visible = true
+  t = [5.5, -0.05, 13.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 287 "FloorTile_6_13" {
+  parent = none
+  visible = true
+  t = [6.5, -0.05, 13.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 288 "FloorTile_7_13" {
+  parent = none
+  visible = true
+  t = [7.5, -0.05, 13.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 289 "FloorTile_-8_14" {
+  parent = none
+  visible = true
+  t = [-7.5, -0.05, 14.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 290 "FloorTile_-7_14" {
+  parent = none
+  visible = true
+  t = [-6.5, -0.05, 14.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 291 "FloorTile_-6_14" {
+  parent = none
+  visible = true
+  t = [-5.5, -0.05, 14.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 292 "FloorTile_-5_14" {
+  parent = none
+  visible = true
+  t = [-4.5, -0.05, 14.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 293 "FloorTile_-4_14" {
+  parent = none
+  visible = true
+  t = [-3.5, -0.05, 14.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 294 "FloorTile_-3_14" {
+  parent = none
+  visible = true
+  t = [-2.5, -0.05, 14.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 295 "FloorTile_-2_14" {
+  parent = none
+  visible = true
+  t = [-1.5, -0.05, 14.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 296 "FloorTile_-1_14" {
+  parent = none
+  visible = true
+  t = [-0.5, -0.05, 14.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 297 "FloorTile_0_14" {
+  parent = none
+  visible = true
+  t = [0.5, -0.05, 14.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 298 "FloorTile_1_14" {
+  parent = none
+  visible = true
+  t = [1.5, -0.05, 14.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 299 "FloorTile_2_14" {
+  parent = none
+  visible = true
+  t = [2.5, -0.05, 14.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 300 "FloorTile_3_14" {
+  parent = none
+  visible = true
+  t = [3.5, -0.05, 14.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 301 "FloorTile_4_14" {
+  parent = none
+  visible = true
+  t = [4.5, -0.05, 14.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 302 "FloorTile_5_14" {
+  parent = none
+  visible = true
+  t = [5.5, -0.05, 14.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 303 "FloorTile_6_14" {
+  parent = none
+  visible = true
+  t = [6.5, -0.05, 14.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 304 "FloorTile_7_14" {
+  parent = none
+  visible = true
+  t = [7.5, -0.05, 14.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 305 "FloorTile_-8_15" {
+  parent = none
+  visible = true
+  t = [-7.5, -0.05, 15.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 306 "FloorTile_-7_15" {
+  parent = none
+  visible = true
+  t = [-6.5, -0.05, 15.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 307 "FloorTile_-6_15" {
+  parent = none
+  visible = true
+  t = [-5.5, -0.05, 15.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 308 "FloorTile_-5_15" {
+  parent = none
+  visible = true
+  t = [-4.5, -0.05, 15.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 309 "FloorTile_-4_15" {
+  parent = none
+  visible = true
+  t = [-3.5, -0.05, 15.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 310 "FloorTile_-3_15" {
+  parent = none
+  visible = true
+  t = [-2.5, -0.05, 15.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 311 "FloorTile_-2_15" {
+  parent = none
+  visible = true
+  t = [-1.5, -0.05, 15.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 312 "FloorTile_-1_15" {
+  parent = none
+  visible = true
+  t = [-0.5, -0.05, 15.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 313 "FloorTile_0_15" {
+  parent = none
+  visible = true
+  t = [0.5, -0.05, 15.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 314 "FloorTile_1_15" {
+  parent = none
+  visible = true
+  t = [1.5, -0.05, 15.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 315 "FloorTile_2_15" {
+  parent = none
+  visible = true
+  t = [2.5, -0.05, 15.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 316 "FloorTile_3_15" {
+  parent = none
+  visible = true
+  t = [3.5, -0.05, 15.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 317 "FloorTile_4_15" {
+  parent = none
+  visible = true
+  t = [4.5, -0.05, 15.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 318 "FloorTile_5_15" {
+  parent = none
+  visible = true
+  t = [5.5, -0.05, 15.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 319 "FloorTile_6_15" {
+  parent = none
+  visible = true
+  t = [6.5, -0.05, 15.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 320 "FloorTile_7_15" {
+  parent = none
+  visible = true
+  t = [7.5, -0.05, 15.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 321 "FloorTile_-8_16" {
+  parent = none
+  visible = true
+  t = [-7.5, -0.05, 16.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 322 "FloorTile_-7_16" {
+  parent = none
+  visible = true
+  t = [-6.5, -0.05, 16.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 323 "FloorTile_-6_16" {
+  parent = none
+  visible = true
+  t = [-5.5, -0.05, 16.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 324 "FloorTile_-5_16" {
+  parent = none
+  visible = true
+  t = [-4.5, -0.05, 16.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 325 "FloorTile_-4_16" {
+  parent = none
+  visible = true
+  t = [-3.5, -0.05, 16.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 326 "FloorTile_-3_16" {
+  parent = none
+  visible = true
+  t = [-2.5, -0.05, 16.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 327 "FloorTile_-2_16" {
+  parent = none
+  visible = true
+  t = [-1.5, -0.05, 16.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 328 "FloorTile_-1_16" {
+  parent = none
+  visible = true
+  t = [-0.5, -0.05, 16.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 329 "FloorTile_0_16" {
+  parent = none
+  visible = true
+  t = [0.5, -0.05, 16.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 330 "FloorTile_1_16" {
+  parent = none
+  visible = true
+  t = [1.5, -0.05, 16.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 331 "FloorTile_2_16" {
+  parent = none
+  visible = true
+  t = [2.5, -0.05, 16.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 332 "FloorTile_3_16" {
+  parent = none
+  visible = true
+  t = [3.5, -0.05, 16.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 333 "FloorTile_4_16" {
+  parent = none
+  visible = true
+  t = [4.5, -0.05, 16.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 334 "FloorTile_5_16" {
+  parent = none
+  visible = true
+  t = [5.5, -0.05, 16.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 335 "FloorTile_6_16" {
+  parent = none
+  visible = true
+  t = [6.5, -0.05, 16.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 336 "FloorTile_7_16" {
+  parent = none
+  visible = true
+  t = [7.5, -0.05, 16.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 337 "FloorTile_-8_17" {
+  parent = none
+  visible = true
+  t = [-7.5, -0.05, 17.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 338 "FloorTile_-7_17" {
+  parent = none
+  visible = true
+  t = [-6.5, -0.05, 17.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 339 "FloorTile_-6_17" {
+  parent = none
+  visible = true
+  t = [-5.5, -0.05, 17.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 340 "FloorTile_-5_17" {
+  parent = none
+  visible = true
+  t = [-4.5, -0.05, 17.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 341 "FloorTile_-4_17" {
+  parent = none
+  visible = true
+  t = [-3.5, -0.05, 17.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 342 "FloorTile_-3_17" {
+  parent = none
+  visible = true
+  t = [-2.5, -0.05, 17.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 343 "FloorTile_-2_17" {
+  parent = none
+  visible = true
+  t = [-1.5, -0.05, 17.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 344 "FloorTile_-1_17" {
+  parent = none
+  visible = true
+  t = [-0.5, -0.05, 17.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 345 "FloorTile_0_17" {
+  parent = none
+  visible = true
+  t = [0.5, -0.05, 17.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 346 "FloorTile_1_17" {
+  parent = none
+  visible = true
+  t = [1.5, -0.05, 17.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 347 "FloorTile_2_17" {
+  parent = none
+  visible = true
+  t = [2.5, -0.05, 17.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 348 "FloorTile_3_17" {
+  parent = none
+  visible = true
+  t = [3.5, -0.05, 17.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 349 "FloorTile_4_17" {
+  parent = none
+  visible = true
+  t = [4.5, -0.05, 17.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 350 "FloorTile_5_17" {
+  parent = none
+  visible = true
+  t = [5.5, -0.05, 17.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 351 "FloorTile_6_17" {
+  parent = none
+  visible = true
+  t = [6.5, -0.05, 17.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 352 "FloorTile_7_17" {
+  parent = none
+  visible = true
+  t = [7.5, -0.05, 17.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 353 "FloorTile_-8_18" {
+  parent = none
+  visible = true
+  t = [-7.5, -0.05, 18.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 354 "FloorTile_-7_18" {
+  parent = none
+  visible = true
+  t = [-6.5, -0.05, 18.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 355 "FloorTile_-6_18" {
+  parent = none
+  visible = true
+  t = [-5.5, -0.05, 18.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 356 "FloorTile_-5_18" {
+  parent = none
+  visible = true
+  t = [-4.5, -0.05, 18.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 357 "FloorTile_-4_18" {
+  parent = none
+  visible = true
+  t = [-3.5, -0.05, 18.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 358 "FloorTile_-3_18" {
+  parent = none
+  visible = true
+  t = [-2.5, -0.05, 18.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 359 "FloorTile_-2_18" {
+  parent = none
+  visible = true
+  t = [-1.5, -0.05, 18.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 360 "FloorTile_-1_18" {
+  parent = none
+  visible = true
+  t = [-0.5, -0.05, 18.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 361 "FloorTile_0_18" {
+  parent = none
+  visible = true
+  t = [0.5, -0.05, 18.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 362 "FloorTile_1_18" {
+  parent = none
+  visible = true
+  t = [1.5, -0.05, 18.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 363 "FloorTile_2_18" {
+  parent = none
+  visible = true
+  t = [2.5, -0.05, 18.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 364 "FloorTile_3_18" {
+  parent = none
+  visible = true
+  t = [3.5, -0.05, 18.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 365 "FloorTile_4_18" {
+  parent = none
+  visible = true
+  t = [4.5, -0.05, 18.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 366 "FloorTile_5_18" {
+  parent = none
+  visible = true
+  t = [5.5, -0.05, 18.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 367 "FloorTile_6_18" {
+  parent = none
+  visible = true
+  t = [6.5, -0.05, 18.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 368 "FloorTile_7_18" {
+  parent = none
+  visible = true
+  t = [7.5, -0.05, 18.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 369 "FloorTile_-8_19" {
+  parent = none
+  visible = true
+  t = [-7.5, -0.05, 19.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 370 "FloorTile_-7_19" {
+  parent = none
+  visible = true
+  t = [-6.5, -0.05, 19.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 371 "FloorTile_-6_19" {
+  parent = none
+  visible = true
+  t = [-5.5, -0.05, 19.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 372 "FloorTile_-5_19" {
+  parent = none
+  visible = true
+  t = [-4.5, -0.05, 19.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 373 "FloorTile_-4_19" {
+  parent = none
+  visible = true
+  t = [-3.5, -0.05, 19.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 374 "FloorTile_-3_19" {
+  parent = none
+  visible = true
+  t = [-2.5, -0.05, 19.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 375 "FloorTile_-2_19" {
+  parent = none
+  visible = true
+  t = [-1.5, -0.05, 19.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 376 "FloorTile_-1_19" {
+  parent = none
+  visible = true
+  t = [-0.5, -0.05, 19.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 377 "FloorTile_0_19" {
+  parent = none
+  visible = true
+  t = [0.5, -0.05, 19.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 378 "FloorTile_1_19" {
+  parent = none
+  visible = true
+  t = [1.5, -0.05, 19.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 379 "FloorTile_2_19" {
+  parent = none
+  visible = true
+  t = [2.5, -0.05, 19.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 380 "FloorTile_3_19" {
+  parent = none
+  visible = true
+  t = [3.5, -0.05, 19.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 381 "FloorTile_4_19" {
+  parent = none
+  visible = true
+  t = [4.5, -0.05, 19.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 382 "FloorTile_5_19" {
+  parent = none
+  visible = true
+  t = [5.5, -0.05, 19.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 383 "FloorTile_6_19" {
+  parent = none
+  visible = true
+  t = [6.5, -0.05, 19.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 384 "FloorTile_7_19" {
+  parent = none
+  visible = true
+  t = [7.5, -0.05, 19.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 385 "FloorTile_-8_20" {
+  parent = none
+  visible = true
+  t = [-7.5, -0.05, 20.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 386 "FloorTile_-7_20" {
+  parent = none
+  visible = true
+  t = [-6.5, -0.05, 20.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 387 "FloorTile_-6_20" {
+  parent = none
+  visible = true
+  t = [-5.5, -0.05, 20.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 388 "FloorTile_-5_20" {
+  parent = none
+  visible = true
+  t = [-4.5, -0.05, 20.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 389 "FloorTile_-4_20" {
+  parent = none
+  visible = true
+  t = [-3.5, -0.05, 20.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 390 "FloorTile_-3_20" {
+  parent = none
+  visible = true
+  t = [-2.5, -0.05, 20.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 391 "FloorTile_-2_20" {
+  parent = none
+  visible = true
+  t = [-1.5, -0.05, 20.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 392 "FloorTile_-1_20" {
+  parent = none
+  visible = true
+  t = [-0.5, -0.05, 20.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 393 "FloorTile_0_20" {
+  parent = none
+  visible = true
+  t = [0.5, -0.05, 20.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 394 "FloorTile_1_20" {
+  parent = none
+  visible = true
+  t = [1.5, -0.05, 20.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 395 "FloorTile_2_20" {
+  parent = none
+  visible = true
+  t = [2.5, -0.05, 20.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 396 "FloorTile_3_20" {
+  parent = none
+  visible = true
+  t = [3.5, -0.05, 20.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 397 "FloorTile_4_20" {
+  parent = none
+  visible = true
+  t = [4.5, -0.05, 20.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 398 "FloorTile_5_20" {
+  parent = none
+  visible = true
+  t = [5.5, -0.05, 20.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 399 "FloorTile_6_20" {
+  parent = none
+  visible = true
+  t = [6.5, -0.05, 20.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 400 "FloorTile_7_20" {
+  parent = none
+  visible = true
+  t = [7.5, -0.05, 20.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 401 "FloorTile_-8_21" {
+  parent = none
+  visible = true
+  t = [-7.5, -0.05, 21.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 402 "FloorTile_-7_21" {
+  parent = none
+  visible = true
+  t = [-6.5, -0.05, 21.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 403 "FloorTile_-6_21" {
+  parent = none
+  visible = true
+  t = [-5.5, -0.05, 21.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 404 "FloorTile_-5_21" {
+  parent = none
+  visible = true
+  t = [-4.5, -0.05, 21.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 405 "FloorTile_-4_21" {
+  parent = none
+  visible = true
+  t = [-3.5, -0.05, 21.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 406 "FloorTile_-3_21" {
+  parent = none
+  visible = true
+  t = [-2.5, -0.05, 21.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 407 "FloorTile_-2_21" {
+  parent = none
+  visible = true
+  t = [-1.5, -0.05, 21.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 408 "FloorTile_-1_21" {
+  parent = none
+  visible = true
+  t = [-0.5, -0.05, 21.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 409 "FloorTile_0_21" {
+  parent = none
+  visible = true
+  t = [0.5, -0.05, 21.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 410 "FloorTile_1_21" {
+  parent = none
+  visible = true
+  t = [1.5, -0.05, 21.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 411 "FloorTile_2_21" {
+  parent = none
+  visible = true
+  t = [2.5, -0.05, 21.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 412 "FloorTile_3_21" {
+  parent = none
+  visible = true
+  t = [3.5, -0.05, 21.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 413 "FloorTile_4_21" {
+  parent = none
+  visible = true
+  t = [4.5, -0.05, 21.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 414 "FloorTile_5_21" {
+  parent = none
+  visible = true
+  t = [5.5, -0.05, 21.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 415 "FloorTile_6_21" {
+  parent = none
+  visible = true
+  t = [6.5, -0.05, 21.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 416 "FloorTile_7_21" {
+  parent = none
+  visible = true
+  t = [7.5, -0.05, 21.5]
+  r = [0, 0, 0, 1]
+  s = [1, 0.1, 1]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 417 "ColiseumFloorCollider" {
+  parent = none
+  visible = false
+  t = [0, -0.05, 9]
+  r = [0, 0, 0, 1]
+  s = [16, 0.1, 26]
+  tags = ["ground"]
+  physics {
+    body_type = "Static"
+    collider_shape = "Box"
+    half_extents = [8, 0.05, 13]
+    radius = 13
+    mass = 0
+    restitution = 0.12
+    friction = 0.85
+    is_trigger = false
+  }
+}
+entity 418 "ColiseumPillar_0" {
+  parent = none
+  visible = true
+  t = [-6.5, 2.75, -2]
+  r = [0, 0, 0, 1]
+  s = [0.95, 5.5, 0.95]
+  tags = ["pillar"]
+  material = 3
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+  physics {
+    body_type = "Static"
+    collider_shape = "Box"
+    half_extents = [0.475, 2.75, 0.475]
+    radius = 2.75
+    mass = 0
+    restitution = 0.12
+    friction = 0.75
+    is_trigger = false
+  }
+}
+entity 419 "ColiseumPillar_1" {
+  parent = none
+  visible = true
+  t = [6.5, 2.75, -2]
+  r = [0, 0, 0, 1]
+  s = [0.95, 5.5, 0.95]
+  tags = ["pillar"]
+  material = 3
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+  physics {
+    body_type = "Static"
+    collider_shape = "Box"
+    half_extents = [0.475, 2.75, 0.475]
+    radius = 2.75
+    mass = 0
+    restitution = 0.12
+    friction = 0.75
+    is_trigger = false
+  }
+}
+entity 420 "ColiseumPillar_2" {
+  parent = none
+  visible = true
+  t = [-6.5, 2.75, 5]
+  r = [0, 0, 0, 1]
+  s = [0.95, 5.5, 0.95]
+  tags = ["pillar"]
+  material = 3
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+  physics {
+    body_type = "Static"
+    collider_shape = "Box"
+    half_extents = [0.475, 2.75, 0.475]
+    radius = 2.75
+    mass = 0
+    restitution = 0.12
+    friction = 0.75
+    is_trigger = false
+  }
+}
+entity 421 "ColiseumPillar_3" {
+  parent = none
+  visible = true
+  t = [6.5, 2.75, 5]
+  r = [0, 0, 0, 1]
+  s = [0.95, 5.5, 0.95]
+  tags = ["pillar"]
+  material = 3
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+  physics {
+    body_type = "Static"
+    collider_shape = "Box"
+    half_extents = [0.475, 2.75, 0.475]
+    radius = 2.75
+    mass = 0
+    restitution = 0.12
+    friction = 0.75
+    is_trigger = false
+  }
+}
+entity 422 "ColiseumPillar_4" {
+  parent = none
+  visible = true
+  t = [-6.5, 2.75, 12]
+  r = [0, 0, 0, 1]
+  s = [0.95, 5.5, 0.95]
+  tags = ["pillar"]
+  material = 3
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+  physics {
+    body_type = "Static"
+    collider_shape = "Box"
+    half_extents = [0.475, 2.75, 0.475]
+    radius = 2.75
+    mass = 0
+    restitution = 0.12
+    friction = 0.75
+    is_trigger = false
+  }
+}
+entity 423 "ColiseumPillar_5" {
+  parent = none
+  visible = true
+  t = [6.5, 2.75, 12]
+  r = [0, 0, 0, 1]
+  s = [0.95, 5.5, 0.95]
+  tags = ["pillar"]
+  material = 3
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+  physics {
+    body_type = "Static"
+    collider_shape = "Box"
+    half_extents = [0.475, 2.75, 0.475]
+    radius = 2.75
+    mass = 0
+    restitution = 0.12
+    friction = 0.75
+    is_trigger = false
+  }
+}
+entity 424 "ColiseumPillar_6" {
+  parent = none
+  visible = true
+  t = [-6.5, 2.75, 19]
+  r = [0, 0, 0, 1]
+  s = [0.95, 5.5, 0.95]
+  tags = ["pillar"]
+  material = 3
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+  physics {
+    body_type = "Static"
+    collider_shape = "Box"
+    half_extents = [0.475, 2.75, 0.475]
+    radius = 2.75
+    mass = 0
+    restitution = 0.12
+    friction = 0.75
+    is_trigger = false
+  }
+}
+entity 425 "ColiseumPillar_7" {
+  parent = none
+  visible = true
+  t = [6.5, 2.75, 19]
+  r = [0, 0, 0, 1]
+  s = [0.95, 5.5, 0.95]
+  tags = ["pillar"]
+  material = 3
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+  physics {
+    body_type = "Static"
+    collider_shape = "Box"
+    half_extents = [0.475, 2.75, 0.475]
+    radius = 2.75
+    mass = 0
+    restitution = 0.12
+    friction = 0.75
+    is_trigger = false
+  }
+}
+entity 426 "ColiseumSunKey" {
+  parent = none
+  visible = true
+  t = [8, 14, -6]
+  r = [-0.37365806, 0.26912957, 0.11423872, 0.88028324]
+  s = [1, 1, 1]
+  tags = ["light"]
+  light {
+    kind = Directional
+    color = [1, 0.95, 0.86]
+    intensity = 3.6
+    radius = 60
+    inner_cone_deg = 25
+    outer_cone_deg = 45
+    cast_shadows = true
+    temperature_kelvin = 5600
+    area_extent = [1, 1]
+  }
+}
+entity 427 "ColiseumWarmBounce" {
+  parent = none
+  visible = true
+  t = [-7, 4.5, 6]
+  r = [0, 0, 0, 1]
+  s = [1, 1, 1]
+  tags = ["light"]
+  light {
+    kind = Point
+    color = [1, 0.84, 0.62]
+    intensity = 12
+    radius = 28
+    inner_cone_deg = 25
+    outer_cone_deg = 45
+    cast_shadows = false
+    temperature_kelvin = 3600
+    area_extent = [1, 1]
+  }
+}
+entity 428 "ColiseumCoolRim" {
+  parent = none
+  visible = true
+  t = [6.5, 5.5, 14]
+  r = [-0.0713402, -0.9285075, -0.24879283, 0.26624528]
+  s = [1, 1, 1]
+  tags = ["light"]
+  light {
+    kind = Spot
+    color = [0.7, 0.84, 1]
+    intensity = 16
+    radius = 26
+    inner_cone_deg = 24
+    outer_cone_deg = 52
+    cast_shadows = false
+    temperature_kelvin = 8400
+    area_extent = [1, 1]
+  }
+}
+entity 429 "SyntheticColiseumHero" {
+  parent = none
+  visible = true
+  t = [0, 0, 0]
+  r = [0, 0, 0, 1]
+  s = [1, 1, 1]
+  tags = ["player"]
+  material = 4
+  mesh {
+    asset_path = "primitive:skinned_synthetic_coliseum_rig"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+  skeleton_pose {
+    skeleton_asset = "synthetic_coliseum_rig"
+    active_clip = "Idle"
+    clip_time = 0.016666668
+    bone_count = 52
+    bone[0] = [0.99986976, -0.009430438, -0.013098424, 0, 0.009819882, 0.9995019, 0.029993057, 0, 0.012809051, -0.03011775, 0.99946433, 0, -0.0031395815, -0.025478244, -0.028793335, 1]
+    bone[1] = [0.9999117, -0.0031460985, -0.012910019, 0, 0.003779381, 0.9987756, 0.049326114, 0, 0.012739025, -0.049370527, 0.99869937, 0, 0.0032633496, -0.02470839, -0.049286373, 1]
+    bone[2] = [0.9999117, -0.0031460985, -0.012910019, 0, 0.0037647285, 0.99883175, 0.048177563, 0, 0.012743363, -0.04822189, 0.99875546, 0, 0.0032806396, -0.02477467, -0.047931083, 1]
+    bone[3] = [1.0001575, -0.0036521812, -0.0024439024, 0, 0.0036525188, 1.0001607, 0.00013334677, 0, 0.0024429902, -0.00014222041, 0.9999971, 0, 0.0034276345, -0.026515603, 0.015006838, 1]
+    bone[4] = [1.0001575, -0.0036521812, -0.0024439024, 0, 0.003702377, 0.99994284, 0.020863159, 0, 0.0023667489, -0.020875422, 0.99977946, 0, 0.003354841, -0.026197672, -0.015258688, 1]
+    bone[5] = [1.0000765, -0.00397255, 0.012862523, 0, 0.003691397, 0.9999228, 0.02180391, 0, -0.01294896, -0.021758027, 0.9996796, 0, 0.0033719707, -0.02616632, -0.016726257, 1]
+    bone[6] = [0.999257, -0.042600393, -0.0024467672, 0, 0.04260052, 0.99926037, 0.000038503873, 0, 0.0024423925, -0.00014275477, 0.9999972, 0, -0.051833577, -0.023289323, 0.015141659, 1]
+    bone[7] = [0.9537079, -0.26129344, 0.14997947, 0, 0.2711635, 0.96144545, -0.04926773, 0, -0.13132459, 0.08765596, 0.987461, 0, -0.37276587, 0.07052839, 0.05870592, 1]
+    bone[8] = [0.8426491, -0.39696965, 0.36420792, 0, 0.41797554, 0.90835124, 0.023002952, 0, -0.33996087, 0.1328466, 0.93103373, 0, -0.5330882, 0.20939505, -0.14390896, 1]
+    bone[9] = [0.82070625, -0.44187146, 0.3626031, 0, 0.45956746, 0.8873762, 0.041176736, 0, -0.33996087, 0.1328466, 0.93103373, 0, -0.5771817, 0.2719285, -0.16892374, 1]
+    bone[10] = [0.93498504, -0.20368047, 0.290899, 0, 0.23991206, 0.9663611, -0.09445266, 0, -0.26187542, 0.15810253, 0.95208, 0, -0.34995925, -0.0193367, 0.07812837, 1]
+    bone[11] = [0.96089375, 0.061861917, 0.27049324, 0, 0.0059622526, 0.9701762, -0.2429756, 0, -0.27745697, 0.23508675, 0.9315565, 0, -0.03583449, -0.23346865, 0.30651206, 1]
+    bone[12] = [0.9193065, 0.32702583, 0.21965554, 0, -0.23523797, 0.9030437, -0.35981622, 0, -0.3160289, 0.27910942, 0.90679896, 0, 0.34273082, -0.35233498, 0.5147625, 1]
+    bone[13] = [0.9205735, -0.18334165, 0.34528887, 0, 0.2093211, 0.97723347, -0.039165944, 0, -0.3302478, 0.10833138, 0.93767905, 0, -0.2970109, -0.06502676, -0.039331004, 1]
+    bone[14] = [0.9426087, 0.09312281, 0.32111737, 0, -0.052532136, 0.98991287, -0.13282326, 0, -0.3302478, 0.10833138, 0.93767905, 0, 0.06213796, -0.3147111, 0.115954384, 1]
+    bone[15] = [0.89161384, 0.3623724, 0.27206677, 0, -0.3103153, 0.9258972, -0.21618986, 0, -0.3302478, 0.10833138, 0.93767905, 0, 0.47776785, -0.45422447, 0.2784016, 1]
+    bone[16] = [0.9155874, -0.18016006, 0.35990632, 0, 0.21554726, 0.97479707, -0.06036535, 0, -0.33996087, 0.1328466, 0.93103373, 0, -0.30172455, -0.06568265, -0.02021952, 1]
+    bone[17] = [0.93953204, 0.09550959, 0.3293252, 0, -0.045172825, 0.9866939, -0.15723054, 0, -0.33996087, 0.1328466, 0.93103373, 0, 0.05430931, -0.3152392, 0.14533685, 1]
+    bone[18] = [0.89068484, 0.36377946, 0.27322906, 0, -0.30239308, 0.92214507, -0.24191403, 0, -0.33996087, 0.1328466, 0.93103373, 0, 0.46792632, -0.45522177, 0.3162827, 1]
+    bone[19] = [0.91107464, -0.1791874, 0.3716485, 0, 0.22243069, 0.9721095, -0.07655606, 0, -0.34756583, 0.15241432, 0.9252118, 0, -0.30805302, -0.061522007, -0.0064928234, 1]
+    bone[20] = [0.93709135, 0.09570378, 0.33614975, 0, -0.037312165, 0.9838424, -0.17603064, 0, -0.34756583, 0.15241432, 0.9252118, 0, 0.044720232, -0.30852473, 0.166662, 1]
+    bone[21] = [0.89050543, 0.3631801, 0.27460724, 0, -0.29416418, 0.91935045, -0.26186696, 0, -0.34756583, 0.15241432, 0.9252118, 0, 0.4552113, -0.44582438, 0.3434261, 1]
+    bone[22] = [0.90615755, -0.17960726, 0.38328117, 0, 0.23085716, 0.96882164, -0.09177095, 0, -0.35484904, 0.17164218, 0.9190615, 0, -0.31663167, -0.05403924, 0.005631283, 1]
+    bone[23] = [0.9346874, 0.094393924, 0.343138, 0, -0.027856782, 0.9807976, -0.19386253, 0, -0.35484904, 0.17164218, 0.9190615, 0, 0.03235084, -0.2976097, 0.18580145, 1]
+    bone[24] = [0.8908008, 0.36108175, 0.27640966, 0, -0.28441244, 0.91678464, -0.28093427, 0, -0.35484904, 0.17164218, 0.9190615, 0, 0.43891907, -0.43104875, 0.36763692, 1]
+    bone[25] = [0.9995415, 0.035300948, -0.0024368567, 0, -0.035300426, 0.9995447, 0.00022842114, 0, 0.0024429902, -0.00014222041, 0.9999971, 0, 0.0587101, -0.023692966, 0.014872185, 1]
+    bone[26] = [0.95124704, 0.3001671, -0.07322388, 0, -0.30008018, 0.9540083, 0.012442637, 0, 0.07359023, 0.010137096, 0.997238, 0, 0.43130034, 0.089555025, -0.015457952, 1]
+    bone[27] = [0.85483557, 0.42144743, -0.3032204, 0, -0.4233743, 0.9039585, 0.06282294, 0, 0.30057436, 0.074672565, 0.9508474, 0, 0.5644947, 0.21741569, -0.19380397, 1]
+    bone[28] = [0.8326077, 0.46609914, -0.29970166, 0, -0.4655685, 0.88176554, 0.0778989, 0, 0.30057436, 0.074672565, 0.9508474, 0, 0.6092503, 0.28152275, -0.2129799, 1]
+    bone[29] = [0.93813884, 0.2233533, -0.2651784, 0, -0.25071976, 0.9654139, -0.07381815, 0, 0.23951793, 0.13573775, 0.9613694, 0, 0.38191706, -0.020816565, 0.02970469, 1]
+    bone[30] = [0.9689261, -0.041075915, -0.24455938, 0, -0.013707556, 0.9759802, -0.21815795, 0, 0.24764517, 0.21473166, 0.9447743, 0, 0.06755221, -0.243806, 0.2521037, 1]
+    bone[31] = [0.9322741, -0.30642545, -0.1931108, 0, 0.23218791, 0.9148901, -0.3306994, 0, 0.27800992, 0.26346415, 0.92376745, 0, -0.3132426, -0.37170637, 0.45449585, 1]
+    bone[32] = [0.69912755, 0.67994547, -0.22184108, 0, -0.6631152, 0.73247445, 0.15519723, 0, 0.26801774, 0.038603663, 0.96265286, 0, 0.78763777, 0.6700289, -0.2621205, 1]
+    bone[33] = [0.48926514, 0.8555029, -0.17046916, 0, -0.83013296, 0.5166812, 0.21033286, 0, 0.26801774, 0.038603663, 0.96265286, 0, 0.85282254, 1.1281444, -0.2986278, 1]
+    bone[34] = [0.27791724, 0.9537989, -0.11558655, 0, -0.92263925, 0.29851705, 0.24482524, 0, 0.26801774, 0.038603663, 0.96265286, 0, 0.8042462, 1.52737, -0.30111188, 1]
+    bone[35] = [0.92868197, 0.2049957, -0.30956358, 0, -0.21803536, 0.9760818, -0.007727757, 0, 0.30057436, 0.074672565, 0.9508474, 0, 0.3296879, -0.06554711, -0.09738906, 1]
+    bone[36] = [0.9528051, -0.07199009, -0.29544154, 0, 0.046390414, 0.9947745, -0.09275569, 0, 0.30057436, 0.074672565, 0.9508474, 0, -0.03154272, -0.32601976, 0.037211135, 1]
+    bone[37] = [0.9031081, -0.34339842, -0.2584297, 0, 0.3072221, 0.93639547, -0.17059724, 0, 0.30057436, 0.074672565, 0.9508474, 0, -0.45110947, -0.47763264, 0.18169977, 1]
+    bone[38] = [0.92674, 0.20476533, -0.31547734, 0, -0.22156934, 0.9751513, -0.017935313, 0, 0.30396476, 0.08652161, 0.9487636, 0, 0.33321387, -0.063394785, -0.08750722, 1]
+    bone[39] = [0.9519124, -0.071955055, -0.29831263, 0, 0.042458043, 0.99381655, -0.104197875, 0, 0.30396476, 0.08652161, 0.9487636, 0, -0.026444376, -0.32192504, 0.051250264, 1]
+    bone[40] = [0.9033339, -0.3431007, -0.2580357, 0, 0.303196, 0.9354843, -0.18238756, 0, 0.30396476, 0.08652161, 0.9487636, 0, -0.44425458, -0.47126627, 0.19867824, 1]
+    bone[41] = [0.9246626, 0.20500243, -0.32136238, 0, -0.2256352, 0.9739841, -0.027894966, 0, 0.30728245, 0.09830423, 0.94654536, 0, 0.33758473, -0.059464097, -0.07809004, 1]
+    bone[42] = [0.9510362, -0.07140544, -0.30122447, 0, 0.03797707, 0.99275994, -0.11539384, 0, 0.30728245, 0.09830423, 0.94654536, 0, -0.02023232, -0.3148142, 0.064542264, 1]
+    bone[43] = [0.9037268, -0.34228113, -0.2577487, 0, 0.2986471, 0.9346201, -0.19395241, 0, 0.30728245, 0.09830423, 0.94654536, 0, -0.43562096, -0.4602536, 0.21444711, 1]
+    bone[44] = [0.99769086, 0.0036939648, -0.06781623, 0, -0.019912507, 0.9705486, -0.2400805, 0, 0.064932115, 0.24087656, 0.96838135, 0, 0.025026761, 0.00042533875, 0.23054759, 1]
+    bone[45] = [0.9976412, 0.022738421, -0.064765885, 0, -0.020386284, 0.9991168, 0.036749914, 0, 0.06554434, -0.03534285, 0.997224, 0, 0.025273323, -0.016049147, 0.0890585, 1]
+    bone[46] = [0.99907994, 0.0053664576, -0.042545192, 0, -0.012306227, 0.98628724, -0.1645787, 0, 0.04107861, 0.16495085, 0.9854462, 0, 0.024157599, -0.011153474, 0.10483867, 1]
+    bone[47] = [0.99907994, 0.005366457, -0.042545192, 0, -0.012306236, 0.9862871, -0.16457891, 0, 0.0410786, 0.16495109, 0.9854461, 0, 0.024157584, -0.011153765, 0.10483829, 1]
+    bone[48] = [0.99687463, -0.023349585, 0.075475074, 0, 0.03879831, 0.9768818, -0.21023174, 0, -0.06882138, 0.21250293, 0.9747339, 0, -0.030678809, -0.0056073666, 0.20587532, 1]
+    bone[49] = [0.9964964, -0.042547517, 0.072009556, 0, 0.037703615, 0.99701816, 0.067340165, 0, -0.07465997, -0.064389266, 0.9951285, 0, -0.030158319, -0.017796963, 0.06396654, 1]
+    bone[50] = [0.99889946, -0.0069662817, 0.04639005, 0, 0.014968592, 0.9845501, -0.17446512, 0, -0.04445793, 0.17496747, 0.98357016, 0, -0.027569845, -0.010722235, 0.083051935, 1]
+    bone[51] = [0.99889946, -0.006966281, 0.04639005, 0, 0.0149686, 0.98455, -0.17446536, 0, -0.04445792, 0.1749677, 0.98357004, 0, -0.02756983, -0.010722537, 0.08305156, 1]
+    morphs = [0, 0, 0.022499999, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.0325, 0.0325, 0, 0, 0.0023413943, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+  }
+  smart_anim {
+    enabled = true
+    preset = "synthetic_coliseum_rig"
+    archetype = "humanoid"
+    motion_matching = true
+    stride_warping = true
+    orientation_warping = true
+    foot_ik = true
+    foot_locking = true
+    pelvis_adjustment = true
+    environmental_awareness = true
+    living_autonomy = true
+    physics_reactions = true
+    responsiveness = 0.12
+    max_pelvis_drop = 0.38
+    held_item = "rifle"
+  }
+}
+entity 430 "ColiseumRifle" {
+  parent = none
+  visible = true
+  t = [-0.13178757, 1.1936948, 0.35518152]
+  r = [0, 0, 0, 1]
+  s = [0.06, 0.1, 0.72]
+  tags = ["held_by:SyntheticColiseumHero"]
+  material = 5
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 431 "MainCamera" {
+  parent = none
+  visible = true
+  t = [2.35, 1.35, 2.75]
+  r = [-0.047792416, 0.3457935, 0.017638847, 0.93692666]
+  s = [1, 1, 1]
+  tags = ["camera"]
+  camera {
+    fov_deg = 45
+    znear = 0.1
+    zfar = 500
+    aperture = 0
+    focus_distance = 10
+    exposure = 1
+    is_primary = true
+  }
+}

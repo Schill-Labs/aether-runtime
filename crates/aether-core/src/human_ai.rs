@@ -1139,7 +1139,7 @@ mod tests {
     #[test]
     fn heart_rate_and_breathing_escalate_under_gunfire_then_recover() {
         let mut sys = HumanAutonomySystem::new();
-        sys.add_agent(HumanAgent::new(1, "Elena", 0, Vec3::ZERO, 0.0));
+        sys.add_agent(HumanAgent::new(1, "Avery", 0, Vec3::ZERO, 0.0));
         let start_hr = sys.agents[0].physiology.heart_rate_bpm;
 
         let gunshot = [SoundStimulus {
@@ -1169,7 +1169,7 @@ mod tests {
     #[test]
     fn acoustic_gunshot_turns_head_and_blinks_naturally() {
         let mut sys = HumanAutonomySystem::new();
-        sys.add_agent(HumanAgent::new(2, "Marcus", 0, Vec3::ZERO, 0.0));
+        sys.add_agent(HumanAgent::new(2, "Jordan", 0, Vec3::ZERO, 0.0));
         let sound_right = [SoundStimulus {
             position: Vec3::new(6.0, 1.6, 2.0),
             loudness: 0.9,
@@ -1193,7 +1193,7 @@ mod tests {
     #[test]
     fn storm_triggers_shelter_seeking_and_cold_shivering() {
         let mut sys = HumanAutonomySystem::new();
-        sys.add_agent(HumanAgent::new(3, "Maya", 0, Vec3::ZERO, 0.0));
+        sys.add_agent(HumanAgent::new(3, "Riley", 0, Vec3::ZERO, 0.0));
         let shelters = [Vec3::new(8.0, 0.0, 0.0)];
         let mut emitted_shelter_callout = false;
         for _ in 0..20 {

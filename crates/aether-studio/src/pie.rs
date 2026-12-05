@@ -73,6 +73,67 @@ impl Default for PieSubsystem {
     }
 }
 
+/// What the editor hands to whatever runs the game while playing in the editor.
+pub struct PlayStart<'a> {
+    pub scene: &'a UnifiedScene,
+    /// No window or audio device is available.
+    pub headless: bool,
+    pub blueprint_source: &'a str,
+}
+
+/// The whole of what entering and leaving play mode asks of a runtime. Another runtime replaces
+/// [`PieSubsystem`] by implementing this (and advancing itself from its own subsystem hook) and
+/// changing `StudioApp::play_session`. The editor snapshots and restores the scene itself.
+pub trait PlaySession {
+    fn begin(&mut self, start: PlayStart<'_>);
+    /// Advance exactly one tick on the next frame, while paused.
+    fn step_once(&mut self);
+    fn end(&mut self);
+}
+
+/// Everything a running tick may write to the world it plays in. A runtime with its own world
+/// implements its own; the preview runtime writes to the editor's scene through
+/// [`HostPlayWorld`], which the editor snapshots and restores.
+pub trait PlayWorld {
+    fn translation(&self, id: EntityId) -> Option<[f32; 3]>;
+    /// Does nothing if the entity does not exist.
+    fn set_translation(&mut self, id: EntityId, translation: [f32; 3]);
+    /// Called once after a tick's writes.
+    fn finish_tick(&mut self);
+}
+
+pub struct HostPlayWorld<'a>(pub &'a mut HostCore);
+
+impl PlayWorld for HostPlayWorld<'_> {
+    fn translation(&self, id: EntityId) -> Option<[f32; 3]> {
+        self.0.unified().scene.get(id).map(|e| e.transform.translation)
+    }
+
+    fn set_translation(&mut self, id: EntityId, translation: [f32; 3]) {
+        if let Some(e) = self.0.unified_mut().scene.get_mut(id) {
+            e.transform.translation = translation;
+        }
+    }
+
+    fn finish_tick(&mut self) {
+        self.0.unified_mut().scene.propagate_transforms();
+    }
+}
+
+impl PlaySession for PieSubsystem {
+    fn begin(&mut self, start: PlayStart<'_>) {
+        self.start_runtime(start.scene, start.headless, Some(start.blueprint_source));
+    }
+
+    fn step_once(&mut self) {
+        self.step_once_requested = true;
+    }
+
+    fn end(&mut self) {
+        self.stop_runtime();
+    }
+}
+
 impl PieSubsystem {
     pub fn new() -> Self {
         Self {
@@ -408,7 +469,7 @@ impl PieSubsystem {
         ctx: &mut SubsystemContext<'_>,
         dt_sec: f32,
     ) {
-        let host = &mut *ctx.host;
+        let mut play_world = HostPlayWorld(&mut *ctx.host);
         let camera = &mut *ctx.camera;
         let input = ctx.input;
         let gamepad = &ctx.gamepad;
@@ -512,18 +573,14 @@ impl PieSubsystem {
 
         // Sync player entity transform directly inside UnifiedScene (NO UndoStack push)
         if let Some(pid) = self.player_entity {
-            if let Some(ent) = host.unified_mut().scene.get_mut(pid) {
-                ent.transform.translation = self.controller.pos.to_array();
-            }
+            play_world.set_translation(pid, self.controller.pos.to_array());
         }
 
         // 2. Step PhysicsWorld & sync dynamic bodies to UnifiedScene (NO UndoStack push)
         self.physics.step(dt);
         for &(bid, eid) in &self.body_to_entity {
             if let Some(body) = self.physics.body(bid) {
-                if let Some(ent) = host.unified_mut().scene.get_mut(eid) {
-                    ent.transform.translation = body.position;
-                }
+                play_world.set_translation(eid, body.position);
             }
         }
 
@@ -531,16 +588,14 @@ impl PieSubsystem {
         if !self.nav_agents.is_empty() {
             let mut positions = HashMap::new();
             for &(eid, aid, _) in &self.nav_agents {
-                if let Some(ent) = host.unified().scene.get(eid) {
-                    positions.insert(aid, Vec3::from_array(ent.transform.translation));
+                if let Some(t) = play_world.translation(eid) {
+                    positions.insert(aid, Vec3::from_array(t));
                 }
             }
             let updates = self.path_follower.tick(dt, &positions);
             for (aid, next_pos) in updates {
                 if let Some(&(eid, _, _)) = self.nav_agents.iter().find(|&&(_, id, _)| id == aid) {
-                    if let Some(ent) = host.unified_mut().scene.get_mut(eid) {
-                        ent.transform.translation = next_pos.to_array();
-                    }
+                    play_world.set_translation(eid, next_pos.to_array());
                 }
             }
         }
@@ -555,9 +610,9 @@ impl PieSubsystem {
                 self.dispatch_script_trigger(&LogicTrigger::InputAction("interact".to_string())),
             );
         }
-        self.apply_script_actions_to_scene_and_physics(host, &actions);
+        self.apply_script_actions_to_world_and_physics(&mut play_world, &actions);
 
-        host.unified_mut().scene.propagate_transforms();
+        play_world.finish_tick();
 
         // 5. Update spatial audio listener and render deterministic headless frames if headless
         if let Ok(mut eng) = self.audio_engine.lock() {
@@ -645,9 +700,9 @@ impl PieSubsystem {
         }
     }
 
-    fn apply_script_actions_to_scene_and_physics(
+    fn apply_script_actions_to_world_and_physics(
         &mut self,
-        host: &mut HostCore,
+        play_world: &mut dyn PlayWorld,
         actions: &[LogicAction],
     ) {
         self.apply_script_actions_to_physics(actions);
@@ -659,10 +714,11 @@ impl PieSubsystem {
                     Some(EntityId(u64::from(*entity)))
                 };
                 if let Some(eid) = target_id {
-                    if let Some(ent) = host.unified_mut().scene.get_mut(eid) {
-                        ent.transform.translation[0] += delta_pos[0];
-                        ent.transform.translation[1] += delta_pos[1];
-                        ent.transform.translation[2] += delta_pos[2];
+                    if let Some(mut t) = play_world.translation(eid) {
+                        for (v, d) in t.iter_mut().zip(delta_pos) {
+                            *v += d;
+                        }
+                        play_world.set_translation(eid, t);
                     }
                 }
             }

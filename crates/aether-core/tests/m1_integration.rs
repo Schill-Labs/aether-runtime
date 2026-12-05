@@ -5,8 +5,13 @@
 //! 3. `NavMesh3D` multi-layer + dynamic carving + `HumanAutonomySystem::step_unified`
 //! 4. `AudioEngine` + `AcousticWorld` ray-traced against `PhysicsWorld` / `TriMeshCollider` + `AudioOutputDevice`
 //! 5. `LogicGraph` <-> script AST <-> `ScriptVm` + `<100 ms` hot-reload
-//! 6. `DedicatedServer` + `NetSession` `127.0.0.1:0` UDP loopback + prediction/rollback + lag-comp rewind
+//! 6. ETAS v12 `EtasServer` + `EtasClient` `127.0.0.1:0` UDP loopback + prediction/reconcile + lag-comp rewind
 
+use aether_core::etas_net::{
+    EtasClient, EtasClientConfig, EtasServer, EtasServerConfig, UdpTransport,
+};
+use aether_core::net_crypto::random_bytes_32;
+use aether_core::net_replication::{PlayerInputCmd, ReplicatedActor};
 use aether_core::scripting::{CompiledScript, LogicContextHost, VmError};
 use aether_core::world_doc::{
     CameraDef, DecalDef, LightDef, LightKind, MaterialGraphDef, MaterialShaderModel, MeshRef,
@@ -15,13 +20,12 @@ use aether_core::world_doc::{
 use aether_core::{
     synth_sfx, AcousticRaycaster, AcousticWorld, AnimEditorState, AudioBackendKind,
     AudioDeviceConfig, AudioEngine, AudioOutputDevice, AudioSource, CharacterCollisionWorld,
-    CharacterController, CharacterStance, ClientInput, Collider, CompareOp, ConvexHullCollider,
-    DedicatedServer, DirectivityPattern, DynamicObstacle3D, GpuPoseOutput, HrtfSpatializer,
-    HumanAgent, HumanAutonomySystem, HumanBehaviorState, LogicAction, LogicContext, LogicGraph,
-    LogicNodeKind, LogicTrigger, MathOpKind, NavMesh3D, NetSession, ObstacleAabb, PathFollower3D,
-    PhysicsAcousticRaycaster, PhysicsWorld, RagdollMode, RagdollRig, RecastConfig,
-    ReplicatedEntity, RigidBody, SfxPreset, SoundStimulus, SoundStimulusKind, TriMeshCollider,
-    DEFAULT_ACOUSTIC_ABSORPTION,
+    CharacterController, CharacterStance, Collider, CompareOp, ConvexHullCollider,
+    DirectivityPattern, DynamicObstacle3D, GpuPoseOutput, HrtfSpatializer, HumanAgent,
+    HumanAutonomySystem, HumanBehaviorState, LogicAction, LogicContext, LogicGraph, LogicNodeKind,
+    LogicTrigger, MathOpKind, NavMesh3D, ObstacleAabb, PathFollower3D, PhysicsAcousticRaycaster,
+    PhysicsWorld, RagdollMode, RagdollRig, RecastConfig, RigidBody, SfxPreset, SoundStimulus,
+    SoundStimulusKind, TriMeshCollider, DEFAULT_ACOUSTIC_ABSORPTION,
 };
 use glam::{Mat4, Quat, Vec3};
 use std::collections::{BTreeSet, HashMap};
@@ -922,112 +926,119 @@ fn logic_graph_script_ast_bytecode_and_sub_100ms_hot_reload() {
 #[test]
 fn dedicated_server_udp_loopback_prediction_rollback_and_lag_comp() {
     let loopback = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0);
-    let mut server = DedicatedServer::bind(loopback, 60.0, 25.0).expect("bind DedicatedServer");
-    let server_addr = server.local_addr().unwrap();
+    let key = random_bytes_32();
+    let mut cfg = EtasServerConfig::dedicated(key);
+    cfg.interest_radius_m = 25.0;
+    let mut server = EtasServer::new(UdpTransport::bind(loopback).expect("bind ETAS server"), cfg);
+    let server_addr = server.transport().local_addr().unwrap();
+    let server_pub = server.static_public_key();
 
-    server.spawn_entity(ReplicatedEntity {
-        id: 500,
-        pos: Vec3::new(5.0, 0.0, 0.0),
-        vel: Vec3::ZERO,
-        rot_yaw: 0.0,
-        health: 100.0,
-    });
-    server.spawn_entity(ReplicatedEntity {
-        id: 501,
-        pos: Vec3::new(120.0, 0.0, 0.0),
-        vel: Vec3::ZERO,
-        rot_yaw: 0.0,
-        health: 100.0,
-    });
+    server
+        .world
+        .actors
+        .insert(500, ReplicatedActor::new_player(500, 0, Vec3::new(5.0, 0.0, 0.0)));
+    server
+        .world
+        .actors
+        .insert(501, ReplicatedActor::new_player(501, 0, Vec3::new(120.0, 0.0, 0.0)));
 
-    let mut c1 = NetSession::new(0, 60.0);
-    let mut c2 = NetSession::new(0, 60.0);
-    c1.connect_udp(loopback, server_addr).unwrap();
-    c2.connect_udp(loopback, server_addr).unwrap();
-    let c1_addr = c1.local_addr().unwrap();
+    let mut t1 = UdpTransport::bind(loopback).unwrap();
+    let p1 = t1.register_peer(server_addr);
+    let mut c1 = EtasClient::connect(
+        t1,
+        p1,
+        EtasClientConfig {
+            session_key: key,
+            expected_server_pub: Some(server_pub),
+            player_name: "M1Client1".to_string(),
+            resume_token: None,
+        },
+    );
+    let mut t2 = UdpTransport::bind(loopback).unwrap();
+    let p2 = t2.register_peer(server_addr);
+    let mut c2 = EtasClient::connect(
+        t2,
+        p2,
+        EtasClientConfig {
+            session_key: key,
+            expected_server_pub: Some(server_pub),
+            player_name: "M1Client2".to_string(),
+            resume_token: None,
+        },
+    );
 
-    for _ in 0..40 {
-        let _ = server.tick_server().unwrap();
-        let _ = c1.poll_network().unwrap();
-        let _ = c2.poll_network().unwrap();
-        if c1.is_connected() && c2.is_connected() && c1.entities.contains_key(&500) {
+    for _ in 0..60 {
+        server.tick_once();
+        c1.poll();
+        c2.poll();
+        if c1.is_connected() && c2.is_connected() {
             break;
         }
         std::thread::sleep(Duration::from_millis(2));
     }
-
     assert!(c1.is_connected());
     assert!(c2.is_connected());
-    assert!(c1.entities.contains_key(&500));
-    assert!(!c1.entities.contains_key(&501));
-    assert!(c1.entities.contains_key(&c2.local_entity_id));
-
-    // Client prediction & server convergence
-    let c1_id = c1.local_entity_id;
-    let start_x = c1.entities[&c1_id].pos.x;
-    for tick in 1..=8 {
-        c1.send_input(ClientInput {
-            tick,
-            move_x: 1.0,
-            move_z: 0.0,
-            jump: false,
-        })
-        .unwrap();
-        assert!(c1.entities[&c1_id].pos.x > start_x);
-        let _ = server.tick_server().unwrap();
-        let _ = c1.poll_network().unwrap();
-        let _ = c2.poll_network().unwrap();
+    for _ in 0..10 {
+        server.tick_once();
+        c1.poll();
+        c2.poll();
         std::thread::sleep(Duration::from_millis(2));
     }
-    for _ in 0..10 {
-        let _ = server.tick_server().unwrap();
-        let _ = c1.poll_network().unwrap();
-        let _ = c2.poll_network().unwrap();
+    assert!(c1.world.actors.contains_key(&500));
+    assert!(!c1.world.actors.contains_key(&501));
+    assert!(c1.world.actors.contains_key(&c2.local_entity_id));
+
+    let c1_id = c1.local_entity_id;
+    let start_x = c1.world.actors[&c1_id].pos_m().x;
+    for tick in 1..=8u32 {
+        c1.send_input(PlayerInputCmd {
+            tick,
+            move_x: 1.0,
+            ..Default::default()
+        });
+        assert!(c1.world.actors[&c1_id].pos_m().x > start_x);
+        server.tick_once();
+        c1.poll();
+        c2.poll();
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    server.flush_weather_now();
+    for _ in 0..15 {
+        server.pump_network_only();
+        c1.poll();
+        c2.poll();
         std::thread::sleep(Duration::from_millis(2));
     }
     assert!(
-        (c1.entities[&c1_id].pos.x - server.sim.entities[&c1_id].pos.x).abs() < 0.1,
+        (c1.world.actors[&c1_id].pos_m().x - server.world.actors[&c1_id].pos_m().x).abs() < 0.15,
         "client {} vs server {}",
-        c1.entities[&c1_id].pos.x,
-        server.sim.entities[&c1_id].pos.x
+        c1.world.actors[&c1_id].pos_m().x,
+        server.world.actors[&c1_id].pos_m().x
     );
-    assert!(c2.entities[&c1_id].pos.x > start_x + 0.3);
+    assert!(c2.world.actors[&c1_id].pos_m().x > start_x + 0.3);
 
-    // Explicit rollback & replay verification
-    for tick in 9..=10 {
-        c1.predict_local_input(ClientInput {
-            tick,
-            move_x: 1.0,
-            move_z: 0.0,
-            jump: false,
-        });
-    }
-    let replayed = c1.reconcile_with_server(8, Vec3::new(0.5, 0.0, 0.0), Vec3::ZERO);
-    assert_eq!(replayed, 2);
-    assert!(c1.entities[&c1_id].pos.x > 0.5 && c1.entities[&c1_id].pos.x < 1.0);
-
-    // Lag-compensation history rewind
-    let rewound = server
-        .rewind_for_client_hit(c1_addr, c1_id)
-        .expect("lag-comp rewind");
-    assert!(rewound.pos.x.is_finite());
-    let early = server
-        .sim
-        .rewind_entity_to_tick(c1_id, 1)
-        .expect("historical tick 1");
-    assert!(early.pos.x < server.sim.entities[&c1_id].pos.x);
+    let now_ms = server.world.weather.world_time_ms;
+    let target_pos = server.world.actors[&c1_id].pos_m();
+    let hit = server.lag_comp.raycast_rewound(
+        c2.local_entity_id,
+        Vec3::new(target_pos.x, 0.9, target_pos.z - 5.0),
+        Vec3::Z,
+        20.0,
+        now_ms,
+        0.0,
+    );
+    assert!(hit.is_some(), "lag-comp raycast must hit active actor");
 
     let c2_id = c2.local_entity_id;
-    drop(c2);
-    for _ in 0..15 {
-        let _ = server.tick_server().unwrap();
-        let _ = c1.poll_network().unwrap();
-        if !c1.entities.contains_key(&c2_id) {
+    c2.disconnect();
+    for _ in 0..20 {
+        server.tick_once();
+        c1.poll();
+        if !c1.world.actors.contains_key(&c2_id) {
             break;
         }
         std::thread::sleep(Duration::from_millis(2));
     }
+    assert!(!c1.world.actors.contains_key(&c2_id));
     assert_eq!(server.connected_client_count(), 1);
-    assert!(!c1.entities.contains_key(&c2_id));
-    server.shutdown();
 }

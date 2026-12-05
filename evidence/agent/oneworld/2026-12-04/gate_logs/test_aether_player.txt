@@ -1,0 +1,26 @@
+
+running 14 tests
+test server::tests::session_key_hex_parsing_is_strict ... ok
+test tests::cli_validation_rejects_malformed_and_accepts_valid_flags ... ok
+test server::tests::generated_session_keys_are_random ... ok
+test tests::session_key_flag_and_env_are_parsed_and_validated ... ok
+test tests::player_render_interpolation_blends_between_fixed_ticks ... ok
+test tests::runtime_state_spawns_and_interpolates_remote_multiplayer_avatars ... ok
+test server::tests::etas_udp_rejects_tampered_datagrams ... ok
+test tests::encrypted_v2_and_v1_apak_load_and_tamper_rejection ... ok
+test tests::brief01_host_saved_aether_plays_in_player_with_identical_world_hash ... ok
+test server::tests::dedicated_server_and_client_handshake_roundtrip ... ok
+test tests::dedicated_server_smoke_handles_pak_and_malformed_udp ... ok
+test server::tests::two_clients_replicate_movement_through_dedicated_server ... ok
+test server::tests::client_with_wrong_session_key_is_rejected ... ok
+test tests::unified_scene_converts_to_render_snapshot_and_runs_smoke ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.12s
+
+
+--- STDERR ---
+   Compiling aether-core v0.1.0 (<REPO>\crates\aether-core)
+   Compiling aether-render v0.1.0 (<REPO>\crates\aether-render)
+   Compiling aether-player v0.1.0 (<REPO>\crates\aether-player)
+    Finished `test` profile [unoptimized] target(s) in 26.40s
+     Running unittests src\main.rs (target\debug\deps\aether_player-9443935f7abe67f5.exe)

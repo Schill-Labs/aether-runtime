@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "archetypes": [
+    {
+      "id": "example_quadruped",
+      "health": 100.0,
+      "navigation": {
+        "radius": 0.25, "height": 0.75, "climb": 0.3, "slope_degrees": 40.0,
+        "leap_distance": 6.0, "shallow_water_cost": 2.0
+      },
+      "movement": {
+        "walk_speed": 1.6, "trot_speed": 3.5, "run_speed": 6.5,
+        "turn_degrees_per_second": 240.0, "leap_arc_height": 1.0
+      },
+      "senses": {
+        "day_range": 24.0, "night_range": 14.0, "storm_range": 9.0, "fov_degrees": 110.0,
+        "reaction_seconds": 0.8, "hearing_multiplier": 1.1, "decay_per_second": 12.0
+      },
+      "pack": {
+        "min_size": 3, "max_size": 5, "circle_radius": 10.0, "rush_distance": 6.0,
+        "encircle_seconds": 2.5, "windup_seconds": 0.35, "attack_range": 1.4, "attack_interval": 0.9,
+        "morale_break": 0.55, "regroup_seconds": 3.0, "flee_distance": 9.0
+      }
+    }
+  ]
+}

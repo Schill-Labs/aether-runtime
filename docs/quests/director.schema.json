@@ -1,0 +1,1082 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "CompareOp": {
+      "enum": [
+        "eq",
+        "ne",
+        "gt",
+        "ge",
+        "lt",
+        "le"
+      ],
+      "type": "string"
+    },
+    "DifficultyConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "budget_scale": {
+          "default": 1.0,
+          "format": "float",
+          "type": "number"
+        },
+        "event_rate_scale": {
+          "default": 1.0,
+          "format": "float",
+          "type": "number"
+        },
+        "health_scale": {
+          "default": 1.0,
+          "format": "float",
+          "type": "number"
+        },
+        "relax_duration_scale": {
+          "default": 1.0,
+          "format": "float",
+          "type": "number"
+        },
+        "tension_growth_scale": {
+          "default": 1.0,
+          "format": "float",
+          "type": "number"
+        }
+      },
+      "type": "object"
+    },
+    "EventConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "ambient": {
+          "default": false,
+          "description": "Rolls in `build_up`, ignores the global cooldown and the event cap.",
+          "type": "boolean"
+        },
+        "aware": {
+          "default": false,
+          "description": "Spawned agents already know where the group is.",
+          "type": "boolean"
+        },
+        "budget_multiplier": {
+          "default": 1.0,
+          "format": "float",
+          "type": "number"
+        },
+        "class": {
+          "description": "Free name used by tier weights.",
+          "type": "string"
+        },
+        "condition_weights": {
+          "additionalProperties": {
+            "format": "float",
+            "type": "number"
+          },
+          "description": "Weight factor per active condition tag.",
+          "type": "object"
+        },
+        "cooldown_s": {
+          "default": 0.0,
+          "format": "float",
+          "type": "number"
+        },
+        "duration_s": {
+          "default": 0.0,
+          "description": "The event ends after this long even if agents remain. Zero: only when they are gone (an event without agents ends on its first tick).",
+          "format": "float",
+          "type": "number"
+        },
+        "id": {
+          "type": "string"
+        },
+        "major": {
+          "default": false,
+          "description": "Counts against `max_active_major`.",
+          "type": "boolean"
+        },
+        "params": {
+          "additionalProperties": true,
+          "description": "Passed through to the game when the event starts.",
+          "type": "object"
+        },
+        "placement": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/PlacementConfig"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "region_weights": {
+          "additionalProperties": {
+            "format": "float",
+            "type": "number"
+          },
+          "description": "When present, the weight is the value for the current region (missing region: 0).",
+          "type": "object"
+        },
+        "requires": {
+          "items": {
+            "$ref": "#/definitions/FlagRequirement"
+          },
+          "type": "array"
+        },
+        "scale_counts": {
+          "default": true,
+          "description": "Scale `min` and `max` by the squad budget factor.",
+          "type": "boolean"
+        },
+        "spawn_delay_s": {
+          "default": 0.0,
+          "description": "Delay before agents appear.",
+          "format": "float",
+          "type": "number"
+        },
+        "spawns": {
+          "items": {
+            "$ref": "#/definitions/SpawnSpec"
+          },
+          "type": "array"
+        },
+        "title": {
+          "default": "",
+          "type": "string"
+        },
+        "weight": {
+          "default": 0.0,
+          "description": "Base weight. Zero: only on request.",
+          "format": "float",
+          "type": "number"
+        }
+      },
+      "required": [
+        "class",
+        "id"
+      ],
+      "type": "object"
+    },
+    "FlagRequirement": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "description": "A world-scoped flag.",
+          "type": "string"
+        },
+        "op": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/CompareOp"
+            }
+          ],
+          "default": "eq"
+        },
+        "value": {
+          "$ref": "#/definitions/StateValue"
+        }
+      },
+      "required": [
+        "id",
+        "value"
+      ],
+      "type": "object"
+    },
+    "InputRule": {
+      "additionalProperties": false,
+      "properties": {
+        "cap": {
+          "description": "Largest absolute change from this rule in one tick.",
+          "format": "float",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "gain": {
+          "description": "Tension change per unit of the signal per tick (negative lowers it).",
+          "format": "float",
+          "type": "number"
+        },
+        "id": {
+          "type": "string"
+        },
+        "only_above": {
+          "description": "Only while tension is above this.",
+          "format": "float",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "only_below": {
+          "description": "Only while tension is below this.",
+          "format": "float",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "signal": {
+          "$ref": "#/definitions/Signal"
+        },
+        "tier_scaled": {
+          "default": false,
+          "description": "Multiply by the tier's `passive_factor`.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "gain",
+        "id",
+        "signal"
+      ],
+      "type": "object"
+    },
+    "MajorFight": {
+      "additionalProperties": false,
+      "properties": {
+        "kills": {
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "window_s": {
+          "format": "float",
+          "type": "number"
+        }
+      },
+      "required": [
+        "kills",
+        "window_s"
+      ],
+      "type": "object"
+    },
+    "MeterConfig": {
+      "additionalProperties": false,
+      "description": "A named accumulator that fires something when full.",
+      "properties": {
+        "decay_per_tick": {
+          "default": 0.0,
+          "format": "float",
+          "type": "number"
+        },
+        "full_at": {
+          "format": "float",
+          "type": "number"
+        },
+        "gains": {
+          "description": "Same signals as tension rules; gains add per unit per tick.",
+          "items": {
+            "$ref": "#/definitions/MeterGain"
+          },
+          "type": "array"
+        },
+        "id": {
+          "type": "string"
+        },
+        "on_full": {
+          "description": "Director event requested when full. The meter then returns to zero.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "full_at",
+        "gains",
+        "id"
+      ],
+      "type": "object"
+    },
+    "MeterGain": {
+      "additionalProperties": false,
+      "properties": {
+        "gain": {
+          "format": "float",
+          "type": "number"
+        },
+        "signal": {
+          "$ref": "#/definitions/Signal"
+        }
+      },
+      "required": [
+        "gain",
+        "signal"
+      ],
+      "type": "object"
+    },
+    "PlacementConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "max_distance_m": {
+          "format": "float",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "min_distance_m": {
+          "format": "float",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "surface": {
+          "default": "ground",
+          "description": "Surface name passed to the navigation query.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "RollConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "ambient_probability": {
+          "default": 0.0,
+          "description": "Chance per tick of an ambient event in `build_up`.",
+          "format": "float",
+          "type": "number"
+        },
+        "global_cooldown_s": {
+          "description": "Quiet time after any non-ambient event begins.",
+          "format": "float",
+          "type": "number"
+        },
+        "max_active_events": {
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "max_active_major": {
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "max_probability": {
+          "format": "float",
+          "type": "number"
+        },
+        "span": {
+          "format": "float",
+          "type": "number"
+        },
+        "zero_at": {
+          "description": "In `peak` the chance per tick is `clamp((tension - zero_at) / span, 0, 1) * max_probability`.",
+          "format": "float",
+          "type": "number"
+        }
+      },
+      "required": [
+        "global_cooldown_s",
+        "max_active_events",
+        "max_active_major",
+        "max_probability",
+        "span",
+        "zero_at"
+      ],
+      "type": "object"
+    },
+    "Signal": {
+      "description": "What an input rule measures, once per tick and group.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Always 1.",
+          "properties": {
+            "type": {
+              "enum": [
+                "passive"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "enum": [
+                "shots_loud"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "enum": [
+                "shots_suppressed"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "enum": [
+                "explosions"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Sum of loudness of noises within `radius_m` of a group member.",
+          "properties": {
+            "radius_m": {
+              "format": "float",
+              "type": "number"
+            },
+            "type": {
+              "enum": [
+                "noise"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "radius_m",
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Health points reported by `damage_taken`.",
+          "properties": {
+            "type": {
+              "enum": [
+                "damage_taken"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "enum": [
+                "players_downed"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "enum": [
+                "kills"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "1 when any enemy near the group is aware of it.",
+          "properties": {
+            "radius_m": {
+              "format": "float",
+              "type": "number"
+            },
+            "type": {
+              "enum": [
+                "enemy_aware"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "radius_m",
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Number of living enemies near the group.",
+          "properties": {
+            "radius_m": {
+              "format": "float",
+              "type": "number"
+            },
+            "type": {
+              "enum": [
+                "enemies_alive"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "radius_m",
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "1 when no enemy is near the group.",
+          "properties": {
+            "radius_m": {
+              "format": "float",
+              "type": "number"
+            },
+            "type": {
+              "enum": [
+                "no_enemy_near"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "radius_m",
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Average missing health of the group, 0..=1.",
+          "properties": {
+            "type": {
+              "enum": [
+                "health_deficit"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Average missing ammunition of the group, 0..=1.",
+          "properties": {
+            "type": {
+              "enum": [
+                "ammo_deficit"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "1 once this long has passed without an encounter.",
+          "properties": {
+            "seconds": {
+              "format": "float",
+              "type": "number"
+            },
+            "type": {
+              "enum": [
+                "since_encounter"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "seconds",
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "1 when nobody is aware and no shot was fired this tick.",
+          "properties": {
+            "type": {
+              "enum": [
+                "calm"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "1 when every member is sheltered.",
+          "properties": {
+            "type": {
+              "enum": [
+                "sheltered"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Director events that ended since the last tick.",
+          "properties": {
+            "type": {
+              "enum": [
+                "events_ended"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Occurrences of a custom gameplay event.",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "type": {
+              "enum": [
+                "custom"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A level the game computes (`WorldQueries::signal`).",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "type": {
+              "enum": [
+                "world"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "type"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "SpawnConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "candidate_attempts": {
+          "description": "Random points tried per placement.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "cluster_radius_m": {
+          "description": "Spread of one group of agents around its anchor point.",
+          "format": "float",
+          "type": "number"
+        },
+        "despawn_after_s": {
+          "description": "...for this long are removed.",
+          "format": "float",
+          "type": "number"
+        },
+        "despawn_distance_m": {
+          "description": "Agents farther than this from every player...",
+          "format": "float",
+          "type": "number"
+        },
+        "max_active_near": {
+          "description": "Hostiles allowed within `near_radius_m` of a group.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "max_active_world": {
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "max_distance_m": {
+          "description": "A spawn point is no farther than this from the group it targets.",
+          "format": "float",
+          "type": "number"
+        },
+        "min_distance_m": {
+          "description": "No spawn point is closer than this to any player.",
+          "format": "float",
+          "type": "number"
+        },
+        "near_radius_m": {
+          "format": "float",
+          "type": "number"
+        },
+        "retry_limit": {
+          "description": "Further ticks a rolled event keeps looking for hidden points before it is cancelled. Events asked for by a quest or by hand keep trying.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "sample_half_width_m": {
+          "default": 0.0,
+          "description": "Half width of the body; both sides must be hidden too.",
+          "format": "float",
+          "type": "number"
+        },
+        "sample_heights_m": {
+          "description": "Heights above the spawn point that must all be hidden from every player.",
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "candidate_attempts",
+        "cluster_radius_m",
+        "despawn_after_s",
+        "despawn_distance_m",
+        "max_active_near",
+        "max_active_world",
+        "max_distance_m",
+        "min_distance_m",
+        "near_radius_m",
+        "retry_limit",
+        "sample_heights_m"
+      ],
+      "type": "object"
+    },
+    "SpawnSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "archetype": {
+          "type": "string"
+        },
+        "cost": {
+          "description": "Budget points per agent.",
+          "format": "float",
+          "type": "number"
+        },
+        "max": {
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "min": {
+          "default": 0,
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "min_tier": {
+          "description": "Only from this threat tier on.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "archetype",
+        "cost",
+        "max"
+      ],
+      "type": "object"
+    },
+    "SquadConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "budget_factor": {
+          "default": 1.0,
+          "format": "float",
+          "type": "number"
+        },
+        "event_rate": {
+          "default": 1.0,
+          "format": "float",
+          "type": "number"
+        },
+        "health_scale": {
+          "default": 1.0,
+          "format": "float",
+          "type": "number"
+        },
+        "players": {
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "tension_growth": {
+          "default": 1.0,
+          "format": "float",
+          "type": "number"
+        }
+      },
+      "required": [
+        "players"
+      ],
+      "type": "object"
+    },
+    "StateValue": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "format": "int64",
+          "type": "integer"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "description": "A typed value. A flag never silently turns into a counter or text."
+    },
+    "TensionConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "initial": {
+          "default": 0.0,
+          "format": "float",
+          "type": "number"
+        },
+        "major_fight": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/MajorFight"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "This many kills inside the window also starts `relax`."
+        },
+        "max": {
+          "format": "float",
+          "type": "number"
+        },
+        "peak_at": {
+          "description": "At or above this the group is in `peak`.",
+          "format": "float",
+          "type": "number"
+        },
+        "relax_at": {
+          "description": "Reaching this starts `relax`.",
+          "format": "float",
+          "type": "number"
+        },
+        "relax_duration_s": {
+          "format": "float",
+          "type": "number"
+        },
+        "relax_end": {
+          "description": "Tension falls in a straight line to this value across the relax period.",
+          "format": "float",
+          "type": "number"
+        },
+        "relax_events": {
+          "description": "Custom gameplay event names that start `relax` at once.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "max",
+        "peak_at",
+        "relax_at",
+        "relax_duration_s",
+        "relax_end"
+      ],
+      "type": "object"
+    },
+    "TierConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "budget": {
+          "description": "Spawn budget for one player.",
+          "format": "float",
+          "type": "number"
+        },
+        "class_weights": {
+          "additionalProperties": {
+            "format": "float",
+            "type": "number"
+          },
+          "description": "Event weight factor by event class; a missing class is 1.",
+          "type": "object"
+        },
+        "passive_factor": {
+          "default": 1.0,
+          "format": "float",
+          "type": "number"
+        },
+        "tier": {
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "budget",
+        "tier"
+      ],
+      "type": "object"
+    }
+  },
+  "properties": {
+    "default_difficulty": {
+      "description": "Difficulty preset in force at the start; absent means all factors 1.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "default_region": {
+      "description": "Region used when the game does not name one.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "default_tier": {
+      "default": 1,
+      "format": "uint32",
+      "minimum": 0.0,
+      "type": "integer"
+    },
+    "difficulties": {
+      "additionalProperties": {
+        "$ref": "#/definitions/DifficultyConfig"
+      },
+      "type": "object"
+    },
+    "events": {
+      "items": {
+        "$ref": "#/definitions/EventConfig"
+      },
+      "type": "array"
+    },
+    "inputs": {
+      "items": {
+        "$ref": "#/definitions/InputRule"
+      },
+      "type": "array"
+    },
+    "meters": {
+      "items": {
+        "$ref": "#/definitions/MeterConfig"
+      },
+      "type": "array"
+    },
+    "roll": {
+      "$ref": "#/definitions/RollConfig"
+    },
+    "schema_version": {
+      "format": "uint32",
+      "minimum": 0.0,
+      "type": "integer"
+    },
+    "spawn": {
+      "$ref": "#/definitions/SpawnConfig"
+    },
+    "split_distance_m": {
+      "description": "Players of one party closer than this (chained) share one tension value.",
+      "format": "float",
+      "type": "number"
+    },
+    "squad": {
+      "description": "One row per group size; the largest row not above the group size applies.",
+      "items": {
+        "$ref": "#/definitions/SquadConfig"
+      },
+      "type": "array"
+    },
+    "tension": {
+      "$ref": "#/definitions/TensionConfig"
+    },
+    "tick_s": {
+      "description": "Seconds between Director decisions.",
+      "format": "float",
+      "type": "number"
+    },
+    "tiers": {
+      "items": {
+        "$ref": "#/definitions/TierConfig"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "events",
+    "inputs",
+    "roll",
+    "schema_version",
+    "spawn",
+    "split_distance_m",
+    "squad",
+    "tension",
+    "tick_s",
+    "tiers"
+  ],
+  "title": "DirectorConfig",
+  "type": "object"
+}

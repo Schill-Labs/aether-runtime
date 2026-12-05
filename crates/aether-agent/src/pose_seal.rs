@@ -163,8 +163,6 @@ pub const LIT_VERIFY_MS: &[(&str, f64)] = &[
     ("godot", 100.0),
 ];
 
-/// Published scorecard default after measured compact recipe + µs PoseLatch seal.
-pub const POSE_SEAL_INDEX_MEASURED: f64 = 1.12;
 
 /// Score index from measured author tokens + seal µs vs literature (honest agent axis).
 /// Can exceed 1.0 (like photoreal) when PoseLatch beats AnimBP screenshot verify by a clear gap.
@@ -235,11 +233,4 @@ mod tests {
         assert_ne!(h1, s3["pose_hash"].as_str().unwrap());
     }
 
-    #[test]
-    fn index_beats_unreal_when_compact() {
-        // ~60 author tokens + sub-ms PoseLatch → decent margin vs Unreal 0.95 (≥+0.15)
-        let idx = pose_seal_index(60, 10.0);
-        assert!(idx >= 1.10, "idx={idx}");
-        assert!(idx >= POSE_SEAL_INDEX_MEASURED, "idx={idx}");
-    }
 }

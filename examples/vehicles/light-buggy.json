@@ -1,0 +1,141 @@
+{
+  "chassis": {
+    "mass": 690,
+    "principal_inertia": [400, 850, 470],
+    "half_extents": [0.69, 0.25, 1.32],
+    "collision_offset": [0, 0.12, 0],
+    "drag_area": 0.98
+  },
+  "tyres": {
+    "longitudinal": {
+      "stiffness": 10,
+      "shape": 1.45,
+      "peak": 1.14,
+      "curvature": 0.8
+    },
+    "lateral": {
+      "stiffness": 7,
+      "shape": 1.45,
+      "peak": 1.12,
+      "curvature": 0.8
+    },
+    "reference_load": 1692.2250000000001,
+    "load_exponent": 0.9,
+    "rolling_resistance": 0.013
+  },
+  "axles": [
+    {
+      "steer": 1,
+      "anti_roll_rate": 9500,
+      "handbrake": false
+    },
+    {
+      "steer": 0,
+      "anti_roll_rate": 8500,
+      "handbrake": true
+    }
+  ],
+  "wheels": [
+    {
+      "mount": [-0.78, 0, 1.17],
+      "axle": 0,
+      "radius": 0.33,
+      "inertia": 1.4,
+      "suspension": {
+        "rest_length": 0.38,
+        "bump_travel": 0.23,
+        "droop_travel": 0.17,
+        "spring_rate": 23000,
+        "damper_rate": 2450,
+        "bump_rate": 69000
+      }
+    },
+    {
+      "mount": [0.78, 0, 1.17],
+      "axle": 0,
+      "radius": 0.33,
+      "inertia": 1.4,
+      "suspension": {
+        "rest_length": 0.38,
+        "bump_travel": 0.23,
+        "droop_travel": 0.17,
+        "spring_rate": 23000,
+        "damper_rate": 2450,
+        "bump_rate": 69000
+      }
+    },
+    {
+      "mount": [-0.78, 0, -1.17],
+      "axle": 1,
+      "radius": 0.33,
+      "inertia": 1.4,
+      "suspension": {
+        "rest_length": 0.38,
+        "bump_travel": 0.23,
+        "droop_travel": 0.17,
+        "spring_rate": 23000,
+        "damper_rate": 2450,
+        "bump_rate": 69000
+      }
+    },
+    {
+      "mount": [0.78, 0, -1.17],
+      "axle": 1,
+      "radius": 0.33,
+      "inertia": 1.4,
+      "suspension": {
+        "rest_length": 0.38,
+        "bump_travel": 0.23,
+        "droop_travel": 0.17,
+        "spring_rate": 23000,
+        "damper_rate": 2450,
+        "bump_rate": 69000
+      }
+    }
+  ],
+  "drivetrain": {
+    "engine": {
+      "idle_rpm": 950,
+      "limiter_rpm": 6600,
+      "inertia": 0.3,
+      "coast_torque": 20,
+      "torque_curve": [
+        [0, 95],
+        [950, 118],
+        [2600, 165],
+        [4400, 178],
+        [5800, 165],
+        [6600, 135]
+      ]
+    },
+    "gearbox": {
+      "forward_ratios": [3.1, 2, 1.45, 1.08, 0.84],
+      "final_drive": 4.1,
+      "reverse_ratio": 3.1,
+      "efficiency": 0.91,
+      "shift_time": 0.19,
+      "automatic": true,
+      "upshift_rpm": 6350,
+      "downshift_rpm": 1995
+    },
+    "drive": "rear",
+    "differential": {
+      "limited_slip": {
+        "bias": 0.38
+      }
+    },
+    "clutch_capacity": 231.4,
+    "brake_torque": 1450,
+    "handbrake_torque": 1885,
+    "abs": true,
+    "traction_control": true
+  },
+  "max_steer_radians": 0.52,
+  "access": [
+    {
+      "enter": [-1, 0, 0],
+      "exit": [-1.1, 0, 0]
+    }
+  ],
+  "wading_depth": 0.42
+}

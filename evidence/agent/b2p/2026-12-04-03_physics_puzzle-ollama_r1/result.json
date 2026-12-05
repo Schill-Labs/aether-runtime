@@ -1,0 +1,348 @@
+{
+  "schema_version": 2,
+  "brief_id": "03_physics_puzzle",
+  "brief_title": "Physics Puzzle",
+  "driver": "ollama_r1",
+  "transport": "http",
+  "git_commit": "e2604c5",
+  "command": "python -m bench.b2p.runner --brief 03_physics_puzzle --driver-name ollama_r1 --transport http --driver-cmd \"python bench/b2p/drivers/ollama_agent_driver.py --max-turns 8\"",
+  "passed": false,
+  "human_interventions": 0,
+  "wall_clock_s": 174.5008,
+  "tool_calls": 14,
+  "http_get_calls": 1,
+  "refused_calls": 0,
+  "failed_calls": 4,
+  "driver_reported_tokens": {
+    "input": 12456,
+    "output": 1399,
+    "total": 13855,
+    "coder_input": 11105,
+    "coder_output": 1265,
+    "vision_input": 1351,
+    "vision_output": 134
+  },
+  "driver_reported_tokens_verified": false,
+  "driver_reported_stats": {
+    "models": {
+      "coder": "qwen2.5-coder:14b-instruct-q4_K_M",
+      "vision": "qwen2.5vl:7b"
+    },
+    "turns": 3,
+    "tool_calls": 13,
+    "failures": 4,
+    "recoveries": 9,
+    "vision_checks": 1,
+    "stop_reason": "wall_clock_budget",
+    "stuck_reasons": [
+      "native_set_render_scale: tool 'native_set_render_scale' invalid type at $.rt_denoise: expected Vec([Number, Null]),",
+      "native_set_render_scale: tool 'native_set_render_scale' invalid type at $.rt_denoise: expected Vec([Number, Null]),",
+      "native_physics_step: tool 'native_physics_step' invalid type at $.spawn_bodies: expected Vec([Array, Null]), go",
+      "native_set_render_scale: tool 'native_set_render_scale' invalid type at $.rt_denoise: expected Vec([Number, Null]),",
+      "wall_clock_budget_reached_at_turn_4"
+    ]
+  },
+  "missing_capabilities": {},
+  "scene_path": "evidence/agent/b2p/2026-12-04-03_physics_puzzle-ollama_r1/scene.aether",
+  "scene_sha256": "636fd65d1094469a04cc084e1435e1b1e6d255cc6b3e703f7f4bdf8b152dc1dc",
+  "world_hash": "86c48fb7:60606c686dcf02dc",
+  "spec_sha256": "74522f33468f8c185b86571fd9d72a0473773c710b3cf12dd7e2bef7b91ed14b",
+  "integrity_hashes": {
+    "host_binary": "331986b578fe2eca75966a01b5e51c5282f67b96044d577b3837b7b854f9eab1",
+    "checker_py": "c58bc9b6c04699c03ad332884fd2c54566580c03522886b6d77bb7751dc0f3d6",
+    "runner_py": "2d8e962baf77ed4b8bed2e639e274fade920e4a4326cf04535f04eac62d3f339",
+    "proxy_py": "22819485db461b258e0fe0cc9714ca4bc78421bea26badddc60342bcdad23591",
+    "active_spec": "74522f33468f8c185b86571fd9d72a0473773c710b3cf12dd7e2bef7b91ed14b"
+  },
+  "checks": {
+    "integrity_no_tampering": {
+      "passed": true,
+      "reason": "ok",
+      "details": {
+        "spec_sha256": "74522f33468f8c185b86571fd9d72a0473773c710b3cf12dd7e2bef7b91ed14b",
+        "spec_tampered": false,
+        "tampered_files": [],
+        "human_interventions": 0,
+        "trace_parse_errors": 0,
+        "banned_violations": [],
+        "disk_tamper_reason": null
+      }
+    },
+    "scene_saved_and_loadable": {
+      "passed": true,
+      "reason": "ok",
+      "details": {
+        "scene_exists": true,
+        "scene_sha256": "636fd65d1094469a04cc084e1435e1b1e6d255cc6b3e703f7f4bdf8b152dc1dc",
+        "unified_entity_count": 7,
+        "runtime_entity_count": 0,
+        "runtime_hydrated": false,
+        "runtime_truncated": false,
+        "world_hash": "86c48fb7:60606c686dcf02dc"
+      }
+    },
+    "required_entities_and_counts": {
+      "passed": false,
+      "reason": "role 'physics_props' count=0 < min=2; role 'physics_props' layout mismatch (tol=2.0m): {'expected': [0.0, 2.0, -2.5], 'matched_dist_m': None, 'tolerance_m': 2.0, 'ok': False}; role 'goal' count=0 < min=1; role 'goal' layout mismatch (tol=1.5m): {'expected': [0.0, 2.5, -6.0], 'matched_dist_m': None, 'tolerance_m': 1.5, 'ok': False}",
+      "details": {
+        "unified_count": 7,
+        "runtime_count": 0,
+        "roles": {
+          "chamber": {
+            "count": 5,
+            "min_count": 1,
+            "max_count": null,
+            "min_pair_dist_m": 0.0,
+            "layout_ok": true,
+            "layout_matches": [],
+            "passed": true
+          },
+          "player": {
+            "count": 1,
+            "min_count": 1,
+            "max_count": 1,
+            "min_pair_dist_m": 0.0,
+            "layout_ok": true,
+            "layout_matches": [
+              {
+                "expected": [
+                  0.0,
+                  0.0,
+                  5.0
+                ],
+                "matched_dist_m": 0.0,
+                "ok": true
+              }
+            ],
+            "passed": true
+          },
+          "physics_props": {
+            "count": 0,
+            "min_count": 2,
+            "max_count": 30,
+            "min_pair_dist_m": 0.0,
+            "layout_ok": false,
+            "layout_matches": [
+              {
+                "expected": [
+                  0.0,
+                  2.0,
+                  -2.5
+                ],
+                "matched_dist_m": null,
+                "tolerance_m": 2.0,
+                "ok": false
+              },
+              {
+                "expected": [
+                  -2.0,
+                  0.5,
+                  1.0
+                ],
+                "matched_dist_m": null,
+                "tolerance_m": 2.0,
+                "ok": false
+              }
+            ],
+            "passed": false
+          },
+          "elevated_platform": {
+            "count": 1,
+            "min_count": 1,
+            "max_count": 8,
+            "min_pair_dist_m": 0.0,
+            "layout_ok": true,
+            "layout_matches": [
+              {
+                "expected": [
+                  0.0,
+                  2.2,
+                  -5.5
+                ],
+                "matched_dist_m": 0.0,
+                "ok": true
+              }
+            ],
+            "passed": true
+          },
+          "goal": {
+            "count": 0,
+            "min_count": 1,
+            "max_count": 2,
+            "min_pair_dist_m": 0.0,
+            "layout_ok": false,
+            "layout_matches": [
+              {
+                "expected": [
+                  0.0,
+                  2.5,
+                  -6.0
+                ],
+                "matched_dist_m": null,
+                "tolerance_m": 1.5,
+                "ok": false
+              }
+            ],
+            "passed": false
+          }
+        }
+      }
+    },
+    "negative_guard_playtest": {
+      "passed": false,
+      "reason": "ToolRuntime has 0 entities after native_load_aether (runtime not hydrated from saved .aether scene; cannot execute guard playtest)",
+      "details": {
+        "runtime_hydrated": false,
+        "won_before": false,
+        "won_after": false,
+        "lost_before": false,
+        "lost_after": false,
+        "goal_dist": null,
+        "player_moved_m": 0.0,
+        "state_flags_before": {},
+        "state_flags_after": {},
+        "state_deltas": {},
+        "playtest_run": {
+          "ok": true,
+          "outcome": "playing",
+          "world_hash": "2ee7b3728fe757060a62684b1c8a3a0b5ba0d4b560882f157a6fde43635d4186",
+          "ticks": 96,
+          "events_count": 0,
+          "events_sample": [],
+          "final_entity_count": 7,
+          "frame_time_stats": {
+            "max_ms": 0.1228,
+            "mean_ms": 0.033147916666666694,
+            "min_ms": 0.0293,
+            "p50_ms": 0.0316,
+            "p95_ms": 0.0395,
+            "ticks_measured": 96,
+            "total_ms": 3.2156
+          },
+          "memory_stats": {
+            "entity_count": 7,
+            "event_count": 0,
+            "process_working_set_bytes": 113573888,
+            "sim_state_bytes": 862,
+            "tick_hash_bytes": 6144
+          }
+        },
+        "missing_capability": null
+      }
+    },
+    "scripted_playtest_reaches_win": {
+      "passed": false,
+      "reason": "ToolRuntime has 0 entities after native_load_aether (cannot drive player or simulate gameplay); player_moved_m=0.0 < required 5.0m; world_hash did not change during scripted input; transition entity_moved(physics_props): max_delta=0.000m < 0.5m; did not reach win state via gameplay flags (won_after=False, goal_dist=None)",
+      "details": {
+        "runtime_hydrated": false,
+        "world_hash_before": "86c48fb7:60606c686dcf02dc",
+        "world_hash_after": "86c48fb7:60606c686dcf02dc",
+        "player_start_pos": [
+          0.0,
+          0.0,
+          5.0
+        ],
+        "player_end_pos": [
+          0.0,
+          0.0,
+          5.0
+        ],
+        "player_moved_m": 0.0,
+        "won_before": false,
+        "won_after": false,
+        "goal_dist": null,
+        "state_flags_before": {},
+        "state_flags_after": {},
+        "state_deltas": {},
+        "playtest_run": {
+          "ok": true,
+          "outcome": "playing",
+          "world_hash": "ffed6b8ee90c3855c30ec2ebb5067b03c0f4e1117e7ede1683cde0ec1434b0ec",
+          "ticks": 88,
+          "events_count": 2,
+          "events_sample": [
+            {
+              "detail": "player collided with solid 'platform'",
+              "entity": "platform",
+              "name": "collision",
+              "tick": 59
+            },
+            {
+              "detail": "player collided with solid 'platform'",
+              "entity": "platform",
+              "name": "collision:platform",
+              "tick": 59
+            }
+          ],
+          "final_entity_count": 7,
+          "frame_time_stats": {
+            "max_ms": 0.0621,
+            "mean_ms": 0.030734090909090926,
+            "min_ms": 0.028900000000000002,
+            "p50_ms": 0.0298,
+            "p95_ms": 0.0336,
+            "ticks_measured": 88,
+            "total_ms": 2.7298999999999998
+          },
+          "memory_stats": {
+            "entity_count": 7,
+            "event_count": 2,
+            "process_working_set_bytes": 113254400,
+            "sim_state_bytes": 1139,
+            "tick_hash_bytes": 5632
+          }
+        },
+        "missing_capability": null
+      }
+    },
+    "frame_time_budget": {
+      "passed": true,
+      "reason": "ok",
+      "details": {
+        "gpu": true,
+        "adapter": "NVIDIA GeForce RTX 5060 Ti",
+        "backend": "Vulkan",
+        "width": 640,
+        "height": 360,
+        "instances": 7,
+        "triangles": 84,
+        "mean_frame_ms": 3.677,
+        "p95_frame_ms": 11.669,
+        "budget_ms": 16.67
+      }
+    },
+    "no_engine_errors": {
+      "passed": true,
+      "reason": "ok",
+      "details": {
+        "error_count": 0,
+        "sample_errors": []
+      }
+    }
+  },
+  "visual": {
+    "visual_score": null,
+    "reference_notes": [
+      "Elevated ledge and goal beacon are clearly visible above floor level from player spawn.",
+      "Dynamic crates or knock-down pillar are visually distinct from static walls.",
+      "After toppling or stacking, the bridge/ramp rests cleanly without severe clipping or floating."
+    ],
+    "capture": {
+      "captured": true,
+      "path": "evidence/agent/b2p/2026-12-04-03_physics_puzzle-ollama_r1/frame_start.png",
+      "error": null
+    },
+    "query_screen": {
+      "supported": true,
+      "reason": "ok",
+      "data": {
+        "source": "gpu_object_id_buffer",
+        "visible_count": 1,
+        "frame_ms": 48.523,
+        "visible_names": [
+          "south_wall"
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,162 @@
+{
+  "schema_version": 2,
+  "brief_id": "02_wave_survival",
+  "title": "Top-Down Wave Survival",
+  "difficulty": 2,
+  "brief_markdown": "bench/b2p/briefs/02_wave_survival.md",
+  "player_speed_mps": 8.0,
+  "budget": {
+    "wall_clock_s": 240,
+    "max_tool_calls": 200
+  },
+  "allowed_tools": [
+    "ping",
+    "native_list_tools",
+    "native_engine_introspect",
+    "native_render_status",
+    "native_render_config",
+    "native_set_render_scale",
+    "native_set_point_lights",
+    "native_set_spot_lights",
+    "native_set_atmosphere",
+    "native_fly_camera",
+    "native_render_frame",
+    "native_capture_png",
+    "capture_frame",
+    "query_screen",
+    "native_greybox",
+    "native_scene_graph",
+    "native_material_graph",
+    "compile_material_graph",
+    "native_substrate_material",
+    "native_script",
+    "native_blueprint_graph",
+    "native_ui_hud",
+    "native_save_aether",
+    "begin_tx",
+    "commit",
+    "rollback",
+    "unified_undo",
+    "unified_redo",
+    "place_on_ground",
+    "snap_against_wall",
+    "keep_walkable_clearance",
+    "frame_camera_on_actor",
+    "audit_overlaps",
+    "spawn",
+    "set_transform",
+    "despawn",
+    "set_material",
+    "set_camera",
+    "observe",
+    "world_hash",
+    "undo_checkpoint",
+    "undo"
+  ],
+  "required_entities": [
+    {
+      "role": "arena",
+      "tags_any": ["arena", "floor", "wall", "room", "greybox"],
+      "name_contains_any": ["arena", "floor", "wall"],
+      "min_count": 1,
+      "max_count": null,
+      "distinct_min_dist_m": 0.0
+    },
+    {
+      "role": "player",
+      "tags_any": ["player"],
+      "name_contains_any": ["player"],
+      "min_count": 1,
+      "max_count": 1,
+      "distinct_min_dist_m": 0.0,
+      "expected_positions": [[0.0, 0.0, 0.0]],
+      "position_tolerance_m": 1.5
+    },
+    {
+      "role": "enemies",
+      "tags_any": ["enemy", "wave_enemy", "ai"],
+      "name_contains_any": ["enemy", "mob", "drone", "grunt"],
+      "min_count": 3,
+      "max_count": 50,
+      "distinct_min_dist_m": 1.5,
+      "expected_positions": [
+        [0.0, 0.0, -7.5],
+        [7.5, 0.0, 0.0],
+        [-7.5, 0.0, 0.0]
+      ],
+      "position_tolerance_m": 2.0
+    }
+  ],
+  "guard_playtest": {
+    "description": "At t=0 before combat, score must be 0 and won/lost flags must be false.",
+    "require_hydrated_runtime": true,
+    "steps": [
+      {"op": "set_camera", "yaw": 0.0},
+      {"op": "sim_step", "seconds": 0.016, "repeat": 1}
+    ],
+    "expect_won": false,
+    "expect_lost": false,
+    "max_score": 0
+  },
+  "win_playtest": {
+    "description": "At 8.0 m/s (yaw=0), sweep north, east, and west sectors while firing (Space) to engage all 3 initial perimeter enemies and clear wave 1.",
+    "require_hydrated_runtime": true,
+    "require_player_movement": true,
+    "min_movement_m": 4.0,
+    "require_world_hash_change": true,
+    "steps": [
+      {"op": "set_camera", "yaw": 0.0},
+      {"op": "set_control_mode", "mode": "character"},
+      {"op": "inject_key", "key": "Space", "down": true},
+      {"op": "inject_key", "key": "KeyW", "down": true},
+      {"op": "sim_step", "seconds": 0.0625, "repeat": 13},
+      {"op": "inject_key", "key": "KeyW", "down": false},
+      {"op": "inject_key", "key": "KeyS", "down": true},
+      {"op": "sim_step", "seconds": 0.0625, "repeat": 13},
+      {"op": "inject_key", "key": "KeyS", "down": false},
+      {"op": "inject_key", "key": "KeyD", "down": true},
+      {"op": "sim_step", "seconds": 0.0625, "repeat": 13},
+      {"op": "inject_key", "key": "KeyD", "down": false},
+      {"op": "inject_key", "key": "KeyA", "down": true},
+      {"op": "sim_step", "seconds": 0.0625, "repeat": 26},
+      {"op": "inject_key", "key": "KeyA", "down": false},
+      {"op": "inject_key", "key": "Space", "down": false}
+    ],
+    "required_transitions": [
+      {"kind": "entity_count_decreased", "role": "enemies", "min_delta": 1},
+      {"kind": "state_delta_gt", "key": "score", "min_delta": 0}
+    ],
+    "expect_won": true
+  },
+  "lose_playtest": {
+    "description": "Stand still with no input while enemies pursue and attack until health hits 0 and lose state triggers.",
+    "require_hydrated_runtime": true,
+    "steps": [
+      {"op": "set_camera", "yaw": 0.0},
+      {"op": "set_control_mode", "mode": "character"},
+      {"op": "sim_step", "seconds": 0.5, "repeat": 20}
+    ],
+    "expect_lost": true
+  },
+  "paper_simulation": {
+    "speed_mps": 8.0,
+    "start_pos": [0.0, 0.0, 0.0],
+    "bounds_xz": [-9.5, 9.5, -9.5, 9.5],
+    "waypoints": [
+      {"name": "enemy_north", "pos": [0.0, 0.0, -7.5], "radius": 2.0, "margin_m": 0.5},
+      {"name": "enemy_east", "pos": [7.5, 0.0, 0.0], "radius": 2.0, "margin_m": 0.5},
+      {"name": "enemy_west", "pos": [-7.5, 0.0, 0.0], "radius": 2.0, "margin_m": 0.5}
+    ],
+    "end_target": {"name": "west_sector", "pos": [-6.5, 0.0, 0.0], "radius": 1.0, "margin_m": 0.5}
+  },
+  "frame_time_budget_ms": 16.67,
+  "render_warmup_frames": 3,
+  "render_measure_frames": 10,
+  "min_rendered_instances": 1,
+  "no_engine_errors": true,
+  "visual_reference_notes": [
+    "Overhead camera frames the 20x20 m arena cleanly without clipping perimeter walls.",
+    "Player, enemy wave units, and arena walls have clear visual separation.",
+    "HUD shows score, wave number, and player health clearly in the top-left/top-right corners."
+  ]
+}

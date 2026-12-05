@@ -7,7 +7,16 @@
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3};
 
-pub const MAX_INSTANCES: u32 = 8192;
+pub const MAX_INSTANCES: u32 = 16384;
+
+/// Capacity the per-instance buffers start at.
+pub(crate) const INITIAL_INSTANCES: u32 = 1024;
+
+/// Capacity a per-instance buffer grows to so that `needed` entries fit: the next power of two,
+/// capped at [`MAX_INSTANCES`] (callers never need more).
+pub(crate) fn grown_capacity(needed: u32) -> u32 {
+    needed.next_power_of_two().min(MAX_INSTANCES).max(needed)
+}
 pub const MAX_POINT_LIGHTS: usize = 128;
 
 /// Dynamic local point or spot light with smooth windowed inverse-square attenuation and optional HW RT shadow ray.

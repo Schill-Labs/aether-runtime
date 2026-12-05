@@ -1,0 +1,130 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "ItemCategory": {
+      "enum": [
+        "resource",
+        "refined",
+        "weapon",
+        "ammo",
+        "attachment",
+        "armor",
+        "gear",
+        "tool",
+        "throwable",
+        "medical",
+        "food",
+        "placeable",
+        "vehicle",
+        "quest",
+        "currency"
+      ],
+      "type": "string"
+    }
+  },
+  "properties": {
+    "balance_tag": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "barter_value": {
+      "default": 0,
+      "format": "uint32",
+      "minimum": 0.0,
+      "type": "integer"
+    },
+    "category": {
+      "$ref": "#/definitions/ItemCategory"
+    },
+    "display_name": {
+      "type": "string"
+    },
+    "durability_max": {
+      "format": "uint32",
+      "minimum": 0.0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "equip_slot": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "icon": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "id": {
+      "type": "string"
+    },
+    "max_stack": {
+      "default": 1,
+      "format": "uint32",
+      "minimum": 0.0,
+      "type": "integer"
+    },
+    "mesh": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "raw_material": {
+      "default": false,
+      "type": "boolean"
+    },
+    "spoil_rate_per_s": {
+      "default": 0.0,
+      "format": "float",
+      "type": "number"
+    },
+    "stats": {
+      "additionalProperties": {
+        "format": "double",
+        "type": "number"
+      },
+      "default": {},
+      "type": "object"
+    },
+    "tags": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "tier": {
+      "default": 0,
+      "format": "uint8",
+      "minimum": 0.0,
+      "type": "integer"
+    },
+    "tunable_fields": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "weight_kg": {
+      "default": 0.0,
+      "format": "float",
+      "type": "number"
+    }
+  },
+  "required": [
+    "category",
+    "display_name",
+    "id"
+  ],
+  "title": "ItemDefinition",
+  "type": "object"
+}

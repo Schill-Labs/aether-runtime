@@ -1,0 +1,10 @@
+
+--- STDERR ---
+    Checking aether-core v0.1.0 (<REPO>\crates\aether-core)
+   Compiling aether-render v0.1.0 (<REPO>\crates\aether-render)
+   Compiling aether-host v0.1.0 (<REPO>\crates\aether-host)
+    Checking aether-agent v0.1.0 (<REPO>\crates\aether-agent)
+    Checking aether-player v0.1.0 (<REPO>\crates\aether-player)
+    Checking aether-studio v0.1.0 (<REPO>\crates\aether-studio)
+    Checking aether-apple-orb-rush v0.1.0 (<REPO>\platforms\apple\macos\metal\bridge)
+    Finished `dev` profile [unoptimized] target(s) in 57.77s

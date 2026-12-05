@@ -268,23 +268,28 @@ impl MaterialEditorPanel {
     }
 
     fn apply_to_entity(&mut self, host: &mut HostCore, selected: Option<EntityId>) -> bool {
-        if let Some(eid) = selected {
-            let mat_id = host.unified_mut().scene.alloc_material("GraphMaterial");
-            if let Some(m) = host.unified_mut().scene.materials.get_mut(&mat_id) {
-                m.base_color = self.base_color;
-                m.metallic = self.metallic;
-                m.roughness = self.roughness;
-                m.emissive = self.emissive;
-            }
-            if let Some(ent) = host.unified_mut().scene.get_mut(eid) {
-                ent.material = Some(mat_id);
-                self.last_status = format!("Applied to entity #{}", eid.0);
-                return true;
-            }
-        } else {
+        let Some(eid) = selected else {
             self.last_status = "Select an entity first".to_string();
+            return false;
+        };
+        let args = serde_json::json!({
+            "name": "GraphMaterial",
+            "base_color": self.base_color,
+            "metallic": self.metallic,
+            "roughness": self.roughness,
+            "emissive": self.emissive,
+            "assign": [eid.0],
+        });
+        match host.user_editor_command("material_create", args) {
+            Ok(_) => {
+                self.last_status = format!("Applied to entity #{}", eid.0);
+                true
+            }
+            Err(e) => {
+                self.last_status = format!("Not applied: {e}");
+                false
+            }
         }
-        false
     }
 
     /// Render interactive Material Graph Node Editor inside `bounds` (clipped to `PanelId::Viewport`).

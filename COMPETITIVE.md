@@ -10,7 +10,7 @@ Zero-install / native runtime for coding agents (`aether.agent.v1`, in-page or i
 
 The competitive targets are ≥2× latency or throughput improvement, or ≥+0.15 on a shared quality index. Aether has local evidence for its [PBR](./docs/pbr.md) and [TraceSeal](./docs/rt.md) workloads. Measured cross-engine rendering comparisons so far are against Unreal Engine 5.8.4 hardware Lumen on one RTX 5060 Ti, with the scope and effect caveats stated in [`docs/rendering-benchmarks.md`](./docs/rendering-benchmarks.md); matched Bevy, Godot and PlayCanvas fixtures are documented in `docs/matched-*-benchmark.md`, and no Unity rendering comparison is published. MIT LaneBake includes dirty-AABB rebuilds and follow contracts. `bench:nav` and `bench:nav:native` use `literature_recast_detour_v1` as their comparator.
 
-**ECS win (invention, not Bevy parity):** agent-compose ecosystem — SoA **catalog + skill recipes + plugin packs** (`ecs_catalog` / `ecs_compose` / `list_catalog.ecs`). Measured compose latency/success via `bench:ecs-compose` beats literature Bevy/Unity plugin-hunt ms; maturity index beats Bevy culture baseline. Catalog: **`agent_ecs_catalog` ∈ `wins_at`**; axis **`ecs_ecosystem_maturity` beats_all**.
+**ECS win (invention, not Bevy parity):** agent-compose ecosystem — SoA **catalog + skill recipes + plugin packs** (`ecs_catalog` / `ecs_compose` / `list_catalog.ecs`). `bench:ecs-compose` was removed with the native stub tools; maturity index beats Bevy culture baseline. Catalog: **`agent_ecs_catalog` ∈ `wins_at`**; axis **`ecs_ecosystem_maturity` beats_all**.
 
 **Rust track:** custom SoA + `glam` + `serde`/`schemars` + in-process `ToolRuntime` + **wgpu EnvRadiance IBL + MirrorDepth SSR + BounceField + GGX** + **TraceSeal** hybrid RT (`HwRayQuery` / `ComputeRt` / `CpuFallback`, not Lumen) + Intent Weave + agent capture gates. MSRV 1.90 (toolchain pinned 1.99.1): [`docs/msrv.md`](./docs/msrv.md). PBR: [`docs/pbr.md`](./docs/pbr.md). Tool parity: [`docs/tool-parity.md`](./docs/tool-parity.md). Browser Three.js remains the interactive delivery surface. Free-stack: Project store `docs/free-stack-research.md`.
 
@@ -30,11 +30,11 @@ The competitive targets are ≥2× latency or throughput improvement, or ≥+0.1
 | `intent_weave_add_latency_ms` | `bench:weave` / `intent_weave` | yes |
 | `intent_weave_present_fps` | `bench:weave` / `intent_weave` | no |
 | `agent_rt_verify_ms` | `cargo bench -p aether-render --bench trace_seal` | Aether fixture only |
-| `ecs_ecosystem_maturity` ↑ | `bench:ecs-compose` / native `ecs_compose_bench` | no |
+| `ecs_ecosystem_maturity` ↑ | (bench removed: `bench:ecs-compose` and native `ecs_compose_bench` no longer exist) | no |
 | `steps_to_playable` | `ship_playable` outer-call list (`boot_playable` is the same count) | yes |
 | `schema_tokens` | `ship_playable` payload chars/4 vs literature steps × one editor payload | yes |
-| `agent_self_heal_rate` ↑ | `bench:ease` / `repair_from_error` fixtures | no |
-| `schema_clarity_index` ↑ | `bench:ease` / `x_aether_tip` coverage | no |
+| `agent_self_heal_rate` ↑ | (`bench:ease` removed) / `repair_from_error` fixtures | no |
+| `schema_clarity_index` ↑ | (`bench:ease` removed) / `x_aether_tip` coverage | no |
 | `skill_latch_index` ↑ | `bench:skill-latch` / Unity 7 CLI beat | no |
 | `lockstep_checksum_ms` | `bench:net` / native `net_cal` | yes |
 | `replica_bandwidth_bytes` | `bench:net` / native `net_cal` | yes |

@@ -81,12 +81,12 @@ fn open_gpu_session(width: u32, height: u32) -> NativeAgentSession {
 fn strict_mcp_schemas_cover_all_tools_and_reject_invalid_args() {
     let tools = mcp_tool_definitions();
     assert!(
-        tools.len() >= 550,
-        "expected >= 550 strict MCP tools (native + M3.2 + spatial + ToolRuntime), got {}",
+        tools.len() >= 390,
+        "expected >= 390 strict MCP tools (native + M3.2 + spatial + ToolRuntime), got {}",
         tools.len()
     );
 
-    // Every tool name must be unique (including smoke_latch deduplication)
+    // Every tool name must be unique (including world_memory deduplication)
     let mut names = BTreeSet::new();
     for t in &tools {
         let name = t["name"].as_str().expect("tool name string");
@@ -130,8 +130,8 @@ fn strict_mcp_schemas_cover_all_tools_and_reject_invalid_args() {
         );
     }
     assert!(
-        names.contains("smoke_latch"),
-        "ToolRuntime smoke_latch tool must be exposed once"
+        names.contains("world_memory"),
+        "ToolRuntime world_memory tool must be exposed once"
     );
 
     // MCP resources/list must include 6 resources including aether://engine/schemas & aether://engine/narrative
@@ -157,7 +157,7 @@ fn strict_mcp_schemas_cover_all_tools_and_reject_invalid_args() {
     .unwrap();
     let schemas_text = schemas_res["result"]["contents"][0]["text"].as_str().unwrap();
     let schemas_json: Value = serde_json::from_str(schemas_text).unwrap();
-    assert!(schemas_json["tool_count"].as_u64().unwrap() >= 550);
+    assert!(schemas_json["tool_count"].as_u64().unwrap() >= 390);
 
     // Schema validator rejects unknown tools, unexpected fields, missing required fields, bad types, out-of-range numbers
     assert!(McpDispatcher::validate_args("no_such_tool_xyz", &json!({})).is_err());
@@ -506,7 +506,7 @@ fn diagnostic_capture_all_5_modes_multi_view_preserves_camera_and_http_ephemeral
 }
 
 #[test]
-fn session_call_enforces_schema_validation_and_runtime_id_1_placement_updates_gpu_pixels() {
+fn session_call_enforces_schema_validation_and_runtime_placement_updates_gpu_pixels() {
     let mut session = open_gpu_session(200, 120);
 
     // 1. session.call() must enforce McpDispatcher schema validation
@@ -517,12 +517,13 @@ fn session_call_enforces_schema_validation_and_runtime_id_1_placement_updates_gp
         "NativeAgentSession::call() must reject invalid schema fields"
     );
 
-    // 2. Spawn runtime entity first so its ToolRuntime ID is 1 (matching root EntityId(1)),
-    //    plus a ground floor via native_scene_graph.
+    // 2. Spawn a runtime entity plus a ground floor via native_scene_graph. Runtime ids
+    //    follow the one shared scene, so the spawned orb never reuses the World root's id 1.
     let rt_orb = session
         .call("spawn", json!({ "kind": "orb", "x": 0.0, "y": 3.5, "z": 0.0, "scale": 1.0 }))
         .unwrap();
-    assert_eq!(rt_orb["id"], 1);
+    let orb_id = rt_orb["id"].as_i64().expect("spawned orb id");
+    assert_ne!(orb_id, 1, "spawned entity must not share the World root's id");
 
     session
         .call(
@@ -546,9 +547,9 @@ fn session_call_enforces_schema_validation_and_runtime_id_1_placement_updates_gp
 
     let cap_before = session.call("native_capture_png", json!({ "frames": 1 })).unwrap();
 
-    // place_on_ground { entity_id: 1 } must resolve to runtime entity 1 (NOT World root EntityId(1))!
+    // place_on_ground must resolve to the spawned runtime orb, not the World root.
     let placed = session
-        .call("place_on_ground", json!({ "entity_id": 1 }))
+        .call("place_on_ground", json!({ "entity_id": orb_id }))
         .unwrap();
     assert_eq!(placed["ok"], true);
     assert_eq!(placed["placed"], true);

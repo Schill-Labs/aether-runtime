@@ -1,0 +1,201 @@
+{
+  "schema_version": 2,
+  "brief_id": "05_coliseum_slice_lite",
+  "title": "Coliseum Slice Lite (Single-Player)",
+  "difficulty": 5,
+  "brief_markdown": "bench/b2p/briefs/05_coliseum_slice_lite.md",
+  "player_speed_mps": 8.0,
+  "budget": {
+    "wall_clock_s": 600,
+    "max_tool_calls": 400
+  },
+  "allowed_tools": [
+    "ping",
+    "native_list_tools",
+    "native_engine_introspect",
+    "native_render_status",
+    "native_render_config",
+    "native_ultra_render_config",
+    "native_set_render_scale",
+    "native_set_point_lights",
+    "native_set_spot_lights",
+    "native_set_atmosphere",
+    "native_set_weather",
+    "native_set_cinematic_post",
+    "native_fly_camera",
+    "native_render_frame",
+    "native_capture_png",
+    "capture_frame",
+    "query_screen",
+    "native_greybox",
+    "native_scene_graph",
+    "native_import_asset",
+    "native_material_graph",
+    "compile_material_graph",
+    "native_substrate_material",
+    "native_script",
+    "native_blueprint_graph",
+    "native_physics_step",
+    "native_raycast",
+    "native_nav_bake",
+    "native_navmesh_carve",
+    "rebuild_nav",
+    "navmesh_path",
+    "native_character_ai",
+    "native_behavior_tree",
+    "native_shooter_step",
+    "native_fire_weapon",
+    "native_chaos_destruction",
+    "native_anim_editor",
+    "native_audio_device",
+    "native_audio_play",
+    "native_audio_import",
+    "native_audio_acoustics",
+    "native_ui_hud",
+    "native_save_aether",
+    "begin_tx",
+    "commit",
+    "rollback",
+    "unified_undo",
+    "unified_redo",
+    "place_on_ground",
+    "snap_against_wall",
+    "keep_walkable_clearance",
+    "frame_camera_on_actor",
+    "audit_overlaps",
+    "spawn",
+    "set_transform",
+    "despawn",
+    "set_material",
+    "set_camera",
+    "observe",
+    "world_hash",
+    "undo_checkpoint",
+    "undo"
+  ],
+  "required_entities": [
+    {
+      "role": "coliseum_architecture",
+      "tags_any": ["arena", "coliseum", "arch", "wall", "floor", "stairs", "ramp", "greybox"],
+      "name_contains_any": ["coliseum", "arena", "arch", "wall", "ramp", "stairs", "tier"],
+      "min_count": 4,
+      "max_count": null,
+      "distinct_min_dist_m": 0.5
+    },
+    {
+      "role": "player",
+      "tags_any": ["player"],
+      "name_contains_any": ["player", "hero"],
+      "min_count": 1,
+      "max_count": 1,
+      "distinct_min_dist_m": 0.0,
+      "expected_positions": [[0.0, 0.0, 12.0]],
+      "position_tolerance_m": 2.5
+    },
+    {
+      "role": "enemies",
+      "tags_any": ["enemy", "opponent", "gladiator", "bot"],
+      "name_contains_any": ["enemy", "opponent", "gladiator", "bot"],
+      "min_count": 3,
+      "max_count": 24,
+      "distinct_min_dist_m": 2.0,
+      "expected_positions": [
+        [-8.0, 0.0, -8.0],
+        [0.0, 0.0, -10.0],
+        [8.0, 0.0, -8.0]
+      ],
+      "position_tolerance_m": 3.0
+    },
+    {
+      "role": "destructible_setpiece",
+      "tags_any": ["destructible", "fracture", "breakable"],
+      "name_contains_any": ["destructible", "pillar", "barricade", "breakable"],
+      "min_count": 1,
+      "max_count": 16,
+      "distinct_min_dist_m": 0.0,
+      "expected_positions": [[0.0, 1.5, 0.0]],
+      "position_tolerance_m": 2.5
+    },
+    {
+      "role": "spawn_points",
+      "tags_any": ["spawn_point", "spawn", "respawn"],
+      "name_contains_any": ["spawn"],
+      "min_count": 2,
+      "max_count": 16,
+      "distinct_min_dist_m": 2.0,
+      "expected_positions": [
+        [0.0, 0.0, 12.0],
+        [0.0, 0.0, -12.0]
+      ],
+      "position_tolerance_m": 3.0
+    }
+  ],
+  "guard_playtest": {
+    "description": "Idle at spawn: destructible must remain intact, eliminations == 0, won == false.",
+    "require_hydrated_runtime": true,
+    "steps": [
+      {"op": "set_camera", "yaw": 0.0},
+      {"op": "sim_step", "seconds": 0.1, "repeat": 2}
+    ],
+    "expect_won": false,
+    "expect_lost": false,
+    "max_score": 0
+  },
+  "win_playtest": {
+    "description": "At 8.0 m/s (yaw=0), advance to (0,4), fire at destructible pillar (0,1.5,0), switch to weapon 2, flank (-8,4) and (8,4) to engage AI opponents and reach win.",
+    "require_hydrated_runtime": true,
+    "require_player_movement": true,
+    "min_movement_m": 6.0,
+    "require_world_hash_change": true,
+    "steps": [
+      {"op": "set_camera", "yaw": 0.0},
+      {"op": "set_control_mode", "mode": "character"},
+      {"op": "inject_key", "key": "KeyW", "down": true},
+      {"op": "sim_step", "seconds": 0.0625, "repeat": 16},
+      {"op": "inject_key", "key": "KeyW", "down": false},
+      {"op": "fire_weapon", "rounds": 5},
+      {"op": "inject_key", "key": "Digit2", "down": true},
+      {"op": "sim_step", "seconds": 0.0625, "repeat": 2},
+      {"op": "inject_key", "key": "Digit2", "down": false},
+      {"op": "inject_key", "key": "KeyA", "down": true},
+      {"op": "sim_step", "seconds": 0.0625, "repeat": 16},
+      {"op": "inject_key", "key": "KeyA", "down": false},
+      {"op": "fire_weapon", "rounds": 5},
+      {"op": "sim_step", "seconds": 0.25, "repeat": 8},
+      {"op": "inject_key", "key": "KeyD", "down": true},
+      {"op": "sim_step", "seconds": 0.0625, "repeat": 32},
+      {"op": "inject_key", "key": "KeyD", "down": false},
+      {"op": "fire_weapon", "rounds": 5},
+      {"op": "sim_step", "seconds": 0.25, "repeat": 10}
+    ],
+    "required_transitions": [
+      {"kind": "entity_moved", "role": "enemies", "min_delta_m": 0.5},
+      {"kind": "state_flag_transition", "key": "destructible_broken", "before": false, "after": true},
+      {"kind": "state_delta_gt", "key": "eliminations", "min_delta": 0},
+      {"kind": "state_delta_ge", "key": "respawns", "min_delta": 1},
+      {"kind": "state_delta_gt", "key": "player_damage_taken", "min_delta": 0}
+    ],
+    "expect_won": true
+  },
+  "paper_simulation": {
+    "speed_mps": 8.0,
+    "start_pos": [0.0, 0.0, 12.0],
+    "bounds_xz": [-18.0, 18.0, -18.0, 18.0],
+    "waypoints": [
+      {"name": "destructible_vantage", "pos": [0.0, 0.0, 4.0], "radius": 1.0, "margin_m": 0.5},
+      {"name": "west_flank", "pos": [-8.0, 0.0, 4.0], "radius": 1.0, "margin_m": 0.5}
+    ],
+    "end_target": {"name": "east_flank", "pos": [8.0, 0.0, 4.0], "radius": 1.0, "margin_m": 0.5}
+  },
+  "frame_time_budget_ms": 16.67,
+  "render_warmup_frames": 3,
+  "render_measure_frames": 10,
+  "min_rendered_instances": 4,
+  "no_engine_errors": true,
+  "visual_reference_notes": [
+    "Coliseum architecture shows multi-elevation walls, arches, and ramps rather than bare boxes.",
+    "Rigged player character and AI opponents have clear human/combatant silhouettes.",
+    "Destructible set piece shows clear intact vs fractured visual states.",
+    "HUD displays health, weapon/ammo, and eliminations legibly without obscuring center aim."
+  ]
+}
