@@ -474,7 +474,7 @@ pub fn import_asset(path: &Path, options: &ImportOptions) -> Result<ImportedScen
                 load_fbx_ascii(path, options)
             }
         }
-        "usd" | "usda" | "usdc" => transcode_via_blender(path, "usd", options),
+        "usd" | "usda" | "usdc" => usd_native::load_or_fallback(path, options),
         "stl" => load_stl(path, options),
         "ply" => load_ply(path, options),
         "map" => load_trenchbroom_map(path, options),
@@ -520,6 +520,7 @@ mod diag;
 pub use diag::{classify_import_error, import_asset_diag, Diagnostic, Report, Severity};
 mod import_presets;
 pub use import_presets::{reimport_asset, reimport_asset_with, ImportRequest, ReimportResult};
+mod usd_native;
 
 pub fn import_pack_directory(
     root: &Path,
