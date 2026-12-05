@@ -183,6 +183,19 @@ fn dedicated_server_four_clients_150ms_5pct_loss_world_hash_match() {
     }))
     .unwrap();
 
+    // Pawns spawn at x = 2 * client_id, and client ids follow handshake completion order, which
+    // under 150 ms / 5% loss (or a slow host) need not match client index. The server enforces a
+    // 4 m reach check on seat entry, so a pawn that happened to join 4th spawns out of reach and
+    // the EnterVehicle is rejected. Place both pawns beside the vehicle (3, 0, 1.5) authoritatively
+    // so the seat outcome no longer depends on join order or wall-clock timing.
+    let seat_pawns = [
+        (clients[0].local_entity_id, Vec3::new(2.0, 0.0, 1.5)),
+        (clients[1].local_entity_id, Vec3::new(4.0, 0.0, 1.5)),
+    ];
+    for (eid, pos) in seat_pawns {
+        srv.respawn_actor(eid, pos).unwrap();
+    }
+
     clients[0].send_rpc(ClientRpc::EnterVehicle {
         vehicle_id: 10,
         seat_index: 0,
