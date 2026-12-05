@@ -11,6 +11,7 @@
 
 pub mod acoustics;
 pub mod anim_editor;
+pub mod anim_graph_data;
 pub mod animation;
 pub mod asset_meta;
 pub mod audio;
@@ -20,13 +21,16 @@ pub mod character_ai;
 pub mod cinematics;
 pub mod control_rig;
 pub mod etas_net;
+pub mod first_person_rig;
 pub mod gameplay_systems;
+pub mod grasp_affordance;
 pub mod greybox;
 pub mod hair_groom;
 pub mod human_ai;
 pub mod insights_profiler;
 pub mod metahuman;
 pub mod metasounds;
+pub mod mixamo;
 pub mod motion;
 pub mod narrative;
 pub mod nav;
@@ -37,6 +41,7 @@ pub mod physics;
 pub mod physics_ext;
 pub mod physics_parry;
 pub mod platform_export;
+pub mod player_controller;
 pub mod playtest;
 pub mod plugin_abi;
 pub mod profiler;
@@ -44,6 +49,8 @@ pub mod save_game;
 pub mod scene;
 pub mod scripting;
 pub mod shooter;
+pub mod skinned_primitives;
+pub mod smart_anim;
 pub mod starter_vault;
 pub mod survival;
 pub mod vr;
@@ -61,6 +68,11 @@ pub use acoustics::{
     PhysicsAcousticRaycaster, ReverbZone, DEFAULT_ACOUSTIC_ABSORPTION,
 };
 pub use anim_editor::*;
+pub use anim_graph_data::{
+    AimOffsetDef, AnimGraphDef, AnimGraphRuntime, AnimLayerDef, AnimStateDef,
+    AnimTransitionCondition, AnimTransitionDef, BlendSpace2DDef, BlendSpaceSample2D, FootIkDef,
+    InertialPoseBlender, JointInertialState, RagdollBlendDef,
+};
 pub use animation::{
     evaluate_batch_par, skin_vertices, skin_vertices_par, AnimChannel, AnimRuntimeInstance,
     AnimationClip, AnimationPlayer, ChannelValues, GpuPoseOutput, Interpolation, Joint, JointPose,
@@ -82,6 +94,15 @@ pub use character_ai::{
     BehaviorTree, Blackboard, BtNode, BtStatus, Consideration, LayerMask, MorphTarget,
     MorphTargetRig, PerceivedTarget, ResponseCurve, SensorConfig, UnifiedAiAgent,
     UnifiedAiController, UtilityAction, UtilitySelector, FACS_CHANNELS,
+};
+pub use first_person_rig::{
+    evaluate_socket_world, CameraViewMode, FirstPersonCameraSplit, FirstPersonRigInput,
+    FirstPersonRigOutput, FullBodyFirstPersonRig, MountedDeviceBeam, SocketDef, WeaponActionState,
+    WeaponRigDef,
+};
+pub use player_controller::{
+    LadderVolume, PlayerControlInput, PlayerController, PlayerControllerConfig, PlayerStance,
+    PlayerStepOutput, PlayerWorldQuery, SimplePlayerWorld, WorldBoxCollider,
 };
 pub use greybox::{
     build_greybox_mesh, export_greybox_glb, merge_greybox_meshes, register_greybox_in_parry,
@@ -237,6 +258,11 @@ pub use world_partition::{
     DecimatedMesh, HlodClusterBaker, HlodInputMesh, HlodTier, OfpaActorRecord, PartitionDelta,
     StreamingPartitionDelta, StreamingWorldPartition, WorldPartition,
 };
+pub use grasp_affordance::*;
+pub use mixamo::*;
+pub use skinned_primitives::*;
+pub use smart_anim::*;
+pub use world_doc::SmartAnimComponent;
 
 pub const MAX_BODIES: usize = 4096;
 pub const MAX_INSTANCES: usize = 20_000;
