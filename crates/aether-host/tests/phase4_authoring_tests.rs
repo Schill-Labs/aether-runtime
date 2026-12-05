@@ -334,7 +334,8 @@ fn ai_orchestrate_asset_validates_cooks_lods_stamps_provenance_and_restores_vram
         "native_ai_orchestrate_asset",
         json!({
             "source_kind": "greybox",
-            "name": "hero_arch",
+            "name": "SM_HeroArch",
+            "class": "hero",
             "greybox_shape": {
                 "kind": "arch",
                 "span": 3.0,

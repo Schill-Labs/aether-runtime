@@ -4,7 +4,7 @@
 //! Regenerate with `AETHER_WRITE_INVENTORY=1 cargo test -p aether-host --test tool_inventory`.
 //!
 //! What comes from code: the set of tools (every name `tools/list` returns), the handler arm
-//! and its line, and the entries of the pipeline tools. What is carried over from the audit
+//! (without a line number) and the entries of the pipeline tools. What is carried over from the audit
 //! (`class`, `module`, `note`) is read from the previous file; a registered tool the audit never
 //! saw is `unaudited` (an honest "nobody has read this handler"), and the test fails if such a
 //! tool is a pipeline tool.
@@ -39,6 +39,26 @@ fn audited_since(name: &str) -> Option<(&'static str, &'static str, &'static str
         )),
         _ => None,
     }
+}
+
+/// `file.rs:123 text` -> `file.rs text`, `(965)` style suffixes dropped.
+fn strip_line_numbers(handler: &str) -> String {
+    let mut out = String::with_capacity(handler.len());
+    let bytes: Vec<char> = handler.chars().collect();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == ':' && i > 0 && bytes.get(i + 1).is_some_and(char::is_ascii_digit) {
+            let mut j = i + 1;
+            while bytes.get(j).is_some_and(char::is_ascii_digit) {
+                j += 1;
+            }
+            i = j;
+            continue;
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    out
 }
 
 fn repo_root() -> PathBuf {
@@ -95,8 +115,7 @@ fn generate() -> Vec<Value> {
                 "tool": name,
                 "class": "real",
                 "module": PIPELINE_MODULE,
-                "handler": format!("{HOST_APP}:{} PIPELINE HOOK arm -> {PIPELINE_MODULE} call()",
-                    host.iter().position(|l| l.contains("PIPELINE HOOK")).map(|i| i + 1).unwrap_or(0)),
+                "handler": format!("{HOST_APP} PIPELINE HOOK arm -> {PIPELINE_MODULE} call()"),
                 "note": aether_host::pipeline_tools::inventory_note(name).unwrap_or(""),
                 "surface": "aether-host",
             }));
@@ -113,7 +132,11 @@ fn generate() -> Vec<Value> {
             }));
             continue;
         }
-        let mut entry = old.get(name).cloned().unwrap_or_else(|| {
+        // A previous run's "nobody has read this" record is not an audit result.
+        let audited = old
+            .get(name)
+            .filter(|e| e["class"] != "unaudited" && e["class"] != "unclassified");
+        let mut entry = audited.cloned().unwrap_or_else(|| {
             json!({
                 "tool": name,
                 "class": "unaudited",
@@ -131,11 +154,19 @@ fn generate() -> Vec<Value> {
             } else {
                 (HOST_APP, &host)
             };
-            if let Some(i) = arm_line(lines, name) {
+            // No line number: other branches edit these files, and a line would make every
+            // unrelated edit change the inventory. The arm's presence is what is checked.
+            if arm_line(lines, name).is_some() {
                 obj.insert(
                     "handler".into(),
-                    json!(format!("{file}:{} dispatch arm \"{name}\"", i + 1)),
+                    json!(format!("{file} dispatch arm \"{name}\"")),
                 );
+            }
+        }
+        if let Some(obj) = entry.as_object_mut() {
+            if let Some(h) = obj.get("handler").and_then(Value::as_str) {
+                let stripped = strip_line_numbers(h);
+                obj.insert("handler".into(), json!(stripped));
             }
         }
         out.push(entry);

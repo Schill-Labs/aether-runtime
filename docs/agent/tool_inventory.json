@@ -41,7 +41,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:2772 dispatch arm \"arena_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"arena_latch\"",
     "module": "crates/aether-agent/src/arena_latch.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -49,7 +49,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1849 PIPELINE HOOK arm -> crates/aether-host/src/pipeline_tools.rs call()",
+    "handler": "crates/aether-host/src/app.rs PIPELINE HOOK arm -> crates/aether-host/src/pipeline_tools.rs call()",
     "module": "crates/aether-host/src/pipeline_tools.rs",
     "note": "runs the aether-cook executable: incremental cook, pak write, pak verify",
     "surface": "aether-host",
@@ -57,7 +57,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1849 PIPELINE HOOK arm -> crates/aether-host/src/pipeline_tools.rs call()",
+    "handler": "crates/aether-host/src/app.rs PIPELINE HOOK arm -> crates/aether-host/src/pipeline_tools.rs call()",
     "module": "crates/aether-host/src/pipeline_tools.rs",
     "note": "applies auto fixes (dry_run supported) through the CLI fix library path",
     "surface": "aether-host",
@@ -65,7 +65,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1849 PIPELINE HOOK arm -> crates/aether-host/src/pipeline_tools.rs call()",
+    "handler": "crates/aether-host/src/app.rs PIPELINE HOOK arm -> crates/aether-host/src/pipeline_tools.rs call()",
     "module": "crates/aether-host/src/pipeline_tools.rs",
     "note": "runs the game-ready gate: normalize, topology, LOD, hulls, UV2, delight, rig",
     "surface": "aether-host",
@@ -73,7 +73,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1849 PIPELINE HOOK arm -> crates/aether-host/src/pipeline_tools.rs call()",
+    "handler": "crates/aether-host/src/app.rs PIPELINE HOOK arm -> crates/aether-host/src/pipeline_tools.rs call()",
     "module": "crates/aether-host/src/pipeline_tools.rs",
     "note": "runs the aether-asset inspect library path; same document as the CLI",
     "surface": "aether-host",
@@ -81,7 +81,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1849 PIPELINE HOOK arm -> crates/aether-host/src/pipeline_tools.rs call()",
+    "handler": "crates/aether-host/src/app.rs PIPELINE HOOK arm -> crates/aether-host/src/pipeline_tools.rs call()",
     "module": "crates/aether-host/src/pipeline_tools.rs",
     "note": "hash-based plan of import, validate and cook work",
     "surface": "aether-host",
@@ -89,7 +89,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1849 PIPELINE HOOK arm -> crates/aether-host/src/pipeline_tools.rs call()",
+    "handler": "crates/aether-host/src/app.rs PIPELINE HOOK arm -> crates/aether-host/src/pipeline_tools.rs call()",
     "module": "crates/aether-host/src/pipeline_tools.rs",
     "note": "runs aether-validate rules plus host glTF triangle counts; same document as the CLI",
     "surface": "aether-host",
@@ -113,7 +113,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:3121 dispatch arm \"attach_patrol\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"attach_patrol\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -121,7 +121,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:3088 dispatch arm \"attach_script\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"attach_script\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -136,24 +136,24 @@
     "tool": "attic_latch"
   },
   {
-    "class": "unclassified",
-    "handler": "crates/aether-host/src/app.rs:1637 dispatch arm \"audio_measure_loudness\"",
+    "class": "unaudited",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"audio_measure_loudness\"",
     "module": "",
     "note": "registered tool the audit has not read yet",
     "surface": "aether-host",
     "tool": "audio_measure_loudness"
   },
   {
-    "class": "unclassified",
-    "handler": "crates/aether-host/src/app.rs:1638 dispatch arm \"audio_music_control\"",
+    "class": "unaudited",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"audio_music_control\"",
     "module": "",
     "note": "registered tool the audit has not read yet",
     "surface": "aether-host",
     "tool": "audio_music_control"
   },
   {
-    "class": "unclassified",
-    "handler": "crates/aether-host/src/app.rs:1636 dispatch arm \"audio_play_at\"",
+    "class": "unaudited",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"audio_play_at\"",
     "module": "",
     "note": "registered tool the audit has not read yet",
     "surface": "aether-host",
@@ -161,7 +161,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:3482 dispatch arm \"audit_overlaps\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"audit_overlaps\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "operates on world/assets state; host overrides it",
     "surface": "aether-agent",
@@ -177,7 +177,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2657 dispatch arm \"barter_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"barter_latch\"",
     "module": "crates/aether-agent/src/barter_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -193,7 +193,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2387 dispatch arm \"basket_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"basket_latch\"",
     "module": "crates/aether-agent/src/basket_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -201,7 +201,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2483 dispatch arm \"bathtub_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"bathtub_latch\"",
     "module": "crates/aether-agent/src/bathtub_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -209,7 +209,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:1072 dispatch arm \"bb_get\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"bb_get\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "blackboard read",
     "surface": "aether-agent",
@@ -217,7 +217,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:1082 dispatch arm \"bb_list\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"bb_list\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "blackboard keys",
     "surface": "aether-agent",
@@ -225,7 +225,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:1059 dispatch arm \"bb_set\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"bb_set\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "blackboard write",
     "surface": "aether-agent",
@@ -241,7 +241,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2549 dispatch arm \"bed_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"bed_latch\"",
     "module": "crates/aether-agent/src/bed_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -249,7 +249,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1612 dispatch arm \"begin_tx\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"begin_tx\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "opens undo transaction on unified scene",
     "surface": "aether-host",
@@ -257,7 +257,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2597 dispatch arm \"bench_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"bench_latch\"",
     "module": "crates/aether-agent/src/bench_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -265,7 +265,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:1200 dispatch arm \"benchmark\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"benchmark\"",
     "module": "crates/aether-agent/src/net.rs",
     "note": "real timings of in-process calls; also embeds scorecard",
     "surface": "aether-agent",
@@ -273,7 +273,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:3773 dispatch arm \"bevy_schedule_bridge\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"bevy_schedule_bridge\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "text-level structure map",
     "surface": "aether-agent",
@@ -281,7 +281,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:2224 dispatch arm \"bind_prefab\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"bind_prefab\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -289,7 +289,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2405 dispatch arm \"blanket_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"blanket_latch\"",
     "module": "crates/aether-agent/src/blanket_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -297,7 +297,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2803 dispatch arm \"blender_connect\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"blender_connect\"",
     "module": "crates/aether-agent/src/blender_connect.rs",
     "note": "exports world to glTF-like bytes+hash; does not run Blender",
     "surface": "aether-agent",
@@ -305,7 +305,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2804 dispatch arm \"blender_export\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"blender_export\"",
     "module": "crates/aether-agent/src/blender_connect.rs",
     "note": "exports world to glTF-like bytes+hash",
     "surface": "aether-agent",
@@ -321,7 +321,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:3771 dispatch arm \"blueprint_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"blueprint_latch\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "text-level structure map",
     "surface": "aether-agent",
@@ -329,7 +329,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2375 dispatch arm \"book_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"book_latch\"",
     "module": "crates/aether-agent/src/book_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -345,7 +345,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:3209 dispatch arm \"boot_playable\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"boot_playable\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "keyword template scene boot; returned literal playable:true; host overrides it",
     "surface": "aether-agent",
@@ -353,7 +353,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2808 dispatch arm \"bounce_bake\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"bounce_bake\"",
     "module": "crates/aether-agent/src/bounce_field.rs",
     "note": "hashes probe list; no GI computed",
     "surface": "aether-agent",
@@ -377,7 +377,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2351 dispatch arm \"bowl_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"bowl_latch\"",
     "module": "crates/aether-agent/src/bowl_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -433,7 +433,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2645 dispatch arm \"bridge_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"bridge_latch\"",
     "module": "crates/aether-agent/src/bridge_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -441,23 +441,23 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:1936 dispatch arm \"budget_observe\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"budget_observe\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
     "tool": "budget_observe"
   },
   {
-    "class": "unclassified",
-    "handler": "crates/aether-host/src/app.rs:1777 dispatch arm \"build_damage\"",
+    "class": "unaudited",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"build_damage\"",
     "module": "",
     "note": "registered tool the audit has not read yet",
     "surface": "aether-host",
     "tool": "build_damage"
   },
   {
-    "class": "unclassified",
-    "handler": "crates/aether-host/src/app.rs:1780 dispatch arm \"build_inspect_stability\"",
+    "class": "unaudited",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"build_inspect_stability\"",
     "module": "",
     "note": "registered tool the audit has not read yet",
     "surface": "aether-host",
@@ -473,47 +473,47 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:1876 dispatch arm \"build_navmesh\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"build_navmesh\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
     "tool": "build_navmesh"
   },
   {
-    "class": "unclassified",
-    "handler": "crates/aether-host/src/app.rs:1775 dispatch arm \"build_place\"",
+    "class": "unaudited",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"build_place\"",
     "module": "",
     "note": "registered tool the audit has not read yet",
     "surface": "aether-host",
     "tool": "build_place"
   },
   {
-    "class": "unclassified",
-    "handler": "crates/aether-host/src/app.rs:1783 dispatch arm \"build_place_station\"",
+    "class": "unaudited",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"build_place_station\"",
     "module": "",
     "note": "registered tool the audit has not read yet",
     "surface": "aether-host",
     "tool": "build_place_station"
   },
   {
-    "class": "unclassified",
-    "handler": "crates/aether-host/src/app.rs:1774 dispatch arm \"build_preview\"",
+    "class": "unaudited",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"build_preview\"",
     "module": "",
     "note": "registered tool the audit has not read yet",
     "surface": "aether-host",
     "tool": "build_preview"
   },
   {
-    "class": "unclassified",
-    "handler": "crates/aether-host/src/app.rs:1779 dispatch arm \"build_remove\"",
+    "class": "unaudited",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"build_remove\"",
     "module": "",
     "note": "registered tool the audit has not read yet",
     "surface": "aether-host",
     "tool": "build_remove"
   },
   {
-    "class": "unclassified",
-    "handler": "crates/aether-host/src/app.rs:1778 dispatch arm \"build_repair\"",
+    "class": "unaudited",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"build_repair\"",
     "module": "",
     "note": "registered tool the audit has not read yet",
     "surface": "aether-host",
@@ -521,23 +521,23 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2762 dispatch arm \"build_round\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"build_round\"",
     "module": "crates/aether-agent/src/build_round.rs",
     "note": "template compose + sim + observe card",
     "surface": "aether-agent",
     "tool": "build_round"
   },
   {
-    "class": "unclassified",
-    "handler": "crates/aether-host/src/app.rs:1786 dispatch arm \"build_step\"",
+    "class": "unaudited",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"build_step\"",
     "module": "",
     "note": "registered tool the audit has not read yet",
     "surface": "aether-host",
     "tool": "build_step"
   },
   {
-    "class": "unclassified",
-    "handler": "crates/aether-host/src/app.rs:1776 dispatch arm \"build_upgrade\"",
+    "class": "unaudited",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"build_upgrade\"",
     "module": "",
     "note": "registered tool the audit has not read yet",
     "surface": "aether-host",
@@ -545,7 +545,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:1900 dispatch arm \"build_win\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"build_win\"",
     "module": "crates/aether-agent/src/build_win.rs",
     "note": "keyword template compose+drive; receipt only",
     "surface": "aether-agent",
@@ -561,7 +561,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:1417 dispatch arm \"burst_spawn\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"burst_spawn\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "fills instance SoA (no draw)",
     "surface": "aether-agent",
@@ -585,7 +585,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2525 dispatch arm \"cabinet_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"cabinet_latch\"",
     "module": "crates/aether-agent/src/cabinet_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -609,15 +609,15 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2381 dispatch arm \"candle_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"candle_latch\"",
     "module": "crates/aether-agent/src/candle_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
     "tool": "candle_latch"
   },
   {
-    "class": "unclassified",
-    "handler": "crates/aether-host/src/app.rs:1623 dispatch arm \"capture_buffers\"",
+    "class": "unaudited",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"capture_buffers\"",
     "module": "",
     "note": "registered tool the audit has not read yet",
     "surface": "aether-host",
@@ -625,7 +625,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1599 dispatch arm \"capture_diagnostic\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"capture_diagnostic\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "GPU albedo/depth/wireframe/heatmap PNGs, multi-view",
     "surface": "aether-host",
@@ -633,7 +633,7 @@
   },
   {
     "class": "stub",
-    "handler": "crates/aether-agent/src/dispatch.rs:2594 dispatch arm \"capture_frame\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"capture_frame\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "returns ok:false, no image",
     "surface": "aether-agent",
@@ -657,7 +657,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2555 dispatch arm \"chair_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"chair_latch\"",
     "module": "crates/aether-agent/src/chair_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -673,7 +673,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:3023 dispatch arm \"check_goal\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"check_goal\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -681,7 +681,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2766 dispatch arm \"checkpoint_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"checkpoint_latch\"",
     "module": "crates/aether-agent/src/checkpoint_latch.rs",
     "note": "one-shot world edit from fixed recipe; headline claim larger than effect",
     "surface": "aether-agent",
@@ -689,7 +689,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2579 dispatch arm \"chest_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"chest_latch\"",
     "module": "crates/aether-agent/src/chest_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -697,7 +697,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2682 dispatch arm \"chop_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"chop_latch\"",
     "module": "crates/aether-agent/src/chop_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -705,7 +705,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:826 dispatch arm \"clear\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"clear\"",
     "module": "crates/aether-agent/src/ability_seal.rs",
     "note": "resets world and all runtime stores; host forwards to ToolRuntime",
     "surface": "aether-agent",
@@ -729,7 +729,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:2845 dispatch arm \"clip_blend\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"clip_blend\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -737,7 +737,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:2843 dispatch arm \"clip_graph_define\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"clip_graph_define\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -745,7 +745,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:2844 dispatch arm \"clip_graph_go\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"clip_graph_go\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -753,7 +753,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:2844 dispatch arm \"clip_play\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"clip_play\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -761,7 +761,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:2847 dispatch arm \"clip_recipe\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"clip_recipe\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -777,7 +777,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2435 dispatch arm \"clock_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"clock_latch\"",
     "module": "crates/aether-agent/src/clock_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -785,7 +785,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2101 dispatch arm \"cluster_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"cluster_latch\"",
     "module": "crates/aether-agent/src/cluster_latch.rs",
     "note": "hashes triangle counts; no clustering",
     "surface": "aether-agent",
@@ -793,7 +793,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2321 dispatch arm \"coaster_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"coaster_latch\"",
     "module": "crates/aether-agent/src/coaster_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -809,7 +809,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:2788 dispatch arm \"collect_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"collect_latch\"",
     "module": "crates/aether-agent/src/collect_latch.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -825,7 +825,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:2992 dispatch arm \"command_log\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"command_log\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -833,15 +833,15 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1613 dispatch arm \"commit\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"commit\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "commits transaction to undo stack",
     "surface": "aether-host",
     "tool": "commit"
   },
   {
-    "class": "unclassified",
-    "handler": "crates/aether-host/src/app.rs:1626 dispatch arm \"compare_image\"",
+    "class": "unaudited",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"compare_image\"",
     "module": "",
     "note": "registered tool the audit has not read yet",
     "surface": "aether-host",
@@ -849,7 +849,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1837 dispatch arm \"compile_material_graph\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"compile_material_graph\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "compiles shaders without binding",
     "surface": "aether-host",
@@ -857,7 +857,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:739 dispatch arm \"compose\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"compose\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "composes entities into world",
     "surface": "aether-agent",
@@ -881,7 +881,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:3193 dispatch arm \"convert_unity_pack\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"convert_unity_pack\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -889,7 +889,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:3194 dispatch arm \"convert_unreal_export\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"convert_unreal_export\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "exports world to glTF-like bytes+hash; external DCC not invoked",
     "surface": "aether-agent",
@@ -921,7 +921,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2537 dispatch arm \"couch_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"couch_latch\"",
     "module": "crates/aether-agent/src/couch_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -976,8 +976,8 @@
     "tool": "coverfire_latch"
   },
   {
-    "class": "unclassified",
-    "handler": "crates/aether-host/src/app.rs:1773 dispatch arm \"craft_execute\"",
+    "class": "unaudited",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"craft_execute\"",
     "module": "",
     "note": "registered tool the audit has not read yet",
     "surface": "aether-host",
@@ -993,7 +993,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2591 dispatch arm \"crate_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"crate_latch\"",
     "module": "crates/aether-agent/src/crate_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -1049,7 +1049,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2369 dispatch arm \"cup_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"cup_latch\"",
     "module": "crates/aether-agent/src/cup_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -1057,7 +1057,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2447 dispatch arm \"curtain_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"curtain_latch\"",
     "module": "crates/aether-agent/src/curtain_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -1089,63 +1089,63 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:2843 dispatch arm \"define_clip_graph\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"define_clip_graph\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
     "tool": "define_clip_graph"
   },
   {
-    "class": "unclassified",
-    "handler": "crates/aether-host/src/app.rs:1768 dispatch arm \"defs_explain\"",
+    "class": "unaudited",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"defs_explain\"",
     "module": "",
     "note": "registered tool the audit has not read yet",
     "surface": "aether-host",
     "tool": "defs_explain"
   },
   {
-    "class": "unclassified",
-    "handler": "crates/aether-host/src/app.rs:1764 dispatch arm \"defs_get\"",
+    "class": "unaudited",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"defs_get\"",
     "module": "",
     "note": "registered tool the audit has not read yet",
     "surface": "aether-host",
     "tool": "defs_get"
   },
   {
-    "class": "unclassified",
-    "handler": "crates/aether-host/src/app.rs:1763 dispatch arm \"defs_list\"",
+    "class": "unaudited",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"defs_list\"",
     "module": "",
     "note": "registered tool the audit has not read yet",
     "surface": "aether-host",
     "tool": "defs_list"
   },
   {
-    "class": "unclassified",
-    "handler": "crates/aether-host/src/app.rs:1762 dispatch arm \"defs_load\"",
+    "class": "unaudited",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"defs_load\"",
     "module": "",
     "note": "registered tool the audit has not read yet",
     "surface": "aether-host",
     "tool": "defs_load"
   },
   {
-    "class": "unclassified",
-    "handler": "crates/aether-host/src/app.rs:1767 dispatch arm \"defs_reload\"",
+    "class": "unaudited",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"defs_reload\"",
     "module": "",
     "note": "registered tool the audit has not read yet",
     "surface": "aether-host",
     "tool": "defs_reload"
   },
   {
-    "class": "unclassified",
-    "handler": "crates/aether-host/src/app.rs:1766 dispatch arm \"defs_set_field\"",
+    "class": "unaudited",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"defs_set_field\"",
     "module": "",
     "note": "registered tool the audit has not read yet",
     "surface": "aether-host",
     "tool": "defs_set_field"
   },
   {
-    "class": "unclassified",
-    "handler": "crates/aether-host/src/app.rs:1765 dispatch arm \"defs_validate\"",
+    "class": "unaudited",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"defs_validate\"",
     "module": "",
     "note": "registered tool the audit has not read yet",
     "surface": "aether-host",
@@ -1161,7 +1161,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2543 dispatch arm \"desk_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"desk_latch\"",
     "module": "crates/aether-agent/src/desk_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -1169,7 +1169,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:797 dispatch arm \"despawn\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"despawn\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "removes entity and its physics/joint/path state; host forwards to ToolRuntime",
     "surface": "aether-agent",
@@ -1185,7 +1185,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2702 dispatch arm \"dig_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"dig_latch\"",
     "module": "crates/aether-agent/src/dig_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -1193,7 +1193,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/quest_tools.rs:283 QuestToolState::call arm \"director_control\"",
+    "handler": "crates/aether-host/src/quest_tools.rs QuestToolState::call arm \"director_control\"",
     "module": "crates/aether-host/src/quest_tools.rs",
     "note": "request an encounter, set tier, difficulty or tension; session state only, outside scene undo and project files",
     "surface": "aether-host",
@@ -1201,7 +1201,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/quest_tools.rs:282 QuestToolState::call arm \"director_inspect\"",
+    "handler": "crates/aether-host/src/quest_tools.rs QuestToolState::call arm \"director_inspect\"",
     "module": "crates/aether-host/src/quest_tools.rs",
     "note": "Director groups, tension, events, tracked agents; session state only, outside scene undo and project files",
     "surface": "aether-host",
@@ -1233,7 +1233,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2639 dispatch arm \"door_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"door_latch\"",
     "module": "crates/aether-agent/src/door_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -1249,7 +1249,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2471 dispatch arm \"dresser_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"dresser_latch\"",
     "module": "crates/aether-agent/src/dresser_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -1273,7 +1273,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2477 dispatch arm \"dryer_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"dryer_latch\"",
     "module": "crates/aether-agent/src/dryer_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -1305,7 +1305,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:1090 dispatch arm \"ecs_catalog\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"ecs_catalog\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "static catalog of skills/packs; not ECS introspection",
     "surface": "aether-agent",
@@ -1313,7 +1313,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:1102 dispatch arm \"ecs_compose\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"ecs_compose\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "runs canned skill step lists via real tools",
     "surface": "aether-agent",
@@ -1809,7 +1809,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:1639 dispatch arm \"editor_apply\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"editor_apply\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -1817,7 +1817,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:1549 dispatch arm \"editor_enable\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"editor_enable\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -1825,7 +1825,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:1622 dispatch arm \"editor_export\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"editor_export\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "exports world to glTF-like bytes+hash; external DCC not invoked",
     "surface": "aether-agent",
@@ -1833,7 +1833,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:1602 dispatch arm \"editor_material\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"editor_material\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -1841,7 +1841,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:1566 dispatch arm \"editor_pick\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"editor_pick\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -1849,7 +1849,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:1581 dispatch arm \"editor_rotate\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"editor_rotate\"",
     "module": "crates/aether-agent/src/world.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -1857,7 +1857,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:1592 dispatch arm \"editor_scale\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"editor_scale\"",
     "module": "crates/aether-agent/src/world.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -1865,7 +1865,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:1556 dispatch arm \"editor_select\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"editor_select\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -1873,7 +1873,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:1571 dispatch arm \"editor_translate\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"editor_translate\"",
     "module": "crates/aether-agent/src/world.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -1897,7 +1897,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:1697 dispatch arm \"enable_physics\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"enable_physics\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -1953,7 +1953,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2795 dispatch arm \"fbx_connect\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"fbx_connect\"",
     "module": "crates/aether-agent/src/fbx_connect.rs",
     "note": "exports world to glTF-like bytes+hash; external DCC not invoked",
     "surface": "aether-agent",
@@ -1961,7 +1961,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2796 dispatch arm \"fbx_export\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"fbx_export\"",
     "module": "crates/aether-agent/src/fbx_connect.rs",
     "note": "exports world to glTF-like bytes+hash; external DCC not invoked",
     "surface": "aether-agent",
@@ -1969,7 +1969,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2651 dispatch arm \"fence_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"fence_latch\"",
     "module": "crates/aether-agent/src/fence_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -1977,7 +1977,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:3447 dispatch arm \"fill_room_layout\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"fill_room_layout\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "operates on world/assets state; host overrides it",
     "surface": "aether-agent",
@@ -1993,7 +1993,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2429 dispatch arm \"fireplace_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"fireplace_latch\"",
     "module": "crates/aether-agent/src/fireplace_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -2001,7 +2001,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:2687 dispatch arm \"fish_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"fish_latch\"",
     "module": "crates/aether-agent/src/fish_latch.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -2049,7 +2049,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2609 dispatch arm \"floor_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"floor_latch\"",
     "module": "crates/aether-agent/src/floor_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -2057,7 +2057,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:1831 dispatch arm \"flow_build\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"flow_build\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -2065,7 +2065,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:1842 dispatch arm \"flow_follow\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"flow_follow\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -2073,7 +2073,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2779 dispatch arm \"fold_schema\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"fold_schema\"",
     "module": "crates/aether-agent/src/fold_latch.rs",
     "note": "template boot steps; returns literal playable:true",
     "surface": "aether-agent",
@@ -2097,7 +2097,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2303 dispatch arm \"fork_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"fork_latch\"",
     "module": "crates/aether-agent/src/fork_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -2121,7 +2121,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:3472 dispatch arm \"frame_camera_on_actor\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"frame_camera_on_actor\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "operates on world/assets state; host overrides it",
     "surface": "aether-agent",
@@ -2137,7 +2137,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2513 dispatch arm \"fridge_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"fridge_latch\"",
     "module": "crates/aether-agent/src/fridge_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -2145,7 +2145,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:3774 dispatch arm \"game_port\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"game_port\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "maps foreign scene text to tool steps; text-level only",
     "surface": "aether-agent",
@@ -2161,7 +2161,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:3772 dispatch arm \"gdscript_map\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"gdscript_map\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "text-level structure map",
     "surface": "aether-agent",
@@ -2169,7 +2169,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:2277 dispatch arm \"gen_op\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"gen_op\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -2177,7 +2177,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2278 dispatch arm \"gen_seal\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"gen_seal\"",
     "module": "crates/aether-agent/src/gen_ops.rs",
     "note": "hash of generated state",
     "surface": "aether-agent",
@@ -2193,7 +2193,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2309 dispatch arm \"glass_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"glass_latch\"",
     "module": "crates/aether-agent/src/glass_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -2209,7 +2209,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:2146 dispatch arm \"gltf_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"gltf_latch\"",
     "module": "crates/aether-agent/src/gltf_latch.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -2217,7 +2217,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:2168 dispatch arm \"gltf_seal\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"gltf_seal\"",
     "module": "crates/aether-agent/src/gltf_latch.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -2225,7 +2225,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:1769 dispatch arm \"graph_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"graph_latch\"",
     "module": "crates/aether-agent/src/hash.rs",
     "note": "hash of joint graph state",
     "surface": "aether-agent",
@@ -2241,7 +2241,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:2730 dispatch arm \"grow_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"grow_latch\"",
     "module": "crates/aether-agent/src/grow_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -2273,7 +2273,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2417 dispatch arm \"hamper_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"hamper_latch\"",
     "module": "crates/aether-agent/src/hamper_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -2297,7 +2297,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2809 dispatch arm \"height_stamp\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"height_stamp\"",
     "module": "crates/aether-agent/src/height_intent.rs",
     "note": "writes heightfield samples in memory, not terrain",
     "surface": "aether-agent",
@@ -2321,7 +2321,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:2745 dispatch arm \"hold_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"hold_latch\"",
     "module": "crates/aether-agent/src/hold_latch.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -2345,7 +2345,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:2724 dispatch arm \"hook_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"hook_latch\"",
     "module": "crates/aether-agent/src/hook_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -2353,7 +2353,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2807 dispatch arm \"host_connect\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"host_connect\"",
     "module": "crates/aether-agent/src/host_connect.rs",
     "note": "pure envelope translator for Claude/OpenAI/MCP tool calls; no engine state",
     "surface": "aether-agent",
@@ -2377,7 +2377,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1841 dispatch arm \"hot_reload_status\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"hot_reload_status\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "polls watcher; returns status",
     "surface": "aether-host",
@@ -2385,7 +2385,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2797 dispatch arm \"houdini_connect\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"houdini_connect\"",
     "module": "crates/aether-agent/src/gltf_latch.rs",
     "note": "exports world to glTF-like bytes+hash; external DCC not invoked",
     "surface": "aether-agent",
@@ -2393,7 +2393,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2798 dispatch arm \"houdini_export\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"houdini_export\"",
     "module": "crates/aether-agent/src/gltf_latch.rs",
     "note": "exports world to glTF-like bytes+hash; external DCC not invoked",
     "surface": "aether-agent",
@@ -2409,7 +2409,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2812 dispatch arm \"hud_op\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"hud_op\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "stores HUD widget records; no UI render",
     "surface": "aether-agent",
@@ -2417,7 +2417,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2813 dispatch arm \"hud_seal\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"hud_seal\"",
     "module": "crates/aether-agent/src/hash.rs",
     "note": "hash of stored widgets",
     "surface": "aether-agent",
@@ -2433,7 +2433,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:2085 dispatch arm \"import_asset\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"import_asset\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "registers asset into pack store",
     "surface": "aether-agent",
@@ -2441,7 +2441,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:3195 dispatch arm \"import_paid_pack\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"import_paid_pack\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -2449,7 +2449,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:1714 dispatch arm \"impulse\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"impulse\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -2457,7 +2457,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:1506 dispatch arm \"inject_key\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"inject_key\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "key state for pawn control",
     "surface": "aether-agent",
@@ -2465,15 +2465,15 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:1526 dispatch arm \"inject_look\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"inject_look\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "camera look delta",
     "surface": "aether-agent",
     "tool": "inject_look"
   },
   {
-    "class": "unclassified",
-    "handler": "crates/aether-host/src/app.rs:1635 dispatch arm \"input_inject_test\"",
+    "class": "unaudited",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"input_inject_test\"",
     "module": "",
     "note": "registered tool the audit has not read yet",
     "surface": "aether-host",
@@ -2488,16 +2488,16 @@
     "tool": "input_latch"
   },
   {
-    "class": "unclassified",
-    "handler": "crates/aether-host/src/app.rs:1633 dispatch arm \"input_list_actions\"",
+    "class": "unaudited",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"input_list_actions\"",
     "module": "",
     "note": "registered tool the audit has not read yet",
     "surface": "aether-host",
     "tool": "input_list_actions"
   },
   {
-    "class": "unclassified",
-    "handler": "crates/aether-host/src/app.rs:1634 dispatch arm \"input_rebind\"",
+    "class": "unaudited",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"input_rebind\"",
     "module": "",
     "note": "registered tool the audit has not read yet",
     "surface": "aether-host",
@@ -2505,7 +2505,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:2962 dispatch arm \"inspect_entity\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"inspect_entity\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -2544,32 +2544,32 @@
     "tool": "inv_latch"
   },
   {
-    "class": "unclassified",
-    "handler": "crates/aether-host/src/app.rs:1769 dispatch arm \"inventory_create\"",
+    "class": "unaudited",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"inventory_create\"",
     "module": "",
     "note": "registered tool the audit has not read yet",
     "surface": "aether-host",
     "tool": "inventory_create"
   },
   {
-    "class": "unclassified",
-    "handler": "crates/aether-host/src/app.rs:1770 dispatch arm \"inventory_grant\"",
+    "class": "unaudited",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"inventory_grant\"",
     "module": "",
     "note": "registered tool the audit has not read yet",
     "surface": "aether-host",
     "tool": "inventory_grant"
   },
   {
-    "class": "unclassified",
-    "handler": "crates/aether-host/src/app.rs:1772 dispatch arm \"inventory_inspect\"",
+    "class": "unaudited",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"inventory_inspect\"",
     "module": "",
     "note": "registered tool the audit has not read yet",
     "surface": "aether-host",
     "tool": "inventory_inspect"
   },
   {
-    "class": "unclassified",
-    "handler": "crates/aether-host/src/app.rs:1771 dispatch arm \"inventory_transfer\"",
+    "class": "unaudited",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"inventory_transfer\"",
     "module": "",
     "note": "registered tool the audit has not read yet",
     "surface": "aether-host",
@@ -2601,7 +2601,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:1735 dispatch arm \"joint_break\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"joint_break\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -2609,7 +2609,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:1734 dispatch arm \"joint_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"joint_latch\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -2617,7 +2617,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:1746 dispatch arm \"joint_limit\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"joint_limit\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -2625,7 +2625,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:1768 dispatch arm \"joint_seal\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"joint_seal\"",
     "module": "crates/aether-agent/src/hash.rs",
     "note": "hash of joint+world state",
     "surface": "aether-agent",
@@ -2633,7 +2633,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:3462 dispatch arm \"keep_walkable_clearance\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"keep_walkable_clearance\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "unified-scene edit via bridge; host overrides it",
     "surface": "aether-agent",
@@ -2641,7 +2641,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2357 dispatch arm \"kettle_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"kettle_latch\"",
     "module": "crates/aether-agent/src/kettle_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -2649,7 +2649,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:2756 dispatch arm \"key_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"key_latch\"",
     "module": "crates/aether-agent/src/key_latch.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -2673,7 +2673,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2285 dispatch arm \"knife_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"knife_latch\"",
     "module": "crates/aether-agent/src/knife_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -2681,7 +2681,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2633 dispatch arm \"ladder_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"ladder_latch\"",
     "module": "crates/aether-agent/src/ladder_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -2689,7 +2689,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2291 dispatch arm \"ladle_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"ladle_latch\"",
     "module": "crates/aether-agent/src/ladle_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -2697,7 +2697,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2585 dispatch arm \"lamp_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"lamp_latch\"",
     "module": "crates/aether-agent/src/lamp_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -2705,7 +2705,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:1901 dispatch arm \"lane_win\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"lane_win\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "play_loop wrapper; receipt only",
     "surface": "aether-agent",
@@ -2721,7 +2721,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:2787 dispatch arm \"life_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"life_latch\"",
     "module": "crates/aether-agent/src/life_latch.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -2745,7 +2745,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:1086 dispatch arm \"list_catalog\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"list_catalog\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "lists tools/scenes/prefabs but also emits wins_at/completion_bar claims",
     "surface": "aether-agent",
@@ -2753,7 +2753,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:2100 dispatch arm \"list_imported\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"list_imported\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -2761,7 +2761,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:1142 dispatch arm \"list_scenes\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"list_scenes\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "names of embedded scenes",
     "surface": "aether-agent",
@@ -2769,7 +2769,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:3087 dispatch arm \"list_scripts\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"list_scripts\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -2785,7 +2785,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1609 dispatch arm \"load_aether_scene\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"load_aether_scene\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "alias of native_load_aether",
     "surface": "aether-host",
@@ -2793,7 +2793,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:2046 dispatch arm \"load_gltf\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"load_gltf\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -2809,7 +2809,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:1143 dispatch arm \"load_scene\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"load_scene\"",
     "module": "crates/aether-agent/src/ability_seal.rs",
     "note": "loads embedded scene preset into world and resets stores; host forwards to ToolRuntime",
     "surface": "aether-agent",
@@ -2817,7 +2817,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:1492 dispatch arm \"load_world\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"load_world\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "restore snapshot",
     "surface": "aether-agent",
@@ -2849,7 +2849,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:2692 dispatch arm \"lockpick_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"lockpick_latch\"",
     "module": "crates/aether-agent/src/lockpick_latch.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -2857,7 +2857,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:2850 dispatch arm \"lockstep_tick\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"lockstep_tick\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -2865,7 +2865,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2778 dispatch arm \"loop_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"loop_latch\"",
     "module": "crates/aether-agent/src/loop_latch.rs",
     "note": "one-shot world edit from fixed recipe; headline claim larger than effect",
     "surface": "aether-agent",
@@ -2881,7 +2881,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2697 dispatch arm \"make_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"make_latch\"",
     "module": "crates/aether-agent/src/make_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -2937,7 +2937,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2805 dispatch arm \"maya_connect\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"maya_connect\"",
     "module": "crates/aether-agent/src/gltf_latch.rs",
     "note": "exports world to glTF-like bytes+hash; does not run Maya",
     "surface": "aether-agent",
@@ -2945,7 +2945,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2806 dispatch arm \"maya_export\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"maya_export\"",
     "module": "crates/aether-agent/src/gltf_latch.rs",
     "note": "exports world to glTF-like bytes+hash",
     "surface": "aether-agent",
@@ -2969,7 +2969,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2719 dispatch arm \"mine_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"mine_latch\"",
     "module": "crates/aether-agent/src/mine_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -3017,7 +3017,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2315 dispatch arm \"napkin_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"napkin_latch\"",
     "module": "crates/aether-agent/src/napkin_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -3025,7 +3025,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1843 dispatch arm \"narrative_choose\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"narrative_choose\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "advances narrative state machine",
     "surface": "aether-host",
@@ -3033,7 +3033,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1844 dispatch arm \"narrative_get_state\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"narrative_get_state\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "reads narrative/quest/locale state",
     "surface": "aether-host",
@@ -3041,7 +3041,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1842 dispatch arm \"narrative_load_story\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"narrative_load_story\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "loads ink/yarn file into scene narrative",
     "surface": "aether-host",
@@ -3057,7 +3057,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-host/src/app.rs:1753 dispatch arm \"native_agent_build_game\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_agent_build_game\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "keyword switch to 4 canned biomes; real scene changes",
     "surface": "aether-host",
@@ -3065,7 +3065,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1820 dispatch arm \"native_ai_accounts\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_ai_accounts\"",
     "module": "crates/aether-host/src/ai_hub.rs",
     "note": "manages provider accounts via ai_hub",
     "surface": "aether-host",
@@ -3073,7 +3073,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1823 dispatch arm \"native_ai_agent_chat\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_ai_agent_chat\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "LLM or builtin planner turn that executes tools",
     "surface": "aether-host",
@@ -3081,7 +3081,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1824 dispatch arm \"native_ai_chat_session\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_ai_chat_session\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "CRUD on chat session store",
     "surface": "aether-host",
@@ -3089,7 +3089,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1821 dispatch arm \"native_ai_generate_asset\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_ai_generate_asset\"",
     "module": "crates/aether-host/src/ai_hub.rs",
     "note": "calls real providers (local/HTTP), imports result",
     "surface": "aether-host",
@@ -3097,7 +3097,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1871 dispatch arm \"native_ai_orchestrate_asset\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_ai_orchestrate_asset\"",
     "module": "crates/aether-host/src/asset_orchestrator.rs",
     "note": "staged generate, validate, LOD, collider, place; tx rollback",
     "surface": "aether-host",
@@ -3105,7 +3105,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1822 dispatch arm \"native_ai_poll_asset\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_ai_poll_asset\"",
     "module": "crates/aether-host/src/ai_hub.rs",
     "note": "polls job, downloads and imports asset",
     "surface": "aether-host",
@@ -3113,7 +3113,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1809 dispatch arm \"native_anim_editor\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_anim_editor\"",
     "module": "crates/aether-host/src/editor.rs",
     "note": "edits clips/states/FACS, syncs skinned mesh",
     "surface": "aether-host",
@@ -3121,7 +3121,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1840 dispatch arm \"native_asset_meta\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_asset_meta\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "alias of native_asset_registry",
     "surface": "aether-host",
@@ -3129,7 +3129,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1840 dispatch arm \"native_asset_registry\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_asset_registry\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "scans roots, resolves asset ids, sidecar metas",
     "surface": "aether-host",
@@ -3137,7 +3137,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-host/src/app.rs:1748 dispatch arm \"native_audio_acoustics\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_audio_acoustics\"",
     "module": "crates/aether-host/src/editor.rs",
     "note": "DSP self-test on synthesized 440Hz tone; no scene audio",
     "surface": "aether-host",
@@ -3145,7 +3145,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1644 dispatch arm \"native_audio_device\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_audio_device\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "opens/enumerates/stops real device or headless",
     "surface": "aether-host",
@@ -3153,7 +3153,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1647 dispatch arm \"native_audio_import\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_audio_import\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "decodes audio file, registers source",
     "surface": "aether-host",
@@ -3161,7 +3161,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1647 dispatch arm \"native_audio_load\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_audio_load\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "alias of native_audio_import",
     "surface": "aether-host",
@@ -3169,7 +3169,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1643 dispatch arm \"native_audio_mix\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_audio_mix\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "mixes real sources to buffer; returns peaks, not audio",
     "surface": "aether-host",
@@ -3177,7 +3177,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1645 dispatch arm \"native_audio_play\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_audio_play\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "plays clip via kira/live audio",
     "surface": "aether-host",
@@ -3185,7 +3185,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1646 dispatch arm \"native_audio_stop\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_audio_stop\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "stops live sources",
     "surface": "aether-host",
@@ -3193,7 +3193,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-host/src/app.rs:1834 dispatch arm \"native_behavior_tree\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_behavior_tree\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "ticks tree supplied in args; no world binding",
     "surface": "aether-host",
@@ -3201,7 +3201,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-host/src/app.rs:1705 dispatch arm \"native_blueprint_graph\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_blueprint_graph\"",
     "module": "crates/aether-host/src/editor.rs",
     "note": "real graph exec; actions returned, never applied to world",
     "surface": "aether-host",
@@ -3209,7 +3209,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1598 dispatch arm \"native_capture_png\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_capture_png\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "GPU render, readback, PNG; returns path/sha/metrics not bytes",
     "surface": "aether-host",
@@ -3217,7 +3217,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-host/src/app.rs:1717 dispatch arm \"native_chaos_destruction\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_chaos_destruction\"",
     "module": "crates/aether-host/src/unreal_suite_tools.rs",
     "note": "real standalone sims; spawn_shards adds cubes only",
     "surface": "aether-host",
@@ -3225,7 +3225,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-host/src/app.rs:1737 dispatch arm \"native_character_ai\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_character_ai\"",
     "module": "crates/aether-host/src/editor.rs",
     "note": "demo sim with hardcoded obstacle and target; no scene actors",
     "surface": "aether-host",
@@ -3233,7 +3233,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-host/src/app.rs:1727 dispatch arm \"native_cinematics_mrq\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_cinematics_mrq\"",
     "module": "crates/aether-host/src/unreal_suite_tools.rs",
     "note": "MRQ renders procedural sphere/ground, not engine scene",
     "surface": "aether-host",
@@ -3241,7 +3241,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-host/src/app.rs:1726 dispatch arm \"native_control_rig\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_control_rig\"",
     "module": "crates/aether-host/src/unreal_suite_tools.rs",
     "note": "standalone rig IK; not bound to scene skeleton",
     "surface": "aether-host",
@@ -3249,7 +3249,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1751 dispatch arm \"native_cook_and_package\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_cook_and_package\"",
     "module": "crates/aether-host/src/editor.rs",
     "note": "writes real apak (ChaCha20 if keyed), manifest, shaders",
     "surface": "aether-host",
@@ -3257,7 +3257,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1853 dispatch arm \"native_crash_test\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_crash_test\"",
     "module": "crates/aether-host/src/crash_capture.rs",
     "note": "writes real crash artifacts, optional dry run",
     "surface": "aether-host",
@@ -3265,7 +3265,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1797 dispatch arm \"native_engine_introspect\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_engine_introspect\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "aggregates live camera, scene, audio, nav, license state",
     "surface": "aether-host",
@@ -3273,7 +3273,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-host/src/app.rs:1730 dispatch arm \"native_etas_network\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_etas_network\"",
     "module": "crates/aether-host/src/unreal_suite_tools.rs",
     "note": "protocol logic in memory; no sockets or entities",
     "surface": "aether-host",
@@ -3281,7 +3281,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-host/src/app.rs:1802 dispatch arm \"native_export_standalone\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_export_standalone\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "encrypt flag only sets header byte; no encryption",
     "surface": "aether-host",
@@ -3289,7 +3289,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-host/src/app.rs:1755 dispatch arm \"native_fire_weapon\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_fire_weapon\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "spawns projectiles in shooter sim only",
     "surface": "aether-host",
@@ -3297,7 +3297,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1596 dispatch arm \"native_fly_camera\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_fly_camera\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "moves live camera",
     "surface": "aether-host",
@@ -3305,7 +3305,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1601 dispatch arm \"native_framegen_benchmark\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_framegen_benchmark\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "runs compute framegen on GPU, measures ms",
     "surface": "aether-host",
@@ -3313,7 +3313,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-host/src/app.rs:1729 dispatch arm \"native_gameplay_systems\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_gameplay_systems\"",
     "module": "crates/aether-host/src/unreal_suite_tools.rs",
     "note": "GAS/StateTree/crowd sims standalone; no entities",
     "surface": "aether-host",
@@ -3321,7 +3321,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1651 dispatch arm \"native_generate_lod\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_generate_lod\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "decimates imported scene, re-uploads; needs import",
     "surface": "aether-host",
@@ -3329,7 +3329,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-host/src/app.rs:1792 dispatch arm \"native_generate_pbr_building\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_generate_pbr_building\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "builds meshes; uploads to renderer only if upload_gpu",
     "surface": "aether-host",
@@ -3337,7 +3337,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1829 dispatch arm \"native_gizmo\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_gizmo\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "configure and ray-hit axis test on gizmo",
     "surface": "aether-host",
@@ -3345,7 +3345,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1828 dispatch arm \"native_gizmo_drag\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_gizmo_drag\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "transforms entity with undo tx",
     "surface": "aether-host",
@@ -3353,7 +3353,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1747 dispatch arm \"native_gpu_particles\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_gpu_particles\"",
     "module": "crates/aether-host/src/editor.rs",
     "note": "configures renderer GPU particles; steps water sim",
     "surface": "aether-host",
@@ -3361,7 +3361,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1800 dispatch arm \"native_graphics_capabilities\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_graphics_capabilities\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "reads renderer config and upscaler DLL detection",
     "surface": "aether-host",
@@ -3369,7 +3369,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1866 dispatch arm \"native_greybox\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_greybox\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "brush list, GLB export to disk",
     "surface": "aether-host",
@@ -3377,7 +3377,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-host/src/app.rs:1725 dispatch arm \"native_hair_groom\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_hair_groom\"",
     "module": "crates/aether-host/src/unreal_suite_tools.rs",
     "note": "strand sim on own state; pack_gpu only counts bytes",
     "surface": "aether-host",
@@ -3385,7 +3385,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1841 dispatch arm \"native_hot_reload\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_hot_reload\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "watches paths, reloads changed assets",
     "surface": "aether-host",
@@ -3393,7 +3393,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-host/src/app.rs:1787 dispatch arm \"native_human_ai_step\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_human_ai_step\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "hardcoded shelter/cover/campfire positions; sim only",
     "surface": "aether-host",
@@ -3401,7 +3401,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1603 dispatch arm \"native_import_asset\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_import_asset\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "imports mesh/texture/level into scene and GPU",
     "surface": "aether-host",
@@ -3409,7 +3409,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1647 dispatch arm \"native_import_audio\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_import_audio\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "alias of native_audio_import",
     "surface": "aether-host",
@@ -3417,7 +3417,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1604 dispatch arm \"native_import_pack\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_import_pack\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "imports directory pack into scene",
     "surface": "aether-host",
@@ -3425,7 +3425,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1868 dispatch arm \"native_import_ptex\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_import_ptex\"",
     "module": "crates/aether-host/src/ptex_import.rs",
     "note": "imports ptex material, assigns to entity",
     "surface": "aether-host",
@@ -3433,7 +3433,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1870 dispatch arm \"native_input_profile\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_input_profile\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "rebinds input system; saves/loads profile file",
     "surface": "aether-host",
@@ -3441,7 +3441,7 @@
   },
   {
     "class": "stub",
-    "handler": "crates/aether-host/src/app.rs:1731 dispatch arm \"native_insights_profiler\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_insights_profiler\"",
     "module": "crates/aether-host/src/unreal_suite_tools.rs",
     "note": "capture_frame records synthetic frames, not engine timings",
     "surface": "aether-host",
@@ -3449,7 +3449,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1825 dispatch arm \"native_license\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_license\"",
     "module": "crates/aether-host/src/license.rs",
     "note": "real lease activation via license.rs",
     "surface": "aether-host",
@@ -3457,7 +3457,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-host/src/app.rs:1591 dispatch arm \"native_list_providers\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_list_providers\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "static catalog; availability is cargo feature flags, not detection",
     "surface": "aether-host",
@@ -3465,7 +3465,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-host/src/app.rs:1401 dispatch arm \"native_list_tools\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_list_tools\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "hardcoded name list, not from registry; count real",
     "surface": "aether-host",
@@ -3473,7 +3473,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-host/src/app.rs:1752 dispatch arm \"native_live_profiler\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_live_profiler\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "last GPU ms real; meshlet_count and vram floor are formulas",
     "surface": "aether-host",
@@ -3481,7 +3481,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1609 dispatch arm \"native_load_aether\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_load_aether\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "loads .aether, resets runtime and renderer state",
     "surface": "aether-host",
@@ -3489,7 +3489,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1607 dispatch arm \"native_load_project\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_load_project\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "reads project and restores scene",
     "surface": "aether-host",
@@ -3497,7 +3497,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1602 dispatch arm \"native_load_sponza\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_load_sponza\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "imports glTF from evidence path; needs file",
     "surface": "aether-host",
@@ -3505,7 +3505,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1801 dispatch arm \"native_load_template\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_load_template\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "replaces scene with 5 hardcoded cube/sphere layouts",
     "surface": "aether-host",
@@ -3513,7 +3513,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1851 dispatch arm \"native_locale\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_locale\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "sets locale tables in scene document",
     "surface": "aether-host",
@@ -3521,7 +3521,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1836 dispatch arm \"native_material_graph\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_material_graph\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "compiles WGSL/HLSL/SPIR-V, binds to entity",
     "surface": "aether-host",
@@ -3529,7 +3529,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1803 dispatch arm \"native_meshlet_streaming_stats\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_meshlet_streaming_stats\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "reads renderer stats; sets budget",
     "surface": "aether-host",
@@ -3537,7 +3537,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-host/src/app.rs:1721 dispatch arm \"native_metahuman_creator\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_metahuman_creator\"",
     "module": "crates/aether-host/src/unreal_suite_tools.rs",
     "note": "DNA struct; spawn_into_scene makes a scaled cube",
     "surface": "aether-host",
@@ -3545,7 +3545,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-host/src/app.rs:1728 dispatch arm \"native_metasounds_dsp\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_metasounds_dsp\"",
     "module": "crates/aether-host/src/unreal_suite_tools.rs",
     "note": "offline render returns peak/rms only; not played",
     "surface": "aether-host",
@@ -3553,7 +3553,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1838 dispatch arm \"native_motion_matching\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_motion_matching\"",
     "module": "crates/aether-host/src/editor.rs",
     "note": "builds DB from anim clips, queries best pose",
     "surface": "aether-host",
@@ -3561,7 +3561,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1845 dispatch arm \"native_narrative\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_narrative\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "dispatcher over narrative actions",
     "surface": "aether-host",
@@ -3569,7 +3569,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1839 dispatch arm \"native_nav_bake\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_nav_bake\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "alias path; bakes navmesh from scene",
     "surface": "aether-host",
@@ -3577,7 +3577,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1839 dispatch arm \"native_navmesh_carve\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_navmesh_carve\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "rebuilds rerecast navmesh with carved obstacles",
     "surface": "aether-host",
@@ -3585,7 +3585,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-host/src/app.rs:1749 dispatch arm \"native_netcode_sim\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_netcode_sim\"",
     "module": "crates/aether-host/src/editor.rs",
     "note": "local loopback; fake server ack offset; no network",
     "surface": "aether-host",
@@ -3593,7 +3593,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-host/src/app.rs:1716 dispatch arm \"native_niagara_vfx\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_niagara_vfx\"",
     "module": "crates/aether-host/src/editor.rs",
     "note": "preset to GPU particles real; fluid solver never rendered",
     "surface": "aether-host",
@@ -3601,7 +3601,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1867 dispatch arm \"native_pack_atlas\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_pack_atlas\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "packs images into atlas PNG on disk",
     "surface": "aether-host",
@@ -3609,7 +3609,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-host/src/app.rs:1713 dispatch arm \"native_pcg_graph\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_pcg_graph\"",
     "module": "crates/aether-host/src/editor.rs",
     "note": "3 preset graphs only; spawns cube entities",
     "surface": "aether-host",
@@ -3617,7 +3617,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-host/src/app.rs:1742 dispatch arm \"native_physics_advanced\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_physics_advanced\"",
     "module": "crates/aether-host/src/editor.rs",
     "note": "standalone joints/vehicle/fracture demo; not scene bodies",
     "surface": "aether-host",
@@ -3625,7 +3625,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1641 dispatch arm \"native_physics_step\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_physics_step\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "steps physics (aether or parry3d); returns bodies",
     "surface": "aether-host",
@@ -3633,7 +3633,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1826 dispatch arm \"native_pick_object\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_pick_object\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "GPU object-ID pick at one pixel",
     "surface": "aether-host",
@@ -3641,7 +3641,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-host/src/app.rs:1736 dispatch arm \"native_platform_export\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_platform_export\"",
     "module": "crates/aether-host/src/unreal_suite_tools.rs",
     "note": "preflight and stages scripts/manifest; no real build",
     "surface": "aether-host",
@@ -3649,31 +3649,31 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1645 dispatch arm \"native_play_audio\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_play_audio\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "alias of native_audio_play",
     "surface": "aether-host",
     "tool": "native_play_audio"
   },
   {
-    "class": "unclassified",
-    "handler": "crates/aether-host/src/app.rs:1808 dispatch arm \"native_plugin_call\"",
+    "class": "unaudited",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_plugin_call\"",
     "module": "",
     "note": "registered tool the audit has not read yet",
     "surface": "aether-host",
     "tool": "native_plugin_call"
   },
   {
-    "class": "unclassified",
-    "handler": "crates/aether-host/src/app.rs:1807 dispatch arm \"native_plugins_disable\"",
+    "class": "unaudited",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_plugins_disable\"",
     "module": "",
     "note": "registered tool the audit has not read yet",
     "surface": "aether-host",
     "tool": "native_plugins_disable"
   },
   {
-    "class": "unclassified",
-    "handler": "crates/aether-host/src/app.rs:1806 dispatch arm \"native_plugins_enable\"",
+    "class": "unaudited",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_plugins_enable\"",
     "module": "",
     "note": "registered tool the audit has not read yet",
     "surface": "aether-host",
@@ -3681,7 +3681,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1804 dispatch arm \"native_plugins_list\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_plugins_list\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "lists plugin registry",
     "surface": "aether-host",
@@ -3689,7 +3689,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1805 dispatch arm \"native_plugins_reload\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_plugins_reload\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "loads/hot-reloads plugin DLLs",
     "surface": "aether-host",
@@ -3697,7 +3697,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1605 dispatch arm \"native_port_game\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_port_game\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "parses Godot/Unity/Unreal/Bevy scene into runtime",
     "surface": "aether-host",
@@ -3705,7 +3705,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1819 dispatch arm \"native_port_project\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_port_project\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "ports Unity/Unreal project into scene; dir needs license",
     "surface": "aether-host",
@@ -3713,7 +3713,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1600 dispatch arm \"native_profile_gpu\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_profile_gpu\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "GPU timestamp query percentiles",
     "surface": "aether-host",
@@ -3721,7 +3721,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1846 dispatch arm \"native_quest\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_quest\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "edits quest graph in scene document",
     "surface": "aether-host",
@@ -3729,7 +3729,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1642 dispatch arm \"native_raycast\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_raycast\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "ray vs parry/physics world",
     "surface": "aether-host",
@@ -3737,7 +3737,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1593 dispatch arm \"native_render_config\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_render_config\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "sets TAA/RT/tonemap on renderer",
     "surface": "aether-host",
@@ -3745,7 +3745,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1597 dispatch arm \"native_render_frame\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_render_frame\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "renders N GPU frames; returns stats",
     "surface": "aether-host",
@@ -3753,7 +3753,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1592 dispatch arm \"native_render_status\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_render_status\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "reads live renderer and scene stats",
     "surface": "aether-host",
@@ -3761,7 +3761,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1608 dispatch arm \"native_save_aether\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_save_aether\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "writes .aether scene file",
     "surface": "aether-host",
@@ -3769,7 +3769,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1606 dispatch arm \"native_save_project\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_save_project\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "writes project JSON to disk",
     "surface": "aether-host",
@@ -3777,7 +3777,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1869 dispatch arm \"native_save_slot\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_save_slot\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "writes/reads real save slots with scene",
     "surface": "aether-host",
@@ -3785,7 +3785,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1656 dispatch arm \"native_scene_graph\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_scene_graph\"",
     "module": "crates/aether-host/src/unified_bridge.rs",
     "note": "ECS scene edit with undo, GPU sync",
     "surface": "aether-host",
@@ -3793,7 +3793,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1833 dispatch arm \"native_script\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_script\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "compiles and hot-reloads script VM; holds vars",
     "surface": "aether-host",
@@ -3801,7 +3801,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1710 dispatch arm \"native_sequencer\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_sequencer\"",
     "module": "crates/aether-host/src/editor.rs",
     "note": "drives live camera, weather, audio cues",
     "surface": "aether-host",
@@ -3809,7 +3809,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1639 dispatch arm \"native_set_atmosphere\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_set_atmosphere\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "sets fog/bloom/godrays on renderer",
     "surface": "aether-host",
@@ -3817,7 +3817,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1653 dispatch arm \"native_set_cinematic_post\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_set_cinematic_post\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "sets DOF/motion blur/vision on renderer",
     "surface": "aether-host",
@@ -3825,7 +3825,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1827 dispatch arm \"native_set_gizmo\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_set_gizmo\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "sets in-pass gizmo state on renderer",
     "surface": "aether-host",
@@ -3833,7 +3833,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1799 dispatch arm \"native_set_graphics_preset\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_set_graphics_preset\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "applies preset and upscaler config to renderer",
     "surface": "aether-host",
@@ -3841,7 +3841,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1654 dispatch arm \"native_set_platform_target\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_set_platform_target\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "applies platform profile to renderer",
     "surface": "aether-host",
@@ -3849,7 +3849,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1595 dispatch arm \"native_set_point_lights\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_set_point_lights\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "uploads lights to renderer",
     "surface": "aether-host",
@@ -3857,7 +3857,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1594 dispatch arm \"native_set_render_scale\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_set_render_scale\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "sets upscale scale, RCAS, denoise on renderer",
     "surface": "aether-host",
@@ -3865,7 +3865,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1640 dispatch arm \"native_set_spot_lights\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_set_spot_lights\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "uploads spot lights to renderer",
     "surface": "aether-host",
@@ -3873,7 +3873,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1652 dispatch arm \"native_set_weather\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_set_weather\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "steps weather system, drives renderer",
     "surface": "aether-host",
@@ -3881,7 +3881,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-host/src/app.rs:1754 dispatch arm \"native_shooter_step\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_shooter_step\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "real ballistics/squad sim on own state; not scene entities",
     "surface": "aether-host",
@@ -3889,7 +3889,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-host/src/app.rs:1655 dispatch arm \"native_solve_ik_and_motion\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_solve_ik_and_motion\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "pure math on args; no entity or skeleton touched",
     "surface": "aether-host",
@@ -3897,7 +3897,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-host/src/app.rs:1650 dispatch arm \"native_spawn_particles\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_spawn_particles\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "real GPU particles but fixed fire-embers emitter only",
     "surface": "aether-host",
@@ -3905,7 +3905,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-host/src/app.rs:1793 dispatch arm \"native_spawn_photoreal_item\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_spawn_photoreal_item\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "synthesizes textures, returns byte sizes; spawns nothing",
     "surface": "aether-host",
@@ -3913,7 +3913,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-host/src/app.rs:1732 dispatch arm \"native_starter_vault\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_starter_vault\"",
     "module": "crates/aether-host/src/unreal_suite_tools.rs",
     "note": "spawned meshes all primitive:cube with scale",
     "surface": "aether-host",
@@ -3921,7 +3921,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-host/src/app.rs:1715 dispatch arm \"native_substrate_material\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_substrate_material\"",
     "module": "crates/aether-host/src/editor.rs",
     "note": "only set_viewmode hits renderer; presets bind to nothing",
     "surface": "aether-host",
@@ -3929,7 +3929,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-host/src/app.rs:1761 dispatch arm \"native_survival_build\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_survival_build\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "building pieces in survival sim; not scene entities",
     "surface": "aether-host",
@@ -3937,7 +3937,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-host/src/app.rs:1756 dispatch arm \"native_survival_step\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_survival_step\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "vitals/wildlife sim on own state; not scene entities",
     "surface": "aether-host",
@@ -3945,7 +3945,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1711 dispatch arm \"native_terrain_foliage\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_terrain_foliage\"",
     "module": "crates/aether-host/src/editor.rs",
     "note": "generates/sculpts terrain, uploads to renderer",
     "surface": "aether-host",
@@ -3953,7 +3953,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-host/src/app.rs:1750 dispatch arm \"native_ui_hud\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_ui_hud\"",
     "module": "crates/aether-host/src/editor.rs",
     "note": "layout quads returned in JSON; never drawn in frame",
     "surface": "aether-host",
@@ -3961,7 +3961,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1798 dispatch arm \"native_ultra_render_config\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_ultra_render_config\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "sets PT/RTAO/volumetric/cinema config on renderer",
     "surface": "aether-host",
@@ -3969,7 +3969,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1830 dispatch arm \"native_visbuffer_config\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_visbuffer_config\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "toggles visbuffer/micromesh; returns cull stats",
     "surface": "aether-host",
@@ -3977,7 +3977,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1852 dispatch arm \"native_vo_generate\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_vo_generate\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "runs python TTS/FACS worker; loads FACS track",
     "surface": "aether-host",
@@ -3985,7 +3985,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-host/src/app.rs:1794 dispatch arm \"native_vr_configure\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_vr_configure\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "real config; OpenXR falls back to mock session",
     "surface": "aether-host",
@@ -3993,7 +3993,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1796 dispatch arm \"native_vr_render_stereo\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_vr_render_stereo\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "renders both eyes, composites optics, writes PNG",
     "surface": "aether-host",
@@ -4001,7 +4001,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-host/src/app.rs:1795 dispatch arm \"native_vr_step\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_vr_step\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "VR pose/gaze math on supplied inputs; no headset",
     "surface": "aether-host",
@@ -4009,7 +4009,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-host/src/app.rs:1832 dispatch arm \"native_vtex_bind_udim\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_vtex_bind_udim\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "records tile id in a set; binds no texture",
     "surface": "aether-host",
@@ -4017,7 +4017,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-host/src/app.rs:1831 dispatch arm \"native_vtex_config\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_vtex_config\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "configures real VT but cooks solid-color demo UDIM tiles",
     "surface": "aether-host",
@@ -4025,7 +4025,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-host/src/app.rs:1712 dispatch arm \"native_water_system\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_water_system\"",
     "module": "crates/aether-host/src/editor.rs",
     "note": "samples own ocean model; not rendered or tied to scene",
     "surface": "aether-host",
@@ -4033,7 +4033,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-host/src/app.rs:1714 dispatch arm \"native_world_partition\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_world_partition\"",
     "module": "crates/aether-host/src/editor.rs",
     "note": "bookkeeping; bake_hlod uses hardcoded grid not scene mesh",
     "surface": "aether-host",
@@ -4041,14 +4041,14 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:1862 dispatch arm \"navmesh_path\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"navmesh_path\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "operates on world/assets state; host overrides it",
     "surface": "aether-agent",
     "tool": "navmesh_path"
   },
   {
-    "class": "unclassified",
+    "class": "unaudited",
     "handler": "",
     "module": "",
     "note": "registered tool the audit has not read yet",
@@ -4057,7 +4057,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:2917 dispatch arm \"net_interp_push\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"net_interp_push\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -4065,7 +4065,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:2942 dispatch arm \"net_interp_sample\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"net_interp_sample\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -4073,7 +4073,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:2904 dispatch arm \"net_predict\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"net_predict\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -4081,7 +4081,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:2882 dispatch arm \"net_sync\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"net_sync\"",
     "module": "crates/aether-agent/src/net.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -4089,7 +4089,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2459 dispatch arm \"nightstand_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"nightstand_latch\"",
     "module": "crates/aether-agent/src/nightstand_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -4097,7 +4097,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2791 dispatch arm \"obj_connect\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"obj_connect\"",
     "module": "crates/aether-agent/src/gltf_latch.rs",
     "note": "exports world to glTF-like bytes+hash; external DCC not invoked",
     "surface": "aether-agent",
@@ -4105,7 +4105,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2792 dispatch arm \"obj_export\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"obj_export\"",
     "module": "crates/aether-agent/src/gltf_latch.rs",
     "note": "exports world to glTF-like bytes+hash; external DCC not invoked",
     "surface": "aether-agent",
@@ -4113,7 +4113,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:647 dispatch arm \"observe\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"observe\"",
     "module": "crates/aether-agent/src/hash.rs",
     "note": "world query: entities, digest, delta; host forwards to ToolRuntime",
     "surface": "aether-agent",
@@ -4121,7 +4121,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:1440 dispatch arm \"optimize\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"optimize\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "sets quality tier from fps only; no cull/draw counts",
     "surface": "aether-agent",
@@ -4129,7 +4129,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2507 dispatch arm \"oven_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"oven_latch\"",
     "module": "crates/aether-agent/src/oven_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -4153,7 +4153,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:2173 dispatch arm \"pack_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"pack_latch\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -4161,7 +4161,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2276 dispatch arm \"pack_seal\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"pack_seal\"",
     "module": "crates/aether-agent/src/hash.rs",
     "note": "hash of imported pack state",
     "surface": "aether-agent",
@@ -4169,7 +4169,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2441 dispatch arm \"painting_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"painting_latch\"",
     "module": "crates/aether-agent/src/painting_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -4177,7 +4177,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2345 dispatch arm \"pan_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"pan_latch\"",
     "module": "crates/aether-agent/src/pan_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -4201,7 +4201,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:1805 dispatch arm \"path_follow\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"path_follow\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -4217,7 +4217,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:1790 dispatch arm \"pathfind\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"pathfind\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "grid/navmesh A*",
     "surface": "aether-agent",
@@ -4225,7 +4225,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:3143 dispatch arm \"patrol_route\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"patrol_route\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -4264,8 +4264,8 @@
     "tool": "photo_latch"
   },
   {
-    "class": "unclassified",
-    "handler": "crates/aether-host/src/app.rs:1625 dispatch arm \"pick\"",
+    "class": "unaudited",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"pick\"",
     "module": "",
     "note": "registered tool the audit has not read yet",
     "surface": "aether-host",
@@ -4289,7 +4289,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2615 dispatch arm \"pillar_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"pillar_latch\"",
     "module": "crates/aether-agent/src/pillar_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -4297,7 +4297,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2411 dispatch arm \"pillow_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"pillow_latch\"",
     "module": "crates/aether-agent/src/pillow_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -4313,7 +4313,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:641 dispatch arm \"ping\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"ping\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "returns protocol and entity count; host forwards to ToolRuntime",
     "surface": "aether-agent",
@@ -4329,7 +4329,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2333 dispatch arm \"pitcher_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"pitcher_latch\"",
     "module": "crates/aether-agent/src/pitcher_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -4337,7 +4337,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:3427 dispatch arm \"place_on_ground\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"place_on_ground\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "operates on world/assets state; host overrides it",
     "surface": "aether-agent",
@@ -4345,7 +4345,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:1891 dispatch arm \"plan\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"plan\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "keyword template step list from goal text",
     "surface": "aether-agent",
@@ -4353,7 +4353,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2764 dispatch arm \"plan_act\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"plan_act\"",
     "module": "crates/aether-agent/src/plan_act.rs",
     "note": "plan template then first step",
     "surface": "aether-agent",
@@ -4361,7 +4361,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:1899 dispatch arm \"plan_play\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"plan_play\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "keyword template then possess/sim; win depends on template",
     "surface": "aether-agent",
@@ -4377,7 +4377,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2363 dispatch arm \"plate_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"plate_latch\"",
     "module": "crates/aether-agent/src/plate_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -4385,7 +4385,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:2021 dispatch arm \"play_anim\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"play_anim\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -4401,7 +4401,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:2823 dispatch arm \"play_gltf_clip\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"play_gltf_clip\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -4409,7 +4409,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2761 dispatch arm \"play_loop\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"play_loop\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "template compose + sim + check",
     "surface": "aether-agent",
@@ -4417,23 +4417,23 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:3322 dispatch arm \"playtest_critic\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"playtest_critic\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "operates on world/assets state; host overrides it",
     "surface": "aether-agent",
     "tool": "playtest_critic"
   },
   {
-    "class": "unclassified",
-    "handler": "crates/aether-host/src/app.rs:1628 dispatch arm \"playtest_replay\"",
+    "class": "unaudited",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"playtest_replay\"",
     "module": "",
     "note": "registered tool the audit has not read yet",
     "surface": "aether-host",
     "tool": "playtest_replay"
   },
   {
-    "class": "unclassified",
-    "handler": "crates/aether-host/src/app.rs:1627 dispatch arm \"playtest_run\"",
+    "class": "unaudited",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"playtest_run\"",
     "module": "",
     "note": "registered tool the audit has not read yet",
     "surface": "aether-host",
@@ -4449,7 +4449,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2848 dispatch arm \"pose_seal\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"pose_seal\"",
     "module": "crates/aether-agent/src/hash.rs",
     "note": "hash of pose state",
     "surface": "aether-agent",
@@ -4457,7 +4457,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:3047 dispatch arm \"possess\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"possess\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "sets pawn and control mode",
     "surface": "aether-agent",
@@ -4473,7 +4473,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2339 dispatch arm \"pot_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"pot_latch\"",
     "module": "crates/aether-agent/src/pot_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -4489,7 +4489,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:1951 dispatch arm \"probe\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"probe\"",
     "module": "crates/aether-agent/src/hash.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -4497,7 +4497,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:3499 dispatch arm \"prompt_seal\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"prompt_seal\"",
     "module": "crates/aether-agent/src/hash.rs",
     "note": "keyword template steps then seal; not generation",
     "surface": "aether-agent",
@@ -4513,7 +4513,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2780 dispatch arm \"publish_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"publish_latch\"",
     "module": "crates/aether-agent/src/publish_latch.rs",
     "note": "one-shot world edit from fixed recipe; headline claim larger than effect",
     "surface": "aether-agent",
@@ -4521,7 +4521,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:2881 dispatch arm \"publish_replica\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"publish_replica\"",
     "module": "crates/aether-agent/src/net.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -4545,7 +4545,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:2961 dispatch arm \"query\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"query\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -4560,8 +4560,8 @@
     "tool": "query_latch"
   },
   {
-    "class": "unclassified",
-    "handler": "crates/aether-host/src/app.rs:1624 dispatch arm \"query_screen\"",
+    "class": "unaudited",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"query_screen\"",
     "module": "",
     "note": "registered tool the audit has not read yet",
     "surface": "aether-host",
@@ -4569,7 +4569,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:11048 dispatch arm \"quest_advance\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"quest_advance\"",
     "module": "crates/aether-host/src/quest_tools.rs",
     "note": "applies gameplay events to a simulated world and advances quests and Director; not scene entities; session state only, outside scene undo and project files",
     "surface": "aether-host",
@@ -4577,7 +4577,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/quest_tools.rs:280 QuestToolState::call arm \"quest_control\"",
+    "handler": "crates/aether-host/src/quest_tools.rs QuestToolState::call arm \"quest_control\"",
     "module": "crates/aether-host/src/quest_tools.rs",
     "note": "start/complete objective/skip step/fail/reset on a quest instance; session state only, outside scene undo and project files",
     "surface": "aether-host",
@@ -4585,7 +4585,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/quest_tools.rs:305 QuestToolState::call arm \"quest_edit\"",
+    "handler": "crates/aether-host/src/quest_tools.rs QuestToolState::call arm \"quest_edit\"",
     "module": "crates/aether-host/src/quest_tools.rs",
     "note": "one live edit to flags, quests, Director or definitions; optional save of definitions to files; session state only, outside scene undo and project files",
     "surface": "aether-host",
@@ -4593,7 +4593,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/quest_tools.rs:278 QuestToolState::call arm \"quest_inspect\"",
+    "handler": "crates/aether-host/src/quest_tools.rs QuestToolState::call arm \"quest_inspect\"",
     "module": "crates/aether-host/src/quest_tools.rs",
     "note": "quest instances, objective progress, players, definition of one quest; session state only, outside scene undo and project files",
     "surface": "aether-host",
@@ -4601,7 +4601,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2789 dispatch arm \"quest_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"quest_latch\"",
     "module": "crates/aether-agent/src/quest_latch.rs",
     "note": "wraps a real aether_core::narrative::QuestGraph (add_quest, advance, add_edge, deterministic hash); the graph lives in the dispatcher and is not attached to the scene",
     "surface": "aether-agent",
@@ -4609,7 +4609,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/quest_tools.rs:276 QuestToolState::call arm \"quest_load\"",
+    "handler": "crates/aether-host/src/quest_tools.rs QuestToolState::call arm \"quest_load\"",
     "module": "crates/aether-host/src/quest_tools.rs",
     "note": "loads quest packs and Director tuning (inline or project-relative files) into the session quest world, validated together; session state only, outside scene undo and project files",
     "surface": "aether-host",
@@ -4617,7 +4617,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/quest_tools.rs:277 QuestToolState::call arm \"quest_reload\"",
+    "handler": "crates/aether-host/src/quest_tools.rs QuestToolState::call arm \"quest_reload\"",
     "module": "crates/aether-host/src/quest_tools.rs",
     "note": "re-reads watched definition files; takes a change only when all of it is valid; session state only, outside scene undo and project files",
     "surface": "aether-host",
@@ -4625,7 +4625,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/quest_tools.rs:293 QuestToolState::call arm \"quest_restore\"",
+    "handler": "crates/aether-host/src/quest_tools.rs QuestToolState::call arm \"quest_restore\"",
     "module": "crates/aether-host/src/quest_tools.rs",
     "note": "restores a quest_save file (project-relative) into the loaded definitions; session state only, outside scene undo and project files",
     "surface": "aether-host",
@@ -4633,7 +4633,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/quest_tools.rs:284 QuestToolState::call arm \"quest_save\"",
+    "handler": "crates/aether-host/src/quest_tools.rs QuestToolState::call arm \"quest_save\"",
     "module": "crates/aether-host/src/quest_tools.rs",
     "note": "writes flags, quests and Director state to a .questsave file inside the project folder; session state only, outside scene undo and project files",
     "surface": "aether-host",
@@ -4641,7 +4641,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/quest_tools.rs:304 QuestToolState::call arm \"quest_snapshot\"",
+    "handler": "crates/aether-host/src/quest_tools.rs QuestToolState::call arm \"quest_snapshot\"",
     "module": "crates/aether-host/src/quest_tools.rs",
     "note": "whole live quest world, with definitions and edit schema on request; session state only, outside scene undo and project files",
     "surface": "aether-host",
@@ -4681,7 +4681,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2603 dispatch arm \"rail_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"rail_latch\"",
     "module": "crates/aether-agent/src/rail_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -4697,7 +4697,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2627 dispatch arm \"ramp_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"ramp_latch\"",
     "module": "crates/aether-agent/src/ramp_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -4729,7 +4729,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2790 dispatch arm \"reach_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"reach_latch\"",
     "module": "crates/aether-agent/src/reach_latch.rs",
     "note": "one-shot world edit from fixed recipe; headline claim larger than effect",
     "surface": "aether-agent",
@@ -4737,7 +4737,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:1883 dispatch arm \"rebuild_nav\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"rebuild_nav\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "operates on world/assets state; host overrides it",
     "surface": "aether-agent",
@@ -4769,7 +4769,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:3282 dispatch arm \"repair_from_error\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"repair_from_error\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "matches error text to canned recipes",
     "surface": "aether-agent",
@@ -4777,7 +4777,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2663 dispatch arm \"repair_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"repair_latch\"",
     "module": "crates/aether-agent/src/repair_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -4785,7 +4785,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:2883 dispatch arm \"replay_commands\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"replay_commands\"",
     "module": "crates/aether-agent/src/hash.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -4801,7 +4801,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:2777 dispatch arm \"respawn_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"respawn_latch\"",
     "module": "crates/aether-agent/src/respawn_latch.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -4817,7 +4817,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:2714 dispatch arm \"ride_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"ride_latch\"",
     "module": "crates/aether-agent/src/ride_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -4833,7 +4833,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1614 dispatch arm \"rollback\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"rollback\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "restores scene and aux state",
     "surface": "aether-host",
@@ -4841,7 +4841,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2621 dispatch arm \"roof_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"roof_latch\"",
     "module": "crates/aether-agent/src/roof_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -4865,7 +4865,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:2849 dispatch arm \"root_seal\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"root_seal\"",
     "module": "crates/aether-agent/src/root_seal.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -4881,7 +4881,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2465 dispatch arm \"rug_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"rug_latch\"",
     "module": "crates/aether-agent/src/rug_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -4889,7 +4889,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:1902 dispatch arm \"run_plan\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"run_plan\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "executes tool steps in sequence; host forwards to ToolRuntime",
     "surface": "aether-agent",
@@ -4897,7 +4897,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2279 dispatch arm \"saucer_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"saucer_latch\"",
     "module": "crates/aether-agent/src/saucer_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -4905,7 +4905,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1608 dispatch arm \"save_aether_scene\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"save_aether_scene\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "alias of native_save_aether",
     "surface": "aether-host",
@@ -4921,7 +4921,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:1462 dispatch arm \"save_world\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"save_world\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "snapshot to memory",
     "surface": "aether-agent",
@@ -4937,7 +4937,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:3770 dispatch arm \"scene_port\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"scene_port\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "text-level structure map",
     "surface": "aether-agent",
@@ -4945,7 +4945,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:3170 dispatch arm \"schedule_job\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"schedule_job\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -4961,7 +4961,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2786 dispatch arm \"score_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"score_latch\"",
     "module": "crates/aether-agent/src/score_latch.rs",
     "note": "one-shot world edit from fixed recipe; headline claim larger than effect",
     "surface": "aether-agent",
@@ -4977,7 +4977,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:3099 dispatch arm \"script_batch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"script_batch\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -4985,7 +4985,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:2815 dispatch arm \"script_edit\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"script_edit\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -4993,7 +4993,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:2817 dispatch arm \"script_list\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"script_list\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -5001,7 +5001,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:2814 dispatch arm \"script_load\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"script_load\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -5009,7 +5009,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:2816 dispatch arm \"script_run\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"script_run\"",
     "module": "crates/aether-agent/src/hash.rs",
     "note": "runs stored script ops against world",
     "surface": "aether-agent",
@@ -5017,7 +5017,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:1956 dispatch arm \"seal\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"seal\"",
     "module": "crates/aether-agent/src/hash.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -5025,7 +5025,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2765 dispatch arm \"see_act\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"see_act\"",
     "module": "crates/aether-agent/src/see_act.rs",
     "note": "observe then template act",
     "surface": "aether-agent",
@@ -5041,7 +5041,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:1991 dispatch arm \"set_bus_gain\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"set_bus_gain\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "stores gain value only",
     "surface": "aether-agent",
@@ -5049,7 +5049,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:1375 dispatch arm \"set_camera\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"set_camera\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "sets world camera; host forwards to ToolRuntime",
     "surface": "aether-agent",
@@ -5057,7 +5057,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:2974 dispatch arm \"set_control_mode\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"set_control_mode\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -5065,7 +5065,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:2003 dispatch arm \"set_material\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"set_material\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "operates on world/assets state; host forwards to ToolRuntime",
     "surface": "aether-agent",
@@ -5073,7 +5073,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:1364 dispatch arm \"set_mood\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"set_mood\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "sets world mood; host forwards to ToolRuntime",
     "surface": "aether-agent",
@@ -5081,7 +5081,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:1400 dispatch arm \"set_quality\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"set_quality\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "sets quality tier field; host forwards to ToolRuntime",
     "surface": "aether-agent",
@@ -5089,7 +5089,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:773 dispatch arm \"set_transform\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"set_transform\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "moves entity; host forwards to ToolRuntime",
     "surface": "aether-agent",
@@ -5097,7 +5097,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:1961 dispatch arm \"set_weave\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"set_weave\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "stores weave config values only",
     "surface": "aether-agent",
@@ -5121,7 +5121,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2573 dispatch arm \"shelf_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"shelf_latch\"",
     "module": "crates/aether-agent/src/shelf_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -5137,7 +5137,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2763 dispatch arm \"ship_act\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"ship_act\"",
     "module": "crates/aether-agent/src/ship_act.rs",
     "note": "ship_playable wrapper",
     "surface": "aether-agent",
@@ -5161,7 +5161,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:3238 dispatch arm \"ship_playable\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"ship_playable\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "template boot+publish; claims playable",
     "surface": "aether-agent",
@@ -5177,7 +5177,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2495 dispatch arm \"shower_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"shower_latch\"",
     "module": "crates/aether-agent/src/shower_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -5185,7 +5185,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2567 dispatch arm \"sign_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"sign_latch\"",
     "module": "crates/aether-agent/src/sign_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -5201,7 +5201,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:946 dispatch arm \"sim_pause\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"sim_pause\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "sets pause flag; host forwards to ToolRuntime",
     "surface": "aether-agent",
@@ -5209,7 +5209,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:952 dispatch arm \"sim_resume\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"sim_resume\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "clears pause flag; host forwards to ToolRuntime",
     "surface": "aether-agent",
@@ -5217,7 +5217,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:1770 dispatch arm \"sim_stats\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"sim_stats\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -5225,7 +5225,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:956 dispatch arm \"sim_step\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"sim_step\"",
     "module": "crates/aether-agent/src/arena_latch.rs",
     "note": "advances sim: physics, paths, scripts, patrols, jobs, gameplay latches; host forwards to ToolRuntime",
     "surface": "aether-agent",
@@ -5233,7 +5233,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2519 dispatch arm \"sink_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"sink_latch\"",
     "module": "crates/aether-agent/src/sink_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -5241,7 +5241,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:2846 dispatch arm \"skeleton_bind\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"skeleton_bind\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -5249,7 +5249,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:3570 dispatch arm \"skill_graph\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"skill_graph\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "graph built from keyword template; index is a formula",
     "surface": "aether-agent",
@@ -5257,7 +5257,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:3591 dispatch arm \"skill_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"skill_latch\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "runs template skill graph; output carries competitor constant and playable:true",
     "surface": "aether-agent",
@@ -5265,7 +5265,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:2674 dispatch arm \"sleep_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"sleep_latch\"",
     "module": "crates/aether-agent/src/sleep_latch.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -5313,7 +5313,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:3437 dispatch arm \"snap_against_wall\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"snap_against_wall\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "operates on world/assets state; host overrides it",
     "surface": "aether-agent",
@@ -5345,7 +5345,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2810 dispatch arm \"sound_op\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"sound_op\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "stores sound cue records; no audio output",
     "surface": "aether-agent",
@@ -5353,7 +5353,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2811 dispatch arm \"sound_seal\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"sound_seal\"",
     "module": "crates/aether-agent/src/hash.rs",
     "note": "hash of stored cues",
     "surface": "aether-agent",
@@ -5369,7 +5369,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:754 dispatch arm \"spawn\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"spawn\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "adds entity to world; host forwards to ToolRuntime",
     "surface": "aether-agent",
@@ -5385,7 +5385,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2297 dispatch arm \"spoon_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"spoon_latch\"",
     "module": "crates/aether-agent/src/spoon_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -5417,7 +5417,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:1199 dispatch arm \"stability_soak\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"stability_soak\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -5441,7 +5441,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:2735 dispatch arm \"stamina_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"stamina_latch\"",
     "module": "crates/aether-agent/src/stamina_latch.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -5513,7 +5513,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2799 dispatch arm \"substance_connect\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"substance_connect\"",
     "module": "crates/aether-agent/src/gltf_latch.rs",
     "note": "exports world to glTF-like bytes+hash; external DCC not invoked",
     "surface": "aether-agent",
@@ -5521,7 +5521,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2800 dispatch arm \"substance_export\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"substance_export\"",
     "module": "crates/aether-agent/src/gltf_latch.rs",
     "note": "exports world to glTF-like bytes+hash; external DCC not invoked",
     "surface": "aether-agent",
@@ -5537,7 +5537,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:2740 dispatch arm \"swap_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"swap_latch\"",
     "module": "crates/aether-agent/src/swap_latch.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -5553,7 +5553,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:2751 dispatch arm \"switch_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"switch_latch\"",
     "module": "crates/aether-agent/src/switch_latch.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -5561,7 +5561,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2561 dispatch arm \"table_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"table_latch\"",
     "module": "crates/aether-agent/src/table_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -5593,7 +5593,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:2785 dispatch arm \"timer_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"timer_latch\"",
     "module": "crates/aether-agent/src/timer_latch.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
@@ -5609,7 +5609,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2501 dispatch arm \"toilet_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"toilet_latch\"",
     "module": "crates/aether-agent/src/toilet_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -5617,7 +5617,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:2708 dispatch arm \"toss_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"toss_latch\"",
     "module": "crates/aether-agent/src/toss_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -5625,7 +5625,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2393 dispatch arm \"towel_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"towel_latch\"",
     "module": "crates/aether-agent/src/towel_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -5673,7 +5673,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2327 dispatch arm \"tray_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"tray_latch\"",
     "module": "crates/aether-agent/src/tray_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -5688,32 +5688,32 @@
     "tool": "trophy_latch"
   },
   {
-    "class": "unclassified",
-    "handler": "crates/aether-host/src/app.rs:1630 dispatch arm \"ui_bind_value\"",
+    "class": "unaudited",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"ui_bind_value\"",
     "module": "",
     "note": "registered tool the audit has not read yet",
     "surface": "aether-host",
     "tool": "ui_bind_value"
   },
   {
-    "class": "unclassified",
-    "handler": "crates/aether-host/src/app.rs:1631 dispatch arm \"ui_capture\"",
+    "class": "unaudited",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"ui_capture\"",
     "module": "",
     "note": "registered tool the audit has not read yet",
     "surface": "aether-host",
     "tool": "ui_capture"
   },
   {
-    "class": "unclassified",
-    "handler": "crates/aether-host/src/app.rs:1632 dispatch arm \"ui_inspect\"",
+    "class": "unaudited",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"ui_inspect\"",
     "module": "",
     "note": "registered tool the audit has not read yet",
     "surface": "aether-host",
     "tool": "ui_inspect"
   },
   {
-    "class": "unclassified",
-    "handler": "crates/aether-host/src/app.rs:1629 dispatch arm \"ui_screen_set\"",
+    "class": "unaudited",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"ui_screen_set\"",
     "module": "",
     "note": "registered tool the audit has not read yet",
     "surface": "aether-host",
@@ -5721,7 +5721,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:930 dispatch arm \"undo\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"undo\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "restores snapshot; host forwards to ToolRuntime",
     "surface": "aether-agent",
@@ -5729,7 +5729,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:917 dispatch arm \"undo_checkpoint\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"undo_checkpoint\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "pushes world snapshot; host forwards to ToolRuntime",
     "surface": "aether-agent",
@@ -5737,7 +5737,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:942 dispatch arm \"undo_status\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"undo_status\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "stack depth; host forwards to ToolRuntime",
     "surface": "aether-agent",
@@ -5745,7 +5745,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1611 dispatch arm \"unified_redo\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"unified_redo\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "redo with scene/aux restore",
     "surface": "aether-host",
@@ -5753,7 +5753,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1610 dispatch arm \"unified_undo\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"unified_undo\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "pops undo stack, restores scene/aux, resyncs GPU",
     "surface": "aether-host",
@@ -5761,7 +5761,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/app.rs:1835 dispatch arm \"upload_skinning_frame\"",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"upload_skinning_frame\"",
     "module": "crates/aether-host/src/app.rs",
     "note": "uploads bone/morph data to GPU skinning",
     "surface": "aether-host",
@@ -5769,7 +5769,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2793 dispatch arm \"usd_connect\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"usd_connect\"",
     "module": "crates/aether-agent/src/gltf_latch.rs",
     "note": "exports world to glTF-like bytes+hash; external DCC not invoked",
     "surface": "aether-agent",
@@ -5777,7 +5777,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2794 dispatch arm \"usd_export\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"usd_export\"",
     "module": "crates/aether-agent/src/gltf_latch.rs",
     "note": "exports world to glTF-like bytes+hash; external DCC not invoked",
     "surface": "aether-agent",
@@ -5785,7 +5785,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2423 dispatch arm \"vase_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"vase_latch\"",
     "module": "crates/aether-agent/src/vase_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -5857,7 +5857,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2668 dispatch arm \"wall_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"wall_latch\"",
     "module": "crates/aether-agent/src/wall_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -5873,7 +5873,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2453 dispatch arm \"wardrobe_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"wardrobe_latch\"",
     "module": "crates/aether-agent/src/wardrobe_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -5881,7 +5881,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2489 dispatch arm \"washer_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"washer_latch\"",
     "module": "crates/aether-agent/src/washer_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -5889,7 +5889,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2678 dispatch arm \"water_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"water_latch\"",
     "module": "crates/aether-agent/src/water_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -5921,7 +5921,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:1980 dispatch arm \"weave_stats\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"weave_stats\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "echoes config plus constant latency/fps",
     "surface": "aether-agent",
@@ -5945,7 +5945,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2399 dispatch arm \"window_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"window_latch\"",
     "module": "crates/aether-agent/src/window_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -5961,7 +5961,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2531 dispatch arm \"worktop_latch\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"worktop_latch\"",
     "module": "crates/aether-agent/src/worktop_latch.rs",
     "note": "spawns fixed-offset marker entities and sets a blackboard flag; no prefab/mesh",
     "surface": "aether-agent",
@@ -5969,14 +5969,14 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-host/src/quest_tools.rs:281 QuestToolState::call arm \"world_flags\"",
+    "handler": "crates/aether-host/src/quest_tools.rs QuestToolState::call arm \"world_flags\"",
     "module": "crates/aether-host/src/quest_tools.rs",
     "note": "typed flags and counters: read, write, replication delta; session state only, outside scene undo and project files",
     "surface": "aether-host",
     "tool": "world_flags"
   },
   {
-    "class": "unclassified",
+    "class": "unaudited",
     "handler": "",
     "module": "",
     "note": "registered tool the audit has not read yet",
@@ -5985,7 +5985,7 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:907 dispatch arm \"world_hash\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"world_hash\"",
     "module": "crates/aether-agent/src/hash.rs",
     "note": "hash of world+assets state; host overrides it",
     "surface": "aether-agent",
@@ -6001,14 +6001,14 @@
   },
   {
     "class": "real",
-    "handler": "crates/aether-agent/src/dispatch.rs:3683 dispatch arm \"world_memory\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"world_memory\"",
     "module": "crates/aether-agent/src/dispatch.rs",
     "note": "operates on world/assets state",
     "surface": "aether-agent",
     "tool": "world_memory"
   },
   {
-    "class": "unclassified",
+    "class": "unaudited",
     "handler": "",
     "module": "",
     "note": "registered tool the audit has not read yet",
@@ -6016,7 +6016,7 @@
     "tool": "world_place_spline"
   },
   {
-    "class": "unclassified",
+    "class": "unaudited",
     "handler": "",
     "module": "",
     "note": "registered tool the audit has not read yet",
@@ -6024,7 +6024,7 @@
     "tool": "world_query_surface"
   },
   {
-    "class": "unclassified",
+    "class": "unaudited",
     "handler": "",
     "module": "",
     "note": "registered tool the audit has not read yet",
@@ -6032,7 +6032,7 @@
     "tool": "world_stream_cell"
   },
   {
-    "class": "unclassified",
+    "class": "unaudited",
     "handler": "",
     "module": "",
     "note": "registered tool the audit has not read yet",
@@ -6040,7 +6040,7 @@
     "tool": "world_terrain_paint"
   },
   {
-    "class": "unclassified",
+    "class": "unaudited",
     "handler": "",
     "module": "",
     "note": "registered tool the audit has not read yet",
@@ -6048,7 +6048,7 @@
     "tool": "world_terrain_sculpt"
   },
   {
-    "class": "unclassified",
+    "class": "unaudited",
     "handler": "",
     "module": "",
     "note": "registered tool the audit has not read yet",
@@ -6065,7 +6065,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2801 dispatch arm \"zbrush_connect\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"zbrush_connect\"",
     "module": "crates/aether-agent/src/gltf_latch.rs",
     "note": "exports world to glTF-like bytes+hash; external DCC not invoked",
     "surface": "aether-agent",
@@ -6073,7 +6073,7 @@
   },
   {
     "class": "partial",
-    "handler": "crates/aether-agent/src/dispatch.rs:2802 dispatch arm \"zbrush_export\"",
+    "handler": "crates/aether-agent/src/dispatch.rs dispatch arm \"zbrush_export\"",
     "module": "crates/aether-agent/src/gltf_latch.rs",
     "note": "exports world to glTF-like bytes+hash; external DCC not invoked",
     "surface": "aether-agent",
