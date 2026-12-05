@@ -188,3 +188,30 @@ fn pile_of_1000_bodies_settles_and_sleeps() {
     assert!(lowest > 0.0, "a body fell through the floor: y {lowest}");
     assert!(asleep as f32 >= n as f32 * 0.98, "only {asleep} of {n} asleep after 15 s");
 }
+
+#[test]
+fn restless_body_does_not_keep_a_large_pile_awake_and_a_new_touch_wakes_it() {
+    let (asleep, restless_awake, woke) = deterministic(|| {
+        let mut w = ground(128);
+        // 10 x 10 cubes side by side: one island of 100 touching bodies.
+        let hs: Vec<_> = (0..100)
+            .map(|k| w.add_body(&cube(Vec3::new((k % 10) as f32 * 0.5, 0.25, (k / 10) as f32 * 0.5), 0.25)).unwrap())
+            .collect();
+        let restless = hs[0];
+        for _ in 0..180 {
+            // Keep one corner cube turning slowly: above the sleep speed, below the wake speed.
+            w.set_velocity(restless, Vec3::ZERO, Vec3::new(0.0, 0.2, 0.0));
+            w.step(DT);
+        }
+        let asleep = hs.iter().filter(|h| w.is_sleeping(**h).unwrap()).count();
+        let restless_awake = !w.is_sleeping(restless).unwrap();
+        // A box dropped onto the sleeping part wakes it.
+        w.add_body(&cube(Vec3::new(2.5, 1.0, 2.5), 0.25)).unwrap();
+        run(&mut w, 30);
+        let woke = !w.is_sleeping(hs[55]).unwrap();
+        (w.state_hash(), (asleep, restless_awake, woke))
+    });
+    assert!(asleep >= 98, "only {asleep} of 100 asleep with one restless body");
+    assert!(restless_awake, "the restless body itself must stay awake");
+    assert!(woke, "a new touch must wake the sleeping pile");
+}

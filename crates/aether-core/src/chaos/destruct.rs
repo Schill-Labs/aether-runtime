@@ -1010,7 +1010,6 @@ impl Destructible {
         let mut inertia = Mat3::ZERO;
         let mut bmin = Vec3::splat(f32::MAX);
         let mut bmax = Vec3::splat(f32::MIN);
-        let mut radius = 0.0f32;
         let mut prev = NONE;
         let mut head = NONE;
         for &l in group.iter() {
@@ -1029,9 +1028,6 @@ impl Destructible {
             let hi = off + c + hh;
             bmin = bmin.min(lo);
             bmax = bmax.max(hi);
-            for v in &leaf.verts {
-                radius = radius.max((off + Vec3::from_array(*v)).length());
-            }
             self.next_leaf[lu] = NONE;
             if prev != NONE {
                 self.next_leaf[prev as usize] = l;
@@ -1053,7 +1049,6 @@ impl Destructible {
             break_speed: self.mat.chunk_break_speed,
             ..Default::default()
         };
-        let _ = radius;
         let spawned = rigid.spawn_box(
             com,
             src_rot,

@@ -110,6 +110,14 @@ impl Default for SolverConfig {
     }
 }
 
+/// Islands at least this large may sleep partially (see `update_islands`).
+const PARTIAL_SLEEP_MIN_ISLAND: u32 = 32;
+/// ... when at most one body in this many is still restless.
+const PARTIAL_SLEEP_RESTLESS_RATIO: u32 = 50;
+/// A touching awake body wakes a sleeping partner when faster than this multiple of the sleep
+/// speed (a new touch always wakes).
+const WAKE_SPEED_FACTOR: f32 = 4.0;
+
 /// Per-step counters.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SolverStats {
@@ -120,6 +128,10 @@ pub struct SolverStats {
     pub contact_points: u32,
     pub islands_sleeping: u32,
     pub proxies_moved: u32,
+    /// Wall-clock time of the last step's phases in milliseconds: broadphase and pair finding,
+    /// narrowphase, transient (plane / external) contacts, solver, islands. Diagnostic only;
+    /// never feeds back into the simulation.
+    pub phase_ms: [f32; 5],
 }
 
 /// One contact point reported by a [`ContactSource`] for body geometry it owns.
@@ -171,6 +183,8 @@ pub struct RigidWorld {
     moved_flag: Vec<bool>,
     new_pairs: Vec<u64>,
     ext: Vec<ExtPoint>,
+    /// Narrowphase results per pair (computed in parallel, consumed in pair order).
+    narrow_out: Vec<(u8, RawManifold)>,
     solver_bodies: Vec<SolverBody>,
     solver_index: Vec<u32>,
     pos0: Vec<Vec3>,
@@ -179,6 +193,8 @@ pub struct RigidWorld {
     order: Vec<(u64, u32)>,
     uf: UnionFind,
     island_min: Vec<f32>,
+    /// Per island root: (members, restless members, has a kinematic body).
+    island_census: Vec<(u32, u32, bool)>,
     island_members: Vec<u32>,
     island_order: Vec<(u32, u32)>,
     stats: SolverStats,
@@ -203,6 +219,7 @@ impl RigidWorld {
             moved_flag: vec![false; cap],
             new_pairs: Vec::with_capacity(cap * 2),
             ext: Vec::with_capacity(256),
+            narrow_out: Vec::new(),
             solver_bodies: Vec::with_capacity(cap + 1),
             solver_index: vec![NONE; cap],
             pos0: Vec::with_capacity(cap),
@@ -211,6 +228,7 @@ impl RigidWorld {
             order: Vec::with_capacity(cap * 2),
             uf: UnionFind::default(),
             island_min: Vec::with_capacity(cap),
+            island_census: Vec::with_capacity(cap),
             island_members: Vec::with_capacity(cap),
             island_order: Vec::with_capacity(cap),
             stats: SolverStats::default(),
@@ -427,13 +445,21 @@ impl RigidWorld {
         if !dt.is_finite() || dt <= 0.0 {
             return;
         }
+        let t0 = std::time::Instant::now();
         self.purge();
         self.update_broadphase(dt);
         self.find_new_pairs();
+        let t1 = std::time::Instant::now();
         self.update_pairs();
+        let t2 = std::time::Instant::now();
         self.build_transient(source);
+        let t3 = std::time::Instant::now();
         self.solve(dt);
+        let t4 = std::time::Instant::now();
         self.update_islands(dt);
+        let t5 = std::time::Instant::now();
+        let ms = |a: std::time::Instant, b: std::time::Instant| (b - a).as_secs_f32() * 1000.0;
+        self.stats.phase_ms = [ms(t0, t1), ms(t1, t2), ms(t2, t3), ms(t3, t4), ms(t4, t5)];
         let b = &self.bodies;
         self.stats.bodies = b.len() as u32;
         self.stats.awake = b.awake.len() as u32;
@@ -530,44 +556,89 @@ impl RigidWorld {
     }
 
     #[inline]
+    /// Whether awake body `i` is moving fast enough to wake a sleeping body it touches.
+    fn wakes_partner(&self, i: usize) -> bool {
+        let b = &self.bodies;
+        if !b.is_awake(i) {
+            return false;
+        }
+        let f = WAKE_SPEED_FACTOR;
+        b.kind[i] == BodyKind::Kinematic
+            || b.lin_vel[i].length() > f * self.cfg.sleep_linear
+            || b.ang_vel[i].length() > f * self.cfg.sleep_angular
+    }
+
     fn posed(&self, i: usize) -> Posed {
         Posed { shape: self.bodies.shape[i], c: self.bodies.shape_center(i), q: self.bodies.rot[i] }
     }
 
     /// Narrowphase on every pair with an awake side; drop pairs whose fat boxes separated.
     fn update_pairs(&mut self) {
+        const SKIP: u8 = 0;
+        const SEPARATED: u8 = 1;
+        const COLLIDED: u8 = 2;
         let spec = self.cfg.speculative_distance;
+        // Pass 1 (read-only): narrowphase for every pair with an awake side. Each result depends
+        // only on its own pair. A rayon version of this loop was measured slower on the shared
+        // benchmark machine (all cores already busy), so it runs on the calling thread.
+        let mut out = std::mem::take(&mut self.narrow_out);
+        out.clear();
+        out.resize(self.pairs.len(), (SKIP, RawManifold::default()));
+        {
+            let this = &*self;
+            let work = |(k, o): (usize, &mut (u8, RawManifold))| {
+                let c = &this.pairs[k];
+                let (a, b) = (c.a as usize, c.b as usize);
+                if !this.bodies.is_awake(a) && !this.bodies.is_awake(b) {
+                    return;
+                }
+                if !this.bodies.fat[a].overlaps(&this.bodies.fat[b]) {
+                    o.0 = SEPARATED;
+                    return;
+                }
+                o.1 = narrow::collide(&this.posed(a), &this.posed(b), spec);
+                o.0 = COLLIDED;
+            };
+            out.iter_mut().enumerate().for_each(work);
+        }
+        // Pass 2 (sequential, pair order): apply results, wake partners, drop separated pairs.
         let mut k = 0;
         while k < self.pairs.len() {
             let c = self.pairs[k];
             let (a, b) = (c.a as usize, c.b as usize);
-            let (wa, wb) = (self.bodies.is_awake(a), self.bodies.is_awake(b));
-            if !wa && !wb {
-                k += 1;
-                continue;
-            }
-            if !self.bodies.fat[a].overlaps(&self.bodies.fat[b]) {
-                if c.touching() {
-                    // Losing support wakes the other side.
-                    wake_body(a, &mut self.bodies, &mut self.islands);
-                    wake_body(b, &mut self.bodies, &mut self.islands);
+            match out[k].0 {
+                SEPARATED => {
+                    if c.touching() {
+                        // Losing support wakes the other side.
+                        wake_body(a, &mut self.bodies, &mut self.islands);
+                        wake_body(b, &mut self.bodies, &mut self.islands);
+                    }
+                    self.remove_pair(k);
+                    out.swap_remove(k);
+                    continue;
                 }
-                self.remove_pair(k);
-                continue;
-            }
-            let raw = narrow::collide(&self.posed(a), &self.posed(b), spec);
-            self.pairs[k].manifold.update_from(&raw);
-            if raw.count > 0 {
-                // A touch wakes a sleeping partner (its whole island).
-                if !wa {
-                    wake_body(a, &mut self.bodies, &mut self.islands);
+                COLLIDED => {
+                    let raw = out[k].1;
+                    let new_touch = !c.touching();
+                    self.pairs[k].manifold.update_from(&raw);
+                    if raw.count > 0 {
+                        // A new touch, or a fast awake partner, wakes a sleeping body (its
+                        // whole island). A slow partner that was already touching does not:
+                        // the sleeper acts as static for it (partial island sleep).
+                        let (wa, wb) = (self.bodies.is_awake(a), self.bodies.is_awake(b));
+                        if !wa && (new_touch || self.wakes_partner(b)) {
+                            wake_body(a, &mut self.bodies, &mut self.islands);
+                        }
+                        if !wb && (new_touch || self.wakes_partner(a)) {
+                            wake_body(b, &mut self.bodies, &mut self.islands);
+                        }
+                    }
                 }
-                if !wb {
-                    wake_body(b, &mut self.bodies, &mut self.islands);
-                }
+                _ => {}
             }
             k += 1;
         }
+        self.narrow_out = out;
     }
 
     /// Plane contacts and external contacts for awake dynamic bodies.
@@ -920,17 +991,35 @@ impl RigidWorld {
         // Minimum sleep time per island root; kinematic bodies keep their island awake.
         self.island_min.clear();
         self.island_min.resize(n, f32::MAX);
+        self.island_census.clear();
+        self.island_census.resize(n, (0, 0, false));
         for k in 0..n {
             let i = b.awake[k] as usize;
             let r = self.uf.find(k as u32) as usize;
-            let t = if b.kind[i] == BodyKind::Dynamic { b.sleep_time[i] } else { 0.0 };
+            let dynamic = b.kind[i] == BodyKind::Dynamic;
+            let t = if dynamic { b.sleep_time[i] } else { 0.0 };
             self.island_min[r] = self.island_min[r].min(t);
+            let c = &mut self.island_census[r];
+            c.0 += 1;
+            c.1 += (t < cfg.time_to_sleep) as u32;
+            c.2 |= !dynamic;
         }
-        // Collect members of sleepy islands as (root, body) in awake order.
+        // Collect members of sleepy islands as (root, body) in awake order. A large island
+        // (rubble pile) in which only a few bodies still jitter sleeps partially: its quiet
+        // members go to sleep and act as static ground for the restless ones, which no longer
+        // keep thousands of settled bodies awake. A sleeping body is only woken again by a new
+        // touch, a fast neighbour (see `update_pairs`), a lost support or the API.
         self.island_order.clear();
         for k in 0..n {
             let r = self.uf.find(k as u32);
-            if self.island_min[r as usize] >= cfg.time_to_sleep {
+            let i = b.awake[k] as usize;
+            let (count, restless, kinematic) = self.island_census[r as usize];
+            let whole = self.island_min[r as usize] >= cfg.time_to_sleep;
+            let partial = !kinematic
+                && count >= PARTIAL_SLEEP_MIN_ISLAND
+                && restless * PARTIAL_SLEEP_RESTLESS_RATIO <= count
+                && b.sleep_time[i] >= cfg.time_to_sleep;
+            if whole || partial {
                 self.island_order.push((r, b.awake[k]));
             }
         }

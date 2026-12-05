@@ -1,12 +1,19 @@
 //! Deterministic chaos-physics benchmark. Run in release:
 //!
-//! `cargo run --release -p aether-core --example chaos_benchmark -- [--scenario NAME] [--steps N] [--assert-p99-ms X]`
+//! `cargo run --release -p aether-core --example chaos_benchmark -- [--scenario NAME] [--steps N] [--assert-p99-ms X] [--trace]`
 //!
-//! Scenarios: `wall10k`, `building2k`, `cloth100`, `debris1k`, or `all` (default). Each prints
-//! step-time p50/p99/max in milliseconds, active body counts and the final state hash. The
-//! simulation is deterministic, so the hash is identical on every run on the same build.
-//! No numbers from other engines are printed: none were measured on this machine.
+//! `--trace` prints the awake-body count and peak speeds every 60 steps.
+//!
+//! Scenarios: `wall10k`, `building2k`, `cloth100`, `stack10`, `debris1k`, or `all` (default).
+//! Each prints step-time p50/p99/max in milliseconds (nearest-rank, `bench_support::FrameStats`),
+//! active body counts and the final state hash. Destruction scenarios also report the p99 of the
+//! collapse phase (from the cut until fewer than 5% of the peak bodies are awake) and of the
+//! settled phase after it. The CPU load sampled just before the run is printed so that numbers
+//! taken on a busy machine can be recognised. The simulation is deterministic, so the hash is
+//! identical on every run on the same build. No numbers from other engines are printed: none
+//! were measured on this machine.
 
+use aether_core::bench_support::FrameStats;
 use aether_core::chaos::*;
 use aether_core::physics_parry::ParryPhysicsWorld;
 use glam::{Quat, Vec3};
@@ -19,6 +26,8 @@ struct Report {
     p50: f32,
     p99: f32,
     max: f32,
+    /// (collapse p99, collapse steps, settled p99, settled steps) for destruction scenarios.
+    phases: Option<(f32, usize, f32, usize)>,
     bodies: u32,
     awake_peak: u32,
     awake_end: u32,
@@ -29,12 +38,47 @@ struct Report {
     extra: String,
 }
 
-fn percentile(sorted: &[f32], p: f32) -> f32 {
-    if sorted.is_empty() {
-        return 0.0;
+fn stats(times: &[f32]) -> FrameStats {
+    let ms: Vec<f64> = times.iter().map(|&t| t as f64).collect();
+    FrameStats::from_ms(&ms).unwrap_or(FrameStats {
+        frames: 0,
+        mean_ms: 0.0,
+        p50_ms: 0.0,
+        p95_ms: 0.0,
+        p99_ms: 0.0,
+        p999_ms: 0.0,
+        max_ms: 0.0,
+        hitch_count: 0,
+        hitch_threshold_ms: 0.0,
+    })
+}
+
+/// Split the run at `start` (the cut) into a collapse phase, which lasts until fewer than 5% of
+/// the peak bodies are awake, and the settled phase after it.
+fn phases(times: &[f32], awake: &[u32], start: usize) -> Option<(f32, usize, f32, usize)> {
+    if start >= times.len() {
+        return None;
     }
-    let idx = ((sorted.len() as f32 - 1.0) * p).round() as usize;
-    sorted[idx.min(sorted.len() - 1)]
+    let peak = awake[start..].iter().copied().max().unwrap_or(0);
+    let peak_at = start + awake[start..].iter().position(|&a| a == peak).unwrap_or(0);
+    let end = (peak_at..awake.len()).find(|&i| (awake[i] as f32) < peak as f32 * 0.05).unwrap_or(awake.len());
+    let collapse = stats(&times[start..end]);
+    let settled = stats(&times[end..]);
+    Some((collapse.p99_ms as f32, end - start, settled.p99_ms as f32, times.len() - end))
+}
+
+/// System-wide CPU load just before a run (Windows `typeperf`; `None` elsewhere or if unavailable).
+fn cpu_load_percent() -> Option<f64> {
+    let out = std::process::Command::new("typeperf")
+        .args([r"\Processor(_Total)\% Processor Time", "-sc", "1"])
+        .output()
+        .ok()?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    text.lines()
+        .filter(|l| l.starts_with('"'))
+        .nth(1)
+        .and_then(|l| l.rsplit(',').next())
+        .and_then(|v| v.trim().trim_matches('"').parse::<f64>().ok())
 }
 
 fn ground() -> ParryPhysicsWorld {
@@ -43,24 +87,44 @@ fn ground() -> ParryPhysicsWorld {
     w
 }
 
-fn finish(name: &'static str, scene: &ChaosScene, times: &mut [f32], awake_peak: u32, particles: u64, extra: String) -> Report {
-    times.sort_by(|a, b| a.partial_cmp(b).unwrap());
+fn finish(name: &'static str, scene: &ChaosScene, run: &Run, phase_start: Option<usize>, particles: u64, extra: String) -> Report {
     let st = scene.stats();
+    let fs = stats(&run.times);
     Report {
         name,
-        steps: times.len(),
-        p50: percentile(times, 0.50),
-        p99: percentile(times, 0.99),
-        max: times.last().copied().unwrap_or(0.0),
+        steps: run.times.len(),
+        p50: fs.p50_ms as f32,
+        p99: fs.p99_ms as f32,
+        max: fs.max_ms as f32,
+        phases: phase_start.and_then(|s| phases(&run.times, &run.awake, s)),
         bodies: st.bodies,
-        awake_peak,
+        awake_peak: run.awake.iter().copied().max().unwrap_or(0),
         awake_end: st.bodies_awake,
         sleeping_end: st.bodies_sleeping,
         attached_end: st.leaves_attached,
         particles,
         hash: scene.state_hash(),
-        extra,
+        extra: {
+            let n = run.times.len().max(1) as f32;
+            let p = run.phase_ms.map(|v| v / n);
+            format!(
+                "{extra} solver_mean_ms[broad={:.3} narrow={:.3} transient={:.3} solve={:.3} islands={:.3}]",
+                p[0], p[1], p[2], p[3], p[4]
+            )
+        },
     }
+}
+
+fn trace_enabled() -> bool {
+    std::env::args().any(|a| a == "--trace")
+}
+
+/// Per-step wall-clock times (ms) and awake body counts.
+struct Run {
+    times: Vec<f32>,
+    awake: Vec<u32>,
+    /// Summed rigid-solver phase times (broad, narrow, transient, solve, islands), ms.
+    phase_ms: [f32; 5],
 }
 
 fn drive(
@@ -68,18 +132,39 @@ fn drive(
     world: &mut ParryPhysicsWorld,
     steps: usize,
     mut hook: impl FnMut(usize, &mut ChaosScene, &mut ParryPhysicsWorld),
-) -> (Vec<f32>, u32) {
-    let mut times = Vec::with_capacity(steps);
-    let mut awake_peak = 0;
+) -> Run {
+    let mut run = Run { times: Vec::with_capacity(steps), awake: Vec::with_capacity(steps), phase_ms: [0.0; 5] };
     for i in 0..steps {
         hook(i, scene, world);
         let t = Instant::now();
         scene.step_fixed(world);
         world.step(scene.cfg.fixed_dt);
-        times.push(t.elapsed().as_secs_f32() * 1000.0);
-        awake_peak = awake_peak.max(scene.stats().bodies_awake);
+        run.times.push(t.elapsed().as_secs_f32() * 1000.0);
+        run.awake.push(scene.stats().bodies_awake);
+        if trace_enabled() && i % 60 == 59 {
+            let (mut n, mut fast, mut vmax, mut wmax) = (0u32, 0u32, 0.0f32, 0.0f32);
+            for (_, b) in scene.rigid.iter().filter(|(_, b)| !b.sleeping) {
+                n += 1;
+                let (v, w) = (b.lin_vel.length(), b.ang_vel.length());
+                vmax = vmax.max(v);
+                wmax = wmax.max(w);
+                if v > scene.cfg.rigid.sleep_lin || w > scene.cfg.rigid.sleep_ang {
+                    fast += 1;
+                }
+            }
+            let st = scene.rigid.world.stats();
+            println!(
+                "  trace step {}: awake {n} above-sleep-threshold {fast} vmax {vmax:.2} wmax {wmax:.2} sleeping-islands {} step {:.2} ms",
+                i + 1,
+                st.islands_sleeping,
+                run.times[i]
+            );
+        }
+        for (acc, v) in run.phase_ms.iter_mut().zip(scene.rigid.world.stats().phase_ms) {
+            *acc += v;
+        }
     }
-    (times, awake_peak)
+    run
 }
 
 fn wall10k(steps: usize) -> Report {
@@ -99,12 +184,12 @@ fn wall10k(steps: usize) -> Report {
     let h = scene
         .add_destructible(asset, Vec3::new(0.0, 8.3, 0.0), Quat::IDENTITY, DestructibleConfig::default())
         .expect("wall");
-    let particles = std::cell::Cell::new(0u64);
-    let (mut times, peak) = drive(&mut scene, &mut world, steps, |i, s, _w| {
+    let run = drive(&mut scene, &mut world, steps, |i, s, _w| {
         if i == 10 {
-            // Cut the wall through at 3 m: everything above loses its connection to the ground.
+            // Cut the wall through at 3 m over its full 24 m width (31 overlapping 0.7 m discs
+            // from x = -12 to +12): everything above loses its connection to the ground.
             let d = s.destructible_mut(h).expect("wall");
-            for k in 0..30 {
+            for k in 0..=30 {
                 let x = -12.0 + k as f32 * 0.8;
                 let spec = DamageSpec {
                     shape: DamageShape::Radial { center: [x, 3.0, 0.0], radius: 0.7 },
@@ -114,10 +199,9 @@ fn wall10k(steps: usize) -> Report {
                 d.apply_damage(&spec);
             }
         }
-        particles.set(particles.get());
     });
     let extra = format!("pieces={pieces}");
-    finish("wall10k", &scene, &mut times, peak, particles.get(), extra)
+    finish("wall10k", &scene, &run, Some(10), 0, extra)
 }
 
 fn building2k(steps: usize) -> Report {
@@ -137,7 +221,7 @@ fn building2k(steps: usize) -> Report {
     let h = scene
         .add_destructible(asset, Vec3::new(0.0, 10.0, 0.0), Quat::IDENTITY, DestructibleConfig::default())
         .expect("building");
-    let (mut times, peak) = drive(&mut scene, &mut world, steps, |i, s, _w| {
+    let run = drive(&mut scene, &mut world, steps, |i, s, _w| {
         if i == 10 {
             // Sever the structure through floor 4 (a plane of bonds), then remove one anchor
             // column, so everything above the cut loses support and falls.
@@ -157,7 +241,7 @@ fn building2k(steps: usize) -> Report {
             }
         }
     });
-    finish("building2k", &scene, &mut times, peak, 0, format!("pieces={pieces}"))
+    finish("building2k", &scene, &run, Some(10), 0, format!("pieces={pieces}"))
 }
 
 fn debris1k(steps: usize) -> Report {
@@ -186,8 +270,8 @@ fn debris1k(steps: usize) -> Report {
             count += 1;
         }
     }
-    let (mut times, peak) = drive(&mut scene, &mut world, steps, |_, _, _| {});
-    finish("debris1k", &scene, &mut times, peak, 0, format!("spawned={count}"))
+    let run = drive(&mut scene, &mut world, steps, |_, _, _| {});
+    finish("debris1k", &scene, &run, None, 0, format!("spawned={count}"))
 }
 
 fn cloth100(steps: usize) -> Report {
@@ -209,7 +293,7 @@ fn cloth100(steps: usize) -> Report {
     );
     wind.falloff = FieldFalloff::None;
     scene.add_field(wind).expect("wind");
-    let (mut times, peak) = drive(&mut scene, &mut world, steps, |_, _, _| {});
+    let run = drive(&mut scene, &mut world, steps, |_, _, _| {});
     let c = scene.cloth(h).expect("cloth");
     let center = Vec3::new(0.0, 0.8, 0.0);
     let min_gap = c.positions().iter().map(|p| p.distance(center) - 0.6).fold(f32::MAX, f32::min);
@@ -217,12 +301,14 @@ fn cloth100(steps: usize) -> Report {
         "particles={} min_gap_to_sphere_m={:.4} max_stretch={:.3} max_speed={:.2}",
         c.particle_count(), min_gap, c.stats().max_stretch_ratio, c.stats().max_speed
     );
-    finish("cloth100", &scene, &mut times, peak, 0, extra)
+    finish("cloth100", &scene, &run, None, 0, extra)
 }
 
 fn stack10(steps: usize) -> Report {
     let mut world = ground();
-    let mut scene = ChaosScene::new(ChaosConfig::default());
+    // Keep the sleeping stack (debris is normally removed after sleeping for a while).
+    let rigid = debris::RigidConfig { remove_after_sleep: f32::INFINITY, ..Default::default() };
+    let mut scene = ChaosScene::new(ChaosConfig { rigid, ..Default::default() });
     let mut hs = Vec::new();
     for i in 0..10 {
         let y = 0.25 + i as f32 * 0.5;
@@ -232,17 +318,21 @@ fn stack10(steps: usize) -> Report {
                 .expect("box"),
         );
     }
-    let (mut times, peak) = drive(&mut scene, &mut world, steps, |_, _, _| {});
+    let run = drive(&mut scene, &mut world, steps, |_, _, _| {});
     let top = scene.rigid.get(hs[9]).expect("top").pos;
     let drift = (top.x * top.x + top.z * top.z).sqrt();
     let extra = format!("top_height_m={:.3} (ideal 4.750) top_lateral_drift_m={:.4}", top.y, drift);
-    finish("stack10", &scene, &mut times, peak, 0, extra)
+    finish("stack10", &scene, &run, None, 0, extra)
 }
 
 fn print_report(r: &Report) {
+    let phases = match r.phases {
+        Some((c, cn, s, sn)) => format!(" collapse_p99={c:.3} ({cn} steps) settled_p99={s:.3} ({sn} steps)"),
+        None => String::new(),
+    };
     println!(
-        "{:<11} steps={:<5} step_ms p50={:>7.3} p99={:>7.3} max={:>7.3} | bodies={} awake_peak={} awake_end={} asleep_end={} attached_end={} particles={} | hash={:016x} {}",
-        r.name, r.steps, r.p50, r.p99, r.max, r.bodies, r.awake_peak, r.awake_end, r.sleeping_end, r.attached_end, r.particles, r.hash, r.extra
+        "{:<11} steps={:<5} step_ms p50={:>7.3} p99={:>7.3} max={:>7.3}{} | bodies={} awake_peak={} awake_end={} asleep_end={} attached_end={} particles={} | hash={:016x} {}",
+        r.name, r.steps, r.p50, r.p99, r.max, phases, r.bodies, r.awake_peak, r.awake_end, r.sleeping_end, r.attached_end, r.particles, r.hash, r.extra
     );
 }
 
@@ -262,6 +352,7 @@ fn main() {
                 i += 1;
                 steps = args.get(i).and_then(|s| s.parse().ok()).unwrap_or(600);
             }
+            "--trace" => {}
             "--assert-p99-ms" => {
                 i += 1;
                 assert_p99 = args.get(i).and_then(|s| s.parse().ok());
@@ -273,31 +364,26 @@ fn main() {
         }
         i += 1;
     }
-    let mut reports = Vec::new();
     let want = |n: &str| scenario == "all" || scenario == n;
-    if want("wall10k") {
-        reports.push(wall10k(steps));
-    }
-    if want("building2k") {
-        reports.push(building2k(steps));
-    }
-    if want("cloth100") {
-        reports.push(cloth100(steps));
-    }
-    if want("stack10") {
-        reports.push(stack10(steps));
-    }
-    if want("debris1k") {
-        reports.push(debris1k(steps));
-    }
-    if reports.is_empty() {
+    type Scenario = fn(usize) -> Report;
+    let all: [(&str, Scenario); 5] =
+        [("wall10k", wall10k), ("building2k", building2k), ("cloth100", cloth100), ("stack10", stack10), ("debris1k", debris1k)];
+    if !all.iter().any(|(n, _)| want(n)) {
         eprintln!("no scenario matched '{scenario}'");
         std::process::exit(2);
     }
     println!("chaos_benchmark (fixed dt = 1/60 s, deterministic; times are wall-clock per step incl. world step)");
+    match cpu_load_percent() {
+        Some(p) => println!("system CPU load before the run: {p:.0}% (other processes compete for the CPU above ~10%)"),
+        None => println!("system CPU load before the run: unknown"),
+    }
     let mut failed = false;
-    for r in &reports {
-        print_report(r);
+    for (name, run) in all {
+        if !want(name) {
+            continue;
+        }
+        let r = run(steps);
+        print_report(&r);
         if let Some(limit) = assert_p99 {
             if r.p99 > limit {
                 eprintln!("FAIL {}: p99 {:.3} ms exceeds limit {:.3} ms", r.name, r.p99, limit);

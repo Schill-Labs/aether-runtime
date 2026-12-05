@@ -16,6 +16,9 @@ const WORLD_TAG: u64 = 1 << 63;
 #[derive(Clone, Copy, Debug)]
 pub struct RigidConfig {
     pub substeps: u32,
+    /// Relax (unbiased) passes per substep. Debris uses fewer than the solver default (3):
+    /// tall precise stacks are rare in rubble and each pass costs a full constraint sweep.
+    pub relax_iterations: u32,
     pub gravity: Vec3,
     pub sleep_lin: f32,
     pub sleep_ang: f32,
@@ -33,6 +36,7 @@ impl Default for RigidConfig {
     fn default() -> Self {
         Self {
             substeps: 4,
+            relax_iterations: 1,
             gravity: Vec3::new(0.0, -9.81, 0.0),
             sleep_lin: 0.15,
             sleep_ang: 0.25,
@@ -53,6 +57,7 @@ impl RigidConfig {
         SolverConfig {
             gravity: self.gravity,
             substeps: self.substeps.max(1),
+            relax_iterations: self.relax_iterations,
             sleep_linear: self.sleep_lin,
             sleep_angular: self.sleep_ang,
             time_to_sleep: self.sleep_time,
