@@ -11,12 +11,12 @@ name = "aether-asset"
 path = "src/bin/aether-asset.rs"
 
 [dependencies]
+aether-host = { path = "../aether-host" }
+
+[dev-dependencies]
 aether-core = { path = "../aether-core" }
 aether-diag = { path = "../aether-diag" }
-aether-host = { path = "../aether-host" }
-aether-render.workspace = true
 aether-validate = { path = "../aether-validate" }
-parry3d.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

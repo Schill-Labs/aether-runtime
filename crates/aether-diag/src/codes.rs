@@ -111,7 +111,7 @@ codes! {
     (LEVEL, "AE-IMP-0605", Severity::Error, "The map, LDtk, or Tiled file could not be parsed.", Some("reexport_level"), false, false),
     (OTHER, "AE-IMP-0900", Severity::Error, "The importer failed with a message that has no finer code yet.", Some("inspect_message"), false, false),
     (VAL_TRI_BUDGET, "AE-VAL-0201", Severity::Error, "A mesh exceeds its triangle budget.", Some("decimate_to_budget"), true, false),
-    (COOK_FAILED, "AE-COOK-0001", Severity::Error, "Reserved for cook failures until the cook path adopts aether-diag.", None, false, true),
+    (COOK_FAILED, "AE-COOK-0001", Severity::Error, "The cook run failed. The message carries the cooker's own error.", Some("inspect_message"), false, false),
     (REF_MISSING, "AE-REF-0001", Severity::Error, "An asset reference does not resolve.", Some("restore_reference"), false, false),
 }
 
@@ -231,12 +231,31 @@ codes! {
     (GEN_ZERO_WEIGHT, "AE-GEN-0603", Severity::Warning, "A rig has vertices with zero skin weights.", Some("paint_weights"), false, false),
 }
 
-/// Every registered code: the shared table, the C4 preset block, then the C5 game-ready block.
+// Agent pipeline tools: cook, generation orchestration, and tool-boundary failures.
+codes! {
+    PIPELINE_CODES;
+    (TOOL_PATH_ESCAPES, "AE-IMP-0007", Severity::Error, "A tool path is absolute or leaves the project folder. Use a project-relative path.", Some("use_project_relative_path"), false, false),
+    (COOK_INPUT_MISSING, "AE-COOK-0002", Severity::Error, "The cook input folder or file does not exist.", Some("check_path"), false, false),
+    (COOK_BINARY_MISSING, "AE-COOK-0003", Severity::Error, "The aether-cook executable was not found next to the host.", Some("build_cook"), false, false),
+    (COOK_TARGET, "AE-COOK-0004", Severity::Error, "The cook target or cook option is unknown or not supported.", Some("pick_cook_target"), false, false),
+    (COOK_VERIFY_FAILED, "AE-COOK-0006", Severity::Error, "The cooked pak failed verification.", Some("recook_clean"), true, false),
+    (COOK_PACKAGE_FAILED, "AE-COOK-0007", Severity::Error, "Packaging the cooked output failed.", Some("inspect_message"), false, false),
+    (GEN_SOURCE, "AE-GEN-0001", Severity::Error, "The orchestrator source is unsupported or its required argument is missing.", Some("fix_tool_args"), false, false),
+    (GEN_PROVIDER, "AE-GEN-0002", Severity::Error, "The asset generation provider failed or returned no file.", Some("check_provider"), false, false),
+    (GEN_STAGE, "AE-GEN-0003", Severity::Error, "An orchestrator stage failed and the scene was rolled back.", Some("inspect_message"), false, false),
+    (GEN_GATE, "AE-GEN-0004", Severity::Error, "The game-ready gate or the project rules rejected the asset. Apply the listed fixes and run again.", Some("apply_gameready_fixes"), false, false),
+    (GEN_NON_COMMERCIAL, "AE-GEN-0701", Severity::Warning, "The asset came from a generator whose licence forbids commercial use. Do not ship it.", Some("replace_asset"), false, false),
+    (TOOL_ARGS, "AE-GEN-0005", Severity::Error, "The tool arguments were rejected before the tool ran.", Some("fix_tool_args"), false, false),
+    (TOOL_FAILED, "AE-GEN-0006", Severity::Error, "A pipeline tool failed with a message that has no finer code yet.", Some("inspect_message"), false, false),
+}
+
+/// Every registered code: the shared table, the C4 preset block, the C5 game-ready block, then the agent pipeline block.
 pub fn iter_codes() -> impl Iterator<Item = &'static CodeInfo> {
     CODES
         .iter()
         .chain(IMPORT_PRESET_CODES.iter())
         .chain(GAMEREADY_CODES.iter())
+        .chain(PIPELINE_CODES.iter())
 }
 
 /// Look up `code`.

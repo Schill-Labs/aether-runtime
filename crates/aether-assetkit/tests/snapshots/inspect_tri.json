@@ -2,7 +2,7 @@
   "schema": "aether.asset.v1",
   "command": "inspect",
   "ok": true,
-  "asset": "ASSET/SM_Tri.obj",
+  "asset": "SM_Tri.obj",
   "type": "mesh",
   "triangles": 1,
   "vertices": 3,

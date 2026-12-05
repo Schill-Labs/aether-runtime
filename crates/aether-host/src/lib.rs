@@ -7,6 +7,7 @@ pub mod ai_hub;
 pub mod app;
 pub mod asset_import;
 pub mod asset_orchestrator;
+pub mod assetkit;
 pub mod content;
 pub mod crash_capture;
 pub mod data_building_tools;
@@ -19,6 +20,7 @@ pub mod jpeg;
 pub mod license;
 pub mod mcp_schemas;
 pub mod orb_rush;
+pub mod pipeline_tools; // agent tools for inspect, validate, fix, plan, gameready, cook
 pub mod profiler;
 pub mod project_porter;
 pub mod ptex_import;

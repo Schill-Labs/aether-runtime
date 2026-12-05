@@ -13,10 +13,10 @@ use aether_diag::codes;
 use aether_diag::{Diagnostic, Report};
 use serde::Serialize;
 
-use crate::gameready::{self, GameAsset};
-use crate::inspect::importable_rels;
-use crate::validate_cmd;
-use crate::{code_for, ext_of, pretty, project_root, Output, UsageError, SCHEMA};
+use crate::assetkit::gameready::{self, GameAsset};
+use crate::assetkit::inspect::importable_rels;
+use crate::assetkit::validate_cmd;
+use crate::assetkit::{rel_json, code_for, ext_of, pretty, project_root, Output, UsageError, SCHEMA};
 
 const APPLIERS: &[&str] = &[
     "drop_degenerate_tris",
@@ -38,7 +38,7 @@ pub fn run(
     if !target.exists() {
         return Err(UsageError::new(format!(
             "path does not exist: {}",
-            target.display()
+            rel_json(&target)
         )));
     }
     let before = validate_cmd::validate(target, None, None)?;
@@ -244,7 +244,7 @@ fn generate_lods(path: &Path, bytes: &[u8], args: &serde_json::Value) -> Result<
     if need == 0 || gameready::is_lod_file(path) {
         return Ok(Wrote::Files(Vec::new()));
     }
-    let asset = gameready::read_obj(&path.display().to_string(), bytes)?;
+    let asset = gameready::read_obj(&rel_json(&path), bytes)?;
     let mut files = Vec::new();
     for level in 1..=need {
         let ratio = 0.5_f32.powi(level as i32);
@@ -267,7 +267,7 @@ fn lod_asset(asset: &GameAsset, ratio: f32) -> GameAsset {
 }
 
 fn build_collision(path: &Path, bytes: &[u8]) -> Result<Wrote, String> {
-    let asset = gameready::read_obj(&path.display().to_string(), bytes)?;
+    let asset = gameready::read_obj(&rel_json(&path), bytes)?;
     let (built, _) = gameready::collision(&asset);
     Ok(Wrote::Files(vec![(
         gameready::collision_path(path),

@@ -1846,6 +1846,8 @@ impl NativeAgentSession {
             "native_quest" => self.quest_cmd(&args),
             // QUEST HOOK: see quest_tools.rs
             t if crate::quest_tools::TOOLS.contains(&t) => self.quests.call(t, &args),
+            // PIPELINE HOOK: see pipeline_tools.rs
+            t if crate::pipeline_tools::TOOLS.contains(&t) => crate::pipeline_tools::call(t, &args),
             "native_locale" => self.locale_cmd(&args),
             "native_vo_generate" => self.vo_generate_cmd(&args),
             "native_crash_test" => {
@@ -14315,6 +14317,51 @@ impl NativeAgentSession {
                 return Err("simulated orchestrator failure after validate stage".to_string());
             }
 
+            // Stage 3b: game-ready gate (normalize, topology, auto LOD, convex hulls, UV2,
+            // delight, rig) and the project rules. Errors stop the run with coded diagnostics.
+            let t3b = Instant::now();
+            let mut gate_collision: Option<crate::assetkit::gameready::Collision> = None;
+            let mut gate_report = aether_diag::Report::empty();
+            if matches!(ext.as_str(), "glb" | "gltf" | "obj" | "fbx" | "stl" | "ply") {
+                let class = args["class"].as_str().unwrap_or("prop");
+                let gate = crate::assetkit::gameready::gate_file(&final_path, class)?;
+                let mut diagnostics = gate.report.diagnostics.clone();
+                let rules = crate::assetkit::validate_asset(&final_path)?;
+                diagnostics.extend(rules.diagnostics);
+                diagnostics.sort_by(|a, b| {
+                    (a.severity != aether_diag::Severity::Error)
+                        .cmp(&(b.severity != aether_diag::Severity::Error))
+                        .then(a.code.cmp(b.code))
+                        .then(a.message.cmp(&b.message))
+                });
+                let errors = diagnostics
+                    .iter()
+                    .filter(|d| d.severity == aether_diag::Severity::Error)
+                    .count();
+                if errors > 0 {
+                    diagnostics.push(
+                        aether_diag::Diagnostic::new(
+                            &aether_diag::codes::GEN_GATE,
+                            format!(
+                                "the game-ready gate and project rules reported {errors} error(s) for {name}; apply the listed fixes (asset_fix, asset_gameready) and run again"
+                            ),
+                        )
+                        .with_asset(crate::assetkit::rel_json(&final_path)),
+                    );
+                }
+                let mut report = aether_diag::Report::from_diagnostics(diagnostics);
+                report.stats = gate.report.stats.clone();
+                if !report.ok {
+                    return Err(crate::pipeline_tools::envelope_from(
+                        "native_ai_orchestrate_asset",
+                        report,
+                    ));
+                }
+                gate_collision = Some(gate.collision);
+                gate_report = report;
+            }
+            stages_ms.insert("gameready_ms".into(), json!(t3b.elapsed().as_secs_f64() * 1000.0));
+
             // Stage 4: Provenance `.aether.meta` + meshopt LOD0-LOD3 cook + import
             let t4 = Instant::now();
             let prov = crate::asset_orchestrator::build_orchestrator_provenance(
@@ -14328,6 +14375,27 @@ impl NativeAgentSession {
             } else {
                 "mesh"
             };
+            let license_restriction = prov
+                .extra
+                .get(crate::asset_orchestrator::LICENSE_RESTRICTION_KEY)
+                .cloned();
+            let non_commercial_warning = crate::asset_orchestrator::provenance_is_non_commercial(&prov)
+                .then(|| {
+                    format!(
+                        "{name} is non-commercial ({}); it must not ship in a commercial build",
+                        prov.extra
+                            .get("license_restriction_reason")
+                            .and_then(Value::as_str)
+                            .unwrap_or("generator licence")
+                    )
+                });
+            let mut warnings: Vec<aether_diag::Diagnostic> = gate_report.diagnostics.clone();
+            if let Some(text) = &non_commercial_warning {
+                warnings.push(
+                    aether_diag::Diagnostic::new(&aether_diag::codes::GEN_NON_COMMERCIAL, text.clone())
+                        .with_asset(crate::assetkit::rel_json(&final_path)),
+                );
+            }
             let meta = crate::asset_orchestrator::stamp_orchestrated_meta(&final_path, meta_kind, prov)?;
             self.unified.register_asset_meta(&final_path, meta.clone());
 
@@ -14337,12 +14405,12 @@ impl NativeAgentSession {
             }))?;
 
             let mut lod_triangles = Vec::new();
-            let mut parry_triangles = 0usize;
+            let mut parry_hulls = 0usize;
+            let mut parry_primitive: Option<&str> = None;
             if meta_kind == "mesh" {
                 let imported = import_asset(&final_path, &ImportOptions::default())?;
-                let mut all_tris = Vec::new();
-                for part in &imported.parts {
-                    if generate_lods {
+                if generate_lods {
+                    for part in &imported.parts {
                         let positions: Vec<[f32; 3]> =
                             part.mesh.vertices.iter().map(|v| v.position).collect();
                         let normals: Vec<[f32; 3]> =
@@ -14356,26 +14424,27 @@ impl NativeAgentSession {
                         );
                         lod_triangles = lods.iter().map(|l| l.triangle_count).collect();
                     }
-                    if register_parry {
-                        for chunk in part.mesh.indices.as_chunks::<3>().0 {
-                            let (i0, i1, i2) = (chunk[0] as usize, chunk[1] as usize, chunk[2] as usize);
-                            if i0 < part.mesh.vertices.len()
-                                && i1 < part.mesh.vertices.len()
-                                && i2 < part.mesh.vertices.len()
+                }
+                // Collision comes from the game-ready gate: convex hulls, or the primitive fit
+                // when the mesh spans no volume. Never a raw trimesh of the source.
+                if register_parry {
+                    if let Some(c) = &gate_collision {
+                        for (i, hull) in c.hulls.iter().enumerate() {
+                            let pts: Vec<Vec3> = hull.iter().map(|p| Vec3::from_array(*p)).collect();
+                            if self
+                                .parry_world
+                                .add_convex_hull_points(format!("{name}_hull{i}"), &pts)?
+                                .is_some()
                             {
-                                all_tris.push([
-                                    Vec3::from_array(part.mesh.vertices[i0].position),
-                                    Vec3::from_array(part.mesh.vertices[i1].position),
-                                    Vec3::from_array(part.mesh.vertices[i2].position),
-                                ]);
+                                parry_hulls += 1;
                             }
                         }
+                        if parry_hulls == 0 {
+                            let he = c.half_extents.map(|e| e.max(1e-3));
+                            self.parry_world.add_box(c.center, he, 0.0)?;
+                            parry_primitive = Some("box");
+                        }
                     }
-                }
-                if register_parry && !all_tris.is_empty() {
-                    parry_triangles = aether_core::filter_valid_triangles(&all_tris).len();
-                    let _ = self.parry_world.add_trimesh(&all_tris)?;
-                    self.imported_mesh_tris.extend(all_tris);
                 }
             }
             if place_on_ground {
@@ -14393,8 +14462,14 @@ impl NativeAgentSession {
                 "asset_path": final_path.display().to_string(),
                 "asset_id": meta.asset_id.to_string(),
                 "ai_provenance": meta.ai_provenance,
+                "provenance": meta.ai_provenance,
+                "license_restriction": license_restriction,
+                "warning": non_commercial_warning,
+                "warnings": warnings,
+                "gate": gate_report,
                 "lod_triangles": lod_triangles,
-                "parry_triangles": parry_triangles,
+                "parry_hulls": parry_hulls,
+                "parry_primitive": parry_primitive,
                 "vram_guard_applied": vram_snap.paused,
                 "vram_restored": true,
                 "stages_ms": stages_ms,
@@ -15941,7 +16016,13 @@ fn handle_http_connection(
                                 ),
                                 Ok(Err(error)) => (
                                     "400 Bad Request",
-                                    json!({ "ok": false, "error": error }).to_string(),
+                                    // Pipeline tools: the coded diagnostic rides along as an object.
+                                    json!({
+                                        "ok": false,
+                                        "error": error,
+                                        "diagnostic": crate::pipeline_tools::parse_envelope(&error),
+                                    })
+                                    .to_string(),
                                 ),
                                 Err(e) => (
                                     "500 Internal Server Error",

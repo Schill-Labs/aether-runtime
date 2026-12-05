@@ -13,6 +13,7 @@ use aether_core::import_preset::{
     self, builtin_preset, canonical_preset_name, derived_key, effective_stored, read_object,
     setting_values, type_preset_name, ImportSettings, SETTING_KEYS,
 };
+use crate::assetkit::rel_json;
 use aether_diag::codes;
 use aether_diag::Diagnostic;
 use serde::Serialize;
@@ -83,7 +84,7 @@ pub fn resolve(path: &Path) -> Result<Resolved, String> {
     Ok(Resolved {
         kind,
         settings,
-        derived_key: crate::hex32(&derived_key(&key_meta, &bytes)),
+        derived_key: crate::assetkit::hex32(&derived_key(&key_meta, &bytes)),
         diagnostics,
     })
 }
@@ -117,7 +118,7 @@ fn kind_of(path: &Path, meta: Option<&AssetMeta>) -> String {
             return meta.kind.clone();
         }
     }
-    match crate::ext_of(path).as_str() {
+    match crate::assetkit::ext_of(path).as_str() {
         "png" | "jpg" | "jpeg" | "tga" | "bmp" | "hdr" | "exr" | "webp" | "ktx2" | "ppm" => {
             "texture".to_string()
         }
@@ -211,7 +212,7 @@ fn preset_values(
     kind: &str,
 ) -> (BTreeMap<String, Value>, Vec<Diagnostic>) {
     let mut diagnostics = Vec::new();
-    let asset = path.display().to_string();
+    let asset = rel_json(&path);
     if let Some(root) = find_preset_root(path) {
         let file = root.join("presets/import").join(format!("{name}.json"));
         if file.is_file() {
@@ -258,7 +259,7 @@ fn preset_values(
 }
 
 fn faults(path: &Path, parsed: &import_preset::ParsedSettings) -> Vec<Diagnostic> {
-    let asset = path.display().to_string();
+    let asset = rel_json(&path);
     parsed
         .faults
         .iter()

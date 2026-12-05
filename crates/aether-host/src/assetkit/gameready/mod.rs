@@ -18,7 +18,7 @@ use std::fs;
 use std::path::Path;
 
 use aether_diag::Report;
-use aether_host::asset_import::{import_asset, ImportOptions};
+use crate::asset_import::{import_asset, ImportOptions};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
@@ -31,7 +31,7 @@ pub use rig::{humanoid_coverage, rig_check};
 pub use topology::{class_budget, drop_degenerates, topology_report};
 pub use uv2::{uv2, MIN_QUALITY as UV2_MIN_QUALITY};
 
-use crate::{code_for, ext_of, pretty, Output, UsageError, SCHEMA};
+use crate::assetkit::{rel_json, code_for, ext_of, pretty, Output, UsageError, SCHEMA};
 
 /// `gameready(asset, class, apply) -> report`.
 ///
@@ -111,6 +111,38 @@ pub fn gameready(asset: &mut GameAsset, class: &str, apply: bool) -> Report {
     report
 }
 
+/// What a gate run hands back: the report, the collision to register, and the prepared mesh.
+pub struct Gate {
+    /// Diagnostics as the mesh arrived, plus the stats of the prepared output.
+    pub report: Report,
+    /// Primitive fit and convex hulls of the prepared mesh.
+    pub collision: Collision,
+    /// The mesh after normalize, drop of degenerates, budget LOD, and lightmap UVs.
+    pub prepared: GameAsset,
+}
+
+/// Load a mesh file and run [`gameready`] on it, without writing anything.
+///
+/// This is the entry the orchestrator and the `asset_gameready` tool share with the CLI.
+pub fn gate_file(path: &Path, class: &str) -> Result<Gate, String> {
+    let class = if class.is_empty() { "prop" } else { class };
+    if !aether_validate::Rules::standard()
+        .tris_max
+        .contains_key(class)
+    {
+        return Err(format!("unknown class {class}"));
+    }
+    let mut asset = load_asset(path)?;
+    asset.name = rel_json(path);
+    let report = gameready(&mut asset, class, true);
+    let (collision, _) = collision(&asset);
+    Ok(Gate {
+        report,
+        collision,
+        prepared: asset,
+    })
+}
+
 fn output_hash(
     diagnostics: &[aether_diag::Diagnostic],
     lod_tris: usize,
@@ -161,7 +193,7 @@ pub fn run(
     if !path.is_file() {
         return Err(UsageError::new(format!(
             "asset path does not exist: {}",
-            path.display()
+            rel_json(&path)
         )));
     }
     let class = class.unwrap_or("prop");
@@ -172,7 +204,7 @@ pub fn run(
         return Err(UsageError::new(format!("unknown class {class}")));
     }
     let mut asset = load_asset(path).map_err(UsageError::new)?;
-    asset.name = path.display().to_string();
+    asset.name = rel_json(&path);
     let report = gameready(&mut asset, class, apply);
     if apply {
         write_apply(path, &asset).map_err(UsageError::new)?;
@@ -181,14 +213,14 @@ pub fn run(
         schema: SCHEMA,
         command: "gameready",
         ok: report.ok,
-        asset: path.display().to_string(),
+        asset: rel_json(&path),
         class,
         apply,
         report: report.clone(),
     };
     let text = format!(
         "gameready {} class={class} ok={} lod={} hulls={}\n",
-        path.display(),
+        rel_json(&path),
         doc.ok,
         doc.report.stats["lod_triangles"],
         doc.report.stats["hulls"],
@@ -203,10 +235,10 @@ pub fn run(
 fn load_asset(path: &Path) -> Result<GameAsset, String> {
     if ext_of(path) == "obj" {
         let bytes = fs::read(path).map_err(|err| format!("read {}: {err}", path.display()))?;
-        return read_obj(&path.display().to_string(), &bytes);
+        return read_obj(&rel_json(&path), &bytes);
     }
     let scene = import_asset(path, &ImportOptions::default())?;
-    let mut asset = GameAsset::new(path.display().to_string());
+    let mut asset = GameAsset::new(rel_json(&path));
     for joint in &scene.skeleton_joints {
         asset.bones.push(joint.name.clone());
     }

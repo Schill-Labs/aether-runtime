@@ -604,6 +604,44 @@ impl ParryPhysicsWorld {
         Ok(Some(id))
     }
 
+    /// Add one static convex hull collider built from a point cloud.
+    ///
+    /// Returns `Ok(None)` when the points do not span a volume (fewer than four, or coplanar),
+    /// so a caller can fall back to a primitive fit.
+    pub fn add_convex_hull_points(
+        &mut self,
+        label: impl Into<String>,
+        points: &[Vec3],
+    ) -> Result<Option<u32>, String> {
+        if points.iter().any(|p| !p.is_finite()) {
+            return Err("convex hull points must be finite".to_string());
+        }
+        let cloud: Vec<Vector> = points.iter().map(|p| to_parry_vec(*p)).collect();
+        let Some(poly) = ConvexPolyhedron::from_convex_hull(&cloud) else {
+            return Ok(None);
+        };
+        let vertex_count = poly.points().len();
+        let id = self.alloc_id()?;
+        self.bodies.push(ParryBody {
+            id,
+            entity_id: None,
+            label: label.into(),
+            solid: true,
+            owner: ParryBodyOwner::External,
+            dynamic: false,
+            position: [0.0; 3],
+            velocity: [0.0; 3],
+            mass: 0.0,
+            inv_mass: 0.0,
+            restitution: 0.25,
+            friction: 0.5,
+            linear_damping: 0.0,
+            kind: ParryColliderKind::ConvexHull { vertex_count },
+            shape: SharedShape::new(poly),
+        });
+        Ok(Some(id))
+    }
+
     /// Decompose a triangle mesh via `VHACD` and register each valid convex hull as a static collider.
     pub fn add_vhacd_trimesh(
         &mut self,

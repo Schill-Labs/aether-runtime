@@ -437,3 +437,38 @@ fn exit_codes_cover_ok_errors_and_usage() {
     ]));
     assert_eq!(bad_rev.code, 2, "{}", bad_rev.body);
 }
+
+#[test]
+fn json_paths_are_project_relative_with_forward_slashes_from_any_spelling() {
+    let dir = scratch("paths");
+    write(&dir, "aether.rules.json", r#"{"schema":"aether.rules.v1"}"#);
+    write(&dir, "props/SM_Tri.obj", TRI);
+    write(&dir, "props/SM_Deg.obj", DEGENERATE);
+    let abs = dir.display().to_string();
+    let spellings = [
+        abs.clone(),
+        format!("{abs}{}", std::path::MAIN_SEPARATOR),
+        format!("{abs}{}.", std::path::MAIN_SEPARATOR),
+    ];
+    let mut bodies = Vec::new();
+    for cmd in ["validate", "plan", "fix"] {
+        let mut first: Option<String> = None;
+        for spelling in &spellings {
+            let mut argv = vec![cmd, spelling.as_str(), "--json"];
+            if cmd == "fix" {
+                argv.push("--dry-run");
+            }
+            let out = run(&args(&argv));
+            assert!(!out.body.contains(&abs), "{cmd} leaked the checkout path:\n{}", out.body);
+            assert!(!out.body.contains("\\\\"), "{cmd} printed a backslash path:\n{}", out.body);
+            match &first {
+                None => first = Some(out.body),
+                Some(prev) => assert_eq!(prev, &out.body, "{cmd} differs by path spelling"),
+            }
+        }
+        bodies.push(first.unwrap());
+    }
+    assert!(bodies[0].contains("props/SM_Deg.obj"), "{}", bodies[0]);
+    let inspect = run(&args(&["inspect", &dir.join("props").join("SM_Tri.obj").display().to_string(), "--json"]));
+    assert_eq!(json_of(&inspect)["asset"], "props/SM_Tri.obj");
+}

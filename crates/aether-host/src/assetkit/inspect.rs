@@ -1,6 +1,6 @@
 //! `inspect`: type, counts, materials, textures, LODs, bounds, settings, derived_key.
 //!
-//! glTF and GLB triangle counts come from [`aether_host::asset_import::import_asset`].
+//! glTF and GLB triangle counts come from [`crate::asset_import::import_asset`].
 //! [`fill_gltf_triangles`] writes that count onto a [`ProjectAsset`] so validate no
 //! longer leaves it `None`.
 
@@ -8,22 +8,22 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use aether_diag::{Diagnostic, Report};
-use aether_host::asset_import::{
+use crate::asset_import::{
     classify_import_error, decode_image_file, import_asset, ImportOptions, ImportedScene,
 };
 use aether_validate::{AssetKind, ProjectAsset};
 use serde::Serialize;
 use serde_json::{json, Value};
 
-use crate::settings::{self, SettingRow};
-use crate::{code_for, ext_of, one_line, pretty, Output, UsageError, EXIT_ERRORS, SCHEMA};
+use crate::assetkit::settings::{self, SettingRow};
+use crate::assetkit::{rel_json, code_for, ext_of, one_line, pretty, Output, UsageError, EXIT_ERRORS, SCHEMA};
 
 /// Inspect one asset file.
 pub fn run(path: &Path, json: bool) -> Result<Output, UsageError> {
     if !path.is_file() {
         return Err(UsageError::new(format!(
             "asset path does not exist: {}",
-            path.display()
+            rel_json(&path)
         )));
     }
     let doc = inspect_doc(path)?;
@@ -34,7 +34,7 @@ pub fn run(path: &Path, json: bool) -> Result<Output, UsageError> {
     };
     let text = format!(
         "inspect {} type={} triangles={} vertices={}\n",
-        path.display(),
+        rel_json(&path),
         doc.kind,
         fmt_opt(doc.triangles),
         fmt_opt(doc.vertices),
@@ -103,7 +103,7 @@ fn inspect_doc(path: &Path) -> Result<InspectDoc, UsageError> {
         schema: SCHEMA,
         command: "inspect",
         ok,
-        asset: path.display().to_string(),
+        asset: rel_json(&path),
         kind: resolved.kind,
         triangles: measured.triangles,
         vertices: measured.vertices,
@@ -208,7 +208,7 @@ fn measure_image(path: &Path, diagnostics: &mut Vec<Diagnostic>) -> Measured {
 
 fn push_import_error(path: &Path, err: &str, diagnostics: &mut Vec<Diagnostic>) {
     let info = classify_import_error(err);
-    diagnostics.push(Diagnostic::new(&info, one_line(err)).with_asset(path.display().to_string()));
+    diagnostics.push(Diagnostic::new(&info, one_line(err)).with_asset(rel_json(&path)));
 }
 
 fn empty_measured() -> Measured {

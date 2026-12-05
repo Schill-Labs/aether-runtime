@@ -6,18 +6,18 @@ use aether_core::asset_meta::AssetRegistry;
 use aether_diag::Report;
 use serde::Serialize;
 
-use crate::gameready::{collision_path, is_lod_file};
-use crate::inspect::importable_rels;
-use crate::settings::kind_for_path;
-use crate::validate_cmd;
-use crate::{code_for, ext_of, pretty, Output, UsageError, SCHEMA};
+use crate::assetkit::gameready::{collision_path, is_lod_file};
+use crate::assetkit::inspect::importable_rels;
+use crate::assetkit::settings::kind_for_path;
+use crate::assetkit::validate_cmd;
+use crate::assetkit::{rel_json, code_for, ext_of, pretty, Output, UsageError, SCHEMA};
 
 /// List the actions a game-ready project still needs.
 pub fn run(project: &Path, rules: Option<&Path>, json: bool) -> Result<Output, UsageError> {
     if !project.is_dir() {
         return Err(UsageError::new(format!(
             "project is not a directory: {}",
-            project.display()
+            rel_json(&project)
         )));
     }
     let report = validate_cmd::validate(project, rules, None)?;
@@ -101,7 +101,7 @@ pub fn run(project: &Path, rules: Option<&Path>, json: bool) -> Result<Output, U
         schema: SCHEMA,
         command: "plan",
         ok: report.ok,
-        project: project.display().to_string(),
+        project: rel_json(&project),
         actions,
         report: report.clone(),
     };
