@@ -799,6 +799,76 @@
       "reserved": false,
       "severity": "error",
       "summary": "The asset id or path is not in the graph."
+    },
+    {
+      "area": "MG",
+      "code": "AE-MG-0001",
+      "docs": "docs/diag/codes.json#AE-MG-0001",
+      "fix_auto": false,
+      "fix_kind": null,
+      "reserved": false,
+      "severity": "error",
+      "summary": "A node, function, argument, or material declaration does not resolve."
+    },
+    {
+      "area": "MG",
+      "code": "AE-MG-0002",
+      "docs": "docs/diag/codes.json#AE-MG-0002",
+      "fix_auto": false,
+      "fix_kind": null,
+      "reserved": false,
+      "severity": "error",
+      "summary": "A material graph or function call graph contains a cycle."
+    },
+    {
+      "area": "MG",
+      "code": "AE-MG-0003",
+      "docs": "docs/diag/codes.json#AE-MG-0003",
+      "fix_auto": false,
+      "fix_kind": null,
+      "reserved": false,
+      "severity": "error",
+      "summary": "A material pin or function signature has an incompatible type or arity."
+    },
+    {
+      "area": "MG",
+      "code": "AE-MG-0004",
+      "docs": "docs/diag/codes.json#AE-MG-0004",
+      "fix_auto": false,
+      "fix_kind": null,
+      "reserved": false,
+      "severity": "error",
+      "summary": "A material graph contains an invalid name, value, or swizzle."
+    },
+    {
+      "area": "MG",
+      "code": "AE-MG-0005",
+      "docs": "docs/diag/codes.json#AE-MG-0005",
+      "fix_auto": false,
+      "fix_kind": null,
+      "reserved": false,
+      "severity": "error",
+      "summary": "A material instance override has an unknown name, an invalid value, or an incompatible type."
+    },
+    {
+      "area": "MG",
+      "code": "AE-MG-0006",
+      "docs": "docs/diag/codes.json#AE-MG-0006",
+      "fix_auto": false,
+      "fix_kind": null,
+      "reserved": false,
+      "severity": "error",
+      "summary": "A material permutation exceeds the compiler or binding budget."
+    },
+    {
+      "area": "MG",
+      "code": "AE-MG-0007",
+      "docs": "docs/diag/codes.json#AE-MG-0007",
+      "fix_auto": false,
+      "fix_kind": null,
+      "reserved": false,
+      "severity": "error",
+      "summary": "A material instance requires a different static specialization."
     }
   ],
   "schema": "aether.diag.catalog.v1"

@@ -1,0 +1,16 @@
+[package]
+name = "aether-matgraph"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Typed material graphs and Standard PBR WGSL specialization"
+
+[dependencies]
+aether-diag = { path = "../aether-diag" }
+serde.workspace = true
+sha2.workspace = true
+
+[dev-dependencies]
+naga = { version = "30.0.2", features = ["wgsl-in"] }
+serde_json.workspace = true
