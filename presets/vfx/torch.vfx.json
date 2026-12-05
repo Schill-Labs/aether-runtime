@@ -1,0 +1,540 @@
+{
+  "schema": "aether.vfx.v1",
+  "version": 1,
+  "upgrade_path": {
+    "authored_version": 1,
+    "min_reader_version": 1,
+    "migrations_applied": []
+  },
+  "id": "torch",
+  "name": "Wall / Hand Torch",
+  "category": "fire_smoke",
+  "tags": [
+    "torch",
+    "fire",
+    "prop",
+    "looping"
+  ],
+  "content_flags": {
+    "gore": false,
+    "toggleable": false,
+    "flashing_lights": false
+  },
+  "seed": 2919301129,
+  "determinism": {
+    "mode": "fixed_timestep",
+    "dt_sec": 0.016666668
+  },
+  "duration_sec": 1.5,
+  "looping": true,
+  "warmup_sec": 0.8,
+  "space": "world",
+  "bounds": {
+    "kind": "fixed",
+    "min": [
+      -0.6,
+      -0.1,
+      -0.6
+    ],
+    "max": [
+      0.6,
+      1.5,
+      0.6
+    ]
+  },
+  "lod": {
+    "max_particles_total": 128,
+    "culling": {
+      "max_distance_m": 85.0,
+      "frustum_cull": true,
+      "occlusion_cull": true,
+      "offscreen_behavior": "pause"
+    },
+    "levels": [
+      {
+        "max_distance_m": 25.500002,
+        "hysteresis_m": 2.55,
+        "spawn_rate_scale": 1.0,
+        "max_particles_scale": 1.0,
+        "disable_sub_emitters": false,
+        "disable_collision": false,
+        "force_sprite_fallback": false
+      },
+      {
+        "max_distance_m": 55.249996,
+        "hysteresis_m": 4.25,
+        "spawn_rate_scale": 0.55,
+        "max_particles_scale": 0.6,
+        "disable_sub_emitters": false,
+        "disable_collision": true,
+        "force_sprite_fallback": false
+      },
+      {
+        "max_distance_m": 85.0,
+        "hysteresis_m": 5.1,
+        "spawn_rate_scale": 0.25,
+        "max_particles_scale": 0.3,
+        "disable_sub_emitters": true,
+        "disable_collision": true,
+        "force_sprite_fallback": true
+      }
+    ]
+  },
+  "budget_estimate": {
+    "peak_particles": 50,
+    "estimated_overdraw_layers": 1.88,
+    "gpu_memory_bytes": 11904,
+    "draw_calls": 3,
+    "target_tier": "mobile"
+  },
+  "emitters": [
+    {
+      "id": "torch_flame",
+      "enabled": true,
+      "seed_offset": 601,
+      "sim_target": "gpu_compute",
+      "max_particles": 48,
+      "space": "world",
+      "origin": [
+        0.0,
+        0.05,
+        0.0
+      ],
+      "lifetime": {
+        "min": 0.32,
+        "max": 0.58
+      },
+      "shape": {
+        "kind": "cone",
+        "angle_deg": 14.0,
+        "radius": 0.06,
+        "length": 0.06,
+        "surface_only": false
+      },
+      "stages": {
+        "spawn": [
+          {
+            "type": "rate",
+            "rate_per_sec": 42.0
+          }
+        ],
+        "init": [
+          {
+            "type": "initial_velocity",
+            "mode": "range",
+            "min": [
+              -0.08,
+              0.75,
+              -0.08
+            ],
+            "max": [
+              0.08,
+              1.45,
+              0.08
+            ]
+          },
+          {
+            "type": "initial_size",
+            "min": 0.1,
+            "max": 0.18
+          }
+        ],
+        "update": [
+          {
+            "type": "gravity",
+            "acceleration": [
+              0.0,
+              1.2,
+              0.0
+            ]
+          },
+          {
+            "type": "curl_noise",
+            "strength": 0.9,
+            "frequency": 3.0,
+            "scroll_speed": 1.2,
+            "octaves": 1
+          },
+          {
+            "type": "size_over_life",
+            "curve": {
+              "keys": [
+                {
+                  "t": 0.0,
+                  "value": 0.65
+                },
+                {
+                  "t": 0.3,
+                  "value": 1.05
+                },
+                {
+                  "t": 1.0,
+                  "value": 0.15
+                }
+              ],
+              "interpolation": "smooth_step"
+            }
+          },
+          {
+            "type": "color_over_life",
+            "gradient": {
+              "keys": [
+                {
+                  "t": 0.0,
+                  "rgba": [
+                    11.5,
+                    6.8,
+                    1.9,
+                    0.95
+                  ]
+                },
+                {
+                  "t": 0.45,
+                  "rgba": [
+                    7.5,
+                    2.2,
+                    0.22,
+                    0.85
+                  ]
+                },
+                {
+                  "t": 1.0,
+                  "rgba": [
+                    1.5,
+                    0.2,
+                    0.02,
+                    0.0
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "render": [
+          {
+            "type": "sprite",
+            "texture": "textures/vfx/torch_flame_4x4.ktx2",
+            "blend_mode": "premultiplied_alpha",
+            "alignment": {
+              "mode": "camera_facing"
+            },
+            "stretch_scale": 0.0,
+            "soft_particles": {
+              "fade_distance_m": 0.18,
+              "contrast": 1.2
+            },
+            "flipbook": {
+              "cols": 4,
+              "rows": 4,
+              "fps": 28.0,
+              "loop_mode": "lifetime_mapped",
+              "frame_blending": true,
+              "random_start_frame": true
+            },
+            "lit": false,
+            "sort_mode": "back_to_front"
+          }
+        ]
+      }
+    },
+    {
+      "id": "torch_smoke",
+      "enabled": true,
+      "seed_offset": 607,
+      "sim_target": "gpu_compute",
+      "max_particles": 28,
+      "space": "world",
+      "origin": [
+        0.0,
+        0.32,
+        0.0
+      ],
+      "lifetime": {
+        "min": 0.8,
+        "max": 1.4
+      },
+      "shape": {
+        "kind": "sphere",
+        "radius": 0.05,
+        "surface_only": false
+      },
+      "stages": {
+        "spawn": [
+          {
+            "type": "rate",
+            "rate_per_sec": 12.0
+          }
+        ],
+        "init": [
+          {
+            "type": "initial_velocity",
+            "mode": "range",
+            "min": [
+              -0.08,
+              0.55,
+              -0.08
+            ],
+            "max": [
+              0.08,
+              0.95,
+              0.08
+            ]
+          },
+          {
+            "type": "initial_size",
+            "min": 0.1,
+            "max": 0.18
+          }
+        ],
+        "update": [
+          {
+            "type": "curl_noise",
+            "strength": 0.7,
+            "frequency": 2.0,
+            "scroll_speed": 0.6,
+            "octaves": 1
+          },
+          {
+            "type": "size_over_life",
+            "curve": {
+              "keys": [
+                {
+                  "t": 0.0,
+                  "value": 0.5
+                },
+                {
+                  "t": 1.0,
+                  "value": 2.1
+                }
+              ],
+              "interpolation": "smooth_step"
+            }
+          },
+          {
+            "type": "color_over_life",
+            "gradient": {
+              "keys": [
+                {
+                  "t": 0.0,
+                  "rgba": [
+                    0.22,
+                    0.2,
+                    0.19,
+                    0.0
+                  ]
+                },
+                {
+                  "t": 0.25,
+                  "rgba": [
+                    0.22,
+                    0.21,
+                    0.21,
+                    0.32
+                  ]
+                },
+                {
+                  "t": 1.0,
+                  "rgba": [
+                    0.26,
+                    0.26,
+                    0.27,
+                    0.0
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "render": [
+          {
+            "type": "sprite",
+            "texture": "textures/vfx/smoke_puff_4x4.ktx2",
+            "blend_mode": "alpha",
+            "alignment": {
+              "mode": "camera_facing"
+            },
+            "stretch_scale": 0.0,
+            "soft_particles": {
+              "fade_distance_m": 0.25,
+              "contrast": 1.2
+            },
+            "flipbook": {
+              "cols": 4,
+              "rows": 4,
+              "fps": 16.0,
+              "loop_mode": "lifetime_mapped",
+              "frame_blending": true,
+              "random_start_frame": true
+            },
+            "lit": true,
+            "sort_mode": "back_to_front"
+          }
+        ]
+      }
+    },
+    {
+      "id": "torch_sparks",
+      "enabled": true,
+      "seed_offset": 613,
+      "sim_target": "gpu_compute",
+      "max_particles": 32,
+      "space": "world",
+      "origin": [
+        0.0,
+        0.15,
+        0.0
+      ],
+      "lifetime": {
+        "min": 0.6,
+        "max": 1.3
+      },
+      "shape": {
+        "kind": "point"
+      },
+      "stages": {
+        "spawn": [
+          {
+            "type": "rate",
+            "rate_per_sec": 14.0
+          }
+        ],
+        "init": [
+          {
+            "type": "initial_velocity",
+            "mode": "range",
+            "min": [
+              -0.25,
+              0.8,
+              -0.25
+            ],
+            "max": [
+              0.25,
+              1.8,
+              0.25
+            ]
+          },
+          {
+            "type": "initial_size",
+            "min": 0.007,
+            "max": 0.014
+          }
+        ],
+        "update": [
+          {
+            "type": "curl_noise",
+            "strength": 1.4,
+            "frequency": 2.4,
+            "scroll_speed": 0.8,
+            "octaves": 1
+          },
+          {
+            "type": "color_over_life",
+            "gradient": {
+              "keys": [
+                {
+                  "t": 0.0,
+                  "rgba": [
+                    11.0,
+                    4.5,
+                    0.6,
+                    1.0
+                  ]
+                },
+                {
+                  "t": 1.0,
+                  "rgba": [
+                    2.0,
+                    0.2,
+                    0.02,
+                    0.0
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "render": [
+          {
+            "type": "sprite",
+            "blend_mode": "additive",
+            "alignment": {
+              "mode": "camera_facing"
+            },
+            "stretch_scale": 0.0,
+            "lit": false,
+            "sort_mode": "none"
+          }
+        ]
+      }
+    },
+    {
+      "id": "torch_light",
+      "enabled": true,
+      "seed_offset": 617,
+      "sim_target": "cpu_reference",
+      "max_particles": 2,
+      "space": "local",
+      "origin": [
+        0.0,
+        0.2,
+        0.0
+      ],
+      "lifetime": {
+        "min": 0.25,
+        "max": 0.35
+      },
+      "shape": {
+        "kind": "point"
+      },
+      "stages": {
+        "spawn": [
+          {
+            "type": "rate",
+            "rate_per_sec": 5.0
+          }
+        ],
+        "init": [
+          {
+            "type": "initial_color",
+            "rgba": [
+              1.0,
+              0.56,
+              0.2,
+              1.0
+            ]
+          }
+        ],
+        "update": [
+          {
+            "type": "alpha_over_life",
+            "curve": {
+              "keys": [
+                {
+                  "t": 0.0,
+                  "value": 0.75
+                },
+                {
+                  "t": 0.5,
+                  "value": 1.0
+                },
+                {
+                  "t": 1.0,
+                  "value": 0.75
+                }
+              ],
+              "interpolation": "linear"
+            }
+          }
+        ],
+        "render": [
+          {
+            "type": "point_light",
+            "color_scale": 2.2,
+            "radius": 5.5,
+            "max_lights": 1
+          }
+        ]
+      }
+    }
+  ]
+}

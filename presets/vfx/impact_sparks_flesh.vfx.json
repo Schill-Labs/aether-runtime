@@ -1,0 +1,412 @@
+{
+  "schema": "aether.vfx.v1",
+  "version": 1,
+  "upgrade_path": {
+    "authored_version": 1,
+    "min_reader_version": 1,
+    "migrations_applied": []
+  },
+  "id": "impact_sparks_flesh",
+  "name": "Impact Hit (Flesh / Kinetic Non-Gore)",
+  "category": "combat",
+  "tags": [
+    "impact",
+    "flesh",
+    "kinetic",
+    "non_gore_fallback",
+    "one_shot"
+  ],
+  "content_flags": {
+    "gore": false,
+    "toggleable": false,
+    "flashing_lights": false
+  },
+  "seed": 2919301124,
+  "determinism": {
+    "mode": "fixed_timestep",
+    "dt_sec": 0.016666668
+  },
+  "duration_sec": 0.7,
+  "looping": false,
+  "warmup_sec": 0.0,
+  "space": "world",
+  "bounds": {
+    "kind": "fixed",
+    "min": [
+      -1.2,
+      -0.5,
+      -1.2
+    ],
+    "max": [
+      1.2,
+      1.2,
+      1.2
+    ]
+  },
+  "lod": {
+    "max_particles_total": 128,
+    "culling": {
+      "max_distance_m": 60.0,
+      "frustum_cull": true,
+      "occlusion_cull": true,
+      "offscreen_behavior": "pause"
+    },
+    "levels": [
+      {
+        "max_distance_m": 18.0,
+        "hysteresis_m": 1.8,
+        "spawn_rate_scale": 1.0,
+        "max_particles_scale": 1.0,
+        "disable_sub_emitters": false,
+        "disable_collision": false,
+        "force_sprite_fallback": false
+      },
+      {
+        "max_distance_m": 39.0,
+        "hysteresis_m": 3.0,
+        "spawn_rate_scale": 0.55,
+        "max_particles_scale": 0.6,
+        "disable_sub_emitters": false,
+        "disable_collision": true,
+        "force_sprite_fallback": false
+      },
+      {
+        "max_distance_m": 60.0,
+        "hysteresis_m": 3.6,
+        "spawn_rate_scale": 0.25,
+        "max_particles_scale": 0.3,
+        "disable_sub_emitters": true,
+        "disable_collision": true,
+        "force_sprite_fallback": true
+      }
+    ]
+  },
+  "budget_estimate": {
+    "peak_particles": 58,
+    "estimated_overdraw_layers": 3.8,
+    "gpu_memory_bytes": 10112,
+    "draw_calls": 3,
+    "target_tier": "mobile"
+  },
+  "emitters": [
+    {
+      "id": "kinetic_mist",
+      "enabled": true,
+      "seed_offset": 151,
+      "sim_target": "gpu_compute",
+      "max_particles": 48,
+      "space": "world",
+      "origin": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "lifetime": {
+        "min": 0.22,
+        "max": 0.5
+      },
+      "shape": {
+        "kind": "sphere",
+        "radius": 0.05,
+        "surface_only": false
+      },
+      "stages": {
+        "spawn": [
+          {
+            "type": "burst",
+            "time_sec": 0.0,
+            "count": 20,
+            "count_max": 28,
+            "cycles": 1,
+            "interval_sec": 0.0,
+            "probability": 1.0
+          }
+        ],
+        "init": [
+          {
+            "type": "initial_velocity",
+            "mode": "cone",
+            "direction": [
+              0.0,
+              0.3,
+              1.0
+            ],
+            "angle_deg": 35.0,
+            "speed_min": 1.2,
+            "speed_max": 3.4
+          },
+          {
+            "type": "initial_size",
+            "min": 0.09,
+            "max": 0.18
+          }
+        ],
+        "update": [
+          {
+            "type": "drag",
+            "coefficient": 4.2
+          },
+          {
+            "type": "gravity",
+            "acceleration": [
+              0.0,
+              -1.5,
+              0.0
+            ]
+          },
+          {
+            "type": "size_over_life",
+            "curve": {
+              "keys": [
+                {
+                  "t": 0.0,
+                  "value": 0.5
+                },
+                {
+                  "t": 1.0,
+                  "value": 1.9
+                }
+              ],
+              "interpolation": "smooth_step"
+            }
+          },
+          {
+            "type": "color_over_life",
+            "gradient": {
+              "keys": [
+                {
+                  "t": 0.0,
+                  "rgba": [
+                    0.85,
+                    0.72,
+                    0.62,
+                    0.65
+                  ]
+                },
+                {
+                  "t": 1.0,
+                  "rgba": [
+                    0.45,
+                    0.38,
+                    0.35,
+                    0.0
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "render": [
+          {
+            "type": "sprite",
+            "texture": "textures/vfx/soft_mist_4x4.ktx2",
+            "blend_mode": "premultiplied_alpha",
+            "alignment": {
+              "mode": "camera_facing"
+            },
+            "stretch_scale": 0.0,
+            "soft_particles": {
+              "fade_distance_m": 0.22,
+              "contrast": 1.2
+            },
+            "flipbook": {
+              "cols": 4,
+              "rows": 4,
+              "fps": 22.0,
+              "loop_mode": "lifetime_mapped",
+              "frame_blending": true,
+              "random_start_frame": true
+            },
+            "lit": true,
+            "sort_mode": "back_to_front"
+          }
+        ]
+      }
+    },
+    {
+      "id": "cloth_fibers",
+      "enabled": true,
+      "seed_offset": 157,
+      "sim_target": "gpu_compute",
+      "max_particles": 40,
+      "space": "world",
+      "origin": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "lifetime": {
+        "min": 0.2,
+        "max": 0.55
+      },
+      "shape": {
+        "kind": "point"
+      },
+      "stages": {
+        "spawn": [
+          {
+            "type": "burst",
+            "time_sec": 0.0,
+            "count": 24,
+            "count_max": 32,
+            "cycles": 1,
+            "interval_sec": 0.0,
+            "probability": 1.0
+          }
+        ],
+        "init": [
+          {
+            "type": "initial_velocity",
+            "mode": "cone",
+            "direction": [
+              0.0,
+              0.35,
+              1.0
+            ],
+            "angle_deg": 42.0,
+            "speed_min": 2.2,
+            "speed_max": 5.5
+          },
+          {
+            "type": "initial_size",
+            "min": 0.008,
+            "max": 0.016
+          }
+        ],
+        "update": [
+          {
+            "type": "gravity",
+            "acceleration": [
+              0.0,
+              -7.5,
+              0.0
+            ]
+          },
+          {
+            "type": "drag",
+            "coefficient": 2.2
+          },
+          {
+            "type": "color_over_life",
+            "gradient": {
+              "keys": [
+                {
+                  "t": 0.0,
+                  "rgba": [
+                    1.8,
+                    1.4,
+                    1.1,
+                    0.9
+                  ]
+                },
+                {
+                  "t": 1.0,
+                  "rgba": [
+                    0.5,
+                    0.4,
+                    0.35,
+                    0.0
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "render": [
+          {
+            "type": "sprite",
+            "blend_mode": "premultiplied_alpha",
+            "alignment": {
+              "mode": "velocity_aligned"
+            },
+            "stretch_scale": 1.9,
+            "lit": false,
+            "sort_mode": "none"
+          }
+        ]
+      }
+    },
+    {
+      "id": "hit_flash",
+      "enabled": true,
+      "seed_offset": 163,
+      "sim_target": "cpu_reference",
+      "max_particles": 6,
+      "space": "world",
+      "origin": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "lifetime": {
+        "min": 0.05,
+        "max": 0.09
+      },
+      "shape": {
+        "kind": "point"
+      },
+      "stages": {
+        "spawn": [
+          {
+            "type": "burst",
+            "time_sec": 0.0,
+            "count": 2,
+            "cycles": 1,
+            "interval_sec": 0.0,
+            "probability": 1.0
+          }
+        ],
+        "init": [
+          {
+            "type": "initial_size",
+            "min": 0.1,
+            "max": 0.15
+          }
+        ],
+        "update": [
+          {
+            "type": "color_over_life",
+            "gradient": {
+              "keys": [
+                {
+                  "t": 0.0,
+                  "rgba": [
+                    4.2,
+                    3.4,
+                    2.6,
+                    0.9
+                  ]
+                },
+                {
+                  "t": 1.0,
+                  "rgba": [
+                    1.0,
+                    0.6,
+                    0.4,
+                    0.0
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "render": [
+          {
+            "type": "sprite",
+            "blend_mode": "additive",
+            "alignment": {
+              "mode": "camera_facing"
+            },
+            "stretch_scale": 0.0,
+            "soft_particles": {
+              "fade_distance_m": 0.1,
+              "contrast": 1.2
+            },
+            "lit": false,
+            "sort_mode": "none"
+          }
+        ]
+      }
+    }
+  ]
+}

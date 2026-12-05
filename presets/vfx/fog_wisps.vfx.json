@@ -1,0 +1,385 @@
+{
+  "schema": "aether.vfx.v1",
+  "version": 1,
+  "upgrade_path": {
+    "authored_version": 1,
+    "min_reader_version": 1,
+    "migrations_applied": []
+  },
+  "id": "fog_wisps",
+  "name": "Low-Lying Fog Wisps",
+  "category": "ambient",
+  "tags": [
+    "ambient",
+    "fog",
+    "mist",
+    "overdraw_budgeted",
+    "looping"
+  ],
+  "content_flags": {
+    "gore": false,
+    "toggleable": false,
+    "flashing_lights": false
+  },
+  "seed": 2919301135,
+  "determinism": {
+    "mode": "fixed_timestep",
+    "dt_sec": 0.016666668
+  },
+  "duration_sec": 6.0,
+  "looping": true,
+  "warmup_sec": 3.0,
+  "space": "world",
+  "bounds": {
+    "kind": "fixed",
+    "min": [
+      -10.0,
+      0.0,
+      -10.0
+    ],
+    "max": [
+      10.0,
+      3.0,
+      10.0
+    ]
+  },
+  "lod": {
+    "max_particles_total": 48,
+    "culling": {
+      "max_distance_m": 120.0,
+      "frustum_cull": true,
+      "occlusion_cull": true,
+      "offscreen_behavior": "pause"
+    },
+    "levels": [
+      {
+        "max_distance_m": 36.0,
+        "hysteresis_m": 3.6,
+        "spawn_rate_scale": 1.0,
+        "max_particles_scale": 1.0,
+        "disable_sub_emitters": false,
+        "disable_collision": false,
+        "force_sprite_fallback": false
+      },
+      {
+        "max_distance_m": 78.0,
+        "hysteresis_m": 6.0,
+        "spawn_rate_scale": 0.55,
+        "max_particles_scale": 0.6,
+        "disable_sub_emitters": false,
+        "disable_collision": true,
+        "force_sprite_fallback": false
+      },
+      {
+        "max_distance_m": 120.0,
+        "hysteresis_m": 7.2,
+        "spawn_rate_scale": 0.25,
+        "max_particles_scale": 0.3,
+        "disable_sub_emitters": true,
+        "disable_collision": true,
+        "force_sprite_fallback": true
+      }
+    ]
+  },
+  "budget_estimate": {
+    "peak_particles": 44,
+    "estimated_overdraw_layers": 2.46,
+    "gpu_memory_bytes": 5888,
+    "draw_calls": 2,
+    "target_tier": "mobile"
+  },
+  "emitters": [
+    {
+      "id": "ground_fog_bank",
+      "enabled": true,
+      "seed_offset": 1201,
+      "sim_target": "gpu_compute",
+      "max_particles": 32,
+      "space": "world",
+      "origin": [
+        0.0,
+        0.45,
+        0.0
+      ],
+      "lifetime": {
+        "min": 5.0,
+        "max": 8.0
+      },
+      "shape": {
+        "kind": "box",
+        "half_extents": [
+          7.5,
+          0.25,
+          7.5
+        ],
+        "surface_only": false
+      },
+      "stages": {
+        "spawn": [
+          {
+            "type": "rate",
+            "rate_per_sec": 4.5
+          }
+        ],
+        "init": [
+          {
+            "type": "initial_velocity",
+            "mode": "range",
+            "min": [
+              0.15,
+              -0.02,
+              -0.05
+            ],
+            "max": [
+              0.45,
+              0.03,
+              0.15
+            ]
+          },
+          {
+            "type": "initial_size",
+            "min": 1.4,
+            "max": 2.4
+          },
+          {
+            "type": "initial_rotation",
+            "angle_min_deg": 0.0,
+            "angle_max_deg": 360.0,
+            "angular_velocity_min_deg": -6.0,
+            "angular_velocity_max_deg": 6.0
+          }
+        ],
+        "update": [
+          {
+            "type": "wind",
+            "velocity": [
+              0.22,
+              0.0,
+              0.08
+            ],
+            "gust_strength": 0.25,
+            "gust_frequency": 0.1
+          },
+          {
+            "type": "curl_noise",
+            "strength": 0.18,
+            "frequency": 0.22,
+            "scroll_speed": 0.08,
+            "octaves": 1
+          },
+          {
+            "type": "size_over_life",
+            "curve": {
+              "keys": [
+                {
+                  "t": 0.0,
+                  "value": 0.75
+                },
+                {
+                  "t": 0.5,
+                  "value": 1.15
+                },
+                {
+                  "t": 1.0,
+                  "value": 1.45
+                }
+              ],
+              "interpolation": "smooth_step"
+            }
+          },
+          {
+            "type": "color_over_life",
+            "gradient": {
+              "keys": [
+                {
+                  "t": 0.0,
+                  "rgba": [
+                    0.72,
+                    0.78,
+                    0.84,
+                    0.0
+                  ]
+                },
+                {
+                  "t": 0.3,
+                  "rgba": [
+                    0.74,
+                    0.8,
+                    0.86,
+                    0.22
+                  ]
+                },
+                {
+                  "t": 0.7,
+                  "rgba": [
+                    0.7,
+                    0.77,
+                    0.84,
+                    0.18
+                  ]
+                },
+                {
+                  "t": 1.0,
+                  "rgba": [
+                    0.68,
+                    0.74,
+                    0.82,
+                    0.0
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "render": [
+          {
+            "type": "sprite",
+            "texture": "textures/vfx/fog_wisp_2x2.ktx2",
+            "blend_mode": "premultiplied_alpha",
+            "alignment": {
+              "mode": "camera_facing"
+            },
+            "stretch_scale": 0.0,
+            "soft_particles": {
+              "fade_distance_m": 1.25,
+              "contrast": 1.2
+            },
+            "flipbook": {
+              "cols": 2,
+              "rows": 2,
+              "fps": 2.0,
+              "loop_mode": "play_once",
+              "frame_blending": true,
+              "random_start_frame": true
+            },
+            "lit": true,
+            "sort_mode": "back_to_front"
+          }
+        ]
+      }
+    },
+    {
+      "id": "upper_mist_veils",
+      "enabled": true,
+      "seed_offset": 1213,
+      "sim_target": "gpu_compute",
+      "max_particles": 16,
+      "space": "world",
+      "origin": [
+        0.0,
+        1.25,
+        0.0
+      ],
+      "lifetime": {
+        "min": 4.5,
+        "max": 7.5
+      },
+      "shape": {
+        "kind": "box",
+        "half_extents": [
+          6.5,
+          0.4,
+          6.5
+        ],
+        "surface_only": false
+      },
+      "stages": {
+        "spawn": [
+          {
+            "type": "rate",
+            "rate_per_sec": 2.5
+          }
+        ],
+        "init": [
+          {
+            "type": "initial_velocity",
+            "mode": "range",
+            "min": [
+              0.2,
+              0.0,
+              -0.05
+            ],
+            "max": [
+              0.55,
+              0.05,
+              0.15
+            ]
+          },
+          {
+            "type": "initial_size",
+            "min": 1.2,
+            "max": 1.9
+          }
+        ],
+        "update": [
+          {
+            "type": "curl_noise",
+            "strength": 0.22,
+            "frequency": 0.25,
+            "scroll_speed": 0.1,
+            "octaves": 1
+          },
+          {
+            "type": "color_over_life",
+            "gradient": {
+              "keys": [
+                {
+                  "t": 0.0,
+                  "rgba": [
+                    0.78,
+                    0.84,
+                    0.9,
+                    0.0
+                  ]
+                },
+                {
+                  "t": 0.4,
+                  "rgba": [
+                    0.78,
+                    0.84,
+                    0.9,
+                    0.16
+                  ]
+                },
+                {
+                  "t": 1.0,
+                  "rgba": [
+                    0.72,
+                    0.78,
+                    0.85,
+                    0.0
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "render": [
+          {
+            "type": "sprite",
+            "texture": "textures/vfx/fog_wisp_2x2.ktx2",
+            "blend_mode": "alpha",
+            "alignment": {
+              "mode": "camera_facing"
+            },
+            "stretch_scale": 0.0,
+            "soft_particles": {
+              "fade_distance_m": 1.4,
+              "contrast": 1.2
+            },
+            "flipbook": {
+              "cols": 2,
+              "rows": 2,
+              "fps": 2.0,
+              "loop_mode": "play_once",
+              "frame_blending": true,
+              "random_start_frame": true
+            },
+            "lit": true,
+            "sort_mode": "back_to_front"
+          }
+        ]
+      }
+    }
+  ]
+}

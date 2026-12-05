@@ -1,0 +1,521 @@
+{
+  "schema": "aether.vfx.v1",
+  "version": 1,
+  "upgrade_path": {
+    "authored_version": 1,
+    "min_reader_version": 1,
+    "migrations_applied": []
+  },
+  "id": "magic_cast",
+  "name": "Arcane Spell Cast",
+  "category": "magic",
+  "tags": [
+    "magic",
+    "spell",
+    "cast",
+    "ribbon",
+    "one_shot"
+  ],
+  "content_flags": {
+    "gore": false,
+    "toggleable": false,
+    "flashing_lights": false
+  },
+  "seed": 2919301136,
+  "determinism": {
+    "mode": "fixed_timestep",
+    "dt_sec": 0.016666668
+  },
+  "duration_sec": 1.2,
+  "looping": false,
+  "warmup_sec": 0.0,
+  "space": "world",
+  "bounds": {
+    "kind": "fixed",
+    "min": [
+      -2.5,
+      -0.5,
+      -2.5
+    ],
+    "max": [
+      2.5,
+      2.5,
+      2.5
+    ]
+  },
+  "lod": {
+    "max_particles_total": 256,
+    "culling": {
+      "max_distance_m": 95.0,
+      "frustum_cull": true,
+      "occlusion_cull": true,
+      "offscreen_behavior": "pause"
+    },
+    "levels": [
+      {
+        "max_distance_m": 28.500002,
+        "hysteresis_m": 2.85,
+        "spawn_rate_scale": 1.0,
+        "max_particles_scale": 1.0,
+        "disable_sub_emitters": false,
+        "disable_collision": false,
+        "force_sprite_fallback": false
+      },
+      {
+        "max_distance_m": 61.749996,
+        "hysteresis_m": 4.75,
+        "spawn_rate_scale": 0.55,
+        "max_particles_scale": 0.6,
+        "disable_sub_emitters": false,
+        "disable_collision": true,
+        "force_sprite_fallback": false
+      },
+      {
+        "max_distance_m": 95.0,
+        "hysteresis_m": 5.7,
+        "spawn_rate_scale": 0.25,
+        "max_particles_scale": 0.3,
+        "disable_sub_emitters": true,
+        "disable_collision": true,
+        "force_sprite_fallback": true
+      }
+    ]
+  },
+  "budget_estimate": {
+    "peak_particles": 116,
+    "estimated_overdraw_layers": 1.09,
+    "gpu_memory_bytes": 22912,
+    "draw_calls": 3,
+    "target_tier": "mobile"
+  },
+  "emitters": [
+    {
+      "id": "rune_ring",
+      "enabled": true,
+      "seed_offset": 1301,
+      "sim_target": "cpu_reference",
+      "max_particles": 4,
+      "space": "local",
+      "origin": [
+        0.0,
+        0.05,
+        0.0
+      ],
+      "lifetime": {
+        "min": 0.55,
+        "max": 0.75
+      },
+      "shape": {
+        "kind": "point"
+      },
+      "stages": {
+        "spawn": [
+          {
+            "type": "burst",
+            "time_sec": 0.0,
+            "count": 2,
+            "cycles": 1,
+            "interval_sec": 0.0,
+            "probability": 1.0
+          }
+        ],
+        "init": [
+          {
+            "type": "initial_size",
+            "min": 0.45,
+            "max": 0.55
+          },
+          {
+            "type": "initial_rotation",
+            "angle_min_deg": 0.0,
+            "angle_max_deg": 90.0,
+            "angular_velocity_min_deg": 90.0,
+            "angular_velocity_max_deg": 140.0
+          }
+        ],
+        "update": [
+          {
+            "type": "size_over_life",
+            "curve": {
+              "keys": [
+                {
+                  "t": 0.0,
+                  "value": 0.3
+                },
+                {
+                  "t": 0.3,
+                  "value": 1.25
+                },
+                {
+                  "t": 1.0,
+                  "value": 1.55
+                }
+              ],
+              "interpolation": "smooth_step"
+            }
+          },
+          {
+            "type": "color_over_life",
+            "gradient": {
+              "keys": [
+                {
+                  "t": 0.0,
+                  "rgba": [
+                    2.0,
+                    7.5,
+                    12.0,
+                    0.95
+                  ]
+                },
+                {
+                  "t": 0.7,
+                  "rgba": [
+                    4.5,
+                    2.2,
+                    10.5,
+                    0.6
+                  ]
+                },
+                {
+                  "t": 1.0,
+                  "rgba": [
+                    2.0,
+                    0.5,
+                    5.0,
+                    0.0
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "render": [
+          {
+            "type": "sprite",
+            "texture": "textures/vfx/arcane_rune_ring.ktx2",
+            "blend_mode": "additive",
+            "alignment": {
+              "mode": "axis_locked",
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ]
+            },
+            "stretch_scale": 0.0,
+            "soft_particles": {
+              "fade_distance_m": 0.2,
+              "contrast": 1.2
+            },
+            "lit": false,
+            "sort_mode": "none"
+          }
+        ]
+      }
+    },
+    {
+      "id": "arcane_ribbons",
+      "enabled": true,
+      "seed_offset": 1307,
+      "sim_target": "gpu_compute",
+      "max_particles": 32,
+      "space": "world",
+      "origin": [
+        0.0,
+        0.2,
+        0.0
+      ],
+      "lifetime": {
+        "min": 0.45,
+        "max": 0.85
+      },
+      "shape": {
+        "kind": "sphere",
+        "radius": 0.25,
+        "surface_only": true
+      },
+      "stages": {
+        "spawn": [
+          {
+            "type": "burst",
+            "time_sec": 0.02,
+            "count": 18,
+            "count_max": 24,
+            "cycles": 1,
+            "interval_sec": 0.0,
+            "probability": 1.0
+          }
+        ],
+        "init": [
+          {
+            "type": "initial_velocity",
+            "mode": "radial",
+            "speed_min": 1.8,
+            "speed_max": 3.8
+          },
+          {
+            "type": "initial_size",
+            "min": 0.03,
+            "max": 0.05
+          }
+        ],
+        "update": [
+          {
+            "type": "vortex",
+            "origin": [
+              0.0,
+              0.2,
+              0.0
+            ],
+            "axis": [
+              0.0,
+              1.0,
+              0.0
+            ],
+            "tangential_strength": 7.5,
+            "pull_strength": -0.5,
+            "radius": 2.5
+          },
+          {
+            "type": "curl_noise",
+            "strength": 2.2,
+            "frequency": 2.0,
+            "scroll_speed": 1.0,
+            "octaves": 1
+          },
+          {
+            "type": "color_over_life",
+            "gradient": {
+              "keys": [
+                {
+                  "t": 0.0,
+                  "rgba": [
+                    2.5,
+                    8.5,
+                    13.0,
+                    1.0
+                  ]
+                },
+                {
+                  "t": 0.6,
+                  "rgba": [
+                    5.5,
+                    2.0,
+                    11.0,
+                    0.75
+                  ]
+                },
+                {
+                  "t": 1.0,
+                  "rgba": [
+                    2.0,
+                    0.3,
+                    5.0,
+                    0.0
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "render": [
+          {
+            "type": "ribbon",
+            "texture": "textures/vfx/ribbon_energy.ktx2",
+            "blend_mode": "additive",
+            "width": 0.06,
+            "width_over_trail": {
+              "keys": [
+                {
+                  "t": 0.0,
+                  "value": 1.0
+                },
+                {
+                  "t": 1.0,
+                  "value": 0.05
+                }
+              ],
+              "interpolation": "linear"
+            },
+            "max_segments": 16,
+            "min_segment_distance": 0.04,
+            "uv_tiling": 2.0,
+            "tessellation": 2,
+            "soft_particles": {
+              "fade_distance_m": 0.15,
+              "contrast": 1.2
+            },
+            "face_camera": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "cast_sparks",
+      "enabled": true,
+      "seed_offset": 1319,
+      "sim_target": "gpu_compute",
+      "max_particles": 120,
+      "space": "world",
+      "origin": [
+        0.0,
+        0.2,
+        0.0
+      ],
+      "lifetime": {
+        "min": 0.35,
+        "max": 0.95
+      },
+      "shape": {
+        "kind": "sphere",
+        "radius": 0.2,
+        "surface_only": false
+      },
+      "stages": {
+        "spawn": [
+          {
+            "type": "burst",
+            "time_sec": 0.0,
+            "count": 72,
+            "count_max": 96,
+            "cycles": 1,
+            "interval_sec": 0.0,
+            "probability": 1.0
+          }
+        ],
+        "init": [
+          {
+            "type": "initial_velocity",
+            "mode": "radial",
+            "speed_min": 1.5,
+            "speed_max": 5.5
+          },
+          {
+            "type": "initial_size",
+            "min": 0.012,
+            "max": 0.028
+          }
+        ],
+        "update": [
+          {
+            "type": "drag",
+            "coefficient": 2.4
+          },
+          {
+            "type": "curl_noise",
+            "strength": 3.0,
+            "frequency": 2.4,
+            "scroll_speed": 1.1,
+            "octaves": 2
+          },
+          {
+            "type": "color_over_life",
+            "gradient": {
+              "keys": [
+                {
+                  "t": 0.0,
+                  "rgba": [
+                    4.0,
+                    10.0,
+                    14.0,
+                    1.0
+                  ]
+                },
+                {
+                  "t": 1.0,
+                  "rgba": [
+                    4.5,
+                    0.6,
+                    8.0,
+                    0.0
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "render": [
+          {
+            "type": "sprite",
+            "blend_mode": "additive",
+            "alignment": {
+              "mode": "camera_facing"
+            },
+            "stretch_scale": 0.0,
+            "lit": false,
+            "sort_mode": "none"
+          }
+        ]
+      }
+    },
+    {
+      "id": "cast_light",
+      "enabled": true,
+      "seed_offset": 1321,
+      "sim_target": "cpu_reference",
+      "max_particles": 2,
+      "space": "local",
+      "origin": [
+        0.0,
+        0.2,
+        0.0
+      ],
+      "lifetime": {
+        "min": 0.35,
+        "max": 0.45
+      },
+      "shape": {
+        "kind": "point"
+      },
+      "stages": {
+        "spawn": [
+          {
+            "type": "burst",
+            "time_sec": 0.0,
+            "count": 1,
+            "cycles": 1,
+            "interval_sec": 0.0,
+            "probability": 1.0
+          }
+        ],
+        "init": [
+          {
+            "type": "initial_color",
+            "rgba": [
+              0.35,
+              0.72,
+              1.0,
+              1.0
+            ]
+          }
+        ],
+        "update": [
+          {
+            "type": "alpha_over_life",
+            "curve": {
+              "keys": [
+                {
+                  "t": 0.0,
+                  "value": 1.0
+                },
+                {
+                  "t": 1.0,
+                  "value": 0.0
+                }
+              ],
+              "interpolation": "linear"
+            }
+          }
+        ],
+        "render": [
+          {
+            "type": "point_light",
+            "color_scale": 4.0,
+            "radius": 6.5,
+            "max_lights": 1
+          }
+        ]
+      }
+    }
+  ]
+}

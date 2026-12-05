@@ -1,0 +1,537 @@
+{
+  "schema": "aether.vfx.v1",
+  "version": 1,
+  "upgrade_path": {
+    "authored_version": 1,
+    "min_reader_version": 1,
+    "migrations_applied": []
+  },
+  "id": "portal",
+  "name": "Dimensional Portal Vortex",
+  "category": "magic",
+  "tags": [
+    "magic",
+    "portal",
+    "vortex",
+    "ribbon",
+    "looping"
+  ],
+  "content_flags": {
+    "gore": false,
+    "toggleable": false,
+    "flashing_lights": false
+  },
+  "seed": 2919301141,
+  "determinism": {
+    "mode": "fixed_timestep",
+    "dt_sec": 0.016666668
+  },
+  "duration_sec": 3.0,
+  "looping": true,
+  "warmup_sec": 1.5,
+  "space": "world",
+  "bounds": {
+    "kind": "fixed",
+    "min": [
+      -2.8,
+      0.0,
+      -1.6
+    ],
+    "max": [
+      2.8,
+      4.2,
+      1.6
+    ]
+  },
+  "lod": {
+    "max_particles_total": 512,
+    "culling": {
+      "max_distance_m": 140.0,
+      "frustum_cull": true,
+      "occlusion_cull": true,
+      "offscreen_behavior": "pause"
+    },
+    "levels": [
+      {
+        "max_distance_m": 42.0,
+        "hysteresis_m": 4.2,
+        "spawn_rate_scale": 1.0,
+        "max_particles_scale": 1.0,
+        "disable_sub_emitters": false,
+        "disable_collision": false,
+        "force_sprite_fallback": false
+      },
+      {
+        "max_distance_m": 91.0,
+        "hysteresis_m": 7.0,
+        "spawn_rate_scale": 0.55,
+        "max_particles_scale": 0.6,
+        "disable_sub_emitters": false,
+        "disable_collision": true,
+        "force_sprite_fallback": false
+      },
+      {
+        "max_distance_m": 140.0,
+        "hysteresis_m": 8.4,
+        "spawn_rate_scale": 0.25,
+        "max_particles_scale": 0.3,
+        "disable_sub_emitters": true,
+        "disable_collision": true,
+        "force_sprite_fallback": true
+      }
+    ]
+  },
+  "budget_estimate": {
+    "peak_particles": 262,
+    "estimated_overdraw_layers": 1.78,
+    "gpu_memory_bytes": 49536,
+    "draw_calls": 3,
+    "target_tier": "console"
+  },
+  "emitters": [
+    {
+      "id": "event_horizon",
+      "enabled": true,
+      "seed_offset": 1801,
+      "sim_target": "gpu_compute",
+      "max_particles": 32,
+      "space": "local",
+      "origin": [
+        0.0,
+        1.8,
+        0.0
+      ],
+      "lifetime": {
+        "min": 1.4,
+        "max": 2.2
+      },
+      "shape": {
+        "kind": "sphere",
+        "radius": 0.35,
+        "surface_only": false
+      },
+      "stages": {
+        "spawn": [
+          {
+            "type": "rate",
+            "rate_per_sec": 14.0
+          }
+        ],
+        "init": [
+          {
+            "type": "initial_size",
+            "min": 0.9,
+            "max": 1.35
+          },
+          {
+            "type": "initial_rotation",
+            "angle_min_deg": 0.0,
+            "angle_max_deg": 360.0,
+            "angular_velocity_min_deg": 45.0,
+            "angular_velocity_max_deg": 95.0
+          }
+        ],
+        "update": [
+          {
+            "type": "color_over_life",
+            "gradient": {
+              "keys": [
+                {
+                  "t": 0.0,
+                  "rgba": [
+                    0.4,
+                    0.1,
+                    1.2,
+                    0.0
+                  ]
+                },
+                {
+                  "t": 0.35,
+                  "rgba": [
+                    1.2,
+                    0.3,
+                    3.8,
+                    0.65
+                  ]
+                },
+                {
+                  "t": 0.75,
+                  "rgba": [
+                    0.6,
+                    2.0,
+                    4.5,
+                    0.45
+                  ]
+                },
+                {
+                  "t": 1.0,
+                  "rgba": [
+                    0.2,
+                    0.1,
+                    1.0,
+                    0.0
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "render": [
+          {
+            "type": "sprite",
+            "texture": "textures/vfx/portal_swirl_8x8.ktx2",
+            "blend_mode": "premultiplied_alpha",
+            "alignment": {
+              "mode": "camera_facing"
+            },
+            "stretch_scale": 0.0,
+            "soft_particles": {
+              "fade_distance_m": 0.5,
+              "contrast": 1.2
+            },
+            "flipbook": {
+              "cols": 8,
+              "rows": 8,
+              "fps": 24.0,
+              "loop_mode": "loop",
+              "frame_blending": true,
+              "random_start_frame": true
+            },
+            "lit": false,
+            "sort_mode": "back_to_front"
+          }
+        ]
+      }
+    },
+    {
+      "id": "arcane_ring_ribbons",
+      "enabled": true,
+      "seed_offset": 1811,
+      "sim_target": "gpu_compute",
+      "max_particles": 64,
+      "space": "local",
+      "origin": [
+        0.0,
+        1.8,
+        0.0
+      ],
+      "lifetime": {
+        "min": 1.2,
+        "max": 2.2
+      },
+      "shape": {
+        "kind": "sphere",
+        "radius": 1.4,
+        "surface_only": true
+      },
+      "stages": {
+        "spawn": [
+          {
+            "type": "rate",
+            "rate_per_sec": 28.0
+          }
+        ],
+        "init": [
+          {
+            "type": "initial_size",
+            "min": 0.03,
+            "max": 0.055
+          }
+        ],
+        "update": [
+          {
+            "type": "vortex",
+            "origin": [
+              0.0,
+              1.8,
+              0.0
+            ],
+            "axis": [
+              0.0,
+              0.0,
+              1.0
+            ],
+            "tangential_strength": 8.5,
+            "pull_strength": 1.8,
+            "radius": 2.2
+          },
+          {
+            "type": "attractor",
+            "target": [
+              0.0,
+              1.8,
+              0.0
+            ],
+            "strength": 3.0,
+            "radius": 2.4,
+            "falloff_exponent": 1.0,
+            "kill_radius": 0.25
+          },
+          {
+            "type": "curl_noise",
+            "strength": 2.4,
+            "frequency": 2.0,
+            "scroll_speed": 0.9,
+            "octaves": 2
+          },
+          {
+            "type": "color_over_life",
+            "gradient": {
+              "keys": [
+                {
+                  "t": 0.0,
+                  "rgba": [
+                    0.8,
+                    5.5,
+                    11.0,
+                    0.0
+                  ]
+                },
+                {
+                  "t": 0.25,
+                  "rgba": [
+                    1.5,
+                    7.5,
+                    13.5,
+                    0.95
+                  ]
+                },
+                {
+                  "t": 0.75,
+                  "rgba": [
+                    7.5,
+                    1.4,
+                    11.0,
+                    0.75
+                  ]
+                },
+                {
+                  "t": 1.0,
+                  "rgba": [
+                    3.2,
+                    0.4,
+                    4.8,
+                    0.0
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "render": [
+          {
+            "type": "ribbon",
+            "texture": "textures/vfx/ribbon_energy.ktx2",
+            "blend_mode": "additive",
+            "width": 0.065,
+            "width_over_trail": {
+              "keys": [
+                {
+                  "t": 0.0,
+                  "value": 1.0
+                },
+                {
+                  "t": 1.0,
+                  "value": 0.08
+                }
+              ],
+              "interpolation": "linear"
+            },
+            "max_segments": 18,
+            "min_segment_distance": 0.05,
+            "uv_tiling": 2.0,
+            "tessellation": 2,
+            "soft_particles": {
+              "fade_distance_m": 0.2,
+              "contrast": 1.2
+            },
+            "face_camera": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "dimensional_sparks",
+      "enabled": true,
+      "seed_offset": 1823,
+      "sim_target": "gpu_compute",
+      "max_particles": 320,
+      "space": "world",
+      "origin": [
+        0.0,
+        1.8,
+        0.0
+      ],
+      "lifetime": {
+        "min": 0.8,
+        "max": 1.8
+      },
+      "shape": {
+        "kind": "sphere",
+        "radius": 1.35,
+        "surface_only": true
+      },
+      "stages": {
+        "spawn": [
+          {
+            "type": "rate",
+            "rate_per_sec": 140.0
+          }
+        ],
+        "init": [
+          {
+            "type": "initial_velocity",
+            "mode": "radial",
+            "speed_min": 0.3,
+            "speed_max": 1.4
+          },
+          {
+            "type": "initial_size",
+            "min": 0.012,
+            "max": 0.028
+          }
+        ],
+        "update": [
+          {
+            "type": "vortex",
+            "origin": [
+              0.0,
+              1.8,
+              0.0
+            ],
+            "axis": [
+              0.0,
+              0.0,
+              1.0
+            ],
+            "tangential_strength": 5.5,
+            "pull_strength": 0.8,
+            "radius": 2.2
+          },
+          {
+            "type": "curl_noise",
+            "strength": 2.8,
+            "frequency": 2.2,
+            "scroll_speed": 1.0,
+            "octaves": 1
+          },
+          {
+            "type": "color_over_life",
+            "gradient": {
+              "keys": [
+                {
+                  "t": 0.0,
+                  "rgba": [
+                    1.5,
+                    8.0,
+                    14.0,
+                    1.0
+                  ]
+                },
+                {
+                  "t": 0.6,
+                  "rgba": [
+                    8.0,
+                    1.5,
+                    12.0,
+                    0.8
+                  ]
+                },
+                {
+                  "t": 1.0,
+                  "rgba": [
+                    2.0,
+                    0.2,
+                    4.0,
+                    0.0
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "render": [
+          {
+            "type": "sprite",
+            "blend_mode": "additive",
+            "alignment": {
+              "mode": "camera_facing"
+            },
+            "stretch_scale": 0.0,
+            "lit": false,
+            "sort_mode": "none"
+          }
+        ]
+      }
+    },
+    {
+      "id": "portal_light",
+      "enabled": true,
+      "seed_offset": 1831,
+      "sim_target": "cpu_reference",
+      "max_particles": 2,
+      "space": "local",
+      "origin": [
+        0.0,
+        1.8,
+        0.0
+      ],
+      "lifetime": {
+        "min": 0.4,
+        "max": 0.6
+      },
+      "shape": {
+        "kind": "point"
+      },
+      "stages": {
+        "spawn": [
+          {
+            "type": "rate",
+            "rate_per_sec": 4.0
+          }
+        ],
+        "init": [
+          {
+            "type": "initial_color",
+            "rgba": [
+              0.45,
+              0.55,
+              1.0,
+              1.0
+            ]
+          }
+        ],
+        "update": [
+          {
+            "type": "alpha_over_life",
+            "curve": {
+              "keys": [
+                {
+                  "t": 0.0,
+                  "value": 0.8
+                },
+                {
+                  "t": 0.5,
+                  "value": 1.0
+                },
+                {
+                  "t": 1.0,
+                  "value": 0.8
+                }
+              ],
+              "interpolation": "linear"
+            }
+          }
+        ],
+        "render": [
+          {
+            "type": "point_light",
+            "color_scale": 5.0,
+            "radius": 10.0,
+            "max_lights": 1
+          }
+        ]
+      }
+    }
+  ]
+}

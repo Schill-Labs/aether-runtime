@@ -1,0 +1,474 @@
+{
+  "schema": "aether.vfx.v1",
+  "version": 1,
+  "upgrade_path": {
+    "authored_version": 1,
+    "min_reader_version": 1,
+    "migrations_applied": []
+  },
+  "id": "water_splash",
+  "name": "Water Impact Splash",
+  "category": "liquid",
+  "tags": [
+    "water",
+    "splash",
+    "liquid",
+    "one_shot"
+  ],
+  "content_flags": {
+    "gore": false,
+    "toggleable": false,
+    "flashing_lights": false
+  },
+  "seed": 2919301144,
+  "determinism": {
+    "mode": "fixed_timestep",
+    "dt_sec": 0.016666668
+  },
+  "duration_sec": 1.5,
+  "looping": false,
+  "warmup_sec": 0.0,
+  "space": "world",
+  "bounds": {
+    "kind": "fixed",
+    "min": [
+      -2.5,
+      -0.1,
+      -2.5
+    ],
+    "max": [
+      2.5,
+      3.2,
+      2.5
+    ]
+  },
+  "lod": {
+    "max_particles_total": 240,
+    "culling": {
+      "max_distance_m": 95.0,
+      "frustum_cull": true,
+      "occlusion_cull": true,
+      "offscreen_behavior": "pause"
+    },
+    "levels": [
+      {
+        "max_distance_m": 28.500002,
+        "hysteresis_m": 2.85,
+        "spawn_rate_scale": 1.0,
+        "max_particles_scale": 1.0,
+        "disable_sub_emitters": false,
+        "disable_collision": false,
+        "force_sprite_fallback": false
+      },
+      {
+        "max_distance_m": 61.749996,
+        "hysteresis_m": 4.75,
+        "spawn_rate_scale": 0.55,
+        "max_particles_scale": 0.6,
+        "disable_sub_emitters": false,
+        "disable_collision": true,
+        "force_sprite_fallback": false
+      },
+      {
+        "max_distance_m": 95.0,
+        "hysteresis_m": 5.7,
+        "spawn_rate_scale": 0.25,
+        "max_particles_scale": 0.3,
+        "disable_sub_emitters": true,
+        "disable_collision": true,
+        "force_sprite_fallback": true
+      }
+    ]
+  },
+  "budget_estimate": {
+    "peak_particles": 113,
+    "estimated_overdraw_layers": 3.45,
+    "gpu_memory_bytes": 16640,
+    "draw_calls": 3,
+    "target_tier": "mobile"
+  },
+  "emitters": [
+    {
+      "id": "crown_droplets",
+      "enabled": true,
+      "seed_offset": 2101,
+      "sim_target": "gpu_compute",
+      "max_particles": 140,
+      "space": "world",
+      "origin": [
+        0.0,
+        0.05,
+        0.0
+      ],
+      "lifetime": {
+        "min": 0.45,
+        "max": 1.15
+      },
+      "shape": {
+        "kind": "cone",
+        "angle_deg": 32.0,
+        "radius": 0.25,
+        "length": 0.05,
+        "surface_only": true
+      },
+      "stages": {
+        "spawn": [
+          {
+            "type": "burst",
+            "time_sec": 0.0,
+            "count": 85,
+            "count_max": 110,
+            "cycles": 1,
+            "interval_sec": 0.0,
+            "probability": 1.0
+          }
+        ],
+        "init": [
+          {
+            "type": "initial_velocity",
+            "mode": "cone",
+            "direction": [
+              0.0,
+              1.0,
+              0.0
+            ],
+            "angle_deg": 38.0,
+            "speed_min": 2.8,
+            "speed_max": 6.8
+          },
+          {
+            "type": "initial_size",
+            "min": 0.016,
+            "max": 0.04
+          }
+        ],
+        "update": [
+          {
+            "type": "gravity",
+            "acceleration": [
+              0.0,
+              -9.81,
+              0.0
+            ]
+          },
+          {
+            "type": "drag",
+            "coefficient": 0.45
+          },
+          {
+            "type": "plane_collision",
+            "point": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "normal": [
+              0.0,
+              1.0,
+              0.0
+            ],
+            "restitution": 0.15,
+            "friction": 0.6,
+            "kill_on_hit": true
+          },
+          {
+            "type": "color_over_life",
+            "gradient": {
+              "keys": [
+                {
+                  "t": 0.0,
+                  "rgba": [
+                    0.88,
+                    0.95,
+                    1.0,
+                    0.85
+                  ]
+                },
+                {
+                  "t": 0.7,
+                  "rgba": [
+                    0.78,
+                    0.9,
+                    0.98,
+                    0.65
+                  ]
+                },
+                {
+                  "t": 1.0,
+                  "rgba": [
+                    0.7,
+                    0.84,
+                    0.95,
+                    0.0
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "render": [
+          {
+            "type": "sprite",
+            "texture": "textures/vfx/liquid_drop.ktx2",
+            "blend_mode": "alpha",
+            "alignment": {
+              "mode": "velocity_aligned"
+            },
+            "stretch_scale": 1.8,
+            "soft_particles": {
+              "fade_distance_m": 0.15,
+              "contrast": 1.2
+            },
+            "lit": true,
+            "sort_mode": "back_to_front"
+          }
+        ]
+      }
+    },
+    {
+      "id": "foam_spray",
+      "enabled": true,
+      "seed_offset": 2111,
+      "sim_target": "gpu_compute",
+      "max_particles": 48,
+      "space": "world",
+      "origin": [
+        0.0,
+        0.12,
+        0.0
+      ],
+      "lifetime": {
+        "min": 0.4,
+        "max": 0.95
+      },
+      "shape": {
+        "kind": "sphere",
+        "radius": 0.25,
+        "surface_only": false
+      },
+      "stages": {
+        "spawn": [
+          {
+            "type": "burst",
+            "time_sec": 0.02,
+            "count": 22,
+            "count_max": 30,
+            "cycles": 1,
+            "interval_sec": 0.0,
+            "probability": 1.0
+          }
+        ],
+        "init": [
+          {
+            "type": "initial_velocity",
+            "mode": "cone",
+            "direction": [
+              0.0,
+              1.0,
+              0.0
+            ],
+            "angle_deg": 48.0,
+            "speed_min": 1.2,
+            "speed_max": 3.0
+          },
+          {
+            "type": "initial_size",
+            "min": 0.16,
+            "max": 0.34
+          }
+        ],
+        "update": [
+          {
+            "type": "gravity",
+            "acceleration": [
+              0.0,
+              -3.5,
+              0.0
+            ]
+          },
+          {
+            "type": "drag",
+            "coefficient": 2.4
+          },
+          {
+            "type": "curl_noise",
+            "strength": 1.0,
+            "frequency": 1.5,
+            "scroll_speed": 0.5,
+            "octaves": 1
+          },
+          {
+            "type": "size_over_life",
+            "curve": {
+              "keys": [
+                {
+                  "t": 0.0,
+                  "value": 0.55
+                },
+                {
+                  "t": 1.0,
+                  "value": 2.0
+                }
+              ],
+              "interpolation": "smooth_step"
+            }
+          },
+          {
+            "type": "color_over_life",
+            "gradient": {
+              "keys": [
+                {
+                  "t": 0.0,
+                  "rgba": [
+                    0.9,
+                    0.96,
+                    1.0,
+                    0.6
+                  ]
+                },
+                {
+                  "t": 1.0,
+                  "rgba": [
+                    0.8,
+                    0.9,
+                    0.98,
+                    0.0
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "render": [
+          {
+            "type": "sprite",
+            "texture": "textures/vfx/water_spray_4x4.ktx2",
+            "blend_mode": "alpha",
+            "alignment": {
+              "mode": "camera_facing"
+            },
+            "stretch_scale": 0.0,
+            "soft_particles": {
+              "fade_distance_m": 0.35,
+              "contrast": 1.2
+            },
+            "flipbook": {
+              "cols": 4,
+              "rows": 4,
+              "fps": 22.0,
+              "loop_mode": "lifetime_mapped",
+              "frame_blending": true,
+              "random_start_frame": true
+            },
+            "lit": true,
+            "sort_mode": "back_to_front"
+          }
+        ]
+      }
+    },
+    {
+      "id": "surface_ripple",
+      "enabled": true,
+      "seed_offset": 2113,
+      "sim_target": "cpu_reference",
+      "max_particles": 4,
+      "space": "world",
+      "origin": [
+        0.0,
+        0.02,
+        0.0
+      ],
+      "lifetime": {
+        "min": 0.85,
+        "max": 1.25
+      },
+      "shape": {
+        "kind": "point"
+      },
+      "stages": {
+        "spawn": [
+          {
+            "type": "burst",
+            "time_sec": 0.0,
+            "count": 1,
+            "cycles": 3,
+            "interval_sec": 0.22,
+            "probability": 1.0
+          }
+        ],
+        "init": [
+          {
+            "type": "initial_size",
+            "min": 0.25,
+            "max": 0.35
+          }
+        ],
+        "update": [
+          {
+            "type": "size_over_life",
+            "curve": {
+              "keys": [
+                {
+                  "t": 0.0,
+                  "value": 0.4
+                },
+                {
+                  "t": 1.0,
+                  "value": 4.5
+                }
+              ],
+              "interpolation": "linear"
+            }
+          },
+          {
+            "type": "color_over_life",
+            "gradient": {
+              "keys": [
+                {
+                  "t": 0.0,
+                  "rgba": [
+                    0.9,
+                    0.96,
+                    1.0,
+                    0.65
+                  ]
+                },
+                {
+                  "t": 1.0,
+                  "rgba": [
+                    0.8,
+                    0.9,
+                    0.98,
+                    0.0
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "render": [
+          {
+            "type": "sprite",
+            "texture": "textures/vfx/water_ripple.ktx2",
+            "blend_mode": "alpha",
+            "alignment": {
+              "mode": "axis_locked",
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ]
+            },
+            "stretch_scale": 0.0,
+            "soft_particles": {
+              "fade_distance_m": 0.15,
+              "contrast": 1.2
+            },
+            "lit": false,
+            "sort_mode": "none"
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,385 @@
+{
+  "schema": "aether.vfx.v1",
+  "version": 1,
+  "upgrade_path": {
+    "authored_version": 1,
+    "min_reader_version": 1,
+    "migrations_applied": []
+  },
+  "id": "snow",
+  "name": "Snowfall",
+  "category": "weather",
+  "tags": [
+    "weather",
+    "snow",
+    "winter",
+    "looping"
+  ],
+  "content_flags": {
+    "gore": false,
+    "toggleable": false,
+    "flashing_lights": false
+  },
+  "seed": 2919301133,
+  "determinism": {
+    "mode": "fixed_timestep",
+    "dt_sec": 0.016666668
+  },
+  "duration_sec": 5.0,
+  "looping": true,
+  "warmup_sec": 2.0,
+  "space": "world",
+  "bounds": {
+    "kind": "fixed",
+    "min": [
+      -16.0,
+      0.0,
+      -16.0
+    ],
+    "max": [
+      16.0,
+      12.0,
+      16.0
+    ]
+  },
+  "lod": {
+    "max_particles_total": 2048,
+    "culling": {
+      "max_distance_m": 100.0,
+      "frustum_cull": true,
+      "occlusion_cull": true,
+      "offscreen_behavior": "pause"
+    },
+    "levels": [
+      {
+        "max_distance_m": 30.000002,
+        "hysteresis_m": 3.0,
+        "spawn_rate_scale": 1.0,
+        "max_particles_scale": 1.0,
+        "disable_sub_emitters": false,
+        "disable_collision": false,
+        "force_sprite_fallback": false
+      },
+      {
+        "max_distance_m": 65.0,
+        "hysteresis_m": 5.0,
+        "spawn_rate_scale": 0.55,
+        "max_particles_scale": 0.6,
+        "disable_sub_emitters": false,
+        "disable_collision": true,
+        "force_sprite_fallback": false
+      },
+      {
+        "max_distance_m": 100.0,
+        "hysteresis_m": 6.0,
+        "spawn_rate_scale": 0.25,
+        "max_particles_scale": 0.3,
+        "disable_sub_emitters": true,
+        "disable_collision": true,
+        "force_sprite_fallback": true
+      }
+    ]
+  },
+  "budget_estimate": {
+    "peak_particles": 1757,
+    "estimated_overdraw_layers": 0.25,
+    "gpu_memory_bytes": 120320,
+    "draw_calls": 2,
+    "target_tier": "console"
+  },
+  "emitters": [
+    {
+      "id": "snowflakes_near",
+      "enabled": true,
+      "seed_offset": 1001,
+      "sim_target": "gpu_compute",
+      "max_particles": 1200,
+      "space": "world",
+      "origin": [
+        0.0,
+        9.0,
+        0.0
+      ],
+      "lifetime": {
+        "min": 4.0,
+        "max": 7.0
+      },
+      "shape": {
+        "kind": "box",
+        "half_extents": [
+          12.0,
+          1.5,
+          12.0
+        ],
+        "surface_only": false
+      },
+      "stages": {
+        "spawn": [
+          {
+            "type": "rate",
+            "rate_per_sec": 220.0
+          }
+        ],
+        "init": [
+          {
+            "type": "initial_velocity",
+            "mode": "range",
+            "min": [
+              -0.3,
+              -1.6,
+              -0.3
+            ],
+            "max": [
+              0.5,
+              -0.9,
+              0.3
+            ]
+          },
+          {
+            "type": "initial_size",
+            "min": 0.018,
+            "max": 0.042
+          },
+          {
+            "type": "initial_rotation",
+            "angle_min_deg": 0.0,
+            "angle_max_deg": 360.0,
+            "angular_velocity_min_deg": -65.0,
+            "angular_velocity_max_deg": 65.0
+          }
+        ],
+        "update": [
+          {
+            "type": "gravity",
+            "acceleration": [
+              0.0,
+              -0.85,
+              0.0
+            ]
+          },
+          {
+            "type": "drag",
+            "coefficient": 1.6
+          },
+          {
+            "type": "wind",
+            "velocity": [
+              1.2,
+              0.0,
+              0.45
+            ],
+            "gust_strength": 0.65,
+            "gust_frequency": 0.2
+          },
+          {
+            "type": "curl_noise",
+            "strength": 1.5,
+            "frequency": 0.65,
+            "scroll_speed": 0.35,
+            "octaves": 2
+          },
+          {
+            "type": "depth_buffer_collision",
+            "thickness_m": 0.3,
+            "restitution": 0.0,
+            "friction": 1.0,
+            "kill_on_hit": true,
+            "fallback_floor_y": 0.0
+          },
+          {
+            "type": "color_over_life",
+            "gradient": {
+              "keys": [
+                {
+                  "t": 0.0,
+                  "rgba": [
+                    0.92,
+                    0.96,
+                    1.0,
+                    0.0
+                  ]
+                },
+                {
+                  "t": 0.15,
+                  "rgba": [
+                    0.94,
+                    0.97,
+                    1.0,
+                    0.85
+                  ]
+                },
+                {
+                  "t": 0.85,
+                  "rgba": [
+                    0.92,
+                    0.95,
+                    1.0,
+                    0.78
+                  ]
+                },
+                {
+                  "t": 1.0,
+                  "rgba": [
+                    0.9,
+                    0.94,
+                    1.0,
+                    0.0
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "render": [
+          {
+            "type": "sprite",
+            "texture": "textures/vfx/snowflake_2x2.ktx2",
+            "blend_mode": "alpha",
+            "alignment": {
+              "mode": "camera_facing"
+            },
+            "stretch_scale": 0.0,
+            "soft_particles": {
+              "fade_distance_m": 0.25,
+              "contrast": 1.2
+            },
+            "flipbook": {
+              "cols": 2,
+              "rows": 2,
+              "fps": 1.0,
+              "loop_mode": "play_once",
+              "frame_blending": true,
+              "random_start_frame": true
+            },
+            "lit": true,
+            "sort_mode": "none"
+          }
+        ]
+      }
+    },
+    {
+      "id": "snowflakes_far",
+      "enabled": true,
+      "seed_offset": 1009,
+      "sim_target": "gpu_compute",
+      "max_particles": 640,
+      "space": "world",
+      "origin": [
+        0.0,
+        10.5,
+        0.0
+      ],
+      "lifetime": {
+        "min": 5.0,
+        "max": 8.0
+      },
+      "shape": {
+        "kind": "box",
+        "half_extents": [
+          16.0,
+          2.0,
+          16.0
+        ],
+        "surface_only": false
+      },
+      "stages": {
+        "spawn": [
+          {
+            "type": "rate",
+            "rate_per_sec": 100.0
+          }
+        ],
+        "init": [
+          {
+            "type": "initial_velocity",
+            "mode": "range",
+            "min": [
+              -0.2,
+              -1.2,
+              -0.2
+            ],
+            "max": [
+              0.4,
+              -0.7,
+              0.2
+            ]
+          },
+          {
+            "type": "initial_size",
+            "min": 0.012,
+            "max": 0.025
+          }
+        ],
+        "update": [
+          {
+            "type": "wind",
+            "velocity": [
+              1.5,
+              0.0,
+              0.5
+            ],
+            "gust_strength": 0.5,
+            "gust_frequency": 0.18
+          },
+          {
+            "type": "curl_noise",
+            "strength": 1.0,
+            "frequency": 0.5,
+            "scroll_speed": 0.25,
+            "octaves": 1
+          },
+          {
+            "type": "color_over_life",
+            "gradient": {
+              "keys": [
+                {
+                  "t": 0.0,
+                  "rgba": [
+                    0.85,
+                    0.9,
+                    0.98,
+                    0.0
+                  ]
+                },
+                {
+                  "t": 0.2,
+                  "rgba": [
+                    0.88,
+                    0.92,
+                    0.98,
+                    0.5
+                  ]
+                },
+                {
+                  "t": 1.0,
+                  "rgba": [
+                    0.85,
+                    0.9,
+                    0.98,
+                    0.0
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "render": [
+          {
+            "type": "sprite",
+            "blend_mode": "alpha",
+            "alignment": {
+              "mode": "camera_facing"
+            },
+            "stretch_scale": 0.0,
+            "soft_particles": {
+              "fade_distance_m": 0.3,
+              "contrast": 1.2
+            },
+            "lit": false,
+            "sort_mode": "none"
+          }
+        ]
+      }
+    }
+  ]
+}
