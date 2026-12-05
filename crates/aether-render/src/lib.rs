@@ -11,6 +11,7 @@ pub mod aether_fg;
 #[cfg(all(windows, feature = "amd-fsr"))]
 pub mod amd_fsr;
 pub mod asset_cook;
+pub mod tex_codec;
 pub mod atlas_pack;
 pub mod atmosphere;
 pub mod bindless;
