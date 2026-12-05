@@ -521,7 +521,9 @@ fn asset_of(args: &Value) -> Option<String> {
 /// Choose the registered code for a legacy error string of `tool`.
 pub fn classify(tool: &str, message: &str) -> aether_diag::CodeInfo {
     let m = message.to_ascii_lowercase();
-    if m.starts_with("invalid arguments") || m.contains("schema validation") || m.contains("is a required property") || m.contains("additional properties") {
+    // `McpDispatcher::validate_args` words its refusals "tool '<name>' ...".
+    if m.starts_with(&format!("tool '{}'", tool.to_ascii_lowercase()))
+        || m.starts_with("invalid arguments") || m.contains("schema validation") || m.contains("is a required property") || m.contains("additional properties") {
         return codes::TOOL_ARGS;
     }
     match tool {

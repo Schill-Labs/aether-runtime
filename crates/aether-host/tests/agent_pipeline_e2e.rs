@@ -382,3 +382,48 @@ fn non_commercial_provenance_is_reported_with_a_top_level_warning() {
         .iter()
         .any(|d| d["code"] == "AE-GEN-0701"));
 }
+
+#[test]
+fn the_tools_are_listed_and_callable_over_mcp() {
+    let project = Project::new("mcp");
+    let mut session = open_session();
+    fs::write(project.path().join("assets").join("SM_Crate.obj"), CUBE_OBJ).unwrap();
+    let list = aether_host::handle_mcp_message(
+        &mut session,
+        &json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }),
+    )
+    .expect("list")
+    .0;
+    let names: Vec<&str> = list["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|t| t["name"].as_str())
+        .collect();
+    for tool in ["asset_inspect", "asset_validate", "asset_fix", "asset_plan", "asset_gameready", "asset_cook"] {
+        assert!(names.contains(&tool), "{tool} missing from tools/list");
+    }
+    let ok = aether_host::handle_mcp_message(
+        &mut session,
+        &json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                 "params": { "name": "asset_inspect", "arguments": { "path": "assets/SM_Crate.obj" } } }),
+    )
+    .expect("call")
+    .0;
+    assert_eq!(ok["result"]["isError"], false, "{ok}");
+    let doc: Value = serde_json::from_str(ok["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(doc["schema"], "aether.asset.v1");
+    assert_eq!(doc["asset"], "assets/SM_Crate.obj");
+    assert_eq!(doc["triangles"], 12);
+    // An unknown argument is refused by the strict schema, with a coded envelope.
+    let bad = aether_host::handle_mcp_message(
+        &mut session,
+        &json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/call",
+                 "params": { "name": "asset_inspect", "arguments": { "path": "x", "nope": 1 } } }),
+    )
+    .expect("call")
+    .0;
+    assert_eq!(bad["result"]["isError"], true, "{bad}");
+    let env: Value = serde_json::from_str(bad["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(env["code"], "AE-GEN-0005", "{env}");
+}
