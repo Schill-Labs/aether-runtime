@@ -27,7 +27,7 @@ pub struct CodeInfo {
 }
 
 impl CodeInfo {
-    /// `IMP`, `VAL`, `COOK`, `GEN`, or `REF`.
+    /// `IMP`, `VAL`, `COOK`, `GEN`, `REF`, or `ABL`.
     pub fn area(self) -> &'static str {
         match self.code.split('-').nth(1) {
             Some("IMP") => "IMP",
@@ -35,6 +35,7 @@ impl CodeInfo {
             Some("COOK") => "COOK",
             Some("GEN") => "GEN",
             Some("REF") => "REF",
+            Some("ABL") => "ABL",
             _ => "UNK",
         }
     }
@@ -240,13 +241,35 @@ codes! {
     (FBX_INFLATE, "AE-IMP-0613", Severity::Error, "A zlib-compressed FBX array could not be inflated.", Some("reexport_mesh"), false, false),
 }
 
-/// Every registered code: the shared table, preset rows, binary FBX, then game-ready.
+// Ability framework (aether-ability). Own block so AE-ABL rows stay contiguous.
+codes! {
+    ABILITY_CODES;
+    (ABL_PARSE, "AE-ABL-0001", Severity::Error, "An ability pack JSON document could not be parsed.", Some("fix_ability_json"), false, false),
+    (ABL_SCHEMA_VERSION, "AE-ABL-0002", Severity::Error, "An ability pack uses an unsupported schema_version.", Some("update_ability_schema_version"), false, false),
+    (ABL_INVALID_ID, "AE-ABL-0003", Severity::Error, "An ability pack identifier is empty or contains invalid characters.", Some("fix_ability_id"), false, false),
+    (ABL_DUPLICATE_ID, "AE-ABL-0004", Severity::Error, "An ability pack declares a duplicate identifier.", Some("deduplicate_ability_id"), false, false),
+    (ABL_INVALID_TAG, "AE-ABL-0005", Severity::Error, "A hierarchical gameplay tag is empty or malformed.", Some("fix_gameplay_tag"), false, false),
+    (ABL_UNKNOWN_ATTRIBUTE, "AE-ABL-0006", Severity::Error, "An effect, ability, or derived formula references an undeclared attribute.", Some("declare_attribute"), false, false),
+    (ABL_UNKNOWN_EFFECT, "AE-ABL-0007", Severity::Error, "An ability or effect references an undeclared gameplay effect.", Some("declare_effect"), false, false),
+    (ABL_UNKNOWN_ABILITY, "AE-ABL-0008", Severity::Error, "A reference points to an undeclared gameplay ability.", Some("declare_ability"), false, false),
+    (ABL_UNKNOWN_EXECUTION, "AE-ABL-0009", Severity::Error, "An effect references an unregistered execution calculation.", Some("register_execution"), false, false),
+    (ABL_INVALID_ATTRIBUTE_BOUNDS, "AE-ABL-0010", Severity::Error, "An attribute has non-finite values or invalid min/max clamping bounds.", Some("fix_attribute_bounds"), false, false),
+    (ABL_DERIVED_CYCLE, "AE-ABL-0011", Severity::Error, "Derived attribute definitions contain a cyclic dependency.", Some("break_derived_cycle"), false, false),
+    (ABL_INVALID_DURATION, "AE-ABL-0012", Severity::Error, "An effect has an invalid duration, period, or stacking configuration.", Some("fix_effect_timing"), false, false),
+    (ABL_INVALID_CURVE, "AE-ABL-0013", Severity::Error, "A curve table is empty, non-finite, or has non-monotonic keys.", Some("fix_ability_curve"), false, false),
+    (ABL_INVALID_MODIFIER, "AE-ABL-0014", Severity::Error, "An effect modifier has an invalid channel, curve reference, or non-finite magnitude.", Some("fix_effect_modifier"), false, false),
+    (ABL_INVALID_ABILITY_DEF, "AE-ABL-0015", Severity::Error, "An ability definition has invalid cost, cooldown, task, or instancing rules.", Some("fix_ability_definition"), false, false),
+    (ABL_UNDECLARED_TAG, "AE-ABL-0016", Severity::Error, "A tag used in a strict ability pack is not declared in the pack tag table.", Some("declare_gameplay_tag"), false, false),
+}
+
+/// Every registered code: the shared table, preset rows, binary FBX, game-ready, then ability.
 pub fn iter_codes() -> impl Iterator<Item = &'static CodeInfo> {
     CODES
         .iter()
         .chain(IMPORT_PRESET_CODES.iter())
         .chain(FBX_BINARY_CODES.iter())
         .chain(GAMEREADY_CODES.iter())
+        .chain(ABILITY_CODES.iter())
 }
 
 /// Look up `code`.
