@@ -1,0 +1,300 @@
+{
+  "build": "release",
+  "statistic": "median of 5 runs",
+  "tasks": [
+    {
+      "manual": "Ctrl+N (twice if there are unsaved changes).",
+      "note": "",
+      "scripted_ms": 63.8,
+      "status": "yes",
+      "task": 1,
+      "title": "Create a new empty level",
+      "runs_ms": [
+        75.6,
+        63.8,
+        59.9,
+        63.0,
+        104.4
+      ]
+    },
+    {
+      "manual": "+Cube; Ctrl+P, duplicate, count=49; Ctrl+P, arrange_grid, columns=10 spacing=2.",
+      "note": "",
+      "scripted_ms": 66.2,
+      "status": "yes",
+      "task": 2,
+      "title": "Place 50 props with grid snapping",
+      "runs_ms": [
+        70.5,
+        71.1,
+        63.3,
+        66.2,
+        62.8
+      ]
+    },
+    {
+      "manual": "Drag a box or Ctrl+click rows; W, E or R and drag a handle; or type in Details.",
+      "note": "",
+      "scripted_ms": 0.8,
+      "status": "yes",
+      "task": 3,
+      "title": "Transform a multi-selection",
+      "runs_ms": [
+        0.7,
+        0.9,
+        1.0,
+        0.8,
+        0.6
+      ]
+    },
+    {
+      "manual": "Select, Ctrl+G; Ctrl+P, set_parent, parent=<id>.",
+      "note": "no drag and drop in the outliner; attach goes through the palette",
+      "scripted_ms": 68.2,
+      "status": "partial",
+      "task": 4,
+      "title": "Group and reparent objects",
+      "runs_ms": [
+        111.7,
+        63.2,
+        68.2,
+        76.3,
+        58.9
+      ]
+    },
+    {
+      "manual": "Drag from empty space in the viewport; Shift adds.",
+      "note": "",
+      "scripted_ms": 66.1,
+      "status": "yes",
+      "task": 5,
+      "title": "Box-select objects",
+      "runs_ms": [
+        64.9,
+        67.9,
+        66.1,
+        110.7,
+        64.1
+      ]
+    },
+    {
+      "manual": "Select; edit the material rows in Details.",
+      "note": "fields and palette only; no node graph editing through commands",
+      "scripted_ms": 30.2,
+      "status": "partial",
+      "task": 6,
+      "title": "Edit a material and see it live",
+      "runs_ms": [
+        30.2,
+        30.3,
+        26.0,
+        30.4,
+        29.2
+      ]
+    },
+    {
+      "manual": "Content, Project..., Import..., or drop the file on the window.",
+      "note": "",
+      "scripted_ms": 718.4,
+      "status": "yes",
+      "task": 7,
+      "title": "Import a textured glTF",
+      "runs_ms": [
+        718.4,
+        888.8,
+        737.6,
+        717.3,
+        677.8
+      ]
+    },
+    {
+      "manual": "As task 7.",
+      "note": "ASCII FBX only; binary FBX needs Blender installed",
+      "scripted_ms": 108.0,
+      "status": "partial",
+      "task": 8,
+      "title": "Import an FBX",
+      "runs_ms": [
+        108.0,
+        183.8,
+        106.3,
+        107.0,
+        116.7
+      ]
+    },
+    {
+      "manual": "Import; drag the texture onto an object; drag the sky into the viewport.",
+      "note": "",
+      "scripted_ms": 521.0,
+      "status": "yes",
+      "task": 9,
+      "title": "Import PNG and HDR/EXR, assign as texture and environment",
+      "runs_ms": [
+        508.7,
+        594.2,
+        490.4,
+        521.0,
+        524.0
+      ]
+    },
+    {
+      "manual": "Drag the tile into the viewport.",
+      "note": "",
+      "scripted_ms": 111.5,
+      "status": "yes",
+      "task": 10,
+      "title": "Place an imported asset where wanted",
+      "runs_ms": [
+        111.5,
+        101.6,
+        112.0,
+        105.5,
+        114.9
+      ]
+    },
+    {
+      "manual": "+Light or Ctrl+P spawn; set intensity and colour in Details.",
+      "note": "no light gizmos or shapes in the viewport",
+      "scripted_ms": 62.2,
+      "status": "partial",
+      "task": 11,
+      "title": "Lay out lights",
+      "runs_ms": [
+        61.0,
+        59.8,
+        65.0,
+        62.2,
+        67.3
+      ]
+    },
+    {
+      "manual": "Fly with the right button and WASD; Ctrl+P, camera_from_view.",
+      "note": "no timeline, no camera preview window",
+      "scripted_ms": 0.5,
+      "status": "partial",
+      "task": 12,
+      "title": "Set up a camera shot",
+      "runs_ms": [
+        0.5,
+        0.4,
+        0.6,
+        0.4,
+        0.5
+      ]
+    },
+    {
+      "manual": "",
+      "note": "terrain belongs to the world stream; the Studio tool still draws stand-in cubes",
+      "scripted_ms": null,
+      "status": "no",
+      "task": 13,
+      "title": "Sculpt and paint terrain",
+      "runs_ms": null
+    },
+    {
+      "manual": "Select a prop; Ctrl+P, scatter, count=200 radius=30.",
+      "note": "scatters copies on a flat disc; no brush, no terrain conforming",
+      "scripted_ms": 66.5,
+      "status": "partial",
+      "task": 14,
+      "title": "Scatter foliage",
+      "runs_ms": [
+        63.1,
+        60.7,
+        66.5,
+        75.1,
+        66.7
+      ]
+    },
+    {
+      "manual": "Ctrl+Z twenty times.",
+      "note": "",
+      "scripted_ms": 0.8,
+      "status": "yes",
+      "task": 15,
+      "title": "Undo twenty steps",
+      "runs_ms": [
+        0.8,
+        0.9,
+        0.8,
+        1.4,
+        0.8
+      ]
+    },
+    {
+      "manual": "Ctrl+S inside the project folder; Open.",
+      "note": "",
+      "scripted_ms": 737.7,
+      "status": "yes",
+      "task": 16,
+      "title": "Save and reopen without loss",
+      "runs_ms": [
+        737.7,
+        755.5,
+        730.6,
+        834.9,
+        729.3
+      ]
+    },
+    {
+      "manual": "Play.",
+      "note": "the older play preview, not the shipped runtime",
+      "scripted_ms": 80.8,
+      "status": "partial",
+      "task": 17,
+      "title": "Play in the editor",
+      "runs_ms": [
+        74.6,
+        85.2,
+        80.8,
+        80.3,
+        83.5
+      ]
+    },
+    {
+      "manual": "Stop or Escape.",
+      "note": "",
+      "scripted_ms": 4.7,
+      "status": "yes",
+      "task": 18,
+      "title": "Stop and get the scene back",
+      "runs_ms": [
+        4.5,
+        5.3,
+        4.6,
+        4.7,
+        5.1
+      ]
+    },
+    {
+      "manual": "Click Search in the content browser and type.",
+      "note": "",
+      "scripted_ms": 58.9,
+      "status": "yes",
+      "task": 19,
+      "title": "Find an asset by name",
+      "runs_ms": [
+        56.6,
+        59.3,
+        58.9,
+        58.8,
+        61.2
+      ]
+    },
+    {
+      "manual": "Make Prefab; Ctrl+P, prefab_spawn, name=<name>; edit one in Details; prefab_revert.",
+      "note": "",
+      "scripted_ms": 0.8,
+      "status": "yes",
+      "task": 20,
+      "title": "Duplicate a prefab and override one instance",
+      "runs_ms": [
+        0.8,
+        0.7,
+        1.0,
+        0.8,
+        0.8
+      ]
+    }
+  ]
+}

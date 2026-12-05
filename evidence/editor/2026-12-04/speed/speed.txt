@@ -1,0 +1,22 @@
+backend                                              "Wgpu"
+build                                                "release"
+import_50mb_gltf.file_bytes                          52564812
+import_50mb_gltf.frame_that_installed_the_asset      median 10.3 ms   min 9.65   p95 10.36   n=3
+import_50mb_gltf.import_start_to_ready               median 868.14 ms   min 806.69   p95 953.81   n=3
+import_50mb_gltf.longest_editor_frame_during_import  median 10.3 ms   min 9.65   p95 10.36   n=3
+import_50mb_gltf.triangles                           1874048
+logical_cpus                                         16
+note                                                 "offscreen, warm file cache; other builds may have been running on the machine"
+scene_10000.frame_camera_moving                      median 13.38 ms   min 8.9   p95 14.82   n=30
+scene_10000.frame_camera_still                       median 14.04 ms   min 10.77   p95 15.04   n=60
+scene_10000.gizmo_drag_input_to_image                median 31.7 ms   min 27.31   p95 36.97   n=30
+scene_10000.objects                                  10000
+scene_10000.objects_drawn                            10000
+scene_10000.scene_open_to_first_image                median 222.47 ms   min 220.67   p95 240.02   n=3
+scene_10000.triangles                                120000
+start_to_first_image                                 median 820.14 ms   min 797.33   p95 925.34   n=7
+undo_1000.edit_command                               median 3.16 ms   min 2.49   p95 4.25   n=10
+undo_1000.objects_edited                             1000
+undo_1000.undo_command                               median 2.27 ms   min 1.69   p95 3.16   n=10
+undo_1000.undo_to_finished_image                     median 16.26 ms   min 14.81   p95 18.26   n=10
+viewport                                             [1920,1080]
