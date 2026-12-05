@@ -43,6 +43,8 @@ pub mod plugin_abi;
 pub mod profiler;
 pub mod save_game;
 pub mod scene;
+pub mod script_api;
+pub mod script_luau;
 pub mod scripting;
 pub mod shooter;
 pub mod starter_vault;
