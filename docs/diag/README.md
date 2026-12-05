@@ -29,7 +29,7 @@ Struct fields serialize in declaration order. Objects built with `serde_json::js
 
 ## Adding a code
 
-1. Add one row to a `codes!` block in `crates/aether-diag/src/codes.rs`. Import, cook, and generation rows go in `BASE_CODES`. Validation rows go in `VALIDATE_CODES` (the C2 block). Do not interleave them.
+1. Add one row to a `codes!` block in `crates/aether-diag/src/codes.rs`. Import, cook, and generation rows go in `BASE_CODES`. Validation rows go in `VALIDATE_CODES` (the C2 block). Binary FBX rows go in `FBX_BINARY_CODES`. Do not interleave blocks.
 2. Regenerate the catalog: `AETHER_DIAG_WRITE_CATALOG=1 cargo test -p aether-diag -- catalog_file_matches_registry --offline`.
 3. Emit it with `Diagnostic::new(&codes::YOUR_CODE, "one line")`. Do not invent an id at the call site.
 

@@ -121,6 +121,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "aether-fbx"
+version = "0.1.0"
+dependencies = [
+ "aether-diag",
+ "flate2",
+ "glam 0.33.12",
+]
+
+[[package]]
 name = "aether-host"
 version = "0.1.0"
 dependencies = [
@@ -129,6 +138,7 @@ dependencies = [
  "aether-crash",
  "aether-diag",
  "aether-editor",
+ "aether-fbx",
  "aether-pak",
  "aether-render",
  "basisu",

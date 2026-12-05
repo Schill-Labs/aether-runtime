@@ -469,7 +469,11 @@ pub fn import_asset(path: &Path, options: &ImportOptions) -> Result<ImportedScen
                 })
                 .unwrap_or(false);
             if is_binary_fbx {
-                transcode_via_blender(path, "fbx", options)
+                match fbx_binary::load(path, options) {
+                    Ok(scene) => Ok(scene),
+                    Err(fbx_binary::LoadError::Unsupported) => transcode_via_blender(path, "fbx", options),
+                    Err(fbx_binary::LoadError::Failed(message)) => Err(message),
+                }
             } else {
                 load_fbx_ascii(path, options)
             }
@@ -517,6 +521,7 @@ pub fn import_asset(path: &Path, options: &ImportOptions) -> Result<ImportedScen
 
 // Typed diagnostics live in `diag`. `import_asset` stays a string Result so existing callers do not change.
 mod diag;
+mod fbx_binary;
 pub use diag::{classify_import_error, import_asset_diag, Diagnostic, Report, Severity};
 mod import_presets;
 pub use import_presets::{reimport_asset, reimport_asset_with, ImportRequest, ReimportResult};
