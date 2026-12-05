@@ -417,8 +417,8 @@ fn contact_shadows_darken_near_casters_and_nowhere_else() {
         let with = render(&mut r, 2);
         let mut changed = 0usize;
         let mut brighter = 0usize;
-        for (a, b) in without.chunks_exact(4).zip(with.chunks_exact(4)) {
-            let (la, lb) = (luma(a), luma(b));
+        for (a, b) in without.as_chunks::<4>().0.iter().zip(with.as_chunks::<4>().0) {
+            let (la, lb) = (luma(a.as_slice()), luma(b.as_slice()));
             if (la - lb).abs() > 3.0 {
                 changed += 1;
             }
@@ -435,7 +435,7 @@ fn contact_shadows_darken_near_casters_and_nowhere_else() {
 }
 
 fn mean_luma(rgba: &[u8]) -> f32 {
-    rgba.chunks_exact(4).map(luma).sum::<f32>() / (rgba.len() / 4) as f32
+    rgba.as_chunks::<4>().0.iter().map(|p| luma(p.as_slice())).sum::<f32>() / (rgba.len() / 4) as f32
 }
 
 /// Auto exposure (log-luminance histogram, EV clamp, adaptation speeds) must pull a dim and a

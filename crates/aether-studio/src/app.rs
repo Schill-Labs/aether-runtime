@@ -185,28 +185,17 @@ impl StudioApp {
         let cache_dir = config.cache_dir.clone();
         let offline = config.offline;
         run_on_large_stack(move || {
-            let host = match (vault_path, cache_dir) {
-                (Some(vault), Some(cache)) => {
-                    if offline {
-                        HostCore::open_offline_with_paths(host_cfg, vault, cache)?
-                    } else {
-                        HostCore::open_with_paths(host_cfg, vault, cache)?
-                    }
+            let (paths, online) = match (vault_path, cache_dir) {
+                (Some(vault), Some(cache)) => (Some((vault, cache)), !offline),
+                _ if offline => {
+                    let scratch = std::env::temp_dir()
+                        .join(format!("aether_studio_offline_{}", std::process::id()));
+                    (Some((scratch.join("vault.json"), scratch.join("cache"))), false)
                 }
-                _ => {
-                    if offline {
-                        let scratch = std::env::temp_dir()
-                            .join(format!("aether_studio_offline_{}", std::process::id()));
-                        HostCore::open_offline_with_paths(
-                            host_cfg,
-                            scratch.join("vault.json"),
-                            scratch.join("cache"),
-                        )?
-                    } else {
-                        HostCore::open(host_cfg)?
-                    }
-                }
+                _ => (None, true),
             };
+            // The viewport draws the scene; the host's own offscreen renderer opens on first use.
+            let host = HostCore::open_lazy_renderer(host_cfg, paths, online)?;
             Ok(Box::new(host))
         })
     }
@@ -240,11 +229,7 @@ impl StudioApp {
         let cd = cache_dir.to_path_buf();
         let offline = config.offline;
         run_on_large_stack(move || {
-            let host = if offline {
-                HostCore::open_offline_with_paths(host_cfg, vp, cd)?
-            } else {
-                HostCore::open_with_paths(host_cfg, vp, cd)?
-            };
+            let host = HostCore::open_lazy_renderer(host_cfg, Some((vp, cd)), !offline)?;
             Ok(Box::new(host))
         })
     }

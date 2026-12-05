@@ -207,16 +207,7 @@ pub(crate) fn selected_backends(choice: BackendChoice) -> wgpu::Backends {
     match choice {
         BackendChoice::Dx12 => wgpu::Backends::DX12,
         BackendChoice::Vulkan => wgpu::Backends::VULKAN,
-        BackendChoice::Auto => {
-            #[cfg(windows)]
-            {
-                wgpu::Backends::DX12 | wgpu::Backends::VULKAN
-            }
-            #[cfg(not(windows))]
-            {
-                wgpu::Backends::VULKAN | wgpu::Backends::METAL | wgpu::Backends::GL
-            }
-        }
+        BackendChoice::Auto => aether_render::auto_backends(),
     }
 }
 

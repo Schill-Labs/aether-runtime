@@ -488,7 +488,7 @@ impl Drop for LiveAudioController {
 /// Live native engine session combining `aether-agent::ToolRuntime` and hardware `wgpu` rendering.
 pub struct NativeAgentSession {
     runtime: Box<ToolRuntime>,
-    renderer: Box<Renderer>,
+    renderer: crate::lazy_renderer::HostRenderer,
     /// Set while a person's own editor command runs; their paths are not confined.
     trusted_paths: bool,
     adapter_info: Option<wgpu::AdapterInfo>,
@@ -573,40 +573,34 @@ impl NativeAgentSession {
     }
 
     pub fn open_boxed(config: AppConfig) -> Result<Box<Self>, String> {
+        Self::open_boxed_with(config, false)
+    }
+
+    /// Like `open`, but the offscreen renderer is only created when the session first needs it.
+    /// For hosts that draw through their own viewport renderer (the editor).
+    pub fn open_lazy_renderer(config: AppConfig) -> Result<Self, String> {
+        Self::open_boxed_with(config, true).map(|boxed| *boxed)
+    }
+
+    fn open_boxed_with(config: AppConfig, lazy_renderer: bool) -> Result<Box<Self>, String> {
+        // Diagnostic switch for measuring what the second renderer costs at startup.
+        let lazy_renderer = lazy_renderer && std::env::var_os("AETHER_EAGER_HOST_RENDERER").is_none();
         crate::profiler::init();
         let materials = load_materials()?;
         let adapter = aether_render::shared_adapter(config.backend);
-
-        let (renderer, adapter_info) = match adapter {
-            Some(adapter) => {
-                let info = adapter.get_info();
-                let mut renderer = if config.taa {
-                    pollster::block_on(Renderer::open_offscreen_taa_on_adapter(
-                        config.width,
-                        config.height,
-                        &adapter,
-                        config.ray_traced_shadows,
-                    ))
-                    .map_err(|e| format!("open_offscreen_taa_on_adapter: {e}"))?
-                } else {
-                    pollster::block_on(Renderer::open_offscreen_on_adapter(
-                        config.width,
-                        config.height,
-                        &adapter,
-                        config.ray_traced_shadows,
-                    ))
-                    .map_err(|e| format!("open_offscreen_on_adapter: {e}"))?
-                };
-                if config.ray_traced_shadows {
-                    let _ = renderer.set_ray_traced_skylight_samples(if config.taa { 4 } else { 32 });
-                    let _ = renderer.set_ray_traced_reflections(1);
-                }
-                renderer.set_visbuffer_enabled(true);
-                renderer.set_snapshot_default_ground(true);
-                let _ = renderer.configure_virtual_texturing(VTexBudgetConfig::default());
-                (Box::new(renderer), Some(info))
-            }
-            None => (Box::new(Renderer::stub(config.width, config.height)), None),
+        let adapter_info = adapter.as_ref().map(|a| a.get_info());
+        let has_gpu = adapter.is_some();
+        let params = crate::lazy_renderer::LazyParams {
+            width: config.width,
+            height: config.height,
+            adapter,
+            ray_traced_shadows: config.ray_traced_shadows,
+            taa: config.taa,
+        };
+        let renderer = if lazy_renderer {
+            crate::lazy_renderer::HostRenderer::deferred(params)
+        } else {
+            crate::lazy_renderer::HostRenderer::ready(crate::lazy_renderer::open_host_renderer(&params)?)
         };
 
         let mut physics = Box::new(aether_core::PhysicsWorld::default());
@@ -632,7 +626,7 @@ impl NativeAgentSession {
             })
             .collect();
         let unified = Box::new(UnifiedBridge::new(preset_map));
-        let initial_ibl = if renderer.backend() == RenderBackend::Wgpu {
+        let initial_ibl = if has_gpu {
             1.15
         } else {
             1.0
@@ -710,7 +704,12 @@ impl NativeAgentSession {
             world_state: Box::new(crate::agent_world::AgentWorldState::new()),
             data_building: Box::new(crate::data_building_tools::DataBuildingHostState::new()),
         });
-        let _ = session.sync_scene();
+        if lazy_renderer {
+            // Nothing to push yet; the first use of the renderer marks the scene as unsynced.
+            session.scene_sync_pending = true;
+        } else {
+            let _ = session.sync_scene();
+        }
         session.sync_crash_context();
         Ok(session)
     }
@@ -744,6 +743,11 @@ impl NativeAgentSession {
 
     pub fn renderer(&self) -> &Renderer {
         &self.renderer
+    }
+
+    /// False while a lazily opened host renderer has not been needed yet.
+    pub fn host_renderer_open(&self) -> bool {
+        self.renderer.is_open()
     }
 
     pub fn renderer_mut(&mut self) -> &mut Renderer {
@@ -9275,10 +9279,11 @@ impl NativeAgentSession {
         })?;
         let default_atmo = !matches!(preset, GraphicsPreset::Performance);
         let atmo_on = args["atmosphere"].as_bool().unwrap_or(default_atmo);
-        self.renderer.set_atmosphere_config(AtmosphereConfig {
+        let atmosphere = AtmosphereConfig {
             enabled: atmo_on,
             ..self.renderer.atmosphere_config()
-        });
+        };
+        self.renderer.set_atmosphere_config(atmosphere);
         self.renderer.apply_graphics_preset(preset);
 
         let mut up = self.renderer.upscaler_config();

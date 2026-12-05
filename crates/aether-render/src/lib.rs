@@ -782,6 +782,30 @@ pub fn shared_instance(backends: wgpu::Backends) -> wgpu::Instance {
     instance
 }
 
+/// Backends to use when the user did not pick one. On Windows that is Vulkan when the machine has
+/// a Vulkan adapter, because DX12 compiles every shader through HLSL and DXC or FXC at startup
+/// (seconds to tens of seconds) while Vulkan takes SPIR-V straight from naga and reuses the
+/// pipeline cache; DX12 stays the fallback. Other platforms use their native set.
+pub fn auto_backends() -> wgpu::Backends {
+    #[cfg(windows)]
+    {
+        static CHOICE: std::sync::OnceLock<wgpu::Backends> = std::sync::OnceLock::new();
+        *CHOICE.get_or_init(|| {
+            if std::env::var_os("AETHER_PREFER_DX12").is_none()
+                && shared_adapter(wgpu::Backends::VULKAN).is_some()
+            {
+                wgpu::Backends::VULKAN
+            } else {
+                wgpu::Backends::DX12 | wgpu::Backends::VULKAN
+            }
+        })
+    }
+    #[cfg(not(windows))]
+    {
+        wgpu::Backends::VULKAN | wgpu::Backends::METAL | wgpu::Backends::GL
+    }
+}
+
 /// High-performance, surface-less adapter of [`shared_instance`], requested once and cached.
 pub fn shared_adapter(backends: wgpu::Backends) -> Option<wgpu::Adapter> {
     let instance = shared_instance(backends);
@@ -5563,6 +5587,63 @@ impl Renderer {
     /// Pipeline-creation metrics (startup vs. after-first-frame hitches) for this renderer's device.
     pub fn pipeline_metrics(&self) -> Option<pso::PipelineMetrics> {
         self.gpu.as_ref().and_then(|gpu| pso::metrics(&gpu.device))
+    }
+
+    /// After the first frame, build the pipelines of optional features (gizmo, volumetric fog,
+    /// weather, glass, cinema post) on a background thread. The throwaway objects fill the shared
+    /// pipeline cache, so enabling the feature later is a cache hit instead of a hitch, and the
+    /// cache is written to disk for the next launch. Returns false when it was not started
+    /// (no GPU, already started, `AETHER_NO_PREWARM` set).
+    pub fn start_background_prewarm(&self) -> bool {
+        let Some(gpu) = self.gpu.as_ref() else { return false };
+        if std::env::var_os("AETHER_NO_PREWARM").is_some() || !pso::claim_prewarm(&gpu.device) {
+            return false;
+        }
+        let device = gpu.device.clone();
+        let format = gpu.output_format;
+        let (width, height) = (self.width, self.height);
+        let (render_width, render_height) = (self.render_width, self.render_height);
+        let wanted = (
+            gpu.gizmo.is_none(),
+            gpu.froxel_fog.is_none(),
+            gpu.weather_render.is_none(),
+            gpu.oit.is_none(),
+            gpu.cinema_post.is_none(),
+        );
+        std::thread::Builder::new()
+            .name("aether-pso-prewarm".into())
+            .spawn(move || {
+                let _scope = pso::PrewarmScope::enter();
+                if wanted.0 {
+                    drop(gizmo::GizmoGpu::new(&device, format));
+                }
+                if wanted.1 {
+                    drop(froxel_fog::FroxelFogPass::new(
+                        &device,
+                        wgpu::TextureFormat::Rgba8UnormSrgb,
+                        format,
+                    ));
+                }
+                if wanted.2 {
+                    drop(weather_render::WeatherRenderGpu::new(&device, format, format));
+                }
+                if wanted.3 {
+                    drop(OitGlassPass::new(&device, render_width, render_height));
+                }
+                if wanted.4 {
+                    drop(cinema_post::CinemaPostPass::new(&device, width, height, format));
+                }
+                pso::persist(&device);
+                if startup::enabled() {
+                    if let Some(m) = pso::metrics(&device) {
+                        println!(
+                            "{{\"prewarm\":{{\"pipelines\":{},\"total_ms\":{:.1},\"max_ms\":{:.1}}}}}",
+                            m.prewarm.count, m.prewarm.total_ms, m.prewarm.max_ms
+                        );
+                    }
+                }
+            })
+            .is_ok()
     }
 
     /// Block until the GPU has finished all submitted work (benchmarks, tests, clean shutdown).
@@ -11040,6 +11121,37 @@ mod tests {
         }
         let _ = pollster::block_on(r.capture_rgba()).expect("capture");
         assert_no_pipeline_hitches(&r, "headless standard scene");
+    }
+
+    #[test]
+    fn background_prewarm_builds_optional_pipelines_without_counting_hitches() {
+        let mut r = pollster::block_on(Renderer::open(128, 128, false));
+        if r.backend() == RenderBackend::Stub {
+            return;
+        }
+        r.set_instances(&neon_grid(64));
+        for _ in 0..3 {
+            r.frame();
+        }
+        let _ = pollster::block_on(r.capture_rgba()).expect("capture");
+        if !r.start_background_prewarm() {
+            return; // AETHER_NO_PREWARM is set in this environment
+        }
+        assert!(!r.start_background_prewarm(), "a device is pre-warmed once");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+        let m = loop {
+            let m = r.pipeline_metrics().expect("metrics");
+            // Five optional features: gizmo, fog, weather, glass, cinema post.
+            if m.prewarm.count >= 5 || std::time::Instant::now() > deadline {
+                break m;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        };
+        assert!(m.prewarm.count >= 5, "pre-warm did not run: {m:?}");
+        assert_eq!(
+            m.after_first_frame.count, 0,
+            "pre-warm pipelines must not be counted as hitches: {m:?}"
+        );
     }
 
     #[test]

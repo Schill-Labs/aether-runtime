@@ -1493,7 +1493,7 @@ fn open_renderer_for_size(width: u32, height: u32, choice: BackendChoice) -> Ren
     let backends = match choice {
         BackendChoice::Dx12 => wgpu::Backends::DX12,
         BackendChoice::Vulkan => wgpu::Backends::VULKAN,
-        BackendChoice::Auto => wgpu::Backends::DX12 | wgpu::Backends::VULKAN,
+        BackendChoice::Auto => aether_render::auto_backends(),
     };
     let instance = wgpu::Instance::new(preferred_instance_descriptor(backends));
     if let Ok(adapter) = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {

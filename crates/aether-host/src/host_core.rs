@@ -8,7 +8,7 @@ use crate::ai_hub::{
 use crate::app::{AppConfig, NativeAgentSession};
 use crate::unified_bridge::UnifiedBridge;
 use serde_json::{json, Value};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Clean Rust API facade for M4's native desktop editor (`aether-studio.exe`) and
 /// in-process embedders.
@@ -58,6 +58,23 @@ impl HostCore {
             cache_dir.as_ref().to_path_buf(),
             false,
         );
+        Ok(Self {
+            session,
+            tx_labels: Vec::new(),
+        })
+    }
+
+    /// Open a host session whose offscreen renderer is created on first use, for hosts that draw
+    /// through their own viewport renderer. `online` allows the AI hub to reach the network.
+    pub fn open_lazy_renderer(
+        config: AppConfig,
+        paths: Option<(PathBuf, PathBuf)>,
+        online: bool,
+    ) -> Result<Self, String> {
+        let mut session = NativeAgentSession::open_lazy_renderer(config)?;
+        if let Some((vault_path, cache_dir)) = paths {
+            session.set_ai_hub_paths(vault_path, cache_dir, online);
+        }
         Ok(Self {
             session,
             tx_labels: Vec::new(),

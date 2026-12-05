@@ -16,6 +16,7 @@ pub mod game_port;
 pub mod host_core;
 pub mod hot_reload;
 pub mod jpeg;
+pub(crate) mod lazy_renderer;
 pub mod license;
 pub mod mcp_schemas;
 pub mod orb_rush;
