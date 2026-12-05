@@ -1,0 +1,223 @@
+{
+  "acceleration_and_top_speed": [
+    {
+      "formula": {
+        "0_to_100_seconds": 4.927008152008057,
+        "limiter_kmh_by_gear": [
+          64.60163116455078,
+          100.13252258300781,
+          138.11383056640625,
+          185.4305877685547,
+          238.41078186035156
+        ],
+        "peak_knot_power_kw": 100.21680450439453,
+        "top_kmh": 184.4129638671875
+      },
+      "simulation": {
+        "0_to_100_seconds": 10.566667556762695,
+        "delta_last_5_seconds_kmh": 0.0,
+        "final_gear": 5,
+        "final_kmh": 181.24900817871094,
+        "final_rpm": 5314.0146484375,
+        "grounded_wheels_at_end": 4,
+        "peak_kmh": 181.24900817871094
+      },
+      "vehicle": "light-buggy"
+    },
+    {
+      "formula": {
+        "0_to_100_seconds": 7.634264945983887,
+        "limiter_kmh_by_gear": [
+          27.003084182739258,
+          42.22300720214844,
+          60.79228210449219,
+          86.00982666015625,
+          118.48291778564453,
+          150.79644775390625
+        ],
+        "peak_knot_power_kw": 453.64599609375,
+        "top_kmh": 150.75091552734375
+      },
+      "simulation": {
+        "0_to_100_seconds": 11.616667747497559,
+        "delta_last_5_seconds_kmh": 0.0,
+        "final_gear": 6,
+        "final_kmh": 143.0410614013672,
+        "final_rpm": 3233.172119140625,
+        "grounded_wheels_at_end": 6,
+        "peak_kmh": 143.0410614013672
+      },
+      "vehicle": "six-wheel-truck"
+    },
+    {
+      "formula": {
+        "0_to_100_seconds": 3.1154024600982666,
+        "limiter_kmh_by_gear": [
+          76.74209594726562,
+          107.85375213623047,
+          136.6640167236328,
+          167.6717987060547,
+          199.52944946289062,
+          229.3441925048828
+        ],
+        "peak_knot_power_kw": 66.91592407226562,
+        "top_kmh": 202.9541015625
+      },
+      "simulation": {
+        "0_to_100_seconds": 6.633333683013916,
+        "delta_last_5_seconds_kmh": 0.0,
+        "final_gear": 6,
+        "final_kmh": 197.7532196044922,
+        "final_rpm": 9509.48828125,
+        "grounded_wheels_at_end": 2,
+        "peak_kmh": 197.7532196044922
+      },
+      "vehicle": "two-wheel-runner"
+    }
+  ],
+  "braking_from_100_kmh": {
+    "asphalt_m": 34.81292724609375,
+    "ice_m": 195.04208374023438
+  },
+  "determinism": {
+    "midpoint_hash": "31c953f79c7e267112a0fa978f77794b377eaafdd0ee4e8266ae99fb7b83d58b",
+    "midpoint_snapshot": {
+      "angular_momentum": [
+        -9.737668991088867,
+        -578.016357421875,
+        -29.237829208374023
+      ],
+      "linear_velocity": [
+        -0.27235156297683716,
+        -0.0009523368789814413,
+        16.058151245117188
+      ],
+      "orientation": [
+        0.0011369393905624747,
+        -0.03147738426923752,
+        -0.016460034996271133,
+        0.9993683695793152
+      ],
+      "position": [
+        0.02815336175262928,
+        0.6362714171409607,
+        47.534027099609375
+      ],
+      "power": {
+        "gear": 4,
+        "rpm": 6583.0244140625,
+        "shift_steps": 40,
+        "target": 5
+      },
+      "ticks": 300,
+      "water_depth": 0.0,
+      "wheels": [
+        {
+          "angular_speed": 46.75299072265625,
+          "collider": 0,
+          "compression": 0.04949003458023071,
+          "grounded": true,
+          "load": 522.9105834960938,
+          "material": 0,
+          "rotation": 5.394618511199951
+        },
+        {
+          "angular_speed": 49.956233978271484,
+          "collider": 0,
+          "compression": 0.10056120157241821,
+          "grounded": true,
+          "load": 2905.117431640625,
+          "material": 0,
+          "rotation": 5.660476207733154
+        },
+        {
+          "angular_speed": 47.347232818603516,
+          "collider": 0,
+          "compression": 0.04655925929546356,
+          "grounded": true,
+          "load": 531.4136352539062,
+          "material": 0,
+          "rotation": 2.027204990386963
+        },
+        {
+          "angular_speed": 50.222721099853516,
+          "collider": 0,
+          "compression": 0.09763042628765106,
+          "grounded": true,
+          "load": 2811.478271484375,
+          "material": 0,
+          "rotation": 2.4962639808654785
+        }
+      ]
+    },
+    "restored_replay": "644af9985361006c497810aa34b1ecbb28c0b02234213682348597be5efcc3aa",
+    "run_one": "644af9985361006c497810aa34b1ecbb28c0b02234213682348597be5efcc3aa",
+    "run_two": "644af9985361006c497810aa34b1ecbb28c0b02234213682348597be5efcc3aa"
+  },
+  "heightfield": {
+    "mean_ms": 32.59306833333334,
+    "median_ms": 32.433499999999995,
+    "p95_ms": 36.0625,
+    "profile": "dev",
+    "sample_ticks": 120,
+    "tick_hz": 60,
+    "timer_scope": "elapsed wall time for the serial CPU update of all vehicles per tick",
+    "vehicles": 50
+  },
+  "kerb_20_cm": {
+    "exit_kmh": 29.56340217590332,
+    "peak_com_height_m": 0.9458863139152527,
+    "strike_kmh": 29.741174697875977
+  },
+  "skidpad": {
+    "average_lateral_g": 0.7768905758857727,
+    "average_speed_kmh": 45.59596252441406,
+    "radius_error_max_m": 1.0494918823242188,
+    "target_radius_m": 20.0
+  },
+  "step_steer": {
+    "sample_interval_s": 0.2,
+    "yaw_rate_rad_s": [
+      0.0,
+      0.33514484763145447,
+      0.43299946188926697,
+      0.4455164074897766,
+      0.4426038861274719,
+      0.4384765326976776,
+      0.4352800250053406,
+      0.43289533257484436,
+      0.4309186637401581,
+      0.42908015847206116,
+      0.4272673726081848
+    ]
+  },
+  "truck_multi_axle_steer": {
+    "counter_steer_yaw_rate_rad_s": [
+      0.0,
+      0.22360298037528992,
+      0.28581660985946655,
+      0.2980365455150604,
+      0.30098292231559753,
+      0.3012959957122803,
+      0.3006384074687958,
+      0.29974260926246643,
+      0.2988497316837311,
+      0.29795777797698975,
+      0.2970511019229889
+    ],
+    "fixed_rear_yaw_rate_rad_s": [
+      0.0,
+      0.18836058676242828,
+      0.24460114538669586,
+      0.2561308443546295,
+      0.2591087818145752,
+      0.2594788670539856,
+      0.25898468494415283,
+      0.25833839178085327,
+      0.2576877176761627,
+      0.25700971484184265,
+      0.2563149034976959
+    ],
+    "sample_interval_s": 0.2
+  }
+}

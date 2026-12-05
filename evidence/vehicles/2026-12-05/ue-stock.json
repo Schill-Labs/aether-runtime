@@ -1,0 +1,25 @@
+{
+    "engine":  "Unreal Engine 5.8.4",
+    "vehicle":  "stock OffroadCar",
+    "source_asset":  "/Game/VehicleTemplate/Blueprints/OffroadCar/BP_VehicleAdvOffroadCar",
+    "epic_reference":  "https://dev.epicgames.com/documentation/unreal-engine/vehicle-template-in-unreal-engine?application_version=5.8",
+    "matched_buggy":  false,
+    "method":  "NullRHI editor play session on a flat cube with scripted throttle and 20 m path-following",
+    "tested_tick_hz":  60,
+    "straight":  {
+                     "seconds_to_100":  null,
+                     "peak_kmh":  81.24482328984793,
+                     "final_kmh":  81.24482029571321,
+                     "delta_last_5_seconds_kmh":  -3.2512992618194405E-07,
+                     "run_simulated_seconds":  70.00000375509262,
+                     "final_gear":  1,
+                     "final_rpm":  5146.94287109375
+                 },
+    "skidpad":  {
+                    "radius_m":  20,
+                    "accepted":  true,
+                    "max_radius_error_m":  0.9417843043030381,
+                    "average_speed_kmh":  42.07125209620179,
+                    "measured_inward_g":  0.6638151351821074
+                }
+}
