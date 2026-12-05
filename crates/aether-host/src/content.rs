@@ -200,7 +200,9 @@ fn stamp(path: &Path) -> Result<(u64, u64), String> {
 
 fn safe_relative(raw: &str) -> Option<PathBuf> {
     let p = PathBuf::from(raw.replace('\\', "/"));
-    if p.as_os_str().is_empty() || p.is_absolute() {
+    // ':' is refused on every platform: a drive or stream path written on one OS
+    // must not become a plain name on another.
+    if p.as_os_str().is_empty() || p.is_absolute() || raw.contains(':') {
         return None;
     }
     p.components()
@@ -329,6 +331,7 @@ fn downsample(img: &DecodedImage, max: u32) -> DecodedImage {
             for sy in y0..y1 {
                 for sx in x0..x1 {
                     let i = ((sy * img.width + sx) * 4) as usize;
+                    #[allow(clippy::needless_range_loop)]
                     for c in 0..4 {
                         sum[c] += u64::from(img.rgba[i + c]);
                     }
@@ -453,6 +456,7 @@ pub fn mesh_thumbnail(scene: &ImportedScene, size: u32) -> DecodedImage {
                             let ty = ((uv(1).rem_euclid(1.0) * img.height as f32) as u32)
                                 .min(img.height - 1);
                             let i = ((ty * img.width + tx) * 4) as usize;
+                            #[allow(clippy::needless_range_loop)]
                             for c in 0..3 {
                                 color[c] *= f32::from(img.rgba[i + c]) / 255.0;
                             }

@@ -3924,6 +3924,7 @@ impl SmartAnimController {
             let mut max_raw_deg = 0.0f32;
             let mut max_raw_pos_m = 0.0f32;
             let n = poses.len().min(self.prev_poses.len());
+            #[allow(clippy::needless_range_loop)]
             for ji in 0..n {
                 let pq = if self.prev_poses[ji].rotation.is_finite()
                     && self.prev_poses[ji].rotation.length_squared() > 1e-8

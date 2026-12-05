@@ -941,6 +941,7 @@ fn run_capture() -> Result<(), String> {
         let mut best_mm = 0.0f32;
         let mut peak_deg_frame = seg.transition_frame;
         let mut peak_mm_frame = seg.transition_frame;
+        #[allow(clippy::needless_range_loop)]
         for f in win_start..=win_end {
             let m = &frame_metrics[f];
             if m.max_joint_delta_deg > best_deg {

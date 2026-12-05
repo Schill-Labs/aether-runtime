@@ -1693,6 +1693,7 @@ pub fn apply_hand_grasp_to_skeleton(
         HandSide::Left => -1.0_f32,
     };
 
+    #[allow(clippy::needless_range_loop)]
     for i in 0..count {
         let name_lower = skeleton.joints[i].name.to_ascii_lowercase();
         if !joint_matches_side(&name_lower, grasp.side) {
