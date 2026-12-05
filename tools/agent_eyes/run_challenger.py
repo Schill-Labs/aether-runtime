@@ -140,6 +140,10 @@ def build_attack_suite(ev_rel: str) -> list[dict]:
         })
 
     def add_call(case_id: str, category: str, tool: str, args, require_example: bool = False):
+        # playtest_run requires assertions; add a neutral one so each case is rejected for the
+        # reason it targets, not for the missing field.
+        if tool == "playtest_run" and isinstance(args, dict) and "assertions" not in args:
+            args = {**args, "assertions": [{"kind": "outcome", "expected": "playing"}]}
         cases.append({
             "id": case_id,
             "category": category,
