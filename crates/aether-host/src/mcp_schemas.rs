@@ -2854,6 +2854,7 @@ impl McpDispatcher {
             strict_schema_for::<PlaytestCriticArgs>(false),
         );
         crate::agent_eyes::register_eyes_and_proof_schemas(&mut push);
+        crate::agent_world::register_world_tools_schemas(&mut push);
 
         // 4. Core typed `aether-agent` ToolRuntime tools
         push(
@@ -2982,6 +2983,9 @@ impl McpDispatcher {
 
 fn format_domain_validation_error(tool: &str, err: String) -> String {
     if let Some(formatted) = crate::agent_eyes::format_eyes_validation_error(tool, err.clone()) {
+        return formatted;
+    }
+    if let Some(formatted) = crate::agent_world::format_world_validation_error(tool, err.clone()) {
         return formatted;
     }
     if err.contains("at $.render_scale") {
