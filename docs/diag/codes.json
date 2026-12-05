@@ -1,0 +1,385 @@
+{
+  "codes": [
+    {
+      "area": "IMP",
+      "code": "AE-IMP-0001",
+      "docs": "docs/diag/codes.json#AE-IMP-0001",
+      "fix_auto": false,
+      "fix_kind": "export_legal",
+      "reserved": false,
+      "severity": "error",
+      "summary": "Refused a DRM or editor-native package. Export glTF, FBX, OBJ, or images from the official editor."
+    },
+    {
+      "area": "IMP",
+      "code": "AE-IMP-0002",
+      "docs": "docs/diag/codes.json#AE-IMP-0002",
+      "fix_auto": false,
+      "fix_kind": "check_path",
+      "reserved": false,
+      "severity": "error",
+      "summary": "The import path or pack directory does not exist."
+    },
+    {
+      "area": "IMP",
+      "code": "AE-IMP-0003",
+      "docs": "docs/diag/codes.json#AE-IMP-0003",
+      "fix_auto": false,
+      "fix_kind": "convert_to_gltf",
+      "reserved": false,
+      "severity": "error",
+      "summary": "The file extension is not a legal import. Convert it to glTF or another supported export."
+    },
+    {
+      "area": "IMP",
+      "code": "AE-IMP-0004",
+      "docs": "docs/diag/codes.json#AE-IMP-0004",
+      "fix_auto": false,
+      "fix_kind": "check_path",
+      "reserved": false,
+      "severity": "error",
+      "summary": "The file is empty, so there is nothing to import."
+    },
+    {
+      "area": "IMP",
+      "code": "AE-IMP-0005",
+      "docs": "docs/diag/codes.json#AE-IMP-0005",
+      "fix_auto": false,
+      "fix_kind": "check_path",
+      "reserved": false,
+      "severity": "error",
+      "summary": "The file could not be read."
+    },
+    {
+      "area": "IMP",
+      "code": "AE-IMP-0006",
+      "docs": "docs/diag/codes.json#AE-IMP-0006",
+      "fix_auto": false,
+      "fix_kind": "check_path",
+      "reserved": false,
+      "severity": "error",
+      "summary": "The pack directory has no legal mesh or texture."
+    },
+    {
+      "area": "IMP",
+      "code": "AE-IMP-0101",
+      "docs": "docs/diag/codes.json#AE-IMP-0101",
+      "fix_auto": false,
+      "fix_kind": "install_blender",
+      "reserved": false,
+      "severity": "error",
+      "summary": "Binary FBX or USD needs Blender, and the Blender executable was not found."
+    },
+    {
+      "area": "IMP",
+      "code": "AE-IMP-0102",
+      "docs": "docs/diag/codes.json#AE-IMP-0102",
+      "fix_auto": false,
+      "fix_kind": "install_blender",
+      "reserved": false,
+      "severity": "error",
+      "summary": "The headless Blender export script is missing."
+    },
+    {
+      "area": "IMP",
+      "code": "AE-IMP-0103",
+      "docs": "docs/diag/codes.json#AE-IMP-0103",
+      "fix_auto": false,
+      "fix_kind": "install_blender",
+      "reserved": false,
+      "severity": "error",
+      "summary": "Blender failed to transcode this file. Re-export glTF from the DCC instead."
+    },
+    {
+      "area": "IMP",
+      "code": "AE-IMP-0201",
+      "docs": "docs/diag/codes.json#AE-IMP-0201",
+      "fix_auto": false,
+      "fix_kind": "reexport_gltf",
+      "reserved": false,
+      "severity": "error",
+      "summary": "The glTF or GLB container is truncated or not a glTF document."
+    },
+    {
+      "area": "IMP",
+      "code": "AE-IMP-0202",
+      "docs": "docs/diag/codes.json#AE-IMP-0202",
+      "fix_auto": false,
+      "fix_kind": "reexport_gltf",
+      "reserved": false,
+      "severity": "error",
+      "summary": "The glTF JSON could not be parsed."
+    },
+    {
+      "area": "IMP",
+      "code": "AE-IMP-0203",
+      "docs": "docs/diag/codes.json#AE-IMP-0203",
+      "fix_auto": false,
+      "fix_kind": "reexport_gltf",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A glTF accessor index is missing or out of range."
+    },
+    {
+      "area": "IMP",
+      "code": "AE-IMP-0204",
+      "docs": "docs/diag/codes.json#AE-IMP-0204",
+      "fix_auto": false,
+      "fix_kind": "reexport_gltf",
+      "reserved": false,
+      "severity": "error",
+      "summary": "The glTF has no triangle mesh."
+    },
+    {
+      "area": "IMP",
+      "code": "AE-IMP-0205",
+      "docs": "docs/diag/codes.json#AE-IMP-0205",
+      "fix_auto": false,
+      "fix_kind": "reexport_gltf",
+      "reserved": false,
+      "severity": "error",
+      "summary": "An external glTF URI is empty, absolute, or escapes the asset directory."
+    },
+    {
+      "area": "IMP",
+      "code": "AE-IMP-0206",
+      "docs": "docs/diag/codes.json#AE-IMP-0206",
+      "fix_auto": false,
+      "fix_kind": "restore_texture",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A referenced texture file is missing or unreadable."
+    },
+    {
+      "area": "IMP",
+      "code": "AE-IMP-0207",
+      "docs": "docs/diag/codes.json#AE-IMP-0207",
+      "fix_auto": false,
+      "fix_kind": "reexport_gltf",
+      "reserved": false,
+      "severity": "error",
+      "summary": "EXT_meshopt_compression could not be decoded."
+    },
+    {
+      "area": "IMP",
+      "code": "AE-IMP-0208",
+      "docs": "docs/diag/codes.json#AE-IMP-0208",
+      "fix_auto": false,
+      "fix_kind": "reexport_gltf",
+      "reserved": false,
+      "severity": "error",
+      "summary": "The glTF has more primitives than the importer can instance."
+    },
+    {
+      "area": "IMP",
+      "code": "AE-IMP-0209",
+      "docs": "docs/diag/codes.json#AE-IMP-0209",
+      "fix_auto": false,
+      "fix_kind": "reexport_gltf",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A glTF index other than an accessor is out of range."
+    },
+    {
+      "area": "IMP",
+      "code": "AE-IMP-0210",
+      "docs": "docs/diag/codes.json#AE-IMP-0210",
+      "fix_auto": false,
+      "fix_kind": "check_path",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A glTF buffer file is missing or unreadable."
+    },
+    {
+      "area": "IMP",
+      "code": "AE-IMP-0301",
+      "docs": "docs/diag/codes.json#AE-IMP-0301",
+      "fix_auto": false,
+      "fix_kind": null,
+      "reserved": true,
+      "severity": "warning",
+      "summary": "Reserved for C4: a reimport override hid a changed source value."
+    },
+    {
+      "area": "IMP",
+      "code": "AE-IMP-0302",
+      "docs": "docs/diag/codes.json#AE-IMP-0302",
+      "fix_auto": true,
+      "fix_kind": "resize_texture",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A texture is larger than the decoder cap. Resize it and reimport."
+    },
+    {
+      "area": "IMP",
+      "code": "AE-IMP-0310",
+      "docs": "docs/diag/codes.json#AE-IMP-0310",
+      "fix_auto": false,
+      "fix_kind": "reexport_image",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A texture could not be decoded."
+    },
+    {
+      "area": "IMP",
+      "code": "AE-IMP-0401",
+      "docs": "docs/diag/codes.json#AE-IMP-0401",
+      "fix_auto": true,
+      "fix_kind": "recompute_normals",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A mesh has non-finite normals. Recompute them."
+    },
+    {
+      "area": "IMP",
+      "code": "AE-IMP-0402",
+      "docs": "docs/diag/codes.json#AE-IMP-0402",
+      "fix_auto": true,
+      "fix_kind": "drop_degenerate_tris",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A mesh has zero-area triangles. Drop them."
+    },
+    {
+      "area": "IMP",
+      "code": "AE-IMP-0403",
+      "docs": "docs/diag/codes.json#AE-IMP-0403",
+      "fix_auto": true,
+      "fix_kind": "set_texture_dim_pot",
+      "reserved": false,
+      "severity": "warning",
+      "summary": "The BC texture target is not a power of two. Cook still encodes it, padding each side up to a multiple of 4."
+    },
+    {
+      "area": "IMP",
+      "code": "AE-IMP-0404",
+      "docs": "docs/diag/codes.json#AE-IMP-0404",
+      "fix_auto": false,
+      "fix_kind": "set_texture_dim_pot",
+      "reserved": false,
+      "severity": "error",
+      "summary": "The BC texture target overflows cook's 4-pixel pad or the padded RGBA byte count."
+    },
+    {
+      "area": "IMP",
+      "code": "AE-IMP-0501",
+      "docs": "docs/diag/codes.json#AE-IMP-0501",
+      "fix_auto": false,
+      "fix_kind": "reexport_audio",
+      "reserved": false,
+      "severity": "error",
+      "summary": "The audio file could not be decoded."
+    },
+    {
+      "area": "IMP",
+      "code": "AE-IMP-0601",
+      "docs": "docs/diag/codes.json#AE-IMP-0601",
+      "fix_auto": false,
+      "fix_kind": "reexport_mesh",
+      "reserved": false,
+      "severity": "error",
+      "summary": "The OBJ or MTL file could not be parsed."
+    },
+    {
+      "area": "IMP",
+      "code": "AE-IMP-0602",
+      "docs": "docs/diag/codes.json#AE-IMP-0602",
+      "fix_auto": false,
+      "fix_kind": "reexport_mesh",
+      "reserved": false,
+      "severity": "error",
+      "summary": "The FBX file could not be parsed."
+    },
+    {
+      "area": "IMP",
+      "code": "AE-IMP-0603",
+      "docs": "docs/diag/codes.json#AE-IMP-0603",
+      "fix_auto": false,
+      "fix_kind": "reexport_mesh",
+      "reserved": false,
+      "severity": "error",
+      "summary": "The STL file could not be parsed."
+    },
+    {
+      "area": "IMP",
+      "code": "AE-IMP-0604",
+      "docs": "docs/diag/codes.json#AE-IMP-0604",
+      "fix_auto": false,
+      "fix_kind": "reexport_mesh",
+      "reserved": false,
+      "severity": "error",
+      "summary": "The PLY file could not be parsed."
+    },
+    {
+      "area": "IMP",
+      "code": "AE-IMP-0605",
+      "docs": "docs/diag/codes.json#AE-IMP-0605",
+      "fix_auto": false,
+      "fix_kind": "reexport_level",
+      "reserved": false,
+      "severity": "error",
+      "summary": "The map, LDtk, or Tiled file could not be parsed."
+    },
+    {
+      "area": "IMP",
+      "code": "AE-IMP-0900",
+      "docs": "docs/diag/codes.json#AE-IMP-0900",
+      "fix_auto": false,
+      "fix_kind": "inspect_message",
+      "reserved": false,
+      "severity": "error",
+      "summary": "The importer failed with a message that has no finer code yet."
+    },
+    {
+      "area": "VAL",
+      "code": "AE-VAL-0201",
+      "docs": "docs/diag/codes.json#AE-VAL-0201",
+      "fix_auto": false,
+      "fix_kind": null,
+      "reserved": true,
+      "severity": "error",
+      "summary": "Reserved for C2: a mesh exceeds its triangle budget."
+    },
+    {
+      "area": "COOK",
+      "code": "AE-COOK-0001",
+      "docs": "docs/diag/codes.json#AE-COOK-0001",
+      "fix_auto": false,
+      "fix_kind": null,
+      "reserved": true,
+      "severity": "error",
+      "summary": "Reserved for cook failures until the cook path adopts aether-diag."
+    },
+    {
+      "area": "GEN",
+      "code": "AE-GEN-0201",
+      "docs": "docs/diag/codes.json#AE-GEN-0201",
+      "fix_auto": false,
+      "fix_kind": null,
+      "reserved": true,
+      "severity": "error",
+      "summary": "Reserved for C5: game-ready topology found degenerate triangles."
+    },
+    {
+      "area": "GEN",
+      "code": "AE-GEN-0410",
+      "docs": "docs/diag/codes.json#AE-GEN-0410",
+      "fix_auto": false,
+      "fix_kind": null,
+      "reserved": true,
+      "severity": "error",
+      "summary": "Reserved for C5: lightmap UV quality is below the ship threshold."
+    },
+    {
+      "area": "REF",
+      "code": "AE-REF-0001",
+      "docs": "docs/diag/codes.json#AE-REF-0001",
+      "fix_auto": false,
+      "fix_kind": null,
+      "reserved": true,
+      "severity": "error",
+      "summary": "Reserved for C2: an asset reference does not resolve."
+    }
+  ],
+  "schema": "aether.diag.catalog.v1"
+}

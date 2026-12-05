@@ -24,6 +24,7 @@ path = "src/bin/aether-refcompare.rs"
 
 [dependencies]
 aether-core.workspace = true
+aether-diag = { path = "../aether-diag" }
 aether-agent.workspace = true
 aether-render.workspace = true
 aether-editor.workspace = true

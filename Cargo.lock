@@ -79,6 +79,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "aether-diag"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "aether-editor"
 version = "0.1.0"
 dependencies = [
@@ -94,6 +102,7 @@ version = "0.1.0"
 dependencies = [
  "aether-agent",
  "aether-core",
+ "aether-diag",
  "aether-editor",
  "aether-render",
  "basisu",
