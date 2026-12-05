@@ -6,9 +6,14 @@ use crate::agent_eyes::{format_eyes_error, relative_display_path, resolve_projec
 use crate::app::NativeAgentSession;
 use aether_agent::{get_scene, list_scene_names, SceneDoc};
 use aether_core::playtest::{
-    extract_sim_entities, replay_playtest, run_playtest, InputTimelineEntry, PlaytestAssertion,
-    PlaytestConfig, PlaytestRecording, MAX_PLAYTEST_TICKS,
+    extract_sim_entities, replay_playtest, run_playtest_scene_with_extra_tris, InputTimelineEntry,
+    PlaytestAssertion, PlaytestConfig, PlaytestRecording, MAX_PLAYTEST_INPUTS, MAX_PLAYTEST_TICKS,
 };
+
+/// Maximum ticks included in an inline `playtest_run` recording payload.
+const MAX_INLINE_RECORDING_TICKS: usize = 2048;
+/// Maximum serialized byte size for an inline `playtest_run` recording payload (256 KiB).
+const MAX_INLINE_RECORDING_BYTES: usize = 256 * 1024;
 use aether_core::world_doc::{MeshRef, Transform, UnifiedScene};
 use glam::{EulerRot, Quat, Vec3};
 use serde_json::{json, Value};
@@ -184,7 +189,9 @@ pub(crate) fn playtest_run_cmd(
     let seed = args["seed"].as_u64().unwrap_or(0);
     let player = args["player"].as_str().map(str::to_string);
     let goal_radius = args["goal_radius"].as_f64().unwrap_or(1.5) as f32;
-    let player_speed = args["player_speed"].as_f64().unwrap_or(8.0) as f32;
+    let player_speed = args["player_speed"]
+        .as_f64()
+        .map_or(scene.player_speed, |v| v as f32);
 
     let inputs: Vec<InputTimelineEntry> = match args.get("inputs") {
         None | Some(Value::Null) => Vec::new(),
@@ -197,6 +204,14 @@ pub(crate) fn playtest_run_cmd(
             )
         })?,
     };
+    if inputs.len() > MAX_PLAYTEST_INPUTS {
+        return Err(format_eyes_error(
+            TOOL,
+            "inputs",
+            &format!("at most {MAX_PLAYTEST_INPUTS} input timeline entries"),
+            &format!("got {} entries", inputs.len()),
+        ));
+    }
     for (idx, inp) in inputs.iter().enumerate() {
         if inp.end_tick < inp.start_tick {
             return Err(format_eyes_error(
@@ -207,18 +222,6 @@ pub(crate) fn playtest_run_cmd(
             ));
         }
     }
-
-    let assertions: Vec<PlaytestAssertion> = match args.get("assertions") {
-        None | Some(Value::Null) => Vec::new(),
-        Some(v) => serde_json::from_value(v.clone()).map_err(|e| {
-            format_eyes_error(
-                TOOL,
-                "assertions",
-                "array of assertions with kind in entity_exists|position_in_bounds|health|event_fired|outcome",
-                &e.to_string(),
-            )
-        })?,
-    };
 
     let record_path = match args.get("record_path") {
         None | Some(Value::Null) => None,
@@ -233,7 +236,26 @@ pub(crate) fn playtest_run_cmd(
         }
     };
 
-    let initial_entities = extract_sim_entities(&scene, player.as_deref());
+    let assertions: Vec<PlaytestAssertion> = match args.get("assertions") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(v) => serde_json::from_value(v.clone()).map_err(|e| {
+            format_eyes_error(
+                TOOL,
+                "assertions",
+                "non-empty array of assertions with kind in entity_exists|position_in_bounds|health|event_fired|outcome|game_var",
+                &e.to_string(),
+            )
+        })?,
+    };
+    if assertions.is_empty() {
+        return Err(format_eyes_error(
+            TOOL,
+            "assertions",
+            "at least one assertion (refusing vacuous pass)",
+            "assertions array is empty",
+        ));
+    }
+
     let config = PlaytestConfig {
         scene_label: scene_label.clone(),
         ticks: ticks as u32,
@@ -248,7 +270,16 @@ pub(crate) fn playtest_run_cmd(
         assertions,
     };
 
-    let report = run_playtest(initial_entities, config)
+    let is_current_scene = args["scene"]
+        .as_str()
+        .map(|s| s.trim().eq_ignore_ascii_case("current"))
+        .unwrap_or(true);
+    let extra_tris = if is_current_scene {
+        session.imported_mesh_tris_for_playtest()
+    } else {
+        &[]
+    };
+    let report = run_playtest_scene_with_extra_tris(&scene, config, extra_tris)
         .map_err(|e| format_eyes_error(TOOL, "config", "valid playtest parameters", &e))?;
 
     let mut written_record_path: Option<String> = None;
@@ -276,22 +307,47 @@ pub(crate) fn playtest_run_cmd(
         written_record_path = Some(relative_display_path(&rp));
     }
 
+    let recording_tick_count = report.recording.tick_hashes.len();
+    let (inline_recording, recording_truncated) =
+        if recording_tick_count <= MAX_INLINE_RECORDING_TICKS {
+            match serde_json::to_vec(&report.recording) {
+                Ok(bytes) if bytes.len() <= MAX_INLINE_RECORDING_BYTES => {
+                    (serde_json::to_value(&report.recording).unwrap_or(Value::Null), false)
+                }
+                _ => (Value::Null, true),
+            }
+        } else {
+            (Value::Null, true)
+        };
+
+    let game_vars_json: serde_json::Map<String, Value> = report
+        .game_vars
+        .iter()
+        .map(|(k, v)| (k.clone(), v.to_json()))
+        .collect();
+
     Ok(json!({
         "ok": true,
         "passed": report.passed,
+        "player_found": report.player_found,
+        "player_id": report.player_id,
         "scene": report.scene,
         "ticks": report.ticks,
         "dt": report.dt,
         "seed": report.seed,
         "outcome": report.outcome,
         "world_hash": report.world_hash,
+        "scene_world_hash": report.scene_world_hash,
+        "game_vars": game_vars_json,
         "assertions": report.assertions,
         "events": report.events,
         "final_entities": report.final_entities,
         "frame_time_stats": report.frame_time_stats,
         "memory_stats": report.memory_stats,
         "record_path": written_record_path,
-        "recording": report.recording,
+        "recording": inline_recording,
+        "recording_truncated": recording_truncated,
+        "recording_tick_count": recording_tick_count,
     }))
 }
 

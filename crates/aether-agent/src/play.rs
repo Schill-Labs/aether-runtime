@@ -4,8 +4,12 @@
 use crate::world::World;
 use serde_json::{json, Value};
 
+/// Default horizontal pawn movement speed (m/s) when not explicitly configured on the scene.
+pub const DEFAULT_PLAYER_SPEED: f32 = 8.0;
+
 /// Grounded pawn drive from held KeyboardEvent.codes (agent inject_key).
 /// `possess_id` (agent-native) overrides the default tagged `player`.
+#[allow(dead_code)]
 pub fn drive_pawn(
     world: &mut World,
     keys: &std::collections::BTreeSet<String>,
@@ -13,8 +17,24 @@ pub fn drive_pawn(
     dt: f32,
     possess_id: Option<i32>,
 ) -> Option<Value> {
+    drive_pawn_with_speed(world, keys, yaw, dt, possess_id, DEFAULT_PLAYER_SPEED)
+}
+
+/// Grounded pawn drive using an explicit declared `speed` (m/s).
+pub fn drive_pawn_with_speed(
+    world: &mut World,
+    keys: &std::collections::BTreeSet<String>,
+    yaw: f32,
+    dt: f32,
+    possess_id: Option<i32>,
+    speed: f32,
+) -> Option<Value> {
     let id = possess_id.or_else(|| world.tagged("player").next().map(|e| e.id))?;
-    let speed = 8.0_f32;
+    let speed = if speed.is_finite() {
+        speed.clamp(0.0, 200.0)
+    } else {
+        DEFAULT_PLAYER_SPEED
+    };
     let sprint = if keys.contains("ShiftLeft") || keys.contains("ShiftRight") {
         1.8
     } else {

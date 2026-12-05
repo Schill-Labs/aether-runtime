@@ -1,0 +1,5 @@
+
+--- STDERR ---
+   Compiling aether-render v0.1.0 (<REPO>\crates\aether-render)
+    Checking aether-player v0.1.0 (<REPO>\crates\aether-player)
+    Finished `dev` profile [unoptimized] target(s) in 11.70s

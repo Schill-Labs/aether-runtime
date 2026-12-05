@@ -408,6 +408,37 @@ impl UnifiedBridge {
         handle
     }
 
+    /// Upload or refresh a procedural [`aether_core::GreyboxMesh`] in `mesh_cache` under
+    /// `greybox:<brush_id>` so both GPU rendering and `capture_frame`/`query_screen` see it.
+    pub fn upsert_greybox_mesh(
+        &mut self,
+        brush_id: &str,
+        mesh: &aether_core::GreyboxMesh,
+    ) -> RenderMeshHandle {
+        let mut vertices = Vec::with_capacity(mesh.positions.len());
+        let mut texcoords = Vec::with_capacity(mesh.positions.len());
+        let mut tangents = Vec::with_capacity(mesh.positions.len());
+        for i in 0..mesh.positions.len() {
+            let p = mesh.positions[i];
+            let n = mesh.normals.get(i).copied().unwrap_or([0.0, 1.0, 0.0]);
+            let uv = mesh.uvs.get(i).copied().unwrap_or([0.0, 0.0]);
+            vertices.push(Vertex {
+                position: p,
+                normal: n,
+            });
+            texcoords.push(uv);
+            tangents.push([1.0, 0.0, 0.0, 1.0]);
+        }
+        self.upsert_mesh_asset(
+            format!("greybox:{brush_id}"),
+            vertices,
+            mesh.indices.clone(),
+            texcoords,
+            tangents,
+            [0.0; 3],
+        )
+    }
+
     pub fn upsert_texture_asset(
         &mut self,
         key: String,
@@ -449,7 +480,7 @@ impl UnifiedBridge {
         &self.imported_entity_ids
     }
 
-    fn ensure_material_for_preset(&mut self, preset: &str) -> MaterialId {
+    pub(crate) fn ensure_material_for_preset(&mut self, preset: &str) -> MaterialId {
         if let Some((&id, _)) = self
             .scene
             .materials
@@ -731,6 +762,37 @@ impl UnifiedBridge {
                                 ..Default::default()
                             });
                         }
+                        let explicit_solid = re.tags.iter().any(|t| {
+                            matches!(
+                                t.to_ascii_lowercase().as_str(),
+                                "solid"
+                                    | "wall"
+                                    | "door"
+                                    | "gate"
+                                    | "obstacle"
+                                    | "blocker"
+                                    | "barrier"
+                                    | "pillar"
+                                    | "crate"
+                            )
+                        });
+                        let is_trigger_tag = !explicit_solid
+                            && re.tags.iter().any(|t| {
+                                matches!(
+                                    t.to_ascii_lowercase().as_str(),
+                                    "key"
+                                        | "pickup"
+                                        | "goal"
+                                        | "exit"
+                                        | "trigger"
+                                        | "hazard"
+                                        | "enemy"
+                                        | "orb"
+                                        | "crystal"
+                                        | "arch"
+                                        | "drone"
+                                )
+                            });
                         if ent.physics.is_none() {
                             ent.physics = Some(PhysicsComponentRef {
                                 body_type: if re.tags.contains("player")
@@ -740,12 +802,12 @@ impl UnifiedBridge {
                                 } else {
                                     "Static".to_string()
                                 },
-                                half_extents: [0.5, 0.5, 0.5],
-                                is_trigger: re.tags.contains("trigger"),
+                                half_extents: [0.5 * scale, 0.5 * scale, 0.5 * scale],
+                                is_trigger: is_trigger_tag,
                                 ..Default::default()
                             });
                         } else if let Some(phys) = &mut ent.physics {
-                            phys.half_extents = [0.5, 0.5, 0.5];
+                            phys.half_extents = [0.5 * scale, 0.5 * scale, 0.5 * scale];
                         }
                         self.last_reconciled_rt_pose.insert(re.id, pose_tuple);
                     }
@@ -1285,50 +1347,73 @@ impl UnifiedBridge {
             .and_then(|id| u32::try_from(id.0).ok());
     }
 
-    /// Update `ToolRuntime::world` entities & materials from canonical `UnifiedScene`,
-    /// and despawn any runtime entities deleted via `native_scene_graph`.
+    /// Project the authoritative `UnifiedScene` 1:1 into `ToolRuntime::world` so `observe`,
+    /// `native_scene_graph`, the renderer, `query_screen`, and `playtest_run` all see the exact
+    /// same non-root entities with identical IDs (`runtime_id == entity_id.0 as i32`).
     pub fn sync_runtime_from_unified(&mut self, runtime: &mut ToolRuntime) {
-        for rid in self.pending_runtime_despawns.drain(..) {
-            let _ = runtime.call("despawn", json!({ "id": rid }));
-            self.last_reconciled_rt_pose.remove(&rid);
-            self.last_reconciled_rt_material.remove(&rid);
+        self.pending_runtime_despawns.clear();
+        self.runtime_to_unified.clear();
+        self.last_reconciled_rt_pose.clear();
+        self.last_reconciled_rt_material.clear();
+
+        runtime.world.scene = self.scene.name.clone();
+        runtime.player_speed = self.scene.player_speed;
+
+        let mut keep_ids = BTreeSet::new();
+        for ent in self.scene.entities.values() {
+            if ent.id == self.root_entity_id || aether_core::sim::is_root_entity(ent) {
+                continue;
+            }
+            let Ok(rid) = i32::try_from(ent.id.0) else {
+                continue;
+            };
+            keep_ids.insert(rid);
+
+            let pos = ent.transform.translation;
+            let q = Quat::from_array(ent.transform.rotation).normalize();
+            let fz = q * Vec3::Z;
+            let yaw = fz.x.atan2(fz.z);
+            let scale = ((ent.transform.scale[0].abs()
+                + ent.transform.scale[1].abs()
+                + ent.transform.scale[2].abs())
+                / 3.0)
+                .max(0.01);
+
+            runtime.world.upsert_with_id(aether_agent::Entity {
+                id: rid,
+                name: ent.name.clone(),
+                tags: ent.tags.clone(),
+                x: pos[0],
+                y: pos[1],
+                z: pos[2],
+                yaw,
+                scale,
+            });
+            self.runtime_to_unified.insert(rid, ent.id);
+            self.last_reconciled_rt_pose
+                .insert(rid, (pos[0], pos[1], pos[2], yaw, scale));
+
+            let unified_preset = ent
+                .material
+                .and_then(|mid| self.scene.materials.get(&mid))
+                .map(|m| m.preset.as_str());
+            if let Some(preset) = unified_preset {
+                let rt_mat = map_preset_to_runtime_material(preset);
+                if preset != "metal_dark" && preset != "default" {
+                    runtime.set_entity_material_direct(rid, rt_mat);
+                    self.last_reconciled_rt_material
+                        .insert(rid, Some(rt_mat.to_string()));
+                } else {
+                    runtime.clear_entity_material_direct(rid);
+                }
+            } else {
+                runtime.clear_entity_material_direct(rid);
+            }
         }
 
-        for (&rid, &eid) in &self.runtime_to_unified {
-            if let (Some(uent), Some(rent)) = (self.scene.get(eid), runtime.world.get_mut(rid)) {
-                let pos = uent.transform.translation;
-                let q = Quat::from_array(uent.transform.rotation).normalize();
-                let fz = q * Vec3::Z;
-                rent.x = pos[0];
-                rent.y = pos[1];
-                rent.z = pos[2];
-                rent.yaw = fz.x.atan2(fz.z);
-                rent.scale = ((uent.transform.scale[0].abs()
-                    + uent.transform.scale[1].abs()
-                    + uent.transform.scale[2].abs())
-                    / 3.0)
-                    .max(0.01);
-                self.last_reconciled_rt_pose
-                    .insert(rid, (rent.x, rent.y, rent.z, rent.yaw, rent.scale));
-
-                let unified_preset = uent
-                    .material
-                    .and_then(|mid| self.scene.materials.get(&mid))
-                    .map(|m| m.preset.as_str());
-                if let Some(preset) = unified_preset {
-                    let rt_mat = map_preset_to_runtime_material(preset);
-                    if (preset != "metal_dark" || runtime.entity_material(rid).is_some())
-                        && runtime.entity_material(rid) != Some(rt_mat)
-                    {
-                        let _ = runtime.call(
-                            "set_material",
-                            json!({ "id": rid, "material": rt_mat }),
-                        );
-                    }
-                    self.last_reconciled_rt_material
-                        .insert(rid, runtime.entity_material(rid).map(str::to_owned));
-                }
-            }
+        runtime.world.retain_ids(&keep_ids);
+        if let Ok(next_i32) = i32::try_from(self.scene.next_entity_id()) {
+            runtime.world.set_next_id(next_i32);
         }
     }
 
@@ -1506,13 +1591,24 @@ impl UnifiedBridge {
                             bounds_max: [0.5, 0.5, 0.5],
                             ..Default::default()
                         });
+                        let is_trigger_tag = ent.tags.iter().any(|t| {
+                            matches!(
+                                t.to_ascii_lowercase().as_str(),
+                                "key" | "pickup" | "goal" | "exit" | "trigger" | "hazard" | "enemy"
+                            )
+                        });
                         ent.physics = Some(PhysicsComponentRef {
-                            body_type: "Static".into(),
+                            body_type: if ent.tags.iter().any(|t| t.eq_ignore_ascii_case("player")) {
+                                "Dynamic".into()
+                            } else {
+                                "Static".into()
+                            },
                             half_extents: [
                                 0.5 * scale[0].abs().max(0.01),
                                 0.5 * scale[1].abs().max(0.01),
                                 0.5 * scale[2].abs().max(0.01),
                             ],
+                            is_trigger: is_trigger_tag,
                             ..Default::default()
                         });
                     }
@@ -1716,6 +1812,7 @@ impl UnifiedBridge {
             "action": action,
             "selected_entity": self.selected_entity.map(|e| e.0),
             "entity_count": self.scene.len(),
+            "player_speed": self.scene.player_speed,
             "undo_depth": self.scene.undo_len(),
             "redo_depth": self.scene.redo_len(),
             "extra": extra,
@@ -2930,42 +3027,9 @@ impl UnifiedBridge {
         }))
     }
 
-    /// Deterministic FNV-1a digest over `UnifiedScene` (entities, transforms, materials, lights, weather).
+    /// Deterministic FNV-1a digest delegating directly to `UnifiedScene::deterministic_world_hash`.
     pub fn deterministic_scene_hash(&self) -> String {
-        let mut h: u64 = 0xcbf29ce484222325;
-        let mix = |h: &mut u64, bytes: &[u8]| {
-            for &b in bytes {
-                *h ^= u64::from(b);
-                *h = h.wrapping_mul(0x100000001b3);
-            }
-        };
-        mix(&mut h, self.scene.name.as_bytes());
-        for ent in self.scene.entities.values() {
-            mix(&mut h, &ent.id.0.to_le_bytes());
-            mix(&mut h, ent.name.as_bytes());
-            mix(&mut h, &[u8::from(ent.visible)]);
-            for f in ent
-                .transform
-                .translation
-                .iter()
-                .chain(ent.transform.rotation.iter())
-                .chain(ent.transform.scale.iter())
-            {
-                let quantized = (f * 1000.0).round() as i32;
-                mix(&mut h, &quantized.to_le_bytes());
-            }
-            if let Some(mid) = ent.material {
-                mix(&mut h, &mid.0.to_le_bytes());
-                if let Some(mat) = self.scene.materials.get(&mid) {
-                    mix(&mut h, mat.preset.as_bytes());
-                }
-            }
-        }
-        if !self.scene.narrative.is_empty() {
-            mix(&mut h, b"narrative:");
-            mix(&mut h, &self.scene.narrative.deterministic_hash().to_le_bytes());
-        }
-        format!("{h:016x}")
+        self.scene.deterministic_world_hash()
     }
 
     /// Snapshot currently active non-root scene graph entries count (excluding internal runtime entities if any).

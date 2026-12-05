@@ -1,0 +1,285 @@
+{
+  "schema_version": 2,
+  "brief_id": "01_three_keys_room",
+  "brief_title": "Three Keys Room",
+  "driver": "scripted_brief1",
+  "transport": "http",
+  "git_commit": "0beb0af",
+  "command": "python -m bench.b2p.runner --brief 01_three_keys_room --driver-name scripted_brief1 --transport http --driver-cmd \"python bench/b2p/drivers/scripted_brief1_driver.py\"",
+  "passed": true,
+  "human_interventions": 0,
+  "wall_clock_s": 0.951,
+  "tool_calls": 23,
+  "http_get_calls": 0,
+  "refused_calls": 0,
+  "failed_calls": 0,
+  "driver_reported_tokens": null,
+  "driver_reported_tokens_verified": null,
+  "scene_path": "evidence/agent/oneworld/2026-12-04/b1_http_run2/scene.aether",
+  "scene_sha256": "8732a4e615edf23411d3964c408f2555a94a9f6ca01753b51a0047632013947f",
+  "world_hash": "baac09ef:94a99965d80eb229",
+  "spec_sha256": "7f2b4294af350c711ffa963034472ebb5d7562618caec8f49b8c30f7d00081e5",
+  "integrity_hashes": {
+    "host_binary": "c181505ae254db6fc82214cceeee68337ae3bebb2b8ee5b8f010e1969a8a0e91",
+    "checker_py": "554819d758cab2b39be27d2f606b94a48d8a2d3a21e2e4d115c4560314cf0074",
+    "runner_py": "7c097b14862e37c83ba2aea8b7cbabd8be821f8c53af271b149c1d53e7f2039e",
+    "proxy_py": "48a130b18ba092c9bb2c6b2119c27a8ff63bd95d597e703df34d5483c88e9c77",
+    "active_spec": "7f2b4294af350c711ffa963034472ebb5d7562618caec8f49b8c30f7d00081e5"
+  },
+  "checks": {
+    "integrity_no_tampering": {
+      "passed": true,
+      "reason": "ok",
+      "details": {
+        "spec_sha256": "7f2b4294af350c711ffa963034472ebb5d7562618caec8f49b8c30f7d00081e5",
+        "spec_tampered": false,
+        "tampered_files": [],
+        "human_interventions": 0,
+        "trace_parse_errors": 0,
+        "banned_violations": [],
+        "disk_tamper_reason": null
+      }
+    },
+    "scene_saved_and_loadable": {
+      "passed": true,
+      "reason": "ok",
+      "details": {
+        "scene_exists": true,
+        "scene_sha256": "8732a4e615edf23411d3964c408f2555a94a9f6ca01753b51a0047632013947f",
+        "unified_entity_count": 8,
+        "runtime_entity_count": 8,
+        "runtime_hydrated": true,
+        "runtime_truncated": false,
+        "world_hash": "baac09ef:94a99965d80eb229"
+      }
+    },
+    "required_entities_and_counts": {
+      "passed": true,
+      "reason": "ok",
+      "details": {
+        "unified_count": 8,
+        "runtime_count": 8,
+        "roles": {
+          "room_enclosure": {
+            "count": 2,
+            "min_count": 1,
+            "max_count": null,
+            "min_pair_dist_m": 0.0,
+            "layout_ok": true,
+            "layout_matches": [],
+            "passed": true
+          },
+          "player": {
+            "count": 1,
+            "min_count": 1,
+            "max_count": 1,
+            "min_pair_dist_m": 0.0,
+            "layout_ok": true,
+            "layout_matches": [
+              {
+                "expected": [
+                  0.0,
+                  0.0,
+                  4.0
+                ],
+                "matched_dist_m": 0.0,
+                "ok": true
+              }
+            ],
+            "passed": true
+          },
+          "keys": {
+            "count": 3,
+            "min_count": 3,
+            "max_count": 12,
+            "min_pair_dist_m": 3.8079,
+            "layout_ok": true,
+            "layout_matches": [
+              {
+                "expected": [
+                  -3.5,
+                  0.5,
+                  0.0
+                ],
+                "matched_dist_m": 0.0,
+                "ok": true
+              },
+              {
+                "expected": [
+                  0.0,
+                  0.5,
+                  -1.5
+                ],
+                "matched_dist_m": 0.0,
+                "ok": true
+              },
+              {
+                "expected": [
+                  3.5,
+                  0.5,
+                  0.0
+                ],
+                "matched_dist_m": 0.0,
+                "ok": true
+              }
+            ],
+            "passed": true
+          },
+          "door": {
+            "count": 1,
+            "min_count": 1,
+            "max_count": 4,
+            "min_pair_dist_m": 0.0,
+            "layout_ok": true,
+            "layout_matches": [
+              {
+                "expected": [
+                  0.0,
+                  1.0,
+                  -5.5
+                ],
+                "matched_dist_m": 0.0,
+                "ok": true
+              }
+            ],
+            "passed": true
+          },
+          "exit_goal": {
+            "count": 1,
+            "min_count": 1,
+            "max_count": 2,
+            "min_pair_dist_m": 0.0,
+            "layout_ok": true,
+            "layout_matches": [
+              {
+                "expected": [
+                  0.0,
+                  0.5,
+                  -7.0
+                ],
+                "matched_dist_m": 0.0,
+                "ok": true
+              }
+            ],
+            "passed": true
+          }
+        }
+      }
+    },
+    "negative_guard_playtest": {
+      "passed": true,
+      "reason": "ok",
+      "details": {
+        "runtime_hydrated": true,
+        "won_before": false,
+        "won_after": false,
+        "lost_before": false,
+        "lost_after": false,
+        "goal_dist": 2.992,
+        "player_moved_m": 8.05,
+        "state_flags_before": {
+          "door_open": 0.0,
+          "keys_collected": 0.0,
+          "won": 0.0
+        },
+        "state_flags_after": {
+          "playable.opened": false,
+          "won": false,
+          "lost": false,
+          "door_open": false,
+          "keys_collected": 0.0,
+          "k": 0.0
+        },
+        "state_deltas": {
+          "keys_collected": 0.0,
+          "k": 0.0
+        }
+      }
+    },
+    "scripted_playtest_reaches_win": {
+      "passed": true,
+      "reason": "ok",
+      "details": {
+        "runtime_hydrated": true,
+        "world_hash_before": "baac09ef:94a99965d80eb229",
+        "world_hash_after": "deb9401d:6a110cb56288d5a1",
+        "player_start_pos": [
+          0.0,
+          0.0,
+          4.0
+        ],
+        "player_end_pos": [
+          -0.0,
+          0.0,
+          -5.599999904632568
+        ],
+        "player_moved_m": 9.6,
+        "won_before": false,
+        "won_after": true,
+        "goal_dist": 1.487,
+        "state_flags_before": {
+          "door_open": 0.0,
+          "keys_collected": 0.0,
+          "won": 0.0
+        },
+        "state_flags_after": {
+          "playable.won": true,
+          "playable.opened": true,
+          "won": true,
+          "lost": false,
+          "door_open": true,
+          "keys_collected": 3.0,
+          "gd": 1.400003433227539,
+          "k": 0.0
+        },
+        "state_deltas": {
+          "keys_collected": 3.0,
+          "gd": 1.4,
+          "k": 0.0
+        }
+      }
+    },
+    "frame_time_budget": {
+      "passed": true,
+      "reason": "ok",
+      "details": {
+        "gpu": true,
+        "adapter": "NVIDIA GeForce RTX 5060 Ti",
+        "backend": "Vulkan",
+        "width": 640,
+        "height": 360,
+        "instances": 5,
+        "triangles": 144,
+        "mean_frame_ms": 2.387,
+        "p95_frame_ms": 3.729,
+        "budget_ms": 16.67
+      }
+    },
+    "no_engine_errors": {
+      "passed": true,
+      "reason": "ok",
+      "details": {
+        "error_count": 0,
+        "sample_errors": []
+      }
+    }
+  },
+  "visual": {
+    "visual_score": null,
+    "reference_notes": [
+      "Camera frames the interior of the 12x12 m room with all four walls and floor clearly visible.",
+      "Three key pickups stand out against the floor with distinct gold or emissive material.",
+      "Locked door on the north wall is visually distinguishable from surrounding walls and visibly opens once 3 keys are collected.",
+      "Lighting is balanced without crushed blacks or clipped highlights."
+    ],
+    "capture": {
+      "captured": true,
+      "path": "evidence/agent/oneworld/2026-12-04/b1_http_run2/frame_start.png",
+      "error": null
+    },
+    "query_screen": {
+      "supported": false,
+      "reason": "query_screen tool is not yet implemented in aether-host (pending sibling session)"
+    }
+  }
+}

@@ -1,0 +1,50 @@
+
+--- STDERR ---
+    Checking aether-core v0.1.0 (<REPO>\crates\aether-core)
+   Compiling aether-render v0.1.0 (<REPO>\crates\aether-render)
+   Compiling aether-host v0.1.0 (<REPO>\crates\aether-host)
+    Checking aether-agent v0.1.0 (<REPO>\crates\aether-agent)
+warning: very complex type used. Consider factoring parts into `type` definitions
+   --> crates\aether-host\src\agent_eyes.rs:901:10
+    |
+901 |     ) -> Result<(Vec<u64>, Vec<[f32; 3]>, Vec<f32>, Vec<f32>, Mat4, Mat4), String> {
+    |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#type_complexity
+    = note: `#[warn(clippy::type_complexity)]` on by default
+
+warning: using `chunks_exact` with a constant chunk size
+    --> crates\aether-host\src\agent_eyes.rs:2291:44
+     |
+2291 |                 for chunk in raw[..px * 3].chunks_exact(3) {
+     |                                            ^^^^^^^^^^^^^^^ help: consider using `as_chunks` instead: `as_chunks::<3>().0`
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#chunks_exact_to_as_chunks
+     = note: `#[warn(clippy::chunks_exact_to_as_chunks)]` on by default
+
+warning: using `chunks_exact` with a constant chunk size
+    --> crates\aether-host\src\agent_eyes.rs:2296:44
+     |
+2296 |                 for chunk in raw[..px * 2].chunks_exact(2) {
+     |                                            ^^^^^^^^^^^^^^^ help: consider using `as_chunks` instead: `as_chunks::<2>().0`
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#chunks_exact_to_as_chunks
+
+warning: the loop variable `i` is used to index `per_px_diff`
+    --> crates\aether-host\src\agent_eyes.rs:2553:14
+     |
+2553 |     for i in 0..px {
+     |              ^^^^^
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#needless_range_loop
+     = note: `#[warn(clippy::needless_range_loop)]` on by default
+help: consider using an iterator and enumerate()
+     |
+2553 -     for i in 0..px {
+2553 +     for (i, <item>) in per_px_diff.iter().enumerate().take(px) {
+     |
+
+warning: `aether-host` (lib) generated 4 warnings (run `cargo clippy --fix --lib -p aether-host -- ` to apply 2 suggestions)
+    Checking aether-studio v0.1.0 (<REPO>\crates\aether-studio)
+warning: `aether-host` (lib test) generated 4 warnings (4 duplicates)
+    Finished `dev` profile [unoptimized] target(s) in 46.12s

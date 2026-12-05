@@ -2009,6 +2009,13 @@ struct NativeAiOrchestrateAssetArgs {
     simulate_stage_error: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct SetControlModeArgs {
+    mode: String,
+    #[serde(default)]
+    speed: Option<f32>,
+}
+
 // ============================================================================
 // Tool Entry + Catalog + Deterministic Validator
 // ============================================================================
@@ -2616,7 +2623,7 @@ impl McpDispatcher {
         );
         push(
             "native_script",
-            "Compile, hot-reload, call, or fuel-guarded evaluate Aether bytecode scripts.",
+            "Compile, hot-reload, inspect, call, or fuel-guarded evaluate Aether bytecode scripts attached to UnifiedScene with live world/physics/game-var bindings.",
             strict_schema_for::<NativeScriptArgs>(false),
         );
         push(
@@ -2918,8 +2925,13 @@ impl McpDispatcher {
         );
         push(
             "sim_step",
-            "Advance runtime simulation by N seconds.",
+            "Advance the unified simulation by N seconds using a fixed-timestep accumulator (FIXED_DT = 1/60 s, carrying remainder between calls; input -> scripts & logic graph -> character controller & ParryPhysicsWorld -> gameplay state & ToolRuntime subsystems -> renderer sync).",
             strict_schema_for::<SimStepArgs>(false),
+        );
+        push(
+            "set_control_mode",
+            "Switch pawn control mode ('fly' or 'character') and optionally set declared horizontal player movement speed (m/s).",
+            strict_schema_for::<SetControlModeArgs>(false),
         );
         push(
             "run_plan",

@@ -102,10 +102,42 @@ var keys_collected = 0;
 var door_open = 0;
 var won = 0;
 
+on begin_play {
+    set_var("keys_collected", 0);
+    set_var("door_open", false);
+    set_var("playable.opened", false);
+    set_var("won", false);
+    set_var("lost", false);
+}
+
 on tick {
+    let k = nearest_tagged("player", "key", 1.2);
+    if k > 0 {
+        despawn(k);
+        keys_collected = keys_collected + 1;
+        set_var("keys_collected", keys_collected);
+        emit_event("key_collected");
+    }
     if keys_collected >= 3 {
-        door_open = 1;
-        emit_event("door_unlocked");
+        if door_open < 0.5 {
+            door_open = 1;
+            set_var("door_open", true);
+            set_var("playable.opened", true);
+            set_solid("door", false);
+            set_pos("door", 0.0, 3.4, -5.5);
+            emit_event("door_unlocked");
+        }
+    }
+    if door_open >= 0.5 {
+        if won < 0.5 {
+            let gd = distance_xz("player", "goal");
+            if gd >= 0.0 {
+                if gd <= 1.5 {
+                    won = 1;
+                    set_win(true);
+                }
+            }
+        }
     }
 }
 """
@@ -120,9 +152,9 @@ def main() -> int:
         sys.stderr.write("scripted_brief1_driver: AETHER_B2P_HOST_URL is required\n")
         return 2
 
-    steps: list[tuple[str, dict[str, Any]]] = [
-        # 1. Room enclosure via greybox room shell (real geometry)
-        (
+    with ToolClient(transport, host_url, mcp_proxy) as client:
+        # 1. Room enclosure (12x12x4 m) with north doorway cutout + exit landing floor slab
+        client.call(
             "native_greybox",
             {
                 "action": "spawn_room",
@@ -131,51 +163,86 @@ def main() -> int:
                 "depth": 12.0,
                 "height": 4.0,
                 "wall_thickness": 0.4,
+                "doorways": [
+                    {"wall": "north", "offset": 0.0, "width": 2.4, "height": 2.6}
+                ],
             },
-        ),
-        # 2. Spawn player, 3 distinct keys, locked door, and exit goal using real runtime spawn
-        ("spawn", {"kind": "monolith", "tag": "player", "x": 0.0, "y": 0.0, "z": 4.0}),
-        ("spawn", {"kind": "orb", "tag": "key", "x": -3.5, "y": 0.5, "z": 0.0}),
-        ("spawn", {"kind": "orb", "tag": "key", "x": 0.0, "y": 0.5, "z": -1.5}),
-        ("spawn", {"kind": "orb", "tag": "key", "x": 3.5, "y": 0.5, "z": 0.0}),
-        ("spawn", {"kind": "arch", "tag": "door", "x": 0.0, "y": 1.0, "z": -5.5}),
-        ("spawn", {"kind": "crystal", "tag": "goal", "x": 0.0, "y": 0.5, "z": -7.0}),
-        # 3. Lighting & camera framing
-        (
+        )
+        client.call(
+            "native_greybox",
+            {
+                "action": "spawn_brush",
+                "kind": "box",
+                "id": "north_landing_floor",
+                "size": [5.0, 0.25, 3.5],
+                "position": [0.0, -0.125, -7.25],
+            },
+        )
+
+        # 2. Spawn player, 3 distinct gold keys, solid locked door, and exit goal
+        def _spawn(kind: str, tag: str, x: float, y: float, z: float, scale: float = 1.0) -> int | None:
+            args: dict[str, Any] = {"kind": kind, "tag": tag, "x": x, "y": y, "z": z}
+            if scale != 1.0:
+                args["scale"] = scale
+            r = client.call("spawn", args)
+            res = r.get("result") if isinstance(r.get("result"), dict) else {}
+            eid = res.get("id")
+            return int(eid) if isinstance(eid, (int, float)) else None
+
+        player_id = _spawn("monolith", "player", 0.0, 0.0, 4.0)
+        key_ids = [
+            _spawn("orb", "key", -3.5, 0.5, 0.0, scale=0.7),
+            _spawn("orb", "key", 0.0, 0.5, -1.5, scale=0.7),
+            _spawn("orb", "key", 3.5, 0.5, 0.0, scale=0.7),
+        ]
+        door_id = _spawn("arch", "door", 0.0, 1.0, -5.5, scale=2.2)
+        goal_id = _spawn("crystal", "goal", 0.0, 0.5, -7.0, scale=0.9)
+
+        # Apply distinct materials so keys, locked door, and goal read clearly
+        if player_id is not None:
+            client.call("set_material", {"id": player_id, "material": "cobalt"})
+        for kid in key_ids:
+            if kid is not None:
+                client.call("set_material", {"id": kid, "material": "gold"})
+        if door_id is not None:
+            client.call("set_material", {"id": door_id, "material": "crimson"})
+        if goal_id is not None:
+            client.call("set_material", {"id": goal_id, "material": "emerald"})
+
+        # 3. Balanced interior lighting and unoccluded interior camera framing
+        client.call(
             "native_set_point_lights",
             {
                 "lights": [
-                    {"position": [0.0, 3.4, 0.0], "color": [1.0, 0.96, 0.9], "intensity": 18.0, "radius": 16.0},
-                    {"position": [0.0, 2.2, -5.0], "color": [0.25, 0.85, 1.0], "intensity": 10.0, "radius": 8.0},
+                    {"position": [0.0, 3.3, 1.5], "color": [1.0, 0.96, 0.9], "intensity": 20.0, "radius": 18.0},
+                    {"position": [0.0, 3.1, -3.5], "color": [0.95, 0.92, 1.0], "intensity": 16.0, "radius": 16.0},
+                    {"position": [0.0, 2.2, -6.8], "color": [0.25, 0.95, 0.55], "intensity": 10.0, "radius": 8.0},
                 ]
             },
-        ),
-        (
+        )
+        client.call(
             "native_render_config",
             {
                 "camera": {
-                    "eye": [0.0, 8.5, 10.5],
-                    "target": [0.0, 0.5, -2.0],
+                    "eye": [0.0, 3.1, 5.1],
+                    "target": [0.0, 0.7, -3.5],
                     "up": [0.0, 1.0, 0.0],
-                    "fovy_deg": 55.0,
+                    "fovy_deg": 62.0,
                 }
             },
-        ),
-        # 4. Attempt to author key-collection + 3-key door unlock logic using real scripting & blueprint tools
-        ("native_script", {"action": "compile_and_reload", "source": BRIEF1_SCRIPT}),
-        ("native_blueprint_graph", {"action": "add_node", "id": 10, "kind": "on_tick"}),
-        ("native_blueprint_graph", {"action": "add_node", "id": 11, "kind": "emit_event", "event": "check_keys_and_door"}),
-        ("native_blueprint_graph", {"action": "connect", "from": 10, "to": 11}),
-        # 5. Inspect real state before exit
-        ("observe", {"limit": 64, "compact": False}),
-        ("world_hash", {}),
-    ]
-    if scene_out:
-        steps.append(("native_save_aether", {"path": scene_out}))
+        )
 
-    with ToolClient(transport, host_url, mcp_proxy) as client:
-        for tool, args in steps:
-            client.call(tool, args)
+        # 4. Attach real gameplay script + blueprint graph (all persisted in .aether)
+        client.call("native_script", {"action": "compile_and_reload", "source": BRIEF1_SCRIPT})
+        client.call("native_blueprint_graph", {"action": "add_node", "id": 10, "kind": "on_tick"})
+        client.call("native_blueprint_graph", {"action": "add_node", "id": 11, "kind": "emit_event", "event": "check_keys_and_door"})
+        client.call("native_blueprint_graph", {"action": "connect", "from": 10, "to": 11})
+
+        # 5. Inspect live state & save .aether scene
+        client.call("observe", {"limit": 64, "compact": False})
+        client.call("world_hash", {})
+        if scene_out:
+            client.call("native_save_aether", {"path": scene_out})
 
     return 0
 
