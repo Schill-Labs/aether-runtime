@@ -1556,7 +1556,13 @@ fn time_from_marker_phase(c: &AuthoredClip, ph: f32) -> Option<f32> {
 /// Evaluate many characters across worker threads. Instances are independent, so the result does
 /// not depend on thread count or scheduling.
 pub fn tick_batch(instances: &mut [AnimGraphInstance], dt: f32) {
-    instances.par_iter_mut().for_each(|i| i.tick(dt));
+    // A tick is a few microseconds, so hand each worker a block of characters instead of one.
+    const BLOCK: usize = 32;
+    if instances.len() <= BLOCK {
+        instances.iter_mut().for_each(|i| i.tick(dt));
+    } else {
+        instances.par_chunks_mut(BLOCK).for_each(|chunk| chunk.iter_mut().for_each(|i| i.tick(dt)));
+    }
 }
 
 #[cfg(test)]
