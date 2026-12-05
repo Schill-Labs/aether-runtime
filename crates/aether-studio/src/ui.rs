@@ -1,3 +1,4 @@
+use crate::theme::{color, draw_icon, radius, space, tooltip_text, type_scale, ButtonKind, Icon};
 use crate::ui_renderer::UiDrawList;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -233,19 +234,19 @@ pub struct StudioPalette {
 
 impl Default for StudioPalette {
     fn default() -> Self {
-        // UE5.5-inspired neutral charcoal workstation palette with crisp electric blue accents.
+        use crate::theme::color as c;
         Self {
-            bg_toolbar: [0.102, 0.102, 0.106, 0.99],
-            bg_panel: [0.118, 0.118, 0.125, 0.98],
-            bg_panel_alt: [0.145, 0.145, 0.155, 0.98],
-            bg_button: [0.176, 0.176, 0.188, 1.0],
-            bg_button_hover: [0.235, 0.240, 0.255, 1.0],
-            bg_button_active: [0.176, 0.498, 0.976, 1.0],
-            border: [0.205, 0.205, 0.220, 1.0],
-            text_primary: [0.93, 0.94, 0.96, 1.0],
-            text_muted: [0.64, 0.66, 0.70, 1.0],
-            accent_cyan: [0.176, 0.498, 0.976, 1.0],
-            accent_amber: [0.96, 0.68, 0.20, 1.0],
+            bg_toolbar: c::SURFACE_0,
+            bg_panel: c::SURFACE_1,
+            bg_panel_alt: [0.140, 0.140, 0.152, 0.98],
+            bg_button: c::SURFACE_2,
+            bg_button_hover: c::SURFACE_HOVER,
+            bg_button_active: c::ACCENT,
+            border: c::SEPARATOR,
+            text_primary: c::TEXT,
+            text_muted: c::TEXT_MUTED,
+            accent_cyan: c::ACCENT,
+            accent_amber: c::WARN,
         }
     }
 }
@@ -281,6 +282,9 @@ pub struct UiInputState {
     pub enter: bool,
 }
 
+/// Frames the pointer must rest on a control before its tooltip shows.
+pub const TOOLTIP_DELAY_FRAMES: u32 = 12;
+
 /// Immediate-mode UI draw & hit-test builder backed by [`UiDrawList`].
 pub struct UiBuilder {
     pub draw: UiDrawList,
@@ -292,6 +296,11 @@ pub struct UiBuilder {
     pub ui_scale: f32,
     /// Focus mode: leave the viewport edge undrawn.
     pub hide_viewport_border: bool,
+    /// The tooltip text on show, if any (for tests).
+    pub tooltip_shown: Option<String>,
+    tip_candidate: Option<(String, Rect)>,
+    tip_id: Option<String>,
+    tip_frames: u32,
     panel_rects: [Option<Rect>; 6],
     screen_size: (u32, u32),
 }
@@ -313,6 +322,10 @@ impl UiBuilder {
             hovered_id: None,
             ui_scale: ui_scale.clamp(0.75, 2.5),
             hide_viewport_border: false,
+            tooltip_shown: None,
+            tip_candidate: None,
+            tip_id: None,
+            tip_frames: 0,
             panel_rects: [None; 6],
             screen_size: (0, 0),
         }
@@ -359,32 +372,40 @@ impl UiBuilder {
         }
 
         if let Some(label) = title {
-            let hdr_h = 26.0 * self.ui_scale;
+            let hdr_h = 30.0 * self.ui_scale;
             self.draw.push_rect(
-                [rect.x + 1.0, rect.y + 1.0, (rect.w - 2.0).max(0.0), hdr_h],
+                [rect.x, rect.y, rect.w, hdr_h],
                 self.palette.bg_panel_alt,
-                self.palette.border,
-                1.0,
+                color::CLEAR,
+                0.0,
+                0.0,
+            );
+            self.draw.push_rect(
+                [rect.x, rect.y + hdr_h - 1.0, rect.w, 1.0],
+                color::SEPARATOR,
+                color::CLEAR,
+                0.0,
                 0.0,
             );
             self.draw.push_text(
-                rect.x + 8.0,
-                rect.y + 5.0 * self.ui_scale,
-                self.ui_scale,
+                rect.x + space::MD,
+                rect.y + (hdr_h - 14.0 * self.ui_scale) * 0.5,
+                self.ui_scale * type_scale::TITLE,
                 self.palette.text_primary,
                 label,
             );
             Rect::new(
-                rect.x + 4.0,
-                rect.y + hdr_h + 4.0,
-                (rect.w - 8.0).max(0.0),
-                (rect.h - hdr_h - 8.0).max(0.0),
+                rect.x + space::SM,
+                rect.y + hdr_h + space::SM,
+                (rect.w - 2.0 * space::SM).max(0.0),
+                (rect.h - hdr_h - 2.0 * space::SM).max(0.0),
             )
         } else {
             rect.inset(4.0)
         }
     }
 
+    /// A button in the default style for its id (the Play button is primary, the rest normal).
     pub fn button(
         &mut self,
         panel: PanelId,
@@ -392,6 +413,26 @@ impl UiBuilder {
         rect: Rect,
         label: &str,
         active: bool,
+    ) -> bool {
+        let kind = match id {
+            "pie.stop" => ButtonKind::Danger,
+            _ => ButtonKind::Normal,
+        };
+        self.button_styled(panel, id, rect, label, active, kind, None)
+    }
+
+    /// A button with an explicit kind and an optional icon. With an empty `label` it is
+    /// icon-only (give it a tooltip in `theme::control_info`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn button_styled(
+        &mut self,
+        panel: PanelId,
+        id: &str,
+        rect: Rect,
+        label: &str,
+        active: bool,
+        kind: ButtonKind,
+        icon: Option<Icon>,
     ) -> bool {
         let rect = if let Some(panel_rect) = self.panel_rects[panel.index()] {
             let Some(clipped) = rect.intersect(&panel_rect) else {
@@ -406,7 +447,9 @@ impl UiBuilder {
         let hovered = rect.contains(self.input.mouse_x, self.input.mouse_y);
         if hovered {
             self.hovered_id = Some(id.to_string());
+            self.tip_candidate = Some((id.to_string(), rect));
         }
+        let pressed = hovered && self.input.left_down;
         let clicked = hovered && self.input.left_clicked;
         if clicked {
             self.clicked_id = Some(id.to_string());
@@ -416,31 +459,208 @@ impl UiBuilder {
             rect,
             panel,
         });
-        let bg = if active {
-            self.palette.bg_button_active
-        } else if hovered {
-            self.palette.bg_button_hover
-        } else {
-            self.palette.bg_button
+        let (bg, border, text_color) = match kind {
+            ButtonKind::Primary | ButtonKind::Danger => {
+                let base = if kind == ButtonKind::Primary { color::GO } else { color::STOP };
+                let hot = if kind == ButtonKind::Primary { color::GO_HOVER } else { [1.0, 0.42, 0.40, 1.0] };
+                let bg = if pressed { [base[0] * 0.8, base[1] * 0.8, base[2] * 0.8, 1.0] } else if hovered { hot } else { base };
+                (bg, color::CLEAR, [1.0, 1.0, 1.0, 1.0])
+            }
+            ButtonKind::Ghost => {
+                let bg = if active {
+                    color::ACCENT_SOFT
+                } else if pressed {
+                    color::SURFACE_PRESSED
+                } else if hovered {
+                    color::SURFACE_HOVER
+                } else {
+                    color::CLEAR
+                };
+                let border = if active { color::ACCENT } else { color::CLEAR };
+                (bg, border, if active || hovered { color::TEXT } else { [0.82, 0.84, 0.88, 1.0] })
+            }
+            ButtonKind::Normal => {
+                let bg = if active {
+                    if pressed { color::ACCENT_PRESSED } else if hovered { color::ACCENT_HOVER } else { color::ACCENT }
+                } else if pressed {
+                    color::SURFACE_PRESSED
+                } else if hovered {
+                    color::SURFACE_HOVER
+                } else {
+                    color::SURFACE_2
+                };
+                let border = if active { color::ACCENT } else { color::SEPARATOR };
+                (bg, border, if active { [1.0, 1.0, 1.0, 1.0] } else { color::TEXT })
+            }
         };
-        let border = if active {
-            self.palette.accent_cyan
+        let radius = if kind == ButtonKind::Ghost { radius::SM } else { radius::MD };
+        self.draw
+            .push_rect([rect.x, rect.y, rect.w, rect.h], bg, border, 1.0, radius);
+        let scale = self.ui_scale * type_scale::BODY;
+        let text_w = if label.is_empty() {
+            0.0
         } else {
-            self.palette.border
+            UiDrawList::measure_text_width(label, scale)
+        };
+        let icon_px = (rect.h - 8.0).clamp(10.0, 18.0);
+        let gap = if icon.is_some() && !label.is_empty() { 6.0 } else { 0.0 };
+        let icon_w = if icon.is_some() { icon_px } else { 0.0 };
+        let total = icon_w + gap + text_w;
+        let mut x = rect.x + ((rect.w - total) * 0.5).max(4.0);
+        if let Some(ic) = icon {
+            draw_icon(
+                &mut self.draw,
+                [x, rect.y + (rect.h - icon_px) * 0.5, icon_px, icon_px],
+                text_color,
+                ic,
+            );
+            x += icon_w + gap;
+        }
+        if !label.is_empty() {
+            let ty = rect.y + ((rect.h - 14.0 * self.ui_scale) * 0.5).max(1.0);
+            self.draw.push_text(x, ty, scale, text_color, label);
+        }
+        clicked
+    }
+
+    /// Register a clickable area drawn by the caller. Returns (hovered, clicked).
+    pub fn hit(&mut self, panel: PanelId, id: &str, rect: Rect) -> (bool, bool) {
+        let rect = if let Some(panel_rect) = self.panel_rects[panel.index()] {
+            let Some(clipped) = rect.intersect(&panel_rect) else {
+                return (false, false);
+            };
+            clipped
+        } else {
+            rect
+        };
+        if !rect.is_non_empty() {
+            return (false, false);
+        }
+        let hovered = rect.contains(self.input.mouse_x, self.input.mouse_y);
+        let clicked = hovered && self.input.left_clicked;
+        if hovered {
+            self.hovered_id = Some(id.to_string());
+            self.tip_candidate = Some((id.to_string(), rect));
+        }
+        if clicked {
+            self.clicked_id = Some(id.to_string());
+        }
+        self.hit_regions.push(UiHitRegion {
+            id: id.to_string(),
+            rect,
+            panel,
+        });
+        (hovered, clicked)
+    }
+
+    /// A single-line text box. Returns true when it was clicked (the caller then gives it the
+    /// keyboard). Shows `placeholder` while empty and a caret while `focused`.
+    pub fn text_field(
+        &mut self,
+        panel: PanelId,
+        id: &str,
+        rect: Rect,
+        text: &str,
+        placeholder: &str,
+        focused: bool,
+    ) -> bool {
+        let rect = if let Some(panel_rect) = self.panel_rects[panel.index()] {
+            let Some(clipped) = rect.intersect(&panel_rect) else {
+                return false;
+            };
+            clipped
+        } else {
+            rect
+        };
+        if !rect.is_non_empty() {
+            return false;
+        }
+        let hovered = rect.contains(self.input.mouse_x, self.input.mouse_y);
+        let clicked = hovered && self.input.left_clicked;
+        if hovered {
+            self.hovered_id = Some(id.to_string());
+        }
+        if clicked {
+            self.clicked_id = Some(id.to_string());
+        }
+        self.hit_regions.push(UiHitRegion {
+            id: id.to_string(),
+            rect,
+            panel,
+        });
+        let border = if focused {
+            color::ACCENT
+        } else if hovered {
+            color::TEXT_MUTED
+        } else {
+            color::SEPARATOR
         };
         self.draw
-            .push_rect([rect.x, rect.y, rect.w, rect.h], bg, border, 1.0, 4.0);
-        let text_w = UiDrawList::measure_text_width(label, self.ui_scale * 0.9);
-        let tx = rect.x + ((rect.w - text_w) * 0.5).max(4.0);
-        let ty = rect.y + ((rect.h - 14.0 * self.ui_scale) * 0.5).max(2.0);
-        self.draw.push_text(
-            tx,
-            ty,
-            self.ui_scale * 0.9,
-            self.palette.text_primary,
-            label,
+            .push_rect([rect.x, rect.y, rect.w, rect.h], color::SURFACE_0, border, 1.0, radius::SM);
+        let pad = space::SM;
+        let icon_px = 12.0;
+        draw_icon(
+            &mut self.draw,
+            [rect.x + pad, rect.y + (rect.h - icon_px) * 0.5, icon_px, icon_px],
+            color::TEXT_MUTED,
+            Icon::Search,
         );
+        let tx = rect.x + pad + icon_px + space::SM;
+        let scale = self.ui_scale * type_scale::BODY;
+        let room = (rect.right() - tx - pad).max(8.0);
+        let ty = rect.y + ((rect.h - 14.0 * self.ui_scale) * 0.5).max(1.0);
+        if text.is_empty() && !focused {
+            let ph = fit_tail(placeholder, scale, room, false);
+            self.draw.push_text(tx, ty, scale, color::TEXT_DISABLED, &ph);
+        } else {
+            let mut shown = fit_tail(text, scale, room - 6.0, true);
+            if focused {
+                shown.push('|');
+            }
+            self.draw.push_text(tx, ty, scale, color::TEXT, &shown);
+        }
         clicked
+    }
+
+    /// Draw the tooltip of the control the pointer has rested on for a moment. Call last in a
+    /// frame so it lies over everything.
+    pub fn draw_tooltip(&mut self) {
+        let Some((id, rect)) = self.tip_candidate.take() else {
+            self.tip_id = None;
+            self.tip_frames = 0;
+            self.tooltip_shown = None;
+            return;
+        };
+        if self.tip_id.as_deref() == Some(id.as_str()) {
+            self.tip_frames += 1;
+        } else {
+            self.tip_id = Some(id.clone());
+            self.tip_frames = 0;
+        }
+        self.tooltip_shown = None;
+        if self.tip_frames < TOOLTIP_DELAY_FRAMES {
+            return;
+        }
+        let Some(text) = tooltip_text(&id) else {
+            return;
+        };
+        let scale = self.ui_scale * type_scale::BODY;
+        let w = UiDrawList::measure_text_width(&text, scale) + 2.0 * space::SM;
+        let h = 24.0;
+        let (sw, sh) = (self.screen_size.0 as f32, self.screen_size.1 as f32);
+        let mut x = rect.x;
+        let mut y = rect.bottom() + space::XS + 2.0;
+        if sw > 0.0 {
+            x = x.min(sw - w - 4.0).max(4.0);
+        }
+        if sh > 0.0 && y + h > sh - 2.0 {
+            y = rect.y - h - space::XS - 2.0;
+        }
+        self.draw.set_clip(None);
+        self.draw.push_rect([x, y, w, h], color::SURFACE_0, color::SEPARATOR, 1.0, radius::SM);
+        self.draw
+            .push_text(x + space::SM, y + 5.0 * self.ui_scale, scale, color::TEXT, &text);
+        self.tooltip_shown = Some(text);
     }
 
     pub fn label(&mut self, x: f32, y: f32, color: [f32; 4], text: &str) {
@@ -528,5 +748,50 @@ impl UiBuilder {
             }
         }
         Ok(())
+    }
+}
+
+/// Apply this frame's typed characters and backspace to `buf`.
+pub fn edit_text(buf: &mut String, input: &UiInputState) {
+    for &c in &input.typed_chars {
+        if !c.is_control() {
+            buf.push(c);
+        }
+    }
+    if input.backspace {
+        buf.pop();
+    }
+}
+
+/// `text` cut to `width` pixels: from the end (so the caret end stays visible) when
+/// `keep_tail`, else with "..." after the head.
+fn fit_tail(text: &str, scale: f32, width: f32, keep_tail: bool) -> String {
+    if UiDrawList::measure_text_width(text, scale) <= width {
+        return text.to_string();
+    }
+    let chars: Vec<char> = text.chars().collect();
+    if keep_tail {
+        let mut start = 0;
+        while start < chars.len() {
+            let s: String = chars[start..].iter().collect();
+            if UiDrawList::measure_text_width(&s, scale) <= width {
+                return s;
+            }
+            start += 1;
+        }
+        String::new()
+    } else {
+        let mut out = String::new();
+        for &c in &chars {
+            let mut n = out.clone();
+            n.push(c);
+            n.push_str("...");
+            if UiDrawList::measure_text_width(&n, scale) > width {
+                break;
+            }
+            out.push(c);
+        }
+        out.push_str("...");
+        out
     }
 }

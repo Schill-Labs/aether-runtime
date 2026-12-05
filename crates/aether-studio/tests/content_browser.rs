@@ -123,7 +123,7 @@ fn open_project(s: &mut Studio) -> PathBuf {
     let project = s.dir.join("project");
     std::fs::create_dir_all(&project).unwrap();
     s.dialogs.push_folder_response(Some(project.clone()));
-    click(&mut s.app, "assets.tab_content");
+    idle(&mut s.app);
     click(&mut s.app, "content.project");
     assert_eq!(
         s.app.host.unified().content.root(),

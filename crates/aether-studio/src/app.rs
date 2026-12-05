@@ -36,6 +36,7 @@ use crate::world_vfx_panel::WorldVfxPanel;
 use aether_core::world_doc::EntityId;
 use aether_host::{AppConfig, HostCore};
 use crate::chrome::ChromeState;
+use crate::console::ConsoleState;
 use crate::command_palette::{Choice, CommandPalette};
 use crate::content_browser::ContentBrowser;
 use crate::details_panel::DetailsPanel;
@@ -131,6 +132,8 @@ pub struct StudioApp {
     /// Which drawers are open, and focus mode.
     pub chrome: ChromeState,
     pub(crate) chrome_saved: ChromeState,
+    pub console: ConsoleState,
+    pub(crate) last_logged_status: String,
     /// Where `chrome` is saved when it changes.
     pub layout_path: Option<PathBuf>,
     pub status_message: String,
@@ -138,6 +141,10 @@ pub struct StudioApp {
     pub details: DetailsPanel,
     pub palette: CommandPalette,
     pub content: ContentBrowser,
+    /// Show the welcome screen and hints (a real session with a saved layout).
+    pub onboarding: bool,
+    /// Which first-run hint is showing.
+    pub hint_step: usize,
     /// Start of a box selection drag, window pixels.
     pub box_select: Option<[f32; 2]>,
     pub(crate) discard_armed: Option<(&'static str, u64)>,
@@ -309,12 +316,16 @@ impl StudioApp {
             current_scene_path: None,
             chrome: ChromeState::default(),
             chrome_saved: ChromeState::default(),
+            console: ConsoleState::default(),
+            last_logged_status: String::new(),
             layout_path: None,
             status_message: "Studio ready".to_string(),
             shipped_view: ShippedView::new(),
             details: DetailsPanel::default(),
             palette: CommandPalette::default(),
-            content: ContentBrowser::default(),
+            content: ContentBrowser::new(),
+            onboarding: false,
+            hint_step: 0,
             box_select: None,
             discard_armed: None,
             session_weather: None,
@@ -332,6 +343,7 @@ impl StudioApp {
             mmb_panning: false,
             should_quit: false,
         };
+        app.onboarding = layout_path.is_some();
         app.layout_path = layout_path;
         app.load_layout();
         Ok(app)
@@ -905,7 +917,7 @@ impl StudioApp {
         }
         self.render_focus_hint(layout);
         if self.palette.open && !self.pie.active {
-            self.ui.input = input;
+            self.ui.input = input.clone();
             self.ui.draw.set_clip(None);
             let chosen = self.palette.render(&mut self.ui, layout.viewport);
             if let Some(Choice::Ui(action)) = chosen {
@@ -926,6 +938,7 @@ impl StudioApp {
             }
             self.text_input_focused |= self.palette.open;
         }
+        self.render_onboarding(layout, input);
         self.record_panel_edits();
     }
 
@@ -946,7 +959,9 @@ impl StudioApp {
         if !layout.viewport.contains(mx, my) {
             return Ok(None);
         }
-        if self.palette.open || self.ui.hit_test(mx, my).is_some() || self.ui.draw.covers(mx, my) {
+        if self.palette.open
+            || self.welcome_open()
+            || self.ui.hit_test(mx, my).is_some() || self.ui.draw.covers(mx, my) {
             return Ok(None);
         }
         self.push_selection();
@@ -1008,7 +1023,12 @@ impl StudioApp {
         }
         self.handle_shortcuts(&effective_input);
         self.fly_camera(&effective_input, dt_sec);
-        if self.content.active
+        if self.chrome.console_tab
+            && effective_input.wheel_delta != 0.0
+            && layout.asset_browser.contains(mouse[0], mouse[1])
+        {
+            self.console.wheel(effective_input.wheel_delta);
+        } else if self.content.active
             && effective_input.wheel_delta != 0.0
             && layout.asset_browser.contains(mouse[0], mouse[1])
         {
@@ -1020,7 +1040,7 @@ impl StudioApp {
         // The command palette is modal: nothing under it may see the pointer or the typing.
         let unmasked = effective_input.clone();
         let mut effective_input = effective_input;
-        if self.palette.open {
+        if self.palette.open || self.welcome_open() {
             effective_input.mouse_x = -1.0;
             effective_input.mouse_y = -1.0;
             effective_input.left_down = false;
@@ -1421,6 +1441,11 @@ impl StudioApp {
         // 5. Bottom: project content, or the workspace file list (read only during PIE)
         if layout.hidden.contains(&PanelId::AssetBrowser) {
             // Closed: nothing to draw.
+        } else if self.chrome.console_tab {
+            if let Some(line) = self.console.render(&mut self.ui, layout.asset_browser) {
+                self.run_console_line(&line);
+            }
+            self.text_input_focused |= self.console.focus != crate::console::ConsoleFocus::None;
         } else if self.content.active {
             let action = self.content.render(
                 &mut self.ui,
@@ -1476,7 +1501,23 @@ impl StudioApp {
 
         self.render_overlays(&layout, mouse, unmasked);
 
+        if effective_input.left_clicked {
+            // A click anywhere but on a text box takes the keyboard back from it.
+            let clicked = self.ui.clicked_id.clone().unwrap_or_default();
+            if clicked != "outliner.search" {
+                self.outliner.filter_focus = false;
+            }
+            if clicked != "details.search" {
+                self.details.filter_focus = false;
+            }
+            if clicked != "console.input" && clicked != "console.search" {
+                self.console.focus = crate::console::ConsoleFocus::None;
+            }
+        }
+        self.text_input_focused |= self.outliner.filter_focus;
         self.render_drawer_close_buttons(&layout);
+        self.mirror_status_to_log();
+        self.ui.draw_tooltip();
         self.persist_layout();
         self.ui.draw.set_clip(None);
 

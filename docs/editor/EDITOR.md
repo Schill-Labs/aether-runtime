@@ -91,6 +91,23 @@ keeps at most 1,000 steps and about 256 MB, always including the newest step. Te
 uses at most one thread per logical processor. File paths given by agents must lie inside the
 project.
 
+## Look and feel
+
+- `theme.rs` is the design system: a 4/8 px spacing scale, a type scale, one accent colour,
+  hover, pressed, disabled and focus states, rounded corners, and vector icons drawn in code.
+  Every control has a tooltip with its name and shortcut after a short hover.
+- The toolbar is grouped (file, edit, transform tools, view modes, play) with Play as the
+  primary action.
+- Details has collapsible sections, two aligned columns, checkboxes, drag-number fields with
+  units, dropdowns for enums, a search box and a reset-to-default button per changed property.
+- The content browser shows project content by default, with a folder tree, a breadcrumb, type
+  chips, search, a size slider and folder captions on duplicate names.
+- The outliner has type icons, eye toggles, expand arrows, a search box and multi-select.
+- The Console tab of the bottom drawer shows an in-memory log (2,000 lines) with level filters,
+  search, and a command line that runs what the palette runs.
+- First run shows a welcome screen (templates, recent projects), then five hints. "Don't show
+  again" is kept in the layout file; Reset layout does not bring them back.
+
 ## Not done
 
 - Play in editor is still the older preview in `pie.rs`, not the shipped runtime.
