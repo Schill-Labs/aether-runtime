@@ -78,6 +78,18 @@ pub fn parse_session_key_hex(hex_str: &str) -> Result<SessionKey, String> {
     Ok(SessionKey(out))
 }
 
+/// Build configuration this binary was compiled as: `debug`, `development` or `shipping`.
+/// Shipping means no `dev-tools` feature and no debug assertions.
+pub const BUILD_CONFIG: &str = if cfg!(feature = "dev-tools") {
+    if cfg!(debug_assertions) {
+        "debug"
+    } else {
+        "development"
+    }
+} else {
+    "shipping"
+};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BackendChoice {
     Auto,
@@ -230,6 +242,15 @@ where
         match arg.as_str() {
             "--help" | "-h" => return Ok(CliAction::Help),
             "--startup-timing" => aether_render::startup::enable(),
+            // Development conveniences are compiled out of shipping builds (`--no-default-features`).
+            #[cfg(not(feature = "dev-tools"))]
+            "--auto-script" | "--freeze-at-tick" | "--benchmark-skinned" | "--character-showcase"
+            | "--choreography" | "--capture-dir" | "--ui-demo" | "--prove-ui" | "--world-benchmark"
+            | "--weather-capture-dir" | "--insecure-friends-coop" => {
+                return Err(format!(
+                    "{arg} is a development flag and is not part of {BUILD_CONFIG} builds"
+                ));
+            }
             "--pak" => {
                 let val = iter
                     .next()

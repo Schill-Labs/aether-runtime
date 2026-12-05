@@ -1,0 +1,18 @@
+[package]
+name = "aether-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Lean headless dedicated server: ETAS + the shared sim, no renderer, no audio, no textures, no shaders"
+
+[[bin]]
+name = "aether-server"
+path = "src/main.rs"
+
+[dependencies]
+aether-core.workspace = true
+aether-pak.workspace = true
+aether-crash.workspace = true
+glam.workspace = true
+serde_json.workspace = true

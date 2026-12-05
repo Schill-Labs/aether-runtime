@@ -1,14 +1,29 @@
-//! Standalone CLI asset cooker (`P07`) for Aether Engine.
+//! Standalone CLI asset cooker for Aether Engine.
 //!
-//! Validates glTF assets, checks ORM linear/sRGB metadata (`--validate-orm`),
-//! decodes textures (PNG/JPEG/HDR/TGA/BMP/WebP/EXR/KTX2/BasisU) and audio
-//! (WAV/FLAC/OGG/OPUS), generates `meshopt` LOD0-LOD3 chains, pre-filters mipmaps,
-//! compresses BC7/BC1 textures, and writes checksum-verified v1 `.apak` bundles.
+//! * Content-addressed and incremental: every asset is keyed by SHA-256 of its source bytes (plus
+//!   the files it references), the import settings, the target and the cooker version. Unchanged
+//!   assets are read back from the local derived-data cache; when nothing at all changed the
+//!   output pak is not even rewritten.
+//! * Parallel across assets and, for large textures, across block rows.
+//! * Honours `--target`: texture size caps per platform, an unknown target is an error, targets
+//!   that need ASTC are refused (no ASTC encoder exists), and `server` drops everything a
+//!   headless server never reads (textures, audio, shaders) and keeps collision geometry.
+//! * Writes APAK v3 (memory-mappable, per-entry LZ4, SHA-256, optional authenticated encryption).
+//!
+//! Subcommands: `package`, `patch`, `verify`, `synth`, `symbolicate` (see `--help`).
+
+#[path = "aether_cook/package.rs"]
+mod package;
+#[path = "aether_cook/synth.rs"]
+mod synth;
 
 use aether_core::asset_meta::{AssetId, AssetRegistry, ASSET_META_EXT};
 use aether_host::asset_import::{
     decode_audio_file, decode_image_file, import_asset, is_audio_extension, ImportOptions,
 };
+use aether_pak::ddc::{derive_key, Ddc};
+use aether_pak::pak::{prepare_entry, write_patch};
+use aether_pak::{sha256, to_hex, CompressionMode, Pak, PakStack, PakWriter, WriterOptions};
 use aether_render::asset_cook::{
     build_provenance_manifest, is_linear_only_stem, ProvenanceAssetRecord,
 };
@@ -17,87 +32,232 @@ use aether_render::{
     generate_mip_chain_rgba8, pack_atlas_into_apak, pack_rgba_atlas, validate_orm_directory,
     validate_orm_meta, ApakReader, ApakWriter, AtlasPackConfig, AtlasSpriteInput, PlatformTarget,
 };
+use rayon::prelude::*;
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, HashSet};
+use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Instant;
 
-struct CookCliConfig {
-    input: PathBuf,
-    output: PathBuf,
-    target: String,
-    texture_dim: u32,
-    lods: Vec<f32>,
-    validate_orm: bool,
-    provenance: bool,
-    strict: bool,
-    pack_atlas: Option<String>,
+/// Bump when the cooked output of any asset kind can change for the same inputs.
+pub const COOKER_VERSION: &str = concat!("aether-cook/", env!("CARGO_PKG_VERSION"), "/pipeline-3");
+const DEFAULT_CACHE_MB: u64 = 4096;
+
+// ---------------------------------------------------------------------------------------------
+// Configuration
+// ---------------------------------------------------------------------------------------------
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BuildConfig {
+    Debug,
+    Development,
+    Test,
+    Shipping,
+}
+
+impl BuildConfig {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s.to_ascii_lowercase().as_str() {
+            "debug" => Some(Self::Debug),
+            "development" | "dev" => Some(Self::Development),
+            "test" => Some(Self::Test),
+            "shipping" | "ship" => Some(Self::Shipping),
+            _ => None,
+        }
+    }
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Debug => "debug",
+            Self::Development => "development",
+            Self::Test => "test",
+            Self::Shipping => "shipping",
+        }
+    }
+    /// Default pak compression: debug cooks favour speed, everything else ships LZ4.
+    fn default_compression(self) -> CompressionMode {
+        match self {
+            Self::Debug => CompressionMode::None,
+            _ => CompressionMode::Lz4,
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct CookCliConfig {
+    pub input: PathBuf,
+    pub output: PathBuf,
+    pub target: String,
+    pub texture_dim: u32,
+    pub lods: Vec<f32>,
+    pub validate_orm: bool,
+    pub provenance: bool,
+    pub strict: bool,
+    pub pack_atlas: Option<String>,
+    pub cache_dir: Option<PathBuf>,
+    pub no_cache: bool,
+    pub cache_mb: u64,
+    pub threads: Option<usize>,
+    pub compression: Option<CompressionMode>,
+    pub key: Option<[u8; 32]>,
+    pub config: BuildConfig,
+    pub scene: Option<PathBuf>,
+    pub force: bool,
+    pub ffmpeg: bool,
+}
+
+impl CookCliConfig {
+    pub fn new(input: PathBuf, output: PathBuf) -> Self {
+        Self {
+            input,
+            output,
+            target: "windows".to_string(),
+            texture_dim: 1024,
+            lods: vec![1.0, 0.75, 0.50, 0.25],
+            validate_orm: false,
+            provenance: false,
+            strict: false,
+            pack_atlas: None,
+            cache_dir: None,
+            no_cache: false,
+            cache_mb: DEFAULT_CACHE_MB,
+            threads: None,
+            compression: None,
+            key: None,
+            config: BuildConfig::Development,
+            scene: None,
+            force: false,
+            ffmpeg: false,
+        }
+    }
+}
+
+/// The outcome of resolving `--target`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TargetSpec {
+    /// Stable name used in cache keys and manifests.
+    pub canonical: String,
+    pub server: bool,
+    /// Largest texture edge this platform budgets for.
+    pub max_texture_dim: u32,
+}
+
+pub fn resolve_target(name: &str) -> Result<TargetSpec, String> {
+    let n = name.trim().to_ascii_lowercase().replace('-', "_");
+    if n == "server" || n == "dedicated_server" {
+        return Ok(TargetSpec { canonical: "server".to_string(), server: true, max_texture_dim: 0 });
+    }
+    let Some(pt) = PlatformTarget::from_name(&n) else {
+        return Err(format!(
+            "unknown --target '{name}': use server, windows, linux, steam_deck, macos, xbox, xbox_series_s, ps5, ps5_pro, switch, switch_handheld, switch2, switch2_handheld, pcvr, psvr2"
+        ));
+    };
+    let max = match pt {
+        PlatformTarget::PcDx12Ultra
+        | PlatformTarget::PcVulkanUltra
+        | PlatformTarget::MacAppleSilicon
+        | PlatformTarget::XboxSeriesX
+        | PlatformTarget::PlayStation5
+        | PlatformTarget::PlayStation5Pro
+        | PlatformTarget::PcvrOpenXrUltra => 4096,
+        PlatformTarget::PcMinSpec
+        | PlatformTarget::XboxSeriesS
+        | PlatformTarget::Switch2Docked
+        | PlatformTarget::Switch2Handheld
+        | PlatformTarget::PlayStationVr2 => 2048,
+        PlatformTarget::SwitchDocked | PlatformTarget::SwitchHandheld => 1024,
+        PlatformTarget::MetaQuest3 | PlatformTarget::AppleVisionPro => {
+            return Err(format!(
+                "target '{name}' needs ASTC textures and aether-cook has no ASTC encoder yet; refusing to ship BC textures to it"
+            ));
+        }
+    };
+    Ok(TargetSpec { canonical: format!("{pt:?}"), server: false, max_texture_dim: max })
 }
 
 fn print_usage() {
     eprintln!(
-        "usage: aether-cook --input <file_or_dir> --output <out_dir> [--target <platform>] [--texture-dim <px>] [--lods <1.0,0.75,0.5,0.25>] [--validate-orm] [--provenance] [--strict] [--pack-atlas <name>]"
+        "usage: aether-cook --input <file_or_dir> --output <out_dir> [--target <platform|server>] [--config <debug|development|test|shipping>] [--texture-dim <px>] [--lods <1.0,0.75,0.5,0.25>] [--validate-orm] [--provenance] [--strict] [--pack-atlas <name>] [--scene <file.aether>] [--cache-dir <dir>] [--cache-mb <N>] [--no-cache] [--force] [--threads <N>] [--compress <none|lz4>] [--key-hex <64hex> | --key-env <VAR> | --key-file <path>] [--ffmpeg]\n\
+         subcommands:\n  \
+         aether-cook package --target <t> --input <dir> --output <dir> [--name <Game>] [--bin-dir <dir>] [--zip] [--encrypt] [--smoke] [cook flags]\n  \
+         aether-cook patch --base <base.apak> --new <new.apak> --output <patch.apak> [--key-hex <64hex>]\n  \
+         aether-cook verify <pak.apak> [--patch <patch.apak>]... [--key-hex <64hex>]\n  \
+         aether-cook synth --output <dir> --mb <N> [--seed <N>]\n  \
+         aether-cook symbolicate --report <crash.json> --symbols <file.pdb> [--output <out.json>]"
     );
 }
 
-fn parse_args() -> Result<CookCliConfig, i32> {
+pub fn parse_hex32(raw: &str, what: &str) -> Result<[u8; 32], String> {
+    let t = raw.trim();
+    if t.len() != 64 || !t.is_ascii() {
+        return Err(format!("{what}: expected 64 hexadecimal characters"));
+    }
+    let mut out = [0u8; 32];
+    for (i, o) in out.iter_mut().enumerate() {
+        *o = u8::from_str_radix(&t[i * 2..i * 2 + 2], 16)
+            .map_err(|_| format!("{what}: invalid hexadecimal character"))?;
+    }
+    Ok(out)
+}
+
+/// Extra flags only `package` understands.
+#[derive(Default)]
+pub struct PackageOpts {
+    pub name: Option<String>,
+    pub bin_dir: Option<PathBuf>,
+    pub zip: bool,
+    pub encrypt: bool,
+    pub smoke: bool,
+}
+
+fn parse_args(
+    mut args: impl Iterator<Item = String>,
+    allow_package: bool,
+) -> Result<(CookCliConfig, PackageOpts), i32> {
     let mut input: Option<PathBuf> = None;
     let mut output: Option<PathBuf> = None;
-    let mut target = "windows".to_string();
-    let mut texture_dim: u32 = 1024;
-    let mut lods: Vec<f32> = vec![1.0, 0.75, 0.50, 0.25];
-    let mut validate_orm = false;
-    let mut provenance = false;
-    let mut strict = false;
-    let mut pack_atlas: Option<String> = None;
+    let mut cfg = CookCliConfig::new(PathBuf::new(), PathBuf::new());
+    let mut texture_dim_explicit = false;
+    let mut popts = PackageOpts::default();
+    let mut compression: Option<CompressionMode> = None;
 
-    let mut args = std::env::args().skip(1);
+    macro_rules! need {
+        ($flag:expr, $what:expr) => {
+            match args.next() {
+                Some(v) => v,
+                None => {
+                    eprintln!("aether-cook error: {} requires {}", $flag, $what);
+                    return Err(2);
+                }
+            }
+        };
+    }
+
     while let Some(flag) = args.next() {
         match flag.as_str() {
             "-h" | "--help" => {
                 print_usage();
                 return Err(0);
             }
-            "--input" | "-i" => {
-                let Some(val) = args.next() else {
-                    eprintln!("aether-cook error: --input requires a path");
-                    return Err(2);
-                };
-                input = Some(PathBuf::from(val));
-            }
-            "--output" | "-o" => {
-                let Some(val) = args.next() else {
-                    eprintln!("aether-cook error: --output requires a directory path");
-                    return Err(2);
-                };
-                output = Some(PathBuf::from(val));
-            }
-            "--target" | "-t" => {
-                let Some(val) = args.next() else {
-                    eprintln!("aether-cook error: --target requires a platform name");
-                    return Err(2);
-                };
-                target = val;
-            }
+            "--input" | "-i" => input = Some(PathBuf::from(need!("--input", "a path"))),
+            "--output" | "-o" => output = Some(PathBuf::from(need!("--output", "a directory path"))),
+            "--target" | "-t" => cfg.target = need!("--target", "a platform name"),
             "--texture-dim" => {
-                let Some(val) = args.next() else {
-                    eprintln!("aether-cook error: --texture-dim requires an integer");
-                    return Err(2);
-                };
-                texture_dim = match val.parse::<u32>() {
+                let val = need!("--texture-dim", "an integer");
+                cfg.texture_dim = match val.parse::<u32>() {
                     Ok(n) if n >= 4 => n.clamp(4, 4096),
                     _ => {
                         eprintln!("aether-cook error: invalid --texture-dim '{val}'");
                         return Err(2);
                     }
                 };
+                texture_dim_explicit = true;
             }
             "--lods" => {
-                let Some(val) = args.next() else {
-                    eprintln!("aether-cook error: --lods requires comma-separated ratios");
-                    return Err(2);
-                };
+                let val = need!("--lods", "comma-separated ratios");
                 let mut parsed = Vec::new();
                 for tok in val.split(',') {
                     let t = tok.trim();
@@ -116,24 +276,100 @@ fn parse_args() -> Result<CookCliConfig, i32> {
                     eprintln!("aether-cook error: --lods must contain at least one ratio");
                     return Err(2);
                 }
-                lods = parsed;
+                cfg.lods = parsed;
             }
-            "--validate-orm" => {
-                validate_orm = true;
-            }
-            "--provenance" => {
-                provenance = true;
-            }
-            "--strict" => {
-                strict = true;
-            }
-            "--pack-atlas" => {
-                let Some(val) = args.next() else {
-                    eprintln!("aether-cook error: --pack-atlas requires an atlas name");
-                    return Err(2);
+            "--validate-orm" => cfg.validate_orm = true,
+            "--provenance" => cfg.provenance = true,
+            "--strict" => cfg.strict = true,
+            "--pack-atlas" => cfg.pack_atlas = Some(need!("--pack-atlas", "an atlas name")),
+            "--scene" => cfg.scene = Some(PathBuf::from(need!("--scene", "a .aether file"))),
+            "--cache-dir" => cfg.cache_dir = Some(PathBuf::from(need!("--cache-dir", "a directory"))),
+            "--cache-mb" => {
+                let val = need!("--cache-mb", "an integer");
+                cfg.cache_mb = match val.parse::<u64>() {
+                    Ok(n) => n,
+                    Err(_) => {
+                        eprintln!("aether-cook error: invalid --cache-mb '{val}'");
+                        return Err(2);
+                    }
                 };
-                pack_atlas = Some(val);
             }
+            "--no-cache" => cfg.no_cache = true,
+            "--force" => cfg.force = true,
+            "--ffmpeg" => cfg.ffmpeg = true,
+            "--threads" => {
+                let val = need!("--threads", "an integer");
+                match val.parse::<usize>() {
+                    Ok(n) if n >= 1 => cfg.threads = Some(n),
+                    _ => {
+                        eprintln!("aether-cook error: invalid --threads '{val}'");
+                        return Err(2);
+                    }
+                }
+            }
+            "--compress" => {
+                compression = Some(match need!("--compress", "none or lz4").as_str() {
+                    "none" => CompressionMode::None,
+                    "lz4" => CompressionMode::Lz4,
+                    other => {
+                        eprintln!("aether-cook error: invalid --compress '{other}' (none|lz4)");
+                        return Err(2);
+                    }
+                });
+            }
+            "--config" => {
+                let val = need!("--config", "debug|development|test|shipping");
+                match BuildConfig::parse(&val) {
+                    Some(c) => cfg.config = c,
+                    None => {
+                        eprintln!("aether-cook error: invalid --config '{val}'");
+                        return Err(2);
+                    }
+                }
+            }
+            "--key-hex" => {
+                let val = need!("--key-hex", "64 hex characters");
+                match parse_hex32(&val, "--key-hex") {
+                    Ok(k) => cfg.key = Some(k),
+                    Err(e) => {
+                        eprintln!("aether-cook error: {e}");
+                        return Err(2);
+                    }
+                }
+            }
+            "--key-env" => {
+                let var = need!("--key-env", "a variable name");
+                let parsed = std::env::var(&var)
+                    .map_err(|_| format!("environment variable '{var}' is not set"))
+                    .and_then(|v| parse_hex32(&v, "--key-env"));
+                match parsed {
+                    Ok(k) => cfg.key = Some(k),
+                    Err(e) => {
+                        eprintln!("aether-cook error: {e}");
+                        return Err(2);
+                    }
+                }
+            }
+            "--key-file" => {
+                let path = need!("--key-file", "a path");
+                let parsed = fs::read_to_string(&path)
+                    .map_err(|e| format!("read key file '{path}': {e}"))
+                    .and_then(|v| parse_hex32(&v, "--key-file"));
+                match parsed {
+                    Ok(k) => cfg.key = Some(k),
+                    Err(e) => {
+                        eprintln!("aether-cook error: {e}");
+                        return Err(2);
+                    }
+                }
+            }
+            "--name" if allow_package => popts.name = Some(need!("--name", "a game name")),
+            "--bin-dir" if allow_package => {
+                popts.bin_dir = Some(PathBuf::from(need!("--bin-dir", "a directory")))
+            }
+            "--zip" if allow_package => popts.zip = true,
+            "--encrypt" if allow_package => popts.encrypt = true,
+            "--smoke" if allow_package => popts.smoke = true,
             other => {
                 eprintln!("unknown flag '{other}'");
                 print_usage();
@@ -152,32 +388,23 @@ fn parse_args() -> Result<CookCliConfig, i32> {
         print_usage();
         return Err(2);
     };
-
-    Ok(CookCliConfig {
-        input,
-        output,
-        target,
-        texture_dim,
-        lods,
-        validate_orm,
-        provenance,
-        strict,
-        pack_atlas,
-    })
+    cfg.input = input;
+    cfg.output = output;
+    cfg.compression = compression;
+    let _ = texture_dim_explicit;
+    Ok((cfg, popts))
 }
 
+// ---------------------------------------------------------------------------------------------
+// Input discovery
+// ---------------------------------------------------------------------------------------------
+
 fn is_mesh_ext(ext: &str) -> bool {
-    matches!(
-        ext,
-        "glb" | "gltf" | "obj" | "fbx" | "stl" | "ply" | "usd" | "usda" | "usdc"
-    )
+    matches!(ext, "glb" | "gltf" | "obj" | "fbx" | "stl" | "ply" | "usd" | "usda" | "usdc")
 }
 
 fn is_texture_ext(ext: &str) -> bool {
-    matches!(
-        ext,
-        "png" | "jpg" | "jpeg" | "tga" | "bmp" | "hdr" | "webp" | "exr" | "ktx2" | "basis"
-    )
+    matches!(ext, "png" | "jpg" | "jpeg" | "tga" | "bmp" | "hdr" | "webp" | "exr" | "ktx2" | "basis")
 }
 
 fn is_aux_authoring_file(path: &Path) -> bool {
@@ -188,10 +415,7 @@ fn is_aux_authoring_file(path: &Path) -> bool {
         .unwrap_or_default();
     lower.ends_with(".ink.json")
         || matches!(
-            path.extension()
-                .and_then(|e| e.to_str())
-                .map(str::to_ascii_lowercase)
-                .as_deref(),
+            path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).as_deref(),
             Some("yarn" | "map" | "ldtk" | "tmj" | "tmx" | "aether")
         )
 }
@@ -249,6 +473,9 @@ fn collect_provenance_records(
             entries.sort();
             for p in entries {
                 if p.is_dir() {
+                    if is_tool_dir(&p) {
+                        continue;
+                    }
                     if normalize_prov_key(&p) != out_norm {
                         stack.push(p);
                     }
@@ -267,8 +494,8 @@ fn collect_provenance_records(
     let mut sidecar_records: BTreeMap<String, ProvenanceAssetRecord> = BTreeMap::new();
     for meta_path in &meta_files {
         let meta = AssetRegistry::validate_meta_file(meta_path)?;
-        let asset_path = AssetRegistry::asset_path_from_sidecar(meta_path)
-            .unwrap_or_else(|| meta_path.clone());
+        let asset_path =
+            AssetRegistry::asset_path_from_sidecar(meta_path).unwrap_or_else(|| meta_path.clone());
         let rel = rel_asset_path(&cfg.input, &asset_path);
         let rec = ProvenanceAssetRecord::from_asset_meta(
             meta.asset_id,
@@ -283,12 +510,9 @@ fn collect_provenance_records(
     let mut consumed_keys = HashSet::new();
     let mut seen_rel = HashSet::new();
 
-    for (kind, group) in [
-        ("mesh", meshes),
-        ("texture", textures),
-        ("audio", audios),
-        ("authoring", aux_files),
-    ] {
+    for (kind, group) in
+        [("mesh", meshes), ("texture", textures), ("audio", audios), ("authoring", aux_files)]
+    {
         for asset_path in group {
             let key = normalize_prov_key(asset_path);
             let rel = rel_asset_path(&cfg.input, asset_path);
@@ -300,9 +524,7 @@ fn collect_provenance_records(
                 records.push(rec.clone());
             } else {
                 let id = AssetId::deterministic_from_path(&rel);
-                records.push(ProvenanceAssetRecord::from_asset_meta(
-                    id, &rel, kind, None,
-                )?);
+                records.push(ProvenanceAssetRecord::from_asset_meta(id, &rel, kind, None)?);
             }
         }
     }
@@ -314,6 +536,13 @@ fn collect_provenance_records(
     }
 
     Ok(records)
+}
+
+/// Directories the cooker never descends into (its own cache and VCS metadata).
+fn is_tool_dir(p: &Path) -> bool {
+    p.file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n == ".aether" || n == ".git")
 }
 
 fn collect_inputs(
@@ -353,6 +582,9 @@ fn collect_inputs(
         entries.sort();
         for p in entries {
             if p.is_dir() {
+                if is_tool_dir(&p) {
+                    continue;
+                }
                 if skip_key.as_ref().is_some_and(|sk| *sk == normalize_prov_key(&p)) {
                     continue;
                 }
@@ -383,6 +615,11 @@ fn collect_inputs(
             }
         }
     }
+    // Deterministic order independent of directory iteration order.
+    meshes.sort();
+    textures.sort();
+    audios.sort();
+    aux_files.sort();
     Ok(())
 }
 
@@ -402,11 +639,253 @@ fn sanitize_entry(raw: &str) -> String {
     }
 }
 
-fn pad_to_multiple_of_4_rgba8(
-    w: u32,
-    h: u32,
-    rgba: &[u8],
-) -> Result<(u32, u32, Vec<u8>), String> {
+// ---------------------------------------------------------------------------------------------
+// Source hashing (with a stat index so unchanged files are not even read)
+// ---------------------------------------------------------------------------------------------
+
+fn hash_file(path: &Path) -> Result<[u8; 32], String> {
+    let mut f = fs::File::open(path).map_err(|e| format!("open '{}': {e}", path.display()))?;
+    let mut h = Sha256::new();
+    let mut buf = vec![0u8; 1 << 20];
+    loop {
+        let n = f.read(&mut buf).map_err(|e| format!("read '{}': {e}", path.display()))?;
+        if n == 0 {
+            break;
+        }
+        h.update(&buf[..n]);
+    }
+    Ok(h.finalize().into())
+}
+
+fn mtime_ns(md: &fs::Metadata) -> u128 {
+    md.modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_nanos())
+        .unwrap_or(0)
+}
+
+#[derive(Default)]
+struct StatIndex {
+    /// normalized path -> (size, mtime_ns, sha hex)
+    entries: HashMap<String, (u64, u128, String)>,
+    /// Wall clock (ns) when the index was written. Files modified within two seconds before it
+    /// are not trusted: an edit that keeps size and mtime tick would otherwise go unnoticed.
+    written_ns: u128,
+}
+
+impl StatIndex {
+    fn load(path: &Path) -> Self {
+        let Ok(bytes) = fs::read(path) else { return Self::default() };
+        let Ok(v) = serde_json::from_slice::<Value>(&bytes) else { return Self::default() };
+        if v["version"] != COOKER_VERSION {
+            return Self::default();
+        }
+        let mut idx = Self {
+            written_ns: v["written_ns"].as_str().and_then(|s| s.parse().ok()).unwrap_or(0),
+            ..Self::default()
+        };
+        if let Some(map) = v["files"].as_object() {
+            for (k, e) in map {
+                if let (Some(size), Some(m), Some(sha)) =
+                    (e[0].as_u64(), e[1].as_str().and_then(|s| s.parse().ok()), e[2].as_str())
+                {
+                    idx.entries.insert(k.clone(), (size, m, sha.to_string()));
+                }
+            }
+        }
+        idx
+    }
+
+    fn trusted(&self, key: &str, size: u64, mtime: u128) -> Option<[u8; 32]> {
+        let (s, m, sha) = self.entries.get(key)?;
+        if *s != size || *m != mtime || mtime + 2_000_000_000 > self.written_ns {
+            return None;
+        }
+        parse_hex32(sha, "stat index").ok()
+    }
+
+    fn save(path: &Path, files: &[(String, u64, u128, [u8; 32])]) {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let mut map = serde_json::Map::new();
+        for (k, size, m, sha) in files {
+            map.insert(k.clone(), json!([size, m.to_string(), to_hex(sha)]));
+        }
+        let doc = json!({ "version": COOKER_VERSION, "written_ns": now.to_string(), "files": map });
+        if let Some(parent) = path.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        let _ = fs::write(path, serde_json::to_vec(&doc).unwrap_or_default());
+    }
+}
+
+/// Files an asset references beyond itself (glTF buffers/images, OBJ materials and their maps).
+fn referenced_files(path: &Path) -> Vec<PathBuf> {
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
+    let dir = path.parent().unwrap_or_else(|| Path::new("."));
+    let mut out = Vec::new();
+    match ext.as_str() {
+        "gltf" => {
+            if let Ok(bytes) = fs::read(path) {
+                if let Ok(v) = serde_json::from_slice::<Value>(&bytes) {
+                    for section in ["buffers", "images"] {
+                        for item in v[section].as_array().into_iter().flatten() {
+                            if let Some(uri) = item["uri"].as_str() {
+                                if !uri.starts_with("data:") {
+                                    out.push(dir.join(uri.replace("%20", " ")));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        "obj" => {
+            if let Ok(text) = fs::read_to_string(path) {
+                for line in text.lines() {
+                    if let Some(rest) = line.strip_prefix("mtllib ") {
+                        let mtl = dir.join(rest.trim());
+                        if let Ok(mtl_text) = fs::read_to_string(&mtl) {
+                            for l in mtl_text.lines() {
+                                let l = l.trim();
+                                if l.starts_with("map_") || l.starts_with("bump ") {
+                                    if let Some(f) = l.split_whitespace().last() {
+                                        out.push(mtl.parent().unwrap_or(dir).join(f));
+                                    }
+                                }
+                            }
+                        }
+                        out.push(mtl);
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+    out.retain(|p| p.is_file());
+    out.sort();
+    out.dedup();
+    out
+}
+
+// ---------------------------------------------------------------------------------------------
+// Cooked asset container (what the derived-data cache stores)
+// ---------------------------------------------------------------------------------------------
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    Mesh,
+    Texture,
+    Audio,
+    Scene,
+}
+
+impl Kind {
+    fn tag(self) -> &'static str {
+        match self {
+            Self::Mesh => "mesh",
+            Self::Texture => "texture",
+            Self::Audio => "audio",
+            Self::Scene => "scene",
+        }
+    }
+}
+
+struct Job {
+    kind: Kind,
+    path: PathBuf,
+    stem: String,
+    size: u64,
+    key: [u8; 32],
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct CookedEntry {
+    prefix: String,
+    stem: String,
+    ext: String,
+    data: Vec<u8>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct CookedAsset {
+    entries: Vec<CookedEntry>,
+    meta: Value,
+}
+
+fn put_u32(out: &mut Vec<u8>, v: usize) {
+    out.extend_from_slice(&(v as u32).to_le_bytes());
+}
+
+fn put_str(out: &mut Vec<u8>, s: &str) {
+    put_u32(out, s.len());
+    out.extend_from_slice(s.as_bytes());
+}
+
+impl CookedAsset {
+    fn encode(&self) -> Vec<u8> {
+        let total: usize = self.entries.iter().map(|e| e.data.len() + 64).sum();
+        let mut out = Vec::with_capacity(total + 256);
+        out.extend_from_slice(b"ACA1");
+        put_u32(&mut out, self.entries.len());
+        for e in &self.entries {
+            put_str(&mut out, &e.prefix);
+            put_str(&mut out, &e.stem);
+            put_str(&mut out, &e.ext);
+            out.extend_from_slice(&(e.data.len() as u64).to_le_bytes());
+            out.extend_from_slice(&e.data);
+        }
+        put_str(&mut out, &self.meta.to_string());
+        out
+    }
+
+    fn decode(bytes: &[u8]) -> Result<Self, String> {
+        struct Cur<'a>(&'a [u8], usize);
+        impl<'a> Cur<'a> {
+            fn take(&mut self, n: usize) -> Result<&'a [u8], String> {
+                let end = self.1.checked_add(n).filter(|e| *e <= self.0.len()).ok_or("truncated cache blob")?;
+                let s = &self.0[self.1..end];
+                self.1 = end;
+                Ok(s)
+            }
+            fn u32(&mut self) -> Result<usize, String> {
+                Ok(u32::from_le_bytes(self.take(4)?.try_into().expect("4 bytes")) as usize)
+            }
+            fn string(&mut self) -> Result<String, String> {
+                let n = self.u32()?;
+                String::from_utf8(self.take(n)?.to_vec()).map_err(|e| e.to_string())
+            }
+        }
+        let mut c = Cur(bytes, 0);
+        if c.take(4)? != b"ACA1" {
+            return Err("bad cache blob magic".to_string());
+        }
+        let n = c.u32()?;
+        let mut entries = Vec::with_capacity(n.min(4096));
+        for _ in 0..n {
+            let prefix = c.string()?;
+            let stem = c.string()?;
+            let ext = c.string()?;
+            let len = u64::from_le_bytes(c.take(8)?.try_into().expect("8 bytes")) as usize;
+            entries.push(CookedEntry { prefix, stem, ext, data: c.take(len)?.to_vec() });
+        }
+        let meta = serde_json::from_str(&c.string()?).map_err(|e| e.to_string())?;
+        Ok(Self { entries, meta })
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Per-kind cooking
+// ---------------------------------------------------------------------------------------------
+
+fn pad_to_multiple_of_4_rgba8(w: u32, h: u32, rgba: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
     if w == 0 || h == 0 {
         return Err("cannot pad zero-dimension RGBA8 texture".to_string());
     }
@@ -448,6 +927,27 @@ fn pad_to_multiple_of_4_rgba8(
     Ok((pw, ph, out))
 }
 
+/// Block-compress one mip level, splitting block rows across threads. BC blocks are independent
+/// 4x4 tiles, so a band of whole block rows encodes to exactly the bytes a single call would.
+fn compress_level(w: u32, h: u32, rgba: &[u8], bc1: bool) -> Vec<u8> {
+    const BAND_ROWS: usize = 64; // pixels, a multiple of 4
+    let enc = |bw: u32, bh: u32, d: &[u8]| {
+        if bc1 {
+            compress_rgba_to_bc1(bw, bh, d)
+        } else {
+            compress_rgba_to_bc7_mode6(bw, bh, d)
+        }
+    };
+    let row_bytes = (w as usize) * 4;
+    if (h as usize) <= BAND_ROWS * 2 {
+        return enc(w, h, rgba);
+    }
+    rgba.par_chunks(row_bytes * BAND_ROWS)
+        .map(|band| enc(w, (band.len() / row_bytes) as u32, band))
+        .collect::<Vec<_>>()
+        .concat()
+}
+
 fn encode_bc_mips(
     w: u32,
     h: u32,
@@ -457,28 +957,57 @@ fn encode_bc_mips(
 ) -> Result<(Vec<u8>, usize), String> {
     let (pw, ph, padded) = pad_to_multiple_of_4_rgba8(w, h, rgba)?;
     let mips = generate_mip_chain_rgba8(pw, ph, &padded, is_srgb);
-    let mut blob = Vec::new();
     let mip_count = mips.len();
+    // Pad every level, then encode levels in parallel (and each big level in bands).
+    let levels: Vec<(usize, u32, u32, Vec<u8>)> = mips
+        .into_iter()
+        .enumerate()
+        .map(|(idx, (mw, mh, data))| {
+            pad_to_multiple_of_4_rgba8(mw, mh, &data).map(|(bw, bh, d)| (idx, bw, bh, d))
+        })
+        .collect::<Result<_, _>>()?;
+    let encoded: Vec<(u32, u32, Vec<u8>)> = levels
+        .into_par_iter()
+        .map(|(idx, bw, bh, d)| (bw, bh, compress_level(bw, bh, &d, idx > 0 && use_bc1_for_mips)))
+        .collect();
+    let mut blob = Vec::with_capacity(4 + encoded.iter().map(|e| e.2.len() + 12).sum::<usize>());
     blob.extend_from_slice(&(mip_count as u32).to_le_bytes());
-    for (idx, (mw, mh, data)) in mips.into_iter().enumerate() {
-        let (bmw, bmh, bdata) = pad_to_multiple_of_4_rgba8(mw, mh, &data)?;
-        let compressed = if idx > 0 && use_bc1_for_mips {
-            compress_rgba_to_bc1(bmw, bmh, &bdata)
-        } else {
-            compress_rgba_to_bc7_mode6(bmw, bmh, &bdata)
-        };
-        blob.extend_from_slice(&bmw.to_le_bytes());
-        blob.extend_from_slice(&bmh.to_le_bytes());
-        blob.extend_from_slice(&(compressed.len() as u32).to_le_bytes());
-        blob.extend_from_slice(&compressed);
+    for (bw, bh, c) in encoded {
+        blob.extend_from_slice(&bw.to_le_bytes());
+        blob.extend_from_slice(&bh.to_le_bytes());
+        blob.extend_from_slice(&(c.len() as u32).to_le_bytes());
+        blob.extend_from_slice(&c);
     }
     Ok((blob, mip_count))
 }
 
+/// Halve (2x2 box) until both edges fit `cap`. Only used when a platform's budget is smaller
+/// than the source.
+fn downscale_to_cap(mut w: u32, mut h: u32, mut rgba: Vec<u8>, cap: u32) -> (u32, u32, Vec<u8>) {
+    while cap > 0 && (w > cap || h > cap) && w > 1 && h > 1 {
+        let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
+        let mut out = vec![0u8; (nw as usize) * (nh as usize) * 4];
+        out.par_chunks_mut((nw as usize) * 4).enumerate().for_each(|(y, row)| {
+            let y0 = (y as u32 * 2).min(h - 1) as usize;
+            let y1 = (y as u32 * 2 + 1).min(h - 1) as usize;
+            for x in 0..nw as usize {
+                let x0 = (x as u32 * 2).min(w - 1) as usize;
+                let x1 = (x as u32 * 2 + 1).min(w - 1) as usize;
+                for c in 0..4 {
+                    let s = |yy: usize, xx: usize| u32::from(rgba[(yy * w as usize + xx) * 4 + c]);
+                    row[x * 4 + c] = ((s(y0, x0) + s(y0, x1) + s(y1, x0) + s(y1, x1) + 2) / 4) as u8;
+                }
+            }
+        });
+        rgba = out;
+        w = nw;
+        h = nh;
+    }
+    (w, h, rgba)
+}
+
 fn serialize_lod_blob(lod: &aether_render::CookedMeshLod) -> Vec<u8> {
-    let mut out = Vec::with_capacity(
-        16 + lod.positions.len() * 32 + lod.indices.len() * 4,
-    );
+    let mut out = Vec::with_capacity(16 + lod.positions.len() * 32 + lod.indices.len() * 4);
     out.extend_from_slice(b"ALOD");
     out.extend_from_slice(&(lod.vertex_count as u32).to_le_bytes());
     out.extend_from_slice(&(lod.triangle_count as u32).to_le_bytes());
@@ -502,7 +1031,240 @@ fn serialize_lod_blob(lod: &aether_render::CookedMeshLod) -> Vec<u8> {
     out
 }
 
+/// Collision-only geometry for the server target: positions and indices of the full-resolution
+/// mesh, nothing the renderer would want.
+fn serialize_collision_blob(positions: &[[f32; 3]], indices: &[u32]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(12 + positions.len() * 12 + indices.len() * 4);
+    out.extend_from_slice(b"ACOL");
+    out.extend_from_slice(&(positions.len() as u32).to_le_bytes());
+    out.extend_from_slice(&(indices.len() as u32).to_le_bytes());
+    for p in positions {
+        for f in p {
+            out.extend_from_slice(&f.to_le_bytes());
+        }
+    }
+    for i in indices {
+        out.extend_from_slice(&i.to_le_bytes());
+    }
+    out
+}
+
+fn cook_mesh(job: &Job, cfg: &CookCliConfig, target: &TargetSpec) -> Result<CookedAsset, String> {
+    let opts = ImportOptions { max_texture_dim: cfg.texture_dim, ..Default::default() };
+    let scene = import_asset(&job.path, &opts)?;
+    let mut entries = Vec::new();
+    let mut part_lod_counts = Vec::new();
+    let mut tex_meta = Vec::new();
+    for (pidx, part) in scene.parts.iter().enumerate() {
+        let positions: Vec<[f32; 3]> = part.mesh.vertices.iter().map(|v| v.position).collect();
+        if target.server {
+            entries.push(CookedEntry {
+                prefix: "collision".to_string(),
+                stem: format!("{}_p{pidx}", job.stem),
+                ext: "acol".to_string(),
+                data: serialize_collision_blob(&positions, &part.mesh.indices),
+            });
+            part_lod_counts.push(vec![part.mesh.indices.len() / 3]);
+            continue;
+        }
+        let normals: Vec<[f32; 3]> = part.mesh.vertices.iter().map(|v| v.normal).collect();
+        let lods =
+            cook_mesh_lods(&positions, &normals, &part.texcoords, &part.mesh.indices, &cfg.lods);
+        part_lod_counts.push(lods.iter().map(|l| l.triangle_count).collect::<Vec<_>>());
+        for (lidx, lod) in lods.iter().enumerate() {
+            entries.push(CookedEntry {
+                prefix: "meshes".to_string(),
+                stem: format!("{}_p{pidx}_lod{lidx}", job.stem),
+                ext: "alod".to_string(),
+                data: serialize_lod_blob(lod),
+            });
+        }
+    }
+    if !target.server {
+        for (img_idx, img) in scene.images.iter().enumerate() {
+            let is_linear = scene.parts.iter().any(|p| {
+                p.metallic_roughness == Some(img_idx)
+                    || p.normal == Some(img_idx)
+                    || p.occlusion == Some(img_idx)
+            });
+            let (w, h, rgba) =
+                downscale_to_cap(img.width, img.height, img.rgba.clone(), target.max_texture_dim);
+            let (blob, mips) = encode_bc_mips(w, h, &rgba, !is_linear, false)?;
+            tex_meta.push(json!({
+                "entry_idx": entries.len(),
+                "width": w,
+                "height": h,
+                "mips": mips,
+                "srgb": !is_linear,
+            }));
+            entries.push(CookedEntry {
+                prefix: "textures".to_string(),
+                stem: format!("{}_tex{img_idx}", job.stem),
+                ext: "bc7".to_string(),
+                data: blob,
+            });
+        }
+    }
+    Ok(CookedAsset {
+        entries,
+        meta: json!({
+            "parts": scene.parts.len(),
+            "base_triangles": scene.total_triangles,
+            "lod_triangles": part_lod_counts,
+            "textures": tex_meta,
+        }),
+    })
+}
+
+fn cook_texture(job: &Job, target: &TargetSpec) -> Result<CookedAsset, String> {
+    let img = decode_image_file(&job.path)?;
+    let lower_stem = job.stem.to_ascii_lowercase();
+    let is_linear = is_linear_only_stem(&lower_stem)
+        || lower_stem.split(['_', '-', '.']).any(|tok| matches!(tok, "n" | "ao" | "occlusion"));
+    let use_bc1 = lower_stem.split(['_', '-', '.']).any(|tok| tok == "bc1");
+    let (w, h, rgba) = downscale_to_cap(img.width, img.height, img.rgba, target.max_texture_dim);
+    let (blob, mips) = encode_bc_mips(w, h, &rgba, !is_linear, use_bc1)?;
+    Ok(CookedAsset {
+        entries: vec![CookedEntry {
+            prefix: "textures".to_string(),
+            stem: job.stem.clone(),
+            ext: if use_bc1 { "bc1" } else { "bc7" }.to_string(),
+            data: blob,
+        }],
+        meta: json!({ "width": w, "height": h, "mips": mips, "srgb": !is_linear }),
+    })
+}
+
+fn cook_audio(job: &Job) -> Result<CookedAsset, String> {
+    let (asset, raw_bytes) = decode_audio_file(&job.path)?;
+    let cooked = cook_audio_bytes(
+        &asset.name,
+        Some(&raw_bytes),
+        asset.format.as_str(),
+        &asset.samples,
+        asset.sample_rate,
+        asset.channels,
+    )?;
+    let stem = cooked
+        .entry_name
+        .trim_start_matches("audio/")
+        .trim_end_matches(".wav")
+        .to_string();
+    Ok(CookedAsset {
+        meta: json!({
+            "sample_rate": cooked.sample_rate,
+            "channels": cooked.channels,
+            "lufs_estimated": cooked.lufs_estimated,
+            "bytes": cooked.bytes.len(),
+        }),
+        entries: vec![CookedEntry {
+            prefix: "audio".to_string(),
+            stem,
+            ext: "wav".to_string(),
+            data: cooked.bytes,
+        }],
+    })
+}
+
+fn cook_scene(job: &Job) -> Result<CookedAsset, String> {
+    let data = fs::read(&job.path).map_err(|e| format!("read '{}': {e}", job.path.display()))?;
+    Ok(CookedAsset {
+        entries: vec![CookedEntry {
+            prefix: String::new(),
+            stem: "scene".to_string(),
+            ext: "aether".to_string(),
+            data,
+        }],
+        meta: json!({}),
+    })
+}
+
+fn cook_job(job: &Job, cfg: &CookCliConfig, target: &TargetSpec) -> Result<CookedAsset, String> {
+    match job.kind {
+        Kind::Mesh => cook_mesh(job, cfg, target),
+        Kind::Texture => cook_texture(job, target),
+        Kind::Audio => cook_audio(job),
+        Kind::Scene => cook_scene(job),
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The cook
+// ---------------------------------------------------------------------------------------------
+
+#[derive(Default)]
+struct Timers {
+    cook_ns: AtomicU64,
+    ddc_read_ns: AtomicU64,
+    ddc_write_ns: AtomicU64,
+    prepare_ns: AtomicU64,
+    cooked_assets: AtomicU64,
+    cache_hit_assets: AtomicU64,
+    cooked_bytes_in: AtomicU64,
+}
+
+fn ms(ns: u64) -> f64 {
+    (ns as f64) / 1.0e6
+}
+
+fn add_ns(counter: &AtomicU64, start: Instant) {
+    counter.fetch_add(start.elapsed().as_nanos() as u64, Ordering::Relaxed);
+}
+
+fn unique_name(used: &mut HashSet<String>, prefix: &str, stem: &str, ext: &str) -> String {
+    let join = |s: &str| {
+        if prefix.is_empty() {
+            format!("{}.{ext}", sanitize_entry(s))
+        } else {
+            format!("{prefix}/{}.{ext}", sanitize_entry(s))
+        }
+    };
+    let base = join(stem);
+    if used.insert(base.clone()) {
+        return base;
+    }
+    let mut idx = 1usize;
+    loop {
+        let cand = join(&format!("{stem}_{idx}"));
+        if used.insert(cand.clone()) {
+            return cand;
+        }
+        idx += 1;
+    }
+}
+
+fn build_key(parts: &[&[u8]]) -> [u8; 32] {
+    derive_key(parts)
+}
+
+/// The import-side inputs of a DDC key: everything that is not the source bytes. No paths.
+///
+/// SWAP POINT: when `cloud/import-presets` lands, `AssetMeta` becomes the `.aether.meta` type and
+/// this function becomes its `derived_key(&AssetMeta, &[u8]) -> [u8; 32]`; the call site in
+/// `run_cook` is the only caller. The inputs keep the same shape: settings hash + source hash +
+/// importer version.
+struct AssetMeta<'a> {
+    importer_version: &'a str,
+    /// Ordered `(name, value)` import/cook settings (target, kind, texture cap, LODs, tools, ...).
+    settings: Vec<(&'a str, &'a str)>,
+}
+
+/// `source_sha` is the content hash of the source bytes (already computed by the stat index) and
+/// `dep_sha` the concatenated hashes of files the source references.
+fn derived_key(meta: &AssetMeta<'_>, source_sha: &[u8; 32], dep_sha: &[u8]) -> [u8; 32] {
+    let mut settings = Vec::new();
+    for (k, v) in &meta.settings {
+        settings.extend_from_slice(&(k.len() as u32).to_le_bytes());
+        settings.extend_from_slice(k.as_bytes());
+        settings.extend_from_slice(&(v.len() as u32).to_le_bytes());
+        settings.extend_from_slice(v.as_bytes());
+    }
+    let settings_hash = sha256(&settings);
+    build_key(&[meta.importer_version.as_bytes(), &settings_hash, source_sha, dep_sha])
+}
+
 fn run_cook(cfg: &CookCliConfig) -> Result<Value, String> {
+    let t_total = Instant::now();
     if !cfg.input.exists() {
         return Err(format!("input path '{}' does not exist", cfg.input.display()));
     }
@@ -512,9 +1274,15 @@ fn run_cook(cfg: &CookCliConfig) -> Result<Value, String> {
             cfg.output.display()
         ));
     }
-
-    let _platform = PlatformTarget::from_name(&cfg.target)
-        .unwrap_or(PlatformTarget::PcDx12Ultra);
+    let target = resolve_target(&cfg.target)?;
+    if !cfg.ffmpeg {
+        // Keep cooks independent of what is installed; see asset_cook::try_ffmpeg_loudnorm_wav.
+        std::env::set_var("AETHER_COOK_FFMPEG", "0");
+    }
+    if let Some(n) = cfg.threads {
+        // First configuration wins; later calls in the same process (tests) keep the pool.
+        let _ = rayon::ThreadPoolBuilder::new().num_threads(n).build_global();
+    }
 
     let mut orm_checked = 0usize;
     if cfg.validate_orm {
@@ -530,6 +1298,8 @@ fn run_cook(cfg: &CookCliConfig) -> Result<Value, String> {
         }
     }
 
+    // ---- stage 1: walk ----
+    let t_walk = Instant::now();
     let mut meshes = Vec::new();
     let mut textures = Vec::new();
     let mut audios = Vec::new();
@@ -561,200 +1331,339 @@ fn run_cook(cfg: &CookCliConfig) -> Result<Value, String> {
         }
         None
     };
+    let prov_bytes = match &provenance_manifest {
+        Some(pm) => Some(format!("{}\n", pm.to_json_pretty()?).into_bytes()),
+        None => None,
+    };
+    // A server never reads textures or audio: do not even hash or decode them.
+    let mut kinded: Vec<(Kind, PathBuf)> = Vec::new();
+    kinded.extend(meshes.iter().cloned().map(|p| (Kind::Mesh, p)));
+    if !target.server {
+        kinded.extend(textures.iter().cloned().map(|p| (Kind::Texture, p)));
+        kinded.extend(audios.iter().cloned().map(|p| (Kind::Audio, p)));
+    }
+    if let Some(scene) = &cfg.scene {
+        kinded.push((Kind::Scene, scene.clone()));
+    }
+    let stripped_assets = if target.server { textures.len() + audios.len() } else { 0 };
+    let walk_ms = t_walk.elapsed().as_secs_f64() * 1e3;
 
     fs::create_dir_all(&cfg.output).map_err(|e| {
-        format!(
-            "failed to create output directory '{}': {e}",
-            cfg.output.display()
-        )
+        format!("failed to create output directory '{}': {e}", cfg.output.display())
     })?;
 
-    let mut writer = ApakWriter::new();
-    let mut used_entries: HashSet<String> = HashSet::new();
-    fn unique_name(
-        used_entries: &mut HashSet<String>,
-        prefix: &str,
-        stem: &str,
-        ext: &str,
-    ) -> String {
-        let base = format!("{prefix}/{}.{ext}", sanitize_entry(stem));
-        if used_entries.insert(base.clone()) {
-            return base;
+    // ---- stage 2: hash sources (stat index first) ----
+    let t_hash = Instant::now();
+    let cache_root = if cfg.no_cache {
+        None
+    } else {
+        Some(cfg.cache_dir.clone().unwrap_or_else(|| {
+            std::env::var_os("AETHER_DDC_DIR").map(PathBuf::from).unwrap_or_else(|| {
+                let base = if cfg.input.is_dir() {
+                    cfg.input.clone()
+                } else {
+                    cfg.input.parent().map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from("."))
+                };
+                base.join(".aether").join("ddc")
+            })
+        }))
+    };
+    let ddc = match &cache_root {
+        Some(root) => Some(
+            Ddc::open(root, cfg.cache_mb.saturating_mul(1 << 20))
+                .map_err(|e| format!("open derived-data cache '{}': {e}", root.display()))?,
+        ),
+        None => None,
+    };
+    let stat_path = cache_root.as_ref().map(|r| r.join("stat_index.json"));
+    let stat_index = stat_path.as_deref().map(StatIndex::load).unwrap_or_default();
+
+    // Every file whose bytes can change a result: the asset plus what it references.
+    struct Hashed {
+        norm: String,
+        size: u64,
+        mtime: u128,
+        sha: [u8; 32],
+        reread: bool,
+    }
+    let hash_one = |p: &Path| -> Result<Hashed, String> {
+        let md = fs::metadata(p).map_err(|e| format!("stat '{}': {e}", p.display()))?;
+        let norm = normalize_prov_key(p);
+        let (size, mtime) = (md.len(), mtime_ns(&md));
+        match stat_index.trusted(&norm, size, mtime) {
+            Some(sha) => Ok(Hashed { norm, size, mtime, sha, reread: false }),
+            None => Ok(Hashed { norm, size, mtime, sha: hash_file(p)?, reread: true }),
         }
-        let mut idx = 1usize;
-        loop {
-            let cand = format!("{prefix}/{}_{idx}.{ext}", sanitize_entry(stem));
-            if used_entries.insert(cand.clone()) {
-                return cand;
+    };
+    let per_job: Vec<Result<(Vec<Hashed>, Hashed), String>> = kinded
+        .par_iter()
+        .map(|(_, path)| {
+            let main = hash_one(path)?;
+            let deps = referenced_files(path)
+                .iter()
+                .map(|d| hash_one(d))
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok((deps, main))
+        })
+        .collect();
+    let mut hashed_files: Vec<(String, u64, u128, [u8; 32])> = Vec::new();
+    let mut files_reread = 0usize;
+    let mut jobs: Vec<Job> = Vec::new();
+    let target_name = target.canonical.as_str();
+    let effective_dim = cfg.texture_dim.to_string();
+    let lods_key = format!("{:?}", cfg.lods);
+    let tool_key = if cfg.ffmpeg { "ffmpeg" } else { "pure" };
+    for ((kind, path), res) in kinded.iter().zip(per_job) {
+        let (deps, main) = match res {
+            Ok(v) => v,
+            Err(e) => {
+                if cfg.strict || kinded.len() == 1 {
+                    return Err(e);
+                }
+                continue;
             }
-            idx += 1;
+        };
+        let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or(kind.tag()).to_string();
+        let mut dep_bytes: Vec<u8> = Vec::new();
+        for d in &deps {
+            dep_bytes.extend_from_slice(&d.sha);
+        }
+        let stem_lc = stem.to_ascii_lowercase(); // texture colour space is stem-derived
+        let key = derived_key(
+            &AssetMeta {
+                importer_version: COOKER_VERSION,
+                settings: vec![
+                    ("target", target_name),
+                    ("kind", kind.tag()),
+                    ("dim", effective_dim.as_str()),
+                    ("lods", lods_key.as_str()),
+                    ("tools", tool_key),
+                    ("stem", stem_lc.as_str()),
+                ],
+            },
+            &main.sha,
+            &dep_bytes,
+        );
+        let size = main.size + deps.iter().map(|d| d.size).sum::<u64>();
+        for h in deps.into_iter().chain(std::iter::once(main)) {
+            if h.reread {
+                files_reread += 1;
+            }
+            hashed_files.push((h.norm, h.size, h.mtime, h.sha));
+        }
+        jobs.push(Job { kind: *kind, path: path.clone(), stem, size, key });
+    }
+    let input_bytes: u64 = jobs.iter().map(|j| j.size).sum();
+    let hash_ms = t_hash.elapsed().as_secs_f64() * 1e3;
+
+    // ---- warm shortcut: identical build key and an intact pak means nothing to do ----
+    let apak_path = cfg.output.join("cooked.apak");
+    let manifest_path = cfg.output.join("cook_manifest.json");
+    let state_path = cfg.output.join("cook_state.json");
+    let compression = cfg.compression.unwrap_or_else(|| cfg.config.default_compression());
+    let key_fp = cfg.key.map(|k| to_hex(&sha256(&k)[..8])).unwrap_or_default();
+    let mut job_keys: Vec<u8> = Vec::new();
+    for j in &jobs {
+        job_keys.extend_from_slice(j.path.to_string_lossy().replace('\\', "/").as_bytes());
+        job_keys.push(0);
+        job_keys.extend_from_slice(&j.key);
+    }
+    let atlas_key = format!("{:?}|{}", cfg.pack_atlas, cfg.texture_dim);
+    let scene_name_key = cfg.scene.as_ref().map(|_| "scene").unwrap_or("");
+    let overall_key = to_hex(&build_key(&[
+        COOKER_VERSION.as_bytes(),
+        &job_keys,
+        format!("{compression:?}|{}|{}", cfg.config.name(), target.canonical).as_bytes(),
+        key_fp.as_bytes(),
+        atlas_key.as_bytes(),
+        scene_name_key.as_bytes(),
+        prov_bytes.as_deref().unwrap_or(&[]),
+        &[u8::from(cfg.validate_orm)],
+    ]));
+    if !cfg.force {
+        if let Ok(state) = fs::read(&state_path) {
+            if let Ok(state) = serde_json::from_slice::<Value>(&state) {
+                let intact = state["overall_key"] == overall_key.as_str()
+                    && fs::metadata(&apak_path).map(|m| m.len()).ok() == state["summary"]["apak_bytes"].as_u64()
+                    && manifest_path.is_file()
+                    && (prov_bytes.is_none() || cfg.output.join("provenance_manifest.json").is_file());
+                if intact {
+                    if let Some(sp) = stat_path.as_deref() {
+                        StatIndex::save(sp, &hashed_files);
+                    }
+                    let mut summary = state["summary"].clone();
+                    summary["warm_skip"] = Value::Bool(true);
+                    summary["timings_ms"] = json!({
+                        "walk": walk_ms, "hash": hash_ms, "total": t_total.elapsed().as_secs_f64() * 1e3,
+                    });
+                    summary["throughput"] = throughput(input_bytes, t_total.elapsed().as_secs_f64());
+                    summary["cache"] = json!({ "files_rehashed": files_reread, "assets": jobs.len() });
+                    return Ok(summary);
+                }
+            }
         }
     }
 
+    // ---- stages 3-5: cook (parallel) -> assemble -> write ----
+    let timers = Timers::default();
+    let wopts = WriterOptions { compression, key: cfg.key, ..Default::default() };
+    let tmp_pak = cfg.output.join("cooked.apak.tmp");
+    let mut writer = PakWriter::create(&tmp_pak, wopts.clone())?;
+    let mut used_entries: HashSet<String> = HashSet::new();
     let mut mesh_reports = Vec::new();
     let mut texture_reports = Vec::new();
     let mut audio_reports = Vec::new();
-    let mut errors = Vec::new();
+    let mut errors: Vec<String> = Vec::new();
+    let t_pipeline = Instant::now();
+    let mut write_ns = 0u64;
+    let mut fatal: Option<String> = None;
 
-    for mesh_path in &meshes {
-        let stem = mesh_path
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("mesh");
-        let opts = ImportOptions {
-            max_texture_dim: cfg.texture_dim,
-            ..Default::default()
-        };
-        let scene = match import_asset(mesh_path, &opts) {
-            Ok(s) => s,
-            Err(e) => {
-                if cfg.strict || meshes.len() == 1 {
-                    return Err(e);
-                }
-                errors.push(format!("{}: {e}", mesh_path.display()));
-                continue;
-            }
-        };
-
-        let mut part_lod_counts = Vec::new();
-        for (pidx, part) in scene.parts.iter().enumerate() {
-            let positions: Vec<[f32; 3]> = part.mesh.vertices.iter().map(|v| v.position).collect();
-            let normals: Vec<[f32; 3]> = part.mesh.vertices.iter().map(|v| v.normal).collect();
-            let lods = cook_mesh_lods(
-                &positions,
-                &normals,
-                &part.texcoords,
-                &part.mesh.indices,
-                &cfg.lods,
-            );
-            let counts: Vec<usize> = lods.iter().map(|l| l.triangle_count).collect();
-            for (lidx, lod) in lods.iter().enumerate() {
-                let entry = unique_name(
-                    &mut used_entries,
-                    "meshes",
-                    &format!("{stem}_p{pidx}_lod{lidx}"),
-                    "alod",
-                );
-                let blob = serialize_lod_blob(lod);
-                writer.add_entry(&entry, &blob);
-            }
-            part_lod_counts.push(counts);
-        }
-
-        for (img_idx, img) in scene.images.iter().enumerate() {
-            let is_linear = scene.parts.iter().any(|p| {
-                p.metallic_roughness == Some(img_idx)
-                    || p.normal == Some(img_idx)
-                    || p.occlusion == Some(img_idx)
+    let n_jobs = jobs.len();
+    let prep_pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(rayon::current_num_threads().max(1))
+        .build()
+        .map_err(|e| format!("prepare pool: {e}"))?;
+    let (tx, rx) = std::sync::mpsc::sync_channel::<(usize, Result<CookedAsset, String>)>(
+        rayon::current_num_threads().max(2) * 2,
+    );
+    std::thread::scope(|scope| {
+        let jobs_ref = &jobs;
+        let timers_ref = &timers;
+        let ddc_ref = ddc.as_ref();
+        let target_ref = &target;
+        scope.spawn(move || {
+            jobs_ref.par_iter().enumerate().for_each_with(tx, |tx, (i, job)| {
+                let result = (|| -> Result<CookedAsset, String> {
+                    if let Some(d) = ddc_ref {
+                        let t = Instant::now();
+                        let hit = d.get(&job.key).and_then(|b| CookedAsset::decode(&b).ok());
+                        add_ns(&timers_ref.ddc_read_ns, t);
+                        if let Some(asset) = hit {
+                            timers_ref.cache_hit_assets.fetch_add(1, Ordering::Relaxed);
+                            return Ok(asset);
+                        }
+                    }
+                    let t = Instant::now();
+                    let asset = cook_job(job, cfg, target_ref)
+                        .map_err(|e| format!("{}: {e}", job.path.display()))?;
+                    add_ns(&timers_ref.cook_ns, t);
+                    timers_ref.cooked_assets.fetch_add(1, Ordering::Relaxed);
+                    timers_ref.cooked_bytes_in.fetch_add(job.size, Ordering::Relaxed);
+                    if let Some(d) = ddc_ref {
+                        let t = Instant::now();
+                        let _ = d.put(&job.key, &asset.encode());
+                        add_ns(&timers_ref.ddc_write_ns, t);
+                    }
+                    Ok(asset)
+                })();
+                let _ = tx.send((i, result));
             });
-            let (bc_blob, mips) =
-                encode_bc_mips(img.width, img.height, &img.rgba, !is_linear, false)?;
-            let entry = unique_name(
-                &mut used_entries,
-                "textures",
-                &format!("{stem}_tex{img_idx}"),
-                "bc7",
-            );
-            writer.add_entry(&entry, &bc_blob);
-            texture_reports.push(json!({
-                "entry": entry,
-                "width": img.width,
-                "height": img.height,
-                "mips": mips,
-                "srgb": !is_linear,
-            }));
-        }
+        });
 
-        mesh_reports.push(json!({
-            "source": mesh_path.display().to_string(),
-            "parts": scene.parts.len(),
-            "base_triangles": scene.total_triangles,
-            "lod_triangles": part_lod_counts,
-        }));
-    }
-
-    for tex_path in &textures {
-        let stem = tex_path
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("texture");
-        let img = match decode_image_file(tex_path) {
-            Ok(i) => i,
-            Err(e) => {
-                if cfg.strict {
-                    return Err(e);
+        let mut pending: BTreeMap<usize, Result<CookedAsset, String>> = BTreeMap::new();
+        let mut next = 0usize;
+        while next < n_jobs {
+            let Ok((i, r)) = rx.recv() else { break };
+            pending.insert(i, r);
+            while let Some(r) = pending.remove(&next) {
+                let job = &jobs[next];
+                next += 1;
+                if fatal.is_some() {
+                    continue;
                 }
-                errors.push(format!("{}: {e}", tex_path.display()));
-                continue;
-            }
-        };
-        let lower_stem = stem.to_ascii_lowercase();
-        let is_linear = is_linear_only_stem(&lower_stem)
-            || lower_stem
-                .split(['_', '-', '.'])
-                .any(|tok| matches!(tok, "n" | "ao" | "occlusion"));
-        let use_bc1 = lower_stem.split(['_', '-', '.']).any(|tok| tok == "bc1");
-        let (bc_blob, mips) = encode_bc_mips(img.width, img.height, &img.rgba, !is_linear, use_bc1)?;
-        let entry = unique_name(
-            &mut used_entries,
-            "textures",
-            stem,
-            if use_bc1 { "bc1" } else { "bc7" },
-        );
-        writer.add_entry(&entry, &bc_blob);
-        texture_reports.push(json!({
-            "entry": entry,
-            "source": tex_path.display().to_string(),
-            "width": img.width,
-            "height": img.height,
-            "mips": mips,
-            "srgb": !is_linear,
-        }));
-    }
-
-    for audio_path in &audios {
-        let (asset, raw_bytes) = match decode_audio_file(audio_path) {
-            Ok(pair) => pair,
-            Err(e) => {
-                if cfg.strict {
-                    return Err(e);
+                let asset = match r {
+                    Ok(a) => a,
+                    Err(e) => {
+                        if cfg.strict || n_jobs == 1 {
+                            fatal = Some(e);
+                        } else {
+                            errors.push(e);
+                        }
+                        continue;
+                    }
+                };
+                // Names are assigned here, in sorted job order, so they are deterministic.
+                let names: Vec<String> = asset
+                    .entries
+                    .iter()
+                    .map(|e| unique_name(&mut used_entries, &e.prefix, &e.stem, &e.ext))
+                    .collect();
+                let t = Instant::now();
+                // A private pool: the consumer must never wait on the global pool, whose workers
+                // can all be parked on the bounded channel waiting for this very thread.
+                let prepared: Vec<_> = prep_pool.install(|| {
+                    asset
+                        .entries
+                        .par_iter()
+                        .zip(names.par_iter())
+                        .map(|(e, n)| prepare_entry(n, &e.data, &wopts))
+                        .collect()
+                });
+                add_ns(&timers.prepare_ns, t);
+                let t = Instant::now();
+                for p in prepared {
+                    match p.and_then(|p| writer.append(p)) {
+                        Ok(()) => {}
+                        Err(e) => {
+                            fatal = Some(e);
+                            break;
+                        }
+                    }
                 }
-                errors.push(format!("{}: {e}", audio_path.display()));
-                continue;
+                write_ns += t.elapsed().as_nanos() as u64;
+                let source = job.path.display().to_string();
+                match job.kind {
+                    Kind::Mesh => {
+                        for tm in asset.meta["textures"].as_array().into_iter().flatten() {
+                            let idx = tm["entry_idx"].as_u64().unwrap_or(0) as usize;
+                            texture_reports.push(json!({
+                                "entry": names[idx],
+                                "width": tm["width"],
+                                "height": tm["height"],
+                                "mips": tm["mips"],
+                                "srgb": tm["srgb"],
+                            }));
+                        }
+                        mesh_reports.push(json!({
+                            "source": source,
+                            "parts": asset.meta["parts"],
+                            "base_triangles": asset.meta["base_triangles"],
+                            "lod_triangles": asset.meta["lod_triangles"],
+                        }));
+                    }
+                    Kind::Texture => texture_reports.push(json!({
+                        "entry": names[0],
+                        "source": source,
+                        "width": asset.meta["width"],
+                        "height": asset.meta["height"],
+                        "mips": asset.meta["mips"],
+                        "srgb": asset.meta["srgb"],
+                    })),
+                    Kind::Audio => audio_reports.push(json!({
+                        "entry": names[0],
+                        "source": source,
+                        "sample_rate": asset.meta["sample_rate"],
+                        "channels": asset.meta["channels"],
+                        "lufs_estimated": asset.meta["lufs_estimated"],
+                        "bytes": asset.meta["bytes"],
+                    })),
+                    Kind::Scene => {}
+                }
             }
-        };
-        let cooked = cook_audio_bytes(
-            &asset.name,
-            Some(&raw_bytes),
-            asset.format.as_str(),
-            &asset.samples,
-            asset.sample_rate,
-            asset.channels,
-        )?;
-        let mut entry = cooked.entry_name.clone();
-        if !used_entries.insert(entry.clone()) {
-            entry = unique_name(&mut used_entries, "audio", &asset.name, "wav");
         }
-        writer.add_audio_entry(&entry, &cooked.bytes);
-        audio_reports.push(json!({
-            "entry": entry,
-            "source": audio_path.display().to_string(),
-            "sample_rate": cooked.sample_rate,
-            "channels": cooked.channels,
-            "lufs_estimated": cooked.lufs_estimated,
-            "bytes": cooked.bytes.len(),
-        }));
+        drop(rx); // unblock the producer if we stopped early
+    });
+    if let Some(e) = fatal {
+        let _ = fs::remove_file(&tmp_pak);
+        return Err(e);
     }
+    let pipeline_ms = t_pipeline.elapsed().as_secs_f64() * 1e3;
 
     let atlas_report: Option<Value> = if let Some(ref atlas_name) = cfg.pack_atlas {
         let mut sprites = Vec::new();
         for tex_path in &textures {
             let decoded = decode_image_file(tex_path)?;
-            let name = tex_path
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or("sprite")
-                .to_string();
+            let name = tex_path.file_stem().and_then(|s| s.to_str()).unwrap_or("sprite").to_string();
             sprites.push(AtlasSpriteInput {
                 name,
                 width: decoded.width,
@@ -764,13 +1673,21 @@ fn run_cook(cfg: &CookCliConfig) -> Result<Value, String> {
         }
         let packed = pack_rgba_atlas(
             &sprites,
-            AtlasPackConfig {
-                max_dim: cfg.texture_dim.clamp(256, 4096),
-                ..AtlasPackConfig::default()
-            },
+            AtlasPackConfig { max_dim: cfg.texture_dim.clamp(256, 4096), ..AtlasPackConfig::default() },
         )?;
         let safe_name = sanitize_entry(atlas_name);
-        pack_atlas_into_apak(&mut writer, &format!("atlases/{safe_name}"), &packed)?;
+        // The atlas packer targets the v1 writer; transplant its entries into the v3 pak.
+        let mut legacy = ApakWriter::new();
+        pack_atlas_into_apak(&mut legacy, &format!("atlases/{safe_name}"), &packed)?;
+        let legacy_bytes = legacy.finish();
+        let legacy_reader = ApakReader::open(&legacy_bytes)?;
+        let mut legacy_names: Vec<&str> = legacy_reader.names().collect();
+        legacy_names.sort_unstable();
+        for n in legacy_names {
+            if let Some(data) = legacy_reader.get(n)? {
+                writer.add(n, data)?;
+            }
+        }
         let png_path = cfg.output.join(format!("{safe_name}.png"));
         {
             let f = fs::File::create(&png_path)
@@ -807,13 +1724,19 @@ fn run_cook(cfg: &CookCliConfig) -> Result<Value, String> {
     let manifest = json!({
         "ok": true,
         "target": cfg.target,
+        "target_resolved": target.canonical,
+        "server_build": target.server,
+        "build_config": cfg.config.name(),
+        "cooker_version": COOKER_VERSION,
         "texture_dim": cfg.texture_dim,
+        "texture_cap": target.max_texture_dim,
         "lod_ratios": cfg.lods,
         "validate_orm": cfg.validate_orm,
         "orm_checked_files": orm_checked,
         "meshes_cooked": mesh_reports.len(),
         "textures_cooked": texture_reports.len(),
         "audio_cooked": audio_reports.len(),
+        "stripped_for_server": stripped_assets,
         "atlas": atlas_report,
         "meshes": mesh_reports,
         "textures": texture_reports,
@@ -821,43 +1744,53 @@ fn run_cook(cfg: &CookCliConfig) -> Result<Value, String> {
         "warnings": errors,
     });
     let manifest_bytes = serde_json::to_vec_pretty(&manifest).map_err(|e| e.to_string())?;
-    writer.add_entry("cook_manifest.json", &manifest_bytes);
+    writer.add("cook_manifest.json", &manifest_bytes)?;
+    if let Some(bytes) = &prov_bytes {
+        writer.add("provenance_manifest.json", bytes)?;
+    }
 
-    let prov_bytes = if let Some(ref pm) = provenance_manifest {
-        let pretty = pm.to_json_pretty()?;
-        let bytes = format!("{pretty}\n").into_bytes();
-        writer.add_entry("provenance_manifest.json", &bytes);
-        Some(bytes)
-    } else {
-        None
-    };
+    let t_fin = Instant::now();
+    let summary_pak = writer.finish()?;
+    let _ = fs::remove_file(&apak_path);
+    fs::rename(&tmp_pak, &apak_path)
+        .map_err(|e| format!("failed to move pak into place '{}': {e}", apak_path.display()))?;
+    let finish_ms = t_fin.elapsed().as_secs_f64() * 1e3;
 
-    let apak_bytes = writer.finish();
-    let reader = ApakReader::open(&apak_bytes)?;
-    reader.verify_all()?;
-    let entry_count = reader.len();
+    // Round-trip check of what we just wrote (also proves the key and the TOC are right).
+    let t_ver = Instant::now();
+    let pak = Pak::open(&apak_path, cfg.key.as_ref())?;
+    pak.verify_all()?;
+    let verify_ms = t_ver.elapsed().as_secs_f64() * 1e3;
 
-    let apak_path = cfg.output.join("cooked.apak");
-    fs::write(&apak_path, &apak_bytes)
-        .map_err(|e| format!("failed to write '{}': {e}", apak_path.display()))?;
-    let manifest_path = cfg.output.join("cook_manifest.json");
     fs::write(&manifest_path, &manifest_bytes)
         .map_err(|e| format!("failed to write '{}': {e}", manifest_path.display()))?;
-
     let prov_path = if let Some(bytes) = prov_bytes {
         let p = cfg.output.join("provenance_manifest.json");
-        fs::write(&p, &bytes)
-            .map_err(|e| format!("failed to write '{}': {e}", p.display()))?;
+        fs::write(&p, &bytes).map_err(|e| format!("failed to write '{}': {e}", p.display()))?;
         Some(p)
     } else {
         None
     };
 
-    Ok(json!({
+    let trim = match &ddc {
+        Some(d) => d.trim().ok(),
+        None => None,
+    };
+    if let Some(sp) = stat_path.as_deref() {
+        StatIndex::save(sp, &hashed_files);
+    }
+
+    let total_s = t_total.elapsed().as_secs_f64();
+    let mut summary = json!({
         "ok": true,
         "apak_path": apak_path.display().to_string(),
-        "apak_bytes": apak_bytes.len(),
-        "apak_entries": entry_count,
+        "apak_bytes": summary_pak.file_bytes,
+        "apak_entries": summary_pak.entries,
+        "apak_id": to_hex(&summary_pak.id),
+        "apak_version": 3,
+        "apak_encrypted": cfg.key.is_some(),
+        "apak_raw_bytes": summary_pak.raw_bytes,
+        "apak_stored_bytes": summary_pak.stored_bytes,
         "manifest_path": manifest_path.display().to_string(),
         "provenance_manifest_path": prov_path.map(|p| p.display().to_string()),
         "meshes_cooked": manifest["meshes_cooked"],
@@ -865,17 +1798,166 @@ fn run_cook(cfg: &CookCliConfig) -> Result<Value, String> {
         "audio_cooked": manifest["audio_cooked"],
         "atlas": manifest["atlas"],
         "orm_checked_files": orm_checked,
+        "target": target.canonical,
+        "warm_skip": false,
+    });
+    summary["timings_ms"] = json!({
+        "walk": walk_ms,
+        "hash_sources": hash_ms,
+        "pipeline_wall": pipeline_ms,
+        "cook_cpu_sum": ms(timers.cook_ns.load(Ordering::Relaxed)),
+        "ddc_read_cpu_sum": ms(timers.ddc_read_ns.load(Ordering::Relaxed)),
+        "ddc_write_cpu_sum": ms(timers.ddc_write_ns.load(Ordering::Relaxed)),
+        "pak_prepare_wall": ms(timers.prepare_ns.load(Ordering::Relaxed)),
+        "pak_write_wall": ms(write_ns),
+        "pak_finish": finish_ms,
+        "verify": verify_ms,
+        "total": total_s * 1e3,
+    });
+    summary["throughput"] = throughput(input_bytes, total_s);
+    let (hits, misses, corrupt) = ddc
+        .as_ref()
+        .map(|d| {
+            (
+                d.counters.hits.load(Ordering::Relaxed),
+                d.counters.misses.load(Ordering::Relaxed),
+                d.counters.corrupt.load(Ordering::Relaxed),
+            )
+        })
+        .unwrap_or((0, 0, 0));
+    summary["cache"] = json!({
+        "enabled": ddc.is_some(),
+        "assets": jobs.len(),
+        "assets_from_cache": timers.cache_hit_assets.load(Ordering::Relaxed),
+        "assets_cooked": timers.cooked_assets.load(Ordering::Relaxed),
+        "source_bytes_cooked": timers.cooked_bytes_in.load(Ordering::Relaxed),
+        "ddc_hits": hits, "ddc_misses": misses, "ddc_corrupt": corrupt,
+        "files_rehashed": files_reread,
+        "evicted_blobs": trim.map(|t| t.blobs_evicted),
+        "evicted_bytes": trim.map(|t| t.bytes_evicted),
+        "bytes_after_trim": trim.map(|t| t.bytes_after),
+    });
+
+    let state = json!({ "overall_key": overall_key, "summary": summary });
+    fs::write(&state_path, serde_json::to_vec_pretty(&state).map_err(|e| e.to_string())?)
+        .map_err(|e| format!("failed to write '{}': {e}", state_path.display()))?;
+    Ok(summary)
+}
+
+fn throughput(input_bytes: u64, secs: f64) -> Value {
+    let mb = input_bytes as f64 / (1024.0 * 1024.0);
+    json!({
+        "input_mb": mb,
+        "wall_s": secs,
+        "mb_per_s": if secs > 0.0 { mb / secs } else { 0.0 },
+    })
+}
+
+// ---------------------------------------------------------------------------------------------
+// Subcommands
+// ---------------------------------------------------------------------------------------------
+
+fn flag_value(args: &[String], flag: &str) -> Option<String> {
+    args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).cloned()
+}
+
+fn key_from_args(args: &[String]) -> Result<Option<[u8; 32]>, String> {
+    match flag_value(args, "--key-hex") {
+        Some(h) => parse_hex32(&h, "--key-hex").map(Some),
+        None => Ok(None),
+    }
+}
+
+fn run_verify(args: &[String]) -> Result<Value, String> {
+    let path = args.first().filter(|a| !a.starts_with("--")).ok_or("verify needs a pak path")?;
+    let key = key_from_args(args)?;
+    let mut stack = PakStack::new(Pak::open(Path::new(path), key.as_ref())?)?;
+    let base_id = to_hex(&Pak::open(Path::new(path), key.as_ref())?.id());
+    for (i, a) in args.iter().enumerate() {
+        if a == "--patch" {
+            let p = args.get(i + 1).ok_or("--patch needs a path")?;
+            stack.mount(Pak::open(Path::new(p), key.as_ref())?)?;
+        }
+    }
+    stack.verify_all()?;
+    Ok(json!({ "ok": true, "layers": stack.layers(), "entries": stack.names().len(),
+               "base_id": base_id, "encrypted": stack.is_encrypted() }))
+}
+
+fn run_patch(args: &[String]) -> Result<Value, String> {
+    let base = flag_value(args, "--base").ok_or("patch needs --base")?;
+    let new = flag_value(args, "--new").ok_or("patch needs --new")?;
+    let out = flag_value(args, "--output").ok_or("patch needs --output")?;
+    let key = key_from_args(args)?;
+    let base_pak = Pak::open(Path::new(&base), key.as_ref())?;
+    let base_id = base_pak.id();
+    let stack = PakStack::new(base_pak)?;
+    let new_pak = Pak::open(Path::new(&new), key.as_ref())?;
+    let compression = match flag_value(args, "--compress").as_deref() {
+        Some("none") => CompressionMode::None,
+        _ => CompressionMode::Lz4,
+    };
+    let (summary, unchanged) = write_patch(
+        &stack,
+        &new_pak,
+        Path::new(&out),
+        base_id,
+        WriterOptions { compression, key, ..Default::default() },
+    )?;
+    Ok(json!({
+        "ok": true,
+        "patch": out,
+        "entries": summary.entries,
+        "unchanged_skipped": unchanged,
+        "patch_bytes": summary.file_bytes,
+        "base_id": to_hex(&base_id),
+        "patch_id": to_hex(&summary.id),
     }))
 }
 
+fn run_symbolicate(args: &[String]) -> Result<Value, String> {
+    let report_path = flag_value(args, "--report").ok_or("symbolicate needs --report")?;
+    let symbols = flag_value(args, "--symbols").ok_or("symbolicate needs --symbols")?;
+    let report: Value = serde_json::from_slice(
+        &fs::read(&report_path).map_err(|e| format!("read '{report_path}': {e}"))?,
+    )
+    .map_err(|e| format!("parse '{report_path}': {e}"))?;
+    let (out, n) = aether_crash::symbolicate_report(&report, Path::new(&symbols))?;
+    let out_path = flag_value(args, "--output")
+        .unwrap_or_else(|| report_path.trim_end_matches(".json").to_string() + ".symbolicated.json");
+    fs::write(&out_path, serde_json::to_vec_pretty(&out).map_err(|e| e.to_string())?)
+        .map_err(|e| format!("write '{out_path}': {e}"))?;
+    fs::write(
+        out_path.trim_end_matches(".json").to_string() + ".txt",
+        aether_crash::render_text(&out),
+    )
+    .map_err(|e| format!("write text report: {e}"))?;
+    Ok(json!({ "ok": true, "frames_resolved": n, "output": out_path }))
+}
+
 fn main() {
-    let cfg = match parse_args() {
-        Ok(c) => c,
-        Err(code) => process::exit(code),
+    let all: Vec<String> = std::env::args().skip(1).collect();
+    let sub = all.first().map(String::as_str).unwrap_or("");
+    let result: Result<Value, String> = match sub {
+        "package" => match parse_args(all.iter().skip(1).cloned(), true) {
+            Ok((cfg, popts)) => package::run_package(&cfg, &popts),
+            Err(code) => process::exit(code),
+        },
+        "patch" => run_patch(&all[1..]),
+        "verify" => run_verify(&all[1..]),
+        "symbolicate" => run_symbolicate(&all[1..]),
+        "synth" => synth::run(&all[1..]),
+        _ => match parse_args(all.iter().cloned(), false) {
+            Ok((cfg, _)) => run_cook(&cfg),
+            Err(code) => process::exit(code),
+        },
     };
-    match run_cook(&cfg) {
+    match result {
         Ok(summary) => {
-            println!("{}", serde_json::to_string_pretty(&summary).unwrap_or_else(|_| summary.to_string()));
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&summary).unwrap_or_else(|_| summary.to_string())
+            );
         }
         Err(err) => {
             eprintln!("aether-cook error: {err}");
@@ -885,291 +1967,5 @@ fn main() {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::sync::atomic::{AtomicU64, Ordering};
-
-    struct TestDir(PathBuf);
-
-    impl TestDir {
-        fn new(label: &str) -> Self {
-            static SEQ: AtomicU64 = AtomicU64::new(0);
-            let seq = SEQ.fetch_add(1, Ordering::Relaxed);
-            let base = std::env::var_os("CARGO_TARGET_DIR")
-                .map(PathBuf::from)
-                .unwrap_or_else(std::env::temp_dir);
-            let dir = base
-                .join("aether_cook_unit_tests")
-                .join(format!("{label}_{}_{}", std::process::id(), seq));
-            let _ = fs::remove_dir_all(&dir);
-            fs::create_dir_all(&dir).unwrap();
-            Self(dir)
-        }
-    }
-
-    impl Drop for TestDir {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
-
-    fn write_test_obj(path: &Path) {
-        fs::write(
-            path,
-            "v 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 0 1\nvn 0 0 1\nf 1/1/1 2/2/1 3/3/1\n",
-        )
-        .unwrap();
-    }
-
-    #[test]
-    fn provenance_cook_handles_mixed_and_sidecarless_assets_and_rejects_bad_meta() {
-        let td = TestDir::new("prov_cook");
-        let in_dir = td.0.join("in");
-        let out_dir = td.0.join("out");
-        fs::create_dir_all(&in_dir).unwrap();
-
-        let obj_p = in_dir.join("hero.obj");
-        write_test_obj(&obj_p);
-        let id = AssetId::new_v4();
-        fs::write(
-            AssetRegistry::sidecar_path(&obj_p),
-            format!(
-                r#"{{"schema_version":1,"asset_id":"{id}","kind":"mesh","source_hash":"deadbeef1234","ai_provenance":{{"origin":"ai_assisted","ai_generated":true,"provider":"forge3d_local","human_authored_ratio":0.6,"disclose_steam":true}}}}"#
-            ),
-        )
-        .unwrap();
-        // Sidecar-less auxiliary audio & story files
-        let wav = aether_core::encode_wav(&aether_core::synth_sfx(aether_core::SfxPreset::Chime, 48_000), 48_000);
-        fs::write(in_dir.join("sfx.wav"), wav).unwrap();
-        fs::write(in_dir.join("story.ink.json"), r#"{"inkVersion":21,"root":[]}"#).unwrap();
-
-        let cfg = CookCliConfig {
-            input: in_dir.clone(),
-            output: out_dir.clone(),
-            target: "windows".to_string(),
-            texture_dim: 64,
-            lods: vec![1.0, 0.5],
-            validate_orm: false,
-            provenance: true,
-            strict: true,
-            pack_atlas: None,
-        };
-        let summary = run_cook(&cfg).expect("provenance cook succeeds");
-        assert_eq!(summary["ok"], true);
-        let manifest_path = out_dir.join("provenance_manifest.json");
-        assert!(manifest_path.is_file());
-        let doc: Value = serde_json::from_str(&fs::read_to_string(&manifest_path).unwrap()).unwrap();
-        assert_eq!(doc["steam_disclosure"]["uses_generative_ai"], true);
-        assert_eq!(doc["steam_disclosure"]["contains_ai_generated"], true);
-        assert_eq!(doc["steam_disclosure"]["disclosure_required"], true);
-        assert!(doc["assets"].as_array().unwrap().len() >= 3);
-
-        // Corrupt JSON meta must fail
-        fs::write(in_dir.join("bad.obj"), "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n").unwrap();
-        fs::write(in_dir.join("bad.obj.aether.meta"), "{corrupt").unwrap();
-        assert!(run_cook(&cfg).is_err());
-
-        // Unknown origin must fail
-        fs::remove_file(in_dir.join("bad.obj.aether.meta")).unwrap();
-        let bad_id = AssetId::new_v4();
-        fs::write(
-            in_dir.join("bad.obj.aether.meta"),
-            format!(
-                r#"{{"schema_version":1,"asset_id":"{bad_id}","kind":"mesh","source_hash":"deadbeef1234","ai_provenance":{{"origin":"alien_unknown_origin_999"}}}}"#
-            ),
-        )
-        .unwrap();
-        assert!(run_cook(&cfg).is_err());
-    }
-
-    #[test]
-    fn provenance_cook_allows_meta_only_dir_and_rejects_empty_dir() {
-        let td = TestDir::new("prov_meta_only");
-        let empty_dir = td.0.join("empty");
-        let meta_only_dir = td.0.join("meta_only");
-        let out_dir = td.0.join("out");
-        fs::create_dir_all(&empty_dir).unwrap();
-        fs::create_dir_all(&meta_only_dir).unwrap();
-
-        let empty_cfg = CookCliConfig {
-            input: empty_dir,
-            output: out_dir.clone(),
-            target: "windows".to_string(),
-            texture_dim: 64,
-            lods: vec![1.0],
-            validate_orm: false,
-            provenance: true,
-            strict: true,
-            pack_atlas: None,
-        };
-        assert!(run_cook(&empty_cfg).is_err());
-
-        let id = AssetId::new_v4();
-        fs::write(
-            meta_only_dir.join("stone_albedo.png.aether.meta"),
-            format!(
-                r#"{{"schema_version":1,"asset_id":"{id}","kind":"texture","source_hash":"deadbeef1234","ai_provenance":{{"origin":"ai_assisted","ai_generated":true,"provider":"comfyui_local","human_authored_ratio":0.7,"disclose_steam":true}}}}"#
-            ),
-        )
-        .unwrap();
-        let meta_cfg = CookCliConfig {
-            input: meta_only_dir,
-            output: out_dir.clone(),
-            ..empty_cfg
-        };
-        let summary = run_cook(&meta_cfg).expect("meta-only provenance cook succeeds");
-        assert_eq!(summary["ok"], true);
-        assert!(out_dir.join("provenance_manifest.json").is_file());
-    }
-
-    #[test]
-    fn pad_to_multiple_of_4_rejects_overflow_and_occlusion_cooks_linear_t5() {
-        assert!(pad_to_multiple_of_4_rgba8(0x8000_0000, 0x8000_0000, &[0u8; 16]).is_err());
-        assert!(pad_to_multiple_of_4_rgba8(4, 4, &[0u8; 12]).is_err());
-
-        // Verify ao_only.glb occlusionTexture is cooked with srgb == false
-        let td = TestDir::new("ao_only_cook");
-        let in_dir = td.0.join("in");
-        let out_dir = td.0.join("out");
-        fs::create_dir_all(&in_dir).unwrap();
-
-        // 2x2 PNG bytes
-        let mut png_bytes = Vec::new();
-        {
-            let mut enc = png::Encoder::new(&mut png_bytes, 2, 2);
-            enc.set_color(png::ColorType::Rgba);
-            enc.set_depth(png::BitDepth::Eight);
-            let mut w = enc.write_header().unwrap();
-            w.write_image_data(&[180u8; 16]).unwrap();
-        }
-        // Minimal GLB with POSITION + TEXCOORD_0 + occlusionTexture
-        let mut bin = Vec::new();
-        for f in [0.0f32, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0] {
-            bin.extend_from_slice(&f.to_le_bytes());
-        }
-        for f in [0.0f32, 0.0, 1.0, 0.0, 0.0, 1.0] {
-            bin.extend_from_slice(&f.to_le_bytes());
-        }
-        let img_offset = bin.len();
-        bin.extend_from_slice(&png_bytes);
-        while !bin.len().is_multiple_of(4) {
-            bin.push(0);
-        }
-        let doc = serde_json::json!({
-            "asset": { "version": "2.0" },
-            "scene": 0,
-            "scenes": [{ "nodes": [0] }],
-            "nodes": [{ "mesh": 0 }],
-            "meshes": [{ "primitives": [{ "attributes": { "POSITION": 0, "TEXCOORD_0": 1 }, "material": 0 }] }],
-            "materials": [{ "occlusionTexture": { "index": 0 } }],
-            "textures": [{ "source": 0 }],
-            "images": [{ "bufferView": 2, "mimeType": "image/png" }],
-            "buffers": [{ "byteLength": bin.len() }],
-            "bufferViews": [
-                { "buffer": 0, "byteOffset": 0, "byteLength": 36 },
-                { "buffer": 0, "byteOffset": 36, "byteLength": 24 },
-                { "buffer": 0, "byteOffset": img_offset, "byteLength": png_bytes.len() }
-            ],
-            "accessors": [
-                { "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0,0,0], "max": [1,1,0] },
-                { "bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC2" }
-            ]
-        });
-        let mut json_chunk = serde_json::to_vec(&doc).unwrap();
-        while !json_chunk.len().is_multiple_of(4) {
-            json_chunk.push(b' ');
-        }
-        let total_len = 12 + 8 + json_chunk.len() + 8 + bin.len();
-        let mut glb = Vec::with_capacity(total_len);
-        glb.extend_from_slice(b"glTF");
-        glb.extend_from_slice(&2u32.to_le_bytes());
-        glb.extend_from_slice(&(total_len as u32).to_le_bytes());
-        glb.extend_from_slice(&(json_chunk.len() as u32).to_le_bytes());
-        glb.extend_from_slice(b"JSON");
-        glb.extend_from_slice(&json_chunk);
-        glb.extend_from_slice(&(bin.len() as u32).to_le_bytes());
-        glb.extend_from_slice(b"BIN\0");
-        glb.extend_from_slice(&bin);
-        fs::write(in_dir.join("ao_only.glb"), &glb).unwrap();
-
-        let cfg = CookCliConfig {
-            input: in_dir,
-            output: out_dir.clone(),
-            target: "windows".to_string(),
-            texture_dim: 64,
-            lods: vec![1.0],
-            validate_orm: false,
-            provenance: false,
-            strict: true,
-            pack_atlas: None,
-        };
-        let summary = run_cook(&cfg).expect("ao_only.glb cook succeeds");
-        assert_eq!(summary["ok"], true);
-        let cook_manifest: Value =
-            serde_json::from_str(&fs::read_to_string(out_dir.join("cook_manifest.json")).unwrap())
-                .unwrap();
-        let tex0 = &cook_manifest["textures"].as_array().unwrap()[0];
-        assert_eq!(tex0["srgb"], false, "occlusionTexture must be cooked linear: {tex0}");
-    }
-
-    #[test]
-    fn standalone_texture_stem_tokenization_preserves_srgb_for_storm_albedo_and_linear_for_hero_orm() {
-        let td = TestDir::new("stem_tok");
-        let in_dir = td.0.join("in");
-        let out_dir = td.0.join("out");
-        fs::create_dir_all(&in_dir).unwrap();
-
-        let write_png = |path: &Path| {
-            let mut png_bytes = Vec::new();
-            let mut enc = png::Encoder::new(&mut png_bytes, 4, 4);
-            enc.set_color(png::ColorType::Rgba);
-            enc.set_depth(png::BitDepth::Eight);
-            let mut w = enc.write_header().unwrap();
-            w.write_image_data(&[160u8; 64]).unwrap();
-            drop(w);
-            fs::write(path, png_bytes).unwrap();
-        };
-
-        write_png(&in_dir.join("storm_albedo_01.png"));
-        write_png(&in_dir.join("normalmap_albedo.png"));
-        write_png(&in_dir.join("rough_stone_albedo.png"));
-        write_png(&in_dir.join("hero_orm_01.png"));
-        write_png(&in_dir.join("hero_normal_01.png"));
-
-        let cfg = CookCliConfig {
-            input: in_dir,
-            output: out_dir.clone(),
-            target: "windows".to_string(),
-            texture_dim: 64,
-            lods: vec![1.0],
-            validate_orm: false,
-            provenance: false,
-            strict: true,
-            pack_atlas: None,
-        };
-        let summary = run_cook(&cfg).expect("stem tokenization cook succeeds");
-        assert_eq!(summary["ok"], true);
-
-        let cook_manifest: Value =
-            serde_json::from_str(&fs::read_to_string(out_dir.join("cook_manifest.json")).unwrap())
-                .unwrap();
-        let textures = cook_manifest["textures"].as_array().unwrap();
-        let srgb_for = |needle: &str| -> bool {
-            textures
-                .iter()
-                .find(|t| {
-                    t["source"]
-                        .as_str()
-                        .is_some_and(|s| s.ends_with(needle))
-                })
-                .and_then(|t| t["srgb"].as_bool())
-                .unwrap_or_else(|| panic!("missing texture {needle} in {textures:?}"))
-        };
-
-        assert!(srgb_for("storm_albedo_01.png"), "storm_albedo_01 must cook srgb");
-        assert!(srgb_for("normalmap_albedo.png"), "normalmap_albedo must cook srgb");
-        assert!(srgb_for("rough_stone_albedo.png"), "rough_stone_albedo must cook srgb");
-        assert!(!srgb_for("hero_orm_01.png"), "hero_orm_01 must cook linear");
-        assert!(!srgb_for("hero_normal_01.png"), "hero_normal_01 must cook linear");
-    }
-}
+#[path = "aether_cook/tests.rs"]
+mod tests;

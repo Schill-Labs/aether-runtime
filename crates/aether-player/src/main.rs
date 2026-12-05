@@ -1,6 +1,8 @@
 #![recursion_limit = "512"] // the open-world benchmark result is one large json! literal
 
 mod character_system;
+#[cfg(target_os = "linux")]
+mod linux_window;
 mod open_world_mode;
 mod player_systems;
 mod server;
@@ -30,6 +32,12 @@ fn main() {
 }
 
 fn run_main() -> i32 {
+    aether_crash::install(aether_crash::CrashConfig {
+        app_name: "aether-player".to_string(),
+        app_version: env!("CARGO_PKG_VERSION").to_string(),
+        build_config: cli::BUILD_CONFIG.to_string(),
+        report_dir: aether_crash::default_report_dir(),
+    });
     let action = match parse_env_args() {
         Ok(a) => a,
         Err(err) => {
@@ -930,7 +938,13 @@ fn run_interactive(cfg: &CliConfig, pak: Option<&LoadedPak>) -> Result<(), Strin
     Ok(())
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+fn run_interactive(cfg: &CliConfig, pak: Option<&LoadedPak>) -> Result<(), String> {
+    linux_window::run(cfg, pak)
+}
+
+// Other non-Windows platforms have no window loop yet: one offscreen frame, then exit.
+#[cfg(all(not(windows), not(target_os = "linux")))]
 fn run_interactive(cfg: &CliConfig, pak: Option<&LoadedPak>) -> Result<(), String> {
     let (_backend, _frames, _keys) = run_offscreen_smoke(cfg, pak, 1)?;
     Ok(())

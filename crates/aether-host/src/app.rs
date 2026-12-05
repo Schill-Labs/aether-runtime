@@ -9548,12 +9548,19 @@ impl NativeAgentSession {
         fs::create_dir_all(out_dir).map_err(|e| e.to_string())?;
         let scene_text = self.unified.scene.to_aether_text();
         let pak_path = out_dir.join(format!("{game}.apak"));
-        let mut pak = Vec::new();
-        pak.extend_from_slice(b"APAK");
-        pak.extend_from_slice(&(if encrypt { 2u32 } else { 1u32 }).to_le_bytes());
-        pak.extend_from_slice(&(scene_text.len() as u64).to_le_bytes());
-        pak.extend_from_slice(scene_text.as_bytes());
-        fs::write(&pak_path, &pak).map_err(|e| e.to_string())?;
+        // A real APAK v3 archive. With `encrypt` every entry and the table of contents are sealed
+        // with ChaCha20-Poly1305 under a fresh random title key written beside the pak; the
+        // header never claims encryption that is not there.
+        let title_key = encrypt.then(aether_pak::random_key);
+        write_standalone_pak(&pak_path, &scene_text, title_key)?;
+        let mut key_file: Option<String> = None;
+        if let Some(key) = &title_key {
+            let key_path = out_dir.join(format!("{game}.key"));
+            // The key ships beside the pak: this deters casual extraction, it is not DRM.
+            fs::write(&key_path, format!("{}
+", aether_pak::to_hex(key))).map_err(|e| e.to_string())?;
+            key_file = Some(key_path.to_string_lossy().into_owned());
+        }
         let mut exe_copied = false;
         if let Ok(cur_exe) = std::env::current_exe() {
             if let Some(dir) = cur_exe.parent() {
@@ -9572,6 +9579,9 @@ impl NativeAgentSession {
             "engine": "AetherEngine",
             "royalty_percent": 0,
             "encrypted_v2": encrypt,
+            "pak_version": 3,
+            "encrypted": encrypt,
+            "key_file": key_file,
             "entities": self.unified.scene.len(),
             "exe_bundled": exe_copied,
         });
@@ -9581,6 +9591,8 @@ impl NativeAgentSession {
             "ok": true,
             "output_dir": out_raw,
             "game_name": game,
+            "encrypted": encrypt,
+            "key_path": key_file,
             "pak_path": pak_path.to_string_lossy(),
             "exe_copied": exe_copied,
             "manifest_path": manifest_path.to_string_lossy(),
@@ -16329,6 +16341,51 @@ fn srgb_to_linear(color: f32) -> f32 {
         color / 12.92
     } else {
         ((color + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+/// Write the scene as an APAK v3 archive; `title_key` seals every entry and the table of contents.
+pub(crate) fn write_standalone_pak(
+    pak_path: &Path,
+    scene_text: &str,
+    title_key: Option<[u8; 32]>,
+) -> Result<(), String> {
+    let mut w = aether_pak::PakWriter::create(
+        pak_path,
+        aether_pak::WriterOptions { key: title_key, ..Default::default() },
+    )?;
+    w.add("scene.aether", scene_text.as_bytes())?;
+    w.finish().map(|_| ())
+}
+
+#[cfg(test)]
+mod standalone_export_tests {
+    use super::*;
+
+    #[test]
+    fn standalone_export_encryption_is_real_not_a_header_flag() {
+        let dir = std::env::temp_dir().join(format!("aether_host_export_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let scene = "scene SecretLevelName { entity SecretBoss }";
+        let key = aether_pak::random_key();
+        let enc = dir.join("enc.apak");
+        write_standalone_pak(&enc, scene, Some(key)).unwrap();
+        let raw = fs::read(&enc).unwrap();
+        assert!(!raw.windows(11).any(|w| w == b"SecretLevel"), "plaintext must not appear under an encrypted header");
+        assert!(aether_pak::Pak::open(&enc, None).is_err());
+        let pak = aether_pak::Pak::open(&enc, Some(&key)).unwrap();
+        assert_eq!(pak.get("scene.aether").unwrap().unwrap().as_ref(), scene.as_bytes());
+        let mut tampered = raw;
+        let n = tampered.len();
+        tampered[n - 40] ^= 1;
+        assert!(aether_pak::Pak::from_bytes(tampered, Some(&key)).is_err());
+
+        let plain = dir.join("plain.apak");
+        write_standalone_pak(&plain, scene, None).unwrap();
+        let p = aether_pak::Pak::open(&plain, None).unwrap();
+        assert!(!p.is_encrypted());
+        let _ = fs::remove_dir_all(&dir);
     }
 }
 
