@@ -27,7 +27,7 @@ pub struct CodeInfo {
 }
 
 impl CodeInfo {
-    /// `IMP`, `VAL`, `COOK`, `GEN`, or `REF`.
+    /// `IMP`, `VAL`, `COOK`, `GEN`, `REF`, or `SND`.
     pub fn area(self) -> &'static str {
         match self.code.split('-').nth(1) {
             Some("IMP") => "IMP",
@@ -35,6 +35,7 @@ impl CodeInfo {
             Some("COOK") => "COOK",
             Some("GEN") => "GEN",
             Some("REF") => "REF",
+            Some("SND") => "SND",
             _ => "UNK",
         }
     }
@@ -253,7 +254,33 @@ codes! {
     (REF_UNKNOWN, "AE-REF-0009", Severity::Error, "The asset id or path is not in the graph.", Some("check_path"), false, false),
 }
 
-/// Every registered code: the shared table, presets, binary FBX, game-ready, then the asset graph.
+// Sound bank, mix bus, loudness, and adaptive music validation (aether-soundbank).
+// Own block so AE-SND stays isolated from earlier areas.
+codes! {
+    SOUNDBANK_CODES;
+    (SND_PARSE, "AE-SND-0001", Severity::Error, "The sound bank, mix bus, or adaptive music JSON could not be parsed.", Some("fix_soundbank_json"), false, false),
+    (SND_UNSUPPORTED_VERSION, "AE-SND-0002", Severity::Error, "The sound bank schema version is not supported by this loader.", Some("upgrade_soundbank_schema"), false, false),
+    (SND_MISSING_DEPENDENCY, "AE-SND-0003", Severity::Error, "A declared sound bank dependency is missing or below the required version.", Some("restore_bank_dependency"), false, false),
+    (SND_CIRCULAR_DEPENDENCY, "AE-SND-0004", Severity::Error, "Sound bank dependencies form a cycle.", Some("break_bank_cycle"), false, false),
+    (SND_DUPLICATE_ID, "AE-SND-0005", Severity::Error, "Two audio entries in the same namespace share an id.", Some("deduplicate_audio_id"), false, false),
+    (SND_MISSING_ASSET, "AE-SND-0101", Severity::Error, "A referenced audio file is missing or its relative path is invalid.", Some("restore_audio_file"), false, false),
+    (SND_LOOP_OUT_OF_RANGE, "AE-SND-0102", Severity::Error, "A sound's loop points are inverted or exceed the asset frame count.", Some("clamp_loop_points"), true, false),
+    (SND_CIRCULAR_CONTAINER, "AE-SND-0103", Severity::Error, "Audio container child references form a cycle.", Some("break_container_cycle"), false, false),
+    (SND_UNRESOLVED_REF, "AE-SND-0104", Severity::Error, "An audio event, container, sound, snapshot, or music item references an unknown id.", Some("restore_audio_ref"), false, false),
+    (SND_INVALID_RANGE, "AE-SND-0105", Severity::Error, "An audio gain, pitch, distance, spread, weight, or timing range is non-finite or invalid.", Some("repair_audio_range"), true, false),
+    (SND_EMPTY_CONTAINER, "AE-SND-0106", Severity::Warning, "An audio container has no playable children or no positive-weight variations.", Some("populate_container"), false, false),
+    (SND_VOICE_BUDGET, "AE-SND-0107", Severity::Warning, "A configured voice limit is zero or exceeds the studio voice budget.", Some("adjust_voice_limit"), false, false),
+    (SND_BUS_CYCLE, "AE-SND-0201", Severity::Error, "Mix bus hierarchy or auxiliary sends form a routing cycle.", Some("break_bus_cycle"), false, false),
+    (SND_MISSING_MASTER_BUS, "AE-SND-0202", Severity::Error, "Mix bus graph has no root master bus or contains a bus whose parent is missing.", Some("add_master_bus"), false, false),
+    (SND_INVALID_DUCK_RULE, "AE-SND-0203", Severity::Error, "A sidechain ducking rule references an unknown bus, self-ducks, or has invalid envelope timings.", Some("repair_duck_rule"), false, false),
+    (SND_LOUDNESS_OUT_OF_RANGE, "AE-SND-0301", Severity::Warning, "Measured integrated loudness (LUFS) is outside the configured target tolerance.", Some("normalize_bus_loudness"), false, false),
+    (SND_TRUE_PEAK_EXCEEDED, "AE-SND-0302", Severity::Error, "Measured true peak (dBTP) exceeds the platform ceiling.", Some("limit_true_peak"), false, false),
+    (SND_LRA_EXCEEDED, "AE-SND-0303", Severity::Warning, "Measured loudness range (LRA) exceeds the dynamic range budget.", Some("compress_dynamic_range"), false, false),
+    (SND_INVALID_TIMING, "AE-SND-0401", Severity::Error, "A music segment or quantization rule has invalid BPM, time signature, bar count, or cue positions.", Some("repair_music_timing"), false, false),
+    (SND_INVALID_CURVE, "AE-SND-0402", Severity::Error, "An RTPC, attenuation, or stem volume curve is empty, non-finite, or not monotonically ordered.", Some("repair_rtpc_curve"), true, false),
+}
+
+/// Every registered code: the shared table, presets, binary FBX, game-ready, asset graph, then soundbank.
 pub fn iter_codes() -> impl Iterator<Item = &'static CodeInfo> {
     CODES
         .iter()
@@ -261,6 +288,7 @@ pub fn iter_codes() -> impl Iterator<Item = &'static CodeInfo> {
         .chain(FBX_BINARY_CODES.iter())
         .chain(GAMEREADY_CODES.iter())
         .chain(REF_CODES.iter())
+        .chain(SOUNDBANK_CODES.iter())
 }
 
 /// Look up `code`.
