@@ -183,7 +183,9 @@ pub struct ShipPorterPanel {
     pub game_name: String,
     pub encrypt_pak: bool,
     pub multiplayer_clients: u32,
-    pub plugins: aether_core::PluginRegistry,
+    /// Plugins panel (list, enable/disable, reload) shown under the Ship toolbar when toggled.
+    pub plugins_panel: crate::plugins_panel::PluginsPanel,
+    pub show_plugins: bool,
     pub pipeline: PipelineBridgeState,
     pub status: String,
 }
@@ -196,7 +198,8 @@ impl Default for ShipPorterPanel {
             game_name: "MyAetherGame".to_string(),
             encrypt_pak: true,
             multiplayer_clients: 2,
-            plugins: aether_core::PluginRegistry::new(),
+            plugins_panel: crate::plugins_panel::PluginsPanel::default(),
+            show_plugins: false,
             pipeline: PipelineBridgeState::default(),
             status: "Ready to Port, Export, or Launch Multiplayer PIE".to_string(),
         }
@@ -368,21 +371,22 @@ impl ShipPorterPanel {
                 PanelId::Viewport,
                 "ship.plugins.reload",
                 Rect::new(ex, y, 130.0, 26.0),
-                &format!("Plugins ({})", self.plugins.len()),
-                false,
+                &format!("Plugins ({})", host.plugins().len()),
+                self.show_plugins,
             )
         {
-            let api = aether_core::AetherHostApiV1::default();
-            let scanned = self.plugins.scan_directory("plugins", api);
-            let reloaded = self.plugins.poll_hot_reloads(api);
-            self.status = format!(
-                "Plugins: {} loaded ({} new, {} hot-reloaded)",
-                self.plugins.len(),
-                scanned.iter().filter(|r| r.is_ok()).count(),
-                reloaded.iter().filter(|r| r.is_ok()).count()
-            );
+            self.show_plugins = !self.show_plugins;
+            if self.show_plugins {
+                self.plugins_panel.rescan(host.plugins_mut());
+            }
         }
         y += 34.0;
+        if self.show_plugins {
+            let area = Rect::new(bounds.x + pad, y, bounds.w - 2.0 * pad, (bounds.bottom() - pad - 22.0 - y).max(0.0));
+            self.plugins_panel.render(ui, host.plugins_mut(), area);
+            // The panel replaces the pipeline/harness rows while open; keep the status line.
+            y = bounds.bottom() - pad - 20.0;
+        }
 
         // 4. Windows Pipeline & DCC Row (aether-pipeline.cmd)
         if y + 26.0 <= bounds.bottom() - pad - 22.0 {
