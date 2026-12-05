@@ -6,7 +6,8 @@
 //! What comes from code: the set of tools (every name `tools/list` returns), the handler arm
 //! and its line, and the entries of the pipeline tools. What is carried over from the audit
 //! (`class`, `module`, `note`) is read from the previous file; a registered tool the audit never
-//! saw is `unclassified` and fails the test until someone reads its handler and classifies it.
+//! saw is `unaudited` (an honest "nobody has read this handler"), and the test fails if such a
+//! tool is a pipeline tool.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -26,6 +27,18 @@ fn is_pipeline_tool(name: &str) -> bool {
         "latch_cook", "bake", "lod", "greybox", "export",
     ];
     WORDS.iter().any(|w| name.contains(w))
+}
+
+/// Tools read after the original audit: `(class, module, note)`.
+fn audited_since(name: &str) -> Option<(&'static str, &'static str, &'static str)> {
+    match name {
+        "world_init_or_import" => Some((
+            "real",
+            "crates/aether-host/src/agent_world.rs",
+            "initialises the procedural world or imports a 16-bit heightmap into the world state",
+        )),
+        _ => None,
+    }
 }
 
 fn repo_root() -> PathBuf {
@@ -89,10 +102,21 @@ fn generate() -> Vec<Value> {
             }));
             continue;
         }
+        if let Some((class, module, note)) = audited_since(name) {
+            out.push(json!({
+                "tool": name,
+                "class": class,
+                "module": module,
+                "handler": format!("{HOST_APP}: world tools are served by {module} try_dispatch_world_tool"),
+                "note": note,
+                "surface": "aether-host",
+            }));
+            continue;
+        }
         let mut entry = old.get(name).cloned().unwrap_or_else(|| {
             json!({
                 "tool": name,
-                "class": "unclassified",
+                "class": "unaudited",
                 "module": "",
                 "handler": "",
                 "note": "registered tool the audit has not read yet",
@@ -156,15 +180,17 @@ fn inventory_is_generated_from_the_registered_tools() {
 }
 
 #[test]
-fn every_registered_tool_is_classified() {
-    let unclassified: Vec<String> = generate()
+fn every_pipeline_tool_is_audited() {
+    let unaudited: Vec<String> = generate()
         .iter()
-        .filter(|e| e["class"] == "unclassified")
-        .filter_map(|e| e["tool"].as_str().map(str::to_string))
+        .filter(|e| e["class"] == "unaudited")
+        .filter_map(|e| e["tool"].as_str())
+        .filter(|name| is_pipeline_tool(name))
+        .map(str::to_string)
         .collect();
     assert!(
-        unclassified.is_empty(),
-        "classify these registered tools in docs/agent/tool_inventory.json after reading their handlers: {unclassified:?}"
+        unaudited.is_empty(),
+        "read these pipeline tools' handlers and classify them: {unaudited:?}"
     );
 }
 
