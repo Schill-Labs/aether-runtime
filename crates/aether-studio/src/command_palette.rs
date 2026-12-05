@@ -1,5 +1,6 @@
 //! Command palette: every editor command, found by name and run with typed arguments.
 
+use crate::chrome::{fuzzy_score, UiAction, UiCommand, UI_COMMANDS};
 use crate::ui::{PanelId, Rect, UiBuilder};
 use aether_editor::{CommandSpec, ParamKind};
 use aether_host::editor_commands;
@@ -33,6 +34,42 @@ pub fn matches(query: &str) -> Vec<&'static CommandSpec> {
             words.iter().all(|w| text.contains(w.as_str()))
         })
         .collect()
+}
+
+/// One line of the palette: an editor command, or an interface command (panel, tool, view).
+#[derive(Clone, Copy, Debug)]
+pub enum Entry {
+    Host(&'static CommandSpec),
+    Ui(&'static UiCommand),
+}
+
+/// What the user picked.
+#[derive(Clone, Debug)]
+pub enum Choice {
+    /// An editor command with its arguments.
+    Host(&'static str, Value),
+    /// An interface command, run by the app.
+    Ui(UiAction),
+}
+
+/// Every command and interface action that fuzzy-matches `query`, best first. With no query,
+/// interface commands (panels, tools, layout) come first, then the editor commands.
+pub fn entries(query: &str) -> Vec<Entry> {
+    let mut scored: Vec<(u32, Entry)> = Vec::new();
+    for ui in UI_COMMANDS {
+        if let Some(score) = fuzzy_score(query, &ui.haystack()) {
+            scored.push((score, Entry::Ui(ui)));
+        }
+    }
+    for spec in editor_commands::all() {
+        let text = format!("{} {} {}", spec.category, spec.title, spec.name);
+        if let Some(score) = fuzzy_score(query, &text) {
+            scored.push((score, Entry::Host(spec)));
+        }
+    }
+    // Stable, so equal scores keep their listed order.
+    scored.sort_by_key(|(score, _)| std::cmp::Reverse(*score));
+    scored.into_iter().map(|(_, e)| e).collect()
 }
 
 /// `key=value key=[1, 2, 3]`, a JSON object, or the bare value of a command's one required
@@ -132,8 +169,8 @@ impl CommandPalette {
         }
     }
 
-    /// Draw over `area` and consume this frame's typing. Returns the command to run.
-    pub fn render(&mut self, ui: &mut UiBuilder, area: Rect) -> Option<(&'static str, Value)> {
+    /// Draw over `area` and consume this frame's typing. Returns what to run.
+    pub fn render(&mut self, ui: &mut UiBuilder, area: Rect) -> Option<Choice> {
         if !self.open {
             return None;
         }
@@ -141,6 +178,8 @@ impl CommandPalette {
         let h = ROW * (ROWS as f32 + 3.0);
         let bounds = Rect::new(area.x + (area.w - w) * 0.5, area.y + 24.0, w, h.min(area.h));
         ui.draw.set_clip(None);
+        // The palette is modal: whatever it covers cannot be clicked.
+        ui.hit_regions.retain(|r| r.rect.intersect(&bounds).is_none());
         ui.draw.push_rect(
             [bounds.x, bounds.y, bounds.w, bounds.h],
             ui.palette.bg_panel,
@@ -179,7 +218,7 @@ impl CommandPalette {
             }
             if ui.input.enter {
                 match parse_arguments(spec, &self.arguments) {
-                    Ok(args) => return Some((spec.name, args)),
+                    Ok(args) => return Some(Choice::Host(spec.name, args)),
                     Err(e) => self.error = Some(e),
                 }
             }
@@ -196,7 +235,7 @@ impl CommandPalette {
         if before != self.query.len() {
             self.index = 0;
         }
-        let found = matches(&self.query);
+        let found = entries(&self.query);
         if ui.input.just_pressed_keys.contains(&VK_DOWN) {
             self.index += 1;
         }
@@ -208,31 +247,46 @@ impl CommandPalette {
             x,
             y,
             ui.palette.text_primary,
-            &format!("> {}_   ({} commands)", self.query, found.len()),
+            &format!("> {}_   ({} results)", self.query, found.len()),
         );
         y += ROW * 1.4;
         let first = self.index.saturating_sub(ROWS - 1);
         let mut chosen = None;
-        for (i, spec) in found.iter().enumerate().skip(first).take(ROWS) {
+        for (i, entry) in found.iter().enumerate().skip(first).take(ROWS) {
             let row = Rect::new(x, y, bounds.w - 16.0, ROW - 2.0);
             if row.bottom() > bounds.bottom() {
                 break;
             }
-            let label = format!("{}: {}  -  {}", spec.category, spec.title, spec.name);
-            if ui.button(
-                PanelId::Viewport,
-                &format!("palette.{}", spec.name),
-                row,
-                &label,
-                i == self.index,
-            ) {
-                chosen = Some(*spec);
+            let (id, label) = match entry {
+                Entry::Host(spec) => (
+                    format!("palette.{}", spec.name),
+                    format!("{}: {}  -  {}", spec.category, spec.title, spec.name),
+                ),
+                Entry::Ui(c) if c.keys.is_empty() => (
+                    format!("palette.{}", c.id),
+                    format!("{}: {}", c.category, c.title),
+                ),
+                Entry::Ui(c) => (
+                    format!("palette.{}", c.id),
+                    format!("{}: {}  -  {}", c.category, c.title, c.keys),
+                ),
+            };
+            if ui.button(PanelId::Viewport, &id, row, &label, i == self.index) {
+                chosen = Some(*entry);
             }
             y += ROW;
         }
         if ui.input.enter {
             chosen = found.get(self.index).copied();
         }
-        chosen.and_then(|spec| self.choose(spec))
+        match chosen? {
+            Entry::Host(spec) => self
+                .choose(spec)
+                .map(|(name, args)| Choice::Host(name, args)),
+            Entry::Ui(c) => {
+                self.close();
+                Some(Choice::Ui(c.action))
+            }
+        }
     }
 }

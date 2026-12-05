@@ -5,6 +5,7 @@
 //! Verify path uses pooled undo + compact FNV (SoA centi pack) in ToolRuntime.
 
 use aether_agent::{plan_goal, PlanStep, ToolRuntime};
+use aether_core::bench_support::{comparisons_json, engine_comparisons, Direction, ReferenceSet};
 use serde_json::{json, Value};
 use std::process::ExitCode;
 use std::time::Instant;
@@ -160,20 +161,26 @@ fn main() -> ExitCode {
     }
     let fill_mean = mean(&fill_ms_samples);
     let fill_p50 = percentile(&mut fill_ms_samples.clone(), 0.50);
-    let beats_fill = fill_p50 <= 2.0; // vs Bevy literature baseline
+    let fill_within_budget = fill_p50 <= 2.0; // absolute 2 ms budget, not a competitor comparison
 
-    // Literature/est competitor baselines (not measured in this harness).
+    // Competitor numbers: estimates only (bench/reference/engines.json), labelled in the output.
+    let refs = ReferenceSet::load_workspace(env!("CARGO_MANIFEST_DIR"), "engines.json")
+        .expect("bench/reference/engines.json");
+    let cmp = |metric: &str, ours: f64| {
+        comparisons_json(
+            &engine_comparisons(&refs, metric, ours, Direction::LowerIsBetter)
+                .expect("reference metric"),
+        )
+    };
     let baselines = json!({
-        "source": "literature_agent_workflow_v1",
-        "kind": "est",
-        "agent_rtt_ms": { "unity": 45.0, "unreal": 55.0, "bevy": 30.0, "godot": 40.0 },
-        "observe_tokens": { "unity": 4000, "unreal": 8000, "bevy": 2500, "godot": 3500 },
-        "verify_loop_ms": { "unity": 120.0, "unreal": 150.0, "bevy": 200.0, "godot": 100.0 },
-        "instanced_fill_5k_ms": { "unity": 4.0, "unreal": 5.0, "bevy": 2.0, "godot": 6.0 },
-        "motion_author_tokens": { "unity": 4000, "unreal": 8000, "bevy": 2500, "godot": 3500 },
+        "kind": "estimate",
+        "basis": "measured-vs-estimate",
+        "source_file": "bench/reference/engines.json",
+        "agent_rtt_ms": cmp("agent_rtt_ms", ping_p50),
+        "observe_tokens": cmp("observe_tokens", observe_tokens as f64),
+        "verify_loop_ms": cmp("verify_loop_ms", verify_p50),
+        "instanced_fill_5k_ms": cmp("instanced_fill_5k_ms", fill_p50),
     });
-
-    let beats_all_verify = verify_p50 <= [120.0, 150.0, 200.0, 100.0].into_iter().fold(f64::INFINITY, f64::min);
 
     let gates = json!({
         "ping_p50_ms_lt": 0.05,
@@ -182,7 +189,6 @@ fn main() -> ExitCode {
         "observe_tokens_lt": 250,
         "verify_p50_ms_lt": 5.0,
         "digest_lt_compact": true,
-        "beats_all_verify": true,
         "instanced_fill_5k_ms_lt": 2.0,
         "compact_lt_full": true,
         "plan_verify_tools": true,
@@ -195,8 +201,7 @@ fn main() -> ExitCode {
         && observe_tokens < 250
         && verify_p50 < 5.0
         && digest_bytes < compact_bytes
-        && beats_all_verify
-        && beats_fill
+        && fill_within_budget
         && compact_bytes < full_bytes
         && plan_has_verify
         && plan_uses_digest;
@@ -237,6 +242,7 @@ fn main() -> ExitCode {
     let result = json!({
         "bench": "aether-agent/tool_dispatch",
         "runtime": "ToolRuntime",
+        "dispatch_path": "in-memory ToolRuntime (HashMap world); not the editor / host dispatch",
         "samples": samples,
         "verify_iters": verify_iters,
         "ping_rtt_ms": {
@@ -260,11 +266,10 @@ fn main() -> ExitCode {
             "path": "undo_checkpoint → set_transform → world_hash → undo → world_hash",
             "impl": "compact_fnv+soa+checkpoint_pool",
         },
-        "beats_all_verify": beats_all_verify,
         "instanced_fill_5k_ms": {
             "mean": round6(fill_mean),
             "p50": round6(fill_p50),
-            "beats_all": beats_fill,
+            "within_2ms_budget": fill_within_budget,
             "backend": "instance_soa",
         },
         "plan_compile_ms": round6(plan_compile_ms),
@@ -276,7 +281,7 @@ fn main() -> ExitCode {
         "baselines": baselines,
         "gates": gates,
         "pass": pass,
-        "note": "Measured in-process ToolRuntime digest observe + compact FNV verify. Competitors literature/est.",
+        "note": "Measured in-process ToolRuntime digest observe + compact FNV verify. Competitor numbers are estimates (measured-vs-estimate); see bench/reference/engines.json.",
     });
 
     println!("{}", serde_json::to_string_pretty(&result).unwrap());

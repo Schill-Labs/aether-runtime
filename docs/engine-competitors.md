@@ -50,4 +50,20 @@ Commercial game workloads can help set graphics targets. Bethesda documents a sh
 4. **Run the same authoring task.** Use the same model, starting assets, task brief, context budget, and retry budget. Record enabled integrations, tool calls, tokens, elapsed time, extra human steps, failures, and the runnable output. Prove success with a clean launch and the same gameplay replay.
 5. **Publish reproducible evidence.** Attach scene hashes, settings, versions, raw measurements, and captures. Label publisher claims, modeled numbers, and production measurements by source. Use stable releases for the primary comparison and report preview builds separately.
 
-Aether's live scorecard supplies reference workflows and modeled comparators. Use the shared workloads above for head-to-head measurements and see [Rendering benchmarks](rendering-benchmarks.md) for provider paths and run details.
+Aether's live scorecard supplies reference workflows and **estimated** comparators. Use the shared workloads above for head-to-head measurements and see [Rendering benchmarks](rendering-benchmarks.md) for provider paths and run details.
+
+## Measurement status
+
+As of this revision there is **no** measured-vs-measured comparison between Aether and another engine on the same machine in this repository. Every competitor number that the benchmarks print is stored in `bench/reference/*.json` with a `source` of `estimate` and the reasoning, and every benchmark output labels the comparison `measured-vs-estimate`. A result may only be described as a win, or as faster, when both sides carry `source: "measured"` with machine, date, command and engine version, and the machine matches the one running the benchmark.
+
+### Estimates / not yet verified
+
+| Figure | Value | Where it comes from | Status |
+| --- | --- | --- | --- |
+| Unity, Unreal, Bevy, Godot instanced fill of 5,000 instances | 4 / 5 / 2 / 6 ms | Scorecard table `literature_agent_workflow_v1` | Estimate. No run recorded. |
+| Same four engines, 2,000-body physics step | 0.5 / 0.35 / 0.25 / 0.7 ms | Same table | Estimate. No run recorded. |
+| Same four engines, 5,000-marker density | 90 / 120 / 100 / 60 FPS | Same table | Estimate. No run recorded. |
+| Same four engines, agent round trip, observe tokens, verify loop | see `bench/reference/engines.json` | Same table | Estimate. No run recorded. |
+| Unreal 5.8.4 Lumen at 720p, 4K native and 4K TSR 50% | 3.405 ms, 9.398 ms, 5.095 ms | Quoted in the rendering benchmark history | Unverified. Raw captures are not in the repository and the history lists a conflicting reading. See `bench/reference/unreal_rendering.json`. |
+
+To turn an estimate into a measurement, run the engine on the shared workload, then replace the entry with `source: "measured"`, `machine`, `date`, `command` and `engine_version`, and set `AETHER_BENCH_MACHINE` to the same machine label when running Aether.

@@ -14,6 +14,7 @@
 //!
 //! Zero GPU/VRAM overhead when `CinemaPostConfig::enabled == false`.
 
+use crate::pso::PsoDeviceExt;
 use crate::temporal::HDR_FORMAT;
 use bytemuck::{bytes_of, Pod, Zeroable};
 use wgpu::util::DeviceExt;
@@ -930,7 +931,7 @@ impl CinemaPostPass {
         });
 
         let make_pipe = |label, layout: &wgpu::PipelineLayout, entry, fmt, blend| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(layout),
                 vertex: wgpu::VertexState {
@@ -958,7 +959,7 @@ impl CinemaPostPass {
         };
 
         let make_comp = |label, entry| {
-            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            device.create_compute_pipeline_cached(&wgpu::ComputePipelineDescriptor {
                 label: Some(label),
                 layout: Some(&hist_pl),
                 module: &hist_shader,

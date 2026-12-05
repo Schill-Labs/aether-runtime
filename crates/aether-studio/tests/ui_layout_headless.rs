@@ -70,6 +70,7 @@ fn responsive_docking_hit_testing_and_subsystem_hooks() {
         backend: BackendPreference::Auto,
         workspace_dir: dir.clone(),
         offline: true,
+        open_panels: vec!["all".to_string()],
         ..Default::default()
     };
     let mut app = StudioApp::new_with_paths(

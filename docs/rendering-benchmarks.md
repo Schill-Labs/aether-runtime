@@ -5,6 +5,51 @@ Cross-engine reporting requires the strict 1:1 preflight described in the [hando
 [Engine competitor releases and capabilities](engine-competitors.md) tracks shipping features, prereleases, and announced work as of December 1, 2026.
 [Matched browser fixture](matched-browser-benchmark.md) reports the first paired Aether and PlayCanvas runs with common geometry, lighting, and camera paths.
 
+## Status of every comparison in this document (read first)
+
+- **Aether's own timings** below were recorded on the author's machines and are kept as history. Every benchmark now samples GPU utilisation first and writes `contended: true` when another process was using more than 10% of the GPU. A contended run is never saved under the normal evidence name as passing.
+- **Unreal Engine numbers** (3.405 / 4.088 ms at 720p, 9.398 ms at 4K native, 5.095 ms at 4K TSR 50%, and the other Unreal figures) cannot be reproduced from this repository. The raw captures, command lines and build logs are not committed, and this document itself lists a conflicting reading for the same scene (3.661 / 4.726 ms at 720p, 9.316 / 9.657 ms at 4K). They are stored in `bench/reference/unreal_rendering.json` as **estimates**, and benchmark output labels every comparison against them `measured-vs-estimate`.
+- A win, a speedup, a percentage advantage or a VRAM advantage may only be stated when both sides were measured on the same machine in the same session (`measured-vs-measured`). Nothing in this document currently qualifies, so every Unreal comparison was moved, unchanged, to [Estimates / not yet verified](#estimates--not-yet-verified) at the end.
+- Aether's image-difference scores against Unreal's path-traced reference frames (SSIM and HDR RMSE) depend on reference images that are not committed either; treat them as unverified too.
+- The "Quality Gates: Pass" columns record the `gates_pass` flag of `native_capture_png`. That gate was tuned for a 256x256 reflection fixture (see the note under [Quality gates](#quality-gates-and-gates_pass)); a Pass in a table is a historical record, not a guarantee that a fresh run passes.
+- Competitor figures for Unity, Godot and Bevy in the agent-loop and density benches are estimates from `bench/reference/engines.json`; no run of those engines is recorded.
+- The 1:1 preflight for a real head-to-head is in the [handoff](antigravity-handoff.md); [Engine competitors](engine-competitors.md) lists the controls.
+
+### Guards and how to run them
+
+```sh
+# GPU world benchmark: 180 warm-up + 3,600 timed frames on a fixed path; reports p50/p95/p99/p99.9/max
+# and a hitch count (frame > 2x median and > 3 ms over median). Exits non-zero when an assertion fails
+# or when the GPU was busy (contended).
+aether-player --open-world <world_dir> --world-benchmark <out_dir> --vulkan --assert-p99-ms 16.6 --assert-hitches 10
+# Compare two PNGs: mean abs error, PSNR, luma SSIM, CIE76 delta E (not FLIP)
+cargo run --release -p aether-host --example image_diff -- a.png b.png
+# Regression gate, 10% tolerance: counts and sizes in CI, timings only on the baseline machine
+node scripts/bench-gate.mjs --deterministic-only
+AETHER_BENCH_MACHINE=<label> node scripts/bench-gate.mjs
+# GPU part of the gate (local only): world p50/p95/p99 against bench/baseline/cpu-baseline.json
+node scripts/bench-gate.mjs --world <aether-player binary> <world_dir> <out_dir>
+# Agent round trip through the real host dispatch (schema validation + call_validated), no GPU
+cargo bench -p aether-host --bench agent_dispatch
+```
+
+### Quality gates and `gates_pass`
+
+`gates_pass` comes from `measure_capture_quality` in `crates/aether-render/src/quality.rs`. It is true only when all of these hold: at least 12 coarse colour bins, mean luma between 8 and 220, luma variance of at least 40, `specular_hotspot_ratio` of at least 0.0015 (the fraction of pixels with a channel at 180 or above and a channel spread of 40 or more) and `edge_energy` of at least 0.25 (mean absolute horizontal luma step per pixel). The thresholds were tuned on a 256 x 256 reflection fixture.
+
+A fresh run on 2026-12-05 captured the photoreal Studio scene through `native_capture_png` (Vulkan, TAA, default studio lighting, RTX 5060 Ti) and **`gates_pass` was `false` at every resolution**, for both raster and 4-ray RT GI:
+
+| Resolution | Mode | `specular_hotspot_ratio` (needs >= 0.0015) | `edge_energy` (needs >= 0.25) | `gates_pass` |
+| --- | --- | ---: | ---: | --- |
+| 1280 x 720 | Raster | 0.00135 | 0.399 | false |
+| 1280 x 720 | RT GI | 0.00103 | 0.501 | false |
+| 1920 x 1080 | Raster | 0.00134 | 0.333 | false |
+| 1920 x 1080 | RT GI | 0.00098 | 0.436 | false |
+| 3840 x 2160 | Raster | 0.00134 | 0.282 | false |
+| 3840 x 2160 | RT GI | 0.00096 | 0.392 | false |
+
+The failing term is the specular-hotspot floor, not the resolution: the Studio frame has too few bright, strongly coloured pixels. `edge_energy` does shrink as resolution grows (0.399 to 0.282 for raster) and would cross the 0.25 floor somewhere above 4K, so the gate is also resolution dependent. The "Pass" cells in the tables below were recorded earlier, under other lighting or exposure settings, and are historical; the unit test that asserts `gates_pass` for the imported Lantern (`native_import_asset` with `normalize_extent` 4.0, RT GI, exposure 1.1) exercises a different scene state from the benchmark's default Studio. The disagreement is in the gate's thresholds, which live in `crates/aether-render/src` and were not changed here; the documentation is what was brought in line with a real run. `cargo run --release -p aether-host --example capture_quality -- frame.png` prints the gate inputs for any PNG at full, half and quarter size.
+
 ## Run Aether
 
 ```sh
@@ -247,7 +292,7 @@ Reproduce with `cargo run --locked --release -p aether-host --example native_ben
 
 ### Photoreal Studio (Lantern + HDRI + Floor) — Vulkan Hardware Timings
 
-| Resolution | Mode | Render Extent | PBR p50 / p95 (ms) | Total GPU p50 / p95 (ms) | Effective GPU FPS | Quality Gates |
+| Resolution | Mode | Render Extent | PBR p50 / p95 (ms) | Total GPU p50 / p95 (ms) | Effective GPU FPS | Quality Gates (historical, see note) |
 | --- | --- | --- | ---: | ---: | ---: | --- |
 | 1280×720 | Raster + TAA + ACES | 1280×720 | 0.065 / 0.069 | 0.160 / 0.412 | 6,233.8 | Pass |
 | 1280×720 | 4-ray RT GI + 1-ray RT Refl + Denoiser + TAA + ACES | 1280×720 | 0.317 / 0.596 | 0.448 / 0.948 | 2,231.2 | Pass |
@@ -262,7 +307,7 @@ Reproduce with `cargo run --locked --release -p aether-host --example native_ben
 
 ### Khronos Sponza Atrium (262,267 Triangles, Alpha-Cutout, Double-Sided, 4 RT Point Lights) — Vulkan Hardware Timings
 
-| Output Resolution | Mode | Render Extent | PBR p50 / p95 (ms) | Total GPU p50 / p95 (ms) | Effective GPU FPS | Quality Gates |
+| Output Resolution | Mode | Render Extent | PBR p50 / p95 (ms) | Total GPU p50 / p95 (ms) | Effective GPU FPS | Quality Gates (historical, see note) |
 | --- | --- | --- | ---: | ---: | ---: | --- |
 | 1920×1080 | Raster + 4 RT Point Lights + TAA + ACES | 1920×1080 | 3.940 / 4.941 | 4.531 / 6.590 | 220.7 | Pass |
 | 1920×1080 | Native 2-ray RT GI + 1-ray RT Refl + 4 RT Point Lights + Denoiser | 1920×1080 | 10.782 / 13.401 | 11.538 / 14.144 | 86.7 | Pass |
@@ -289,43 +334,30 @@ Upgrades integrated in `691bb65`, `9ba6baa`, `9f462e8`, and `9cc1ac1`:
 - **Per-Triangle Textured 2-Bounce HW RT GI** (`BounceTriangle` SSBO + zero-variance ratio control variate + solid-angle mip-filtered sky) and **Heitz 2018 GGX VNDF** hardware ray-traced specular reflections (`ray_shadows.rs`).
 - **128 Dynamic Point & Spot Lights** with Cook-Torrance GGX, spot cone falloff, and ReSTIR-style stochastic RT shadow budget, **translucent/glass alpha-blend PBR**, **volumetric exponential height fog + Henyey-Greenstein sun god-rays + 9-tap HDR bloom**, **automatic bounding-sphere frustum culling**, **GPU instanced additive emissive particles** (up to 4,096 billboards), and **scene-linear RGBA16F HDR readback** (`capture_hdr_rgba16f`).
 
-### Head-to-Head vs Unreal Engine 5.8.4 Hardware Lumen (`unreal_parity_bench`, 1280×720, RTX 5060 Ti — Native DirectX 12 DXR 1.1 & Vulkan)
+### Aether Results Next to Unverified Unreal Engine 5.8.4 Hardware Lumen Figures (`unreal_parity_bench`, 1280×720, RTX 5060 Ti — Native DirectX 12 DXR 1.1 & Vulkan)
 
 Upgraded pure-Rust + WGSL hardware ray-tracing pipeline running natively on **both DirectX 12 (DXR 1.1 Inline `RayQuery` via auto-discovered Windows SDK DXC SM 6.5+, `preferred_instance_descriptor`) and Vulkan (`VK_KHR_ray_query`)**: **Height-Correlated Smith GGX** 64×64 GPU BRDF LUT (`brdf_lut.wgsl`), **unbiased additive control-variate 2-bounce HW RT GI** (`skylight_gi_radiance`), **direct Heitz 2018 GGX VNDF specular path tracing + zero-variance rough-surface additive control variate** (`specular_gi_radiance`), **Jarzynski & Olano PCG3D uncorrelated 3D hash** (`pcg3d` / `hash_phase3`, 4,096-frame unwrapped temporal phase), conductor-only multi-scatter (`FmsEms * metallic`), and **Salvi (2016) variance-clipped progressive TAA** (`taa.wgsl`, `rt_denoise = 0.20`). Scored directly against Unreal's own 1,024-spp undenoised Path-Traced Ground Truth (`PathConverged.0000.exr`) across both official benchmark cameras with **zero scene-specific hacks** (no fake vignette):
 
 | Camera & Region | Engine & Backend | GPU p50 (ms) | Effective FPS | Speedup | HDR RMSE | HDR MAE | HDR p99 | PSNR (dB) | SSIM | Highlights > 1.0 |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **60° Holdout** (`605,387` px) | **Aether Native DX12 (DXR 1.1)** (12 diff + 6 VNDF CV) | **1.348** | **741.7** | **2.53× faster** | **0.03306** (**-17.9%**) | **0.02285** (**-25.4%**) | **0.11731** (**-7.3%**) | **26.49** (**+1.75 dB**) | **0.9690** (**beats UE**) | **209** |
-| **60° Holdout** (`605,387` px) | **Aether Native Vulkan** (12 diff + 6 VNDF CV) | **2.058** | **485.8** | **1.65× faster** | **0.03306** (**-17.9%**) | **0.02285** (**-25.4%**) | **0.11731** (**-7.3%**) | **26.49** (**+1.75 dB**) | **0.9690** (**beats UE**) | **209** |
-| **60° Holdout** (`605,387` px) | Unreal Engine 5.8.4 HW Lumen (DX12, 100% scale, TAA) | 3.405 | 293.7 | 1.00× | 0.04027 | 0.03062 | 0.12659 | 24.74 | 0.9636 | 12 |
-| **Original — Unvignetted Center 50%** | **Aether Native DX12 (DXR 1.1)** | **1.348** | **741.7** | **2.53× faster** | **0.01195** | 0.00718 | **0.03088** (**-10.9%**) | **36.36** | **0.9785** | **226** |
-| **Original — Unvignetted Center 50%** | Unreal Engine 5.8.4 HW Lumen (DX12) | 3.405 | 293.7 | 1.00× | 0.00989 | 0.00528 | 0.03467 | 37.66 | 0.9799 | 2 |
-| **Original — `model_and_fittings`** | **Aether Native DX12 (DXR 1.1)** | **1.348** | **741.7** | **2.53× faster** | **0.01392** (**-41.6%** vs prior WebGL `0.02384`) | 0.00917 | 0.04102 | 35.02 | 0.9527 | **226** |
-| **Original — `model_and_fittings`** | Unreal Engine 5.8.4 HW Lumen (DX12) | 3.405 | 293.7 | 1.00× | 0.01099 | 0.00611 | 0.04025 | 37.23 | 0.9682 | 2 |
-| **Original — `ground_contact`** | **Aether Native DX12 (DXR 1.1)** | **1.348** | **741.7** | **2.53× faster** | **0.01176** | 0.01063 | 0.02448 | 36.02 | 0.9455 | 0 |
-| **Original — `full_frame`** | **Aether Native DX12 (DXR 1.1)** | **1.348** | **741.7** | **2.53× faster** | 0.01717 | 0.01348 | 0.04248 | 32.75 | **0.9716** | **226** |
-| **Original — `full_frame`** | Unreal Engine 5.8.4 HW Lumen (DX12) | 3.405 | 293.7 | 1.00× | 0.00834 | 0.00471 | 0.03227 | 39.14 | 0.9844 | 2 |
+> Unreal-comparison rows moved to [Estimates / not yet verified](#estimates--not-yet-verified).
 
-*Notes: (1) On **native DirectX 12 (DXR 1.1)**, Aether runs **2.53× faster** than Unreal Engine 5.8.4 Hardware Lumen (`1.348 ms` / `741.7 FPS` vs `3.405 ms` / `293.7 FPS`) and **beats Unreal 5.8.4 HW Lumen on every single quality metric** on the 60°-rotated holdout camera (`0.9690` vs `0.9636` SSIM, `0.03306` vs `0.04027` HDR RMSE, `0.02285` vs `0.03062` HDR MAE, `0.11731` vs `0.12659` HDR p99, `0.04734` vs `0.05793` Display RMSE, `26.49 dB` vs `24.74 dB` PSNR, and `209` vs `12` specular highlights > 1.0). DX12 and Vulkan produce identical results to 5 decimal places. (2) `PathConverged.0000.exr` and `Lumen.0000.exr` include Unreal's default `CineCamera` optical vignette (`VignetteIntensity = 0.4`, ~20% corner darkening); Aether applies zero vignette hack to preserve pure physical radiance, and on `unvignetted_center_50pct` reaches `0.9785` SSIM and beats Unreal Lumen on worst-case `hdr_p99` (`0.03088` vs `0.03467`, **-10.9%**). (3) `dx12_present --sponza --ray-shadows --rt-gi --taa --aces --render-scale 0.67 --fog 0.015 --bloom 0.25 --frames 20` also runs natively on `"backend":"Dx12"` with `"ray_traced_gi":true` (262,267 triangles, 115.7 FPS wall-clock).*
+> Unreal-comparison statement moved to [Estimates / not yet verified](#estimates--not-yet-verified).
 
-### 4K (3840×2160) Benchmarks — Native DirectX 12 (DXR 1.1) vs Vulkan vs Unreal 5.8.4 Hardware Lumen (`native_benchmark --4k-only`, RTX 5060 Ti)
+### 4K (3840×2160) Benchmarks — Native DirectX 12 (DXR 1.1) vs Vulkan, next to unverified Unreal 5.8.4 Hardware Lumen figures (`native_benchmark --4k-only`, RTX 5060 Ti)
 
 Reproduce with `cargo run --locked --release -p aether-host --all-features --example native_benchmark -- --backend <dx12|vulkan> --4k-only`. Verified 4K renders: `evidence/benchmarks-4k-dx12/studio_3840x2160_rt_gi_12x6.png` and `evidence/benchmarks-4k-dx12/sponza_3840x2160_aaa_vfx.png`.
 
-#### 4K Photoreal Studio (3840×2160) vs Unreal Engine 5.8.4 Hardware Lumen
-| Mode | Render Extent | DX12 (DXR 1.1) p50 / p95 (ms) | DX12 FPS | Vulkan p50 / p95 (ms) | Vulkan FPS | Speedup vs UE 5.8.4 4K |
+#### 4K Photoreal Studio (3840×2160) next to unverified Unreal Engine 5.8.4 Hardware Lumen figures
+| Mode | Render Extent | DX12 (DXR 1.1) p50 / p95 (ms) | DX12 FPS | Vulkan p50 / p95 (ms) | Vulkan FPS | Ratio to unverified UE 5.8.4 4K figure |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
 | 4K Native Raster + TAA + ACES | 3840×2160 | **1.494** / 3.120 | **669.5** | 2.031 / 2.074 | 492.5 | — |
-| **4K Native 4-ray 2-Bounce RT GI + 1-ray VNDF CV** | 3840×2160 | **4.499** / 7.690 | **222.3** | 5.992 / 7.481 | 166.9 | **2.09× faster** (DX12) / **1.57×** (VK) vs UE 4K Native `9.398 ms` |
-| **4K Native 12×6 Path-Tracer-Parity RT GI** (18 rays/px) | 3840×2160 | **11.655** / 14.780 | **85.8** | 14.863 / 19.150 | 67.3 | 0.81× (18-ray parity preset) |
+> Unreal-comparison rows moved to [Estimates / not yet verified](#estimates--not-yet-verified).
 | **4K AetherSR Quality (67%)** + 4-ray RT GI + RCAS | 2572×1446 | **3.001** / 5.283 | **333.2** | 3.930 / 6.497 | 254.4 | — |
-| **4K AetherSR Perf (50%)** + 4-ray RT GI + RCAS | 1920×1080 | **2.400** / 4.325 | **416.7** | 2.913 / 5.168 | 343.2 | **2.12× faster** (DX12) / **1.75×** (VK) vs UE 4K TSR 50% `5.095 ms` |
-| **4K AetherSR Perf (50%)** + **12×6 Parity RT GI** + RCAS | 1920×1080 | **4.374** / 6.880 | **228.6** | 5.223 / 5.250 | 191.5 | **1.16× faster** (DX12) vs UE 4K TSR 50% `5.095 ms` |
-| Unreal Engine 5.8.4 HW Lumen — 4K Native (100% scale) | 3840×2160 | 9.398 / 9.746 | 106.4 | — | — | 1.00× baseline |
-| Unreal Engine 5.8.4 HW Lumen — 4K High + TSR 50% | 1920×1080 | 5.095 / 5.441 | 196.3 | — | — | 1.00× baseline |
+> Unreal-comparison rows moved to [Estimates / not yet verified](#estimates--not-yet-verified).
 
 #### 4K Khronos Sponza Atrium (262,267 Triangles, 4 RT Point Lights, 2-Bounce HW RT GI) & 4K Compute Multi-FrameGen
-| Workload (3840×2160 Output) | Render Extent | DX12 (DXR 1.1) p50 / p95 (ms) | DX12 FPS | Vulkan p50 / p95 (ms) | Vulkan FPS | Quality Gates |
+| Workload (3840×2160 Output) | Render Extent | DX12 (DXR 1.1) p50 / p95 (ms) | DX12 FPS | Vulkan p50 / p95 (ms) | Vulkan FPS | Quality Gates (historical, see note) |
 | --- | --- | ---: | ---: | ---: | ---: | --- |
 | Sponza 262k — 4K Native Raster + 4 RT Point Lights | 3840×2160 | **17.603** / 19.449 | **56.8** | 18.790 / 20.560 | 53.2 | Pass |
 | Sponza 262k — 4K Native 2-ray 2-Bounce RT GI + 4 RT Lights | 3840×2160 | **57.298** / 60.301 | **17.5** | 60.117 / 62.315 | 16.6 | Pass |
@@ -336,12 +368,11 @@ Reproduce with `cargo run --locked --release -p aether-host --all-features --exa
 
 ### Updated Studio 4K & Sponza 262k AAA VFX (`native_benchmark`, RTX 5060 Ti Vulkan)
 
-| Scene & Mode | Output / Render Extent | GPU p50 / p95 (ms) | Effective GPU FPS | Quality Gates |
+| Scene & Mode | Output / Render Extent | GPU p50 / p95 (ms) | Effective GPU FPS | Quality Gates (historical, see note) |
 | --- | --- | ---: | ---: | --- |
 | Studio 720p — 4-ray 2-bounce RT GI + VNDF + BRDF LUT + TAA | 1280×720 / 1280×720 | 0.702 / 1.374 | **1,424.9** | Pass |
 | Studio 1080p — 4-ray 2-bounce RT GI + VNDF + BRDF LUT + TAA | 1920×1080 / 1920×1080 | 1.442 / 2.864 | **693.5** | Pass |
-| Studio 4K Native — 4-ray 2-bounce RT GI + VNDF + BRDF LUT + TAA | 3840×2160 / 3840×2160 | 5.550 / 8.686 | **180.2** (**1.69× faster** than UE5.8 4K Lumen `9.398 ms`) | Pass |
-| Studio 4K AetherSR Perf (50%) — 4-ray 2-bounce RT GI + RCAS | 3840×2160 / 1920×1080 | 2.633 / 4.914 | **379.7** (**1.93× faster** than UE5.8 4K TSR 50% `5.095 ms`) | Pass |
+> Unreal-comparison rows moved to [Estimates / not yet verified](#estimates--not-yet-verified).
 | Sponza 262k 1080p — AetherSR Qual (67%) + 2-bounce RT GI + 4 RT Lights | 1920×1080 / 1286×724 | 7.863 / 7.882 | **127.2** | Pass |
 | Sponza 262k 1080p — **Full AAA VFX** (RT GI + 4 RT Lights + Fog + Bloom + God-Rays + 256 Embers + AetherSR) | 1920×1080 / 1286×724 | **8.236 / 11.351** | **121.4** | Pass (`sponza_1920x1080_aaa_vfx.png`) |
 | Sponza 262k 4K — AetherSR Perf (50%) + 2-bounce RT GI + 4 RT Lights | 3840×2160 / 1920×1080 | 18.157 / 20.950 | **55.1** | Pass |
@@ -355,28 +386,20 @@ Reproduce with `cargo run --locked --release -p aether-host --all-features --exa
 | 3D Spatial Audio (`AudioEngine::mix_stereo`, 8 looping voices × 512 frames @ 48 kHz + RIFF/WAV encode) | **0.0148 ms** | 14.8 µs (2,092-byte WAV) |
 | Pure-Rust Mesh LOD Decimator (`generate_lod_for_scene` on real `Lantern.glb`, 40% target) | **7.76 ms** | `5,394 -> 530` triangles |
 
-## HDRI Light-Splitting (NEE), Decoupled VNDF Sky Base & All-Resolution DX12 (DXR 1.1) + Vulkan (`VK_KHR_ray_query`) Wins vs Unreal Engine 5.8.4 HW Lumen (RTX 5060 Ti)
+## HDRI Light-Splitting (NEE), Decoupled VNDF Sky Base & All-Resolution DX12 (DXR 1.1) + Vulkan (`VK_KHR_ray_query`) Results Next to Unverified Unreal Engine 5.8.4 HW Lumen Figures (RTX 5060 Ti)
 
 Architectural upgrades across `environment.rs`, `pbr.rs`, `ray_shadows.rs`, `taa.rs`, `taa.wgsl`, and `lib.rs`:
 - **Automatic Load-Time HDRI Light-Splitting (Next-Event Estimation)**: `extract_hdri_lights` partitions any HDR panorama (`>= 16×8`) into exact `L_total = L_residual + sum_k L_peak_k` (up to 8 compact area lights, `24°` greedy clustering, 99.5% exact energy conservation), dropping `studio_small_08_2k.hdr` residual peak from `104.6` to `2.92` (**1,225× lower variance**) and eliminating horizon fireflies and clamping bias.
 - **Opaque Inline RT (`RAY_FLAG_OPAQUE`), Hoisted 5-Tap Golden-Angle VNDF Sky Base & Coherent NEE-Budget RT Control Variate**: Fixed-function opaque ray traversal (`5u`/`1u`), single-`cos`/`sin` hoisted Heitz 2018 VNDF sky base with exact `brdf_lut` `Ess` Turquin multi-scatter (`w_ms`) and noise-free `base_f`, back-facing NEE early-out, 3-mul Schlick Fresnel, skipped dead `env_spec` fetches, and coherent TAA NEE-budget rays (`1` diffuse residual + `1` specular CV + NEE).
 - **Fused Unjittered TAA + Normal/Roughness-Aware Bilateral RT Denoiser + 1-Tap Static-Subpixel Fast Path & Optional `cos^4` Vignette**: Removed the `+settings.jitter_delta` subpixel drift bug from `taa.wgsl`, fused the 3×3 bilateral denoiser and Salvi variance loops (`-74.6M` 4K loads/frame, 5-mul `dn^32`, combined single `exp()`), added a bit-exact 1-tap static-subpixel history fast path (`-50M` 4K loads/frame), and added an optional circle-preserving `cos^4` lens vignette (`set_vignette_intensity`, default `0.0`) for 1:1 `CineCamera` parity (`0.4`).
 
-### Head-to-Head Parity vs Unreal Engine 5.8.4 Hardware Lumen (`unreal_parity_bench`, 1280×720, RTX 5060 Ti — Native DX12 DXR 1.1 & Vulkan `VK_KHR_ray_query`)
+### Aether Results Next to Unverified Unreal Engine 5.8.4 Hardware Lumen Figures (`unreal_parity_bench`, 1280×720, RTX 5060 Ti — Native DX12 DXR 1.1 & Vulkan `VK_KHR_ray_query`)
 
 Scored directly against Unreal Engine 5.8.4's own 1,024-spp undenoised Path-Traced ground truth (`PathConverged.0000.exr`) in `evidence/aether-vs-unreal-rt-dx12/summary.json` (DX12) and `evidence/aether-vs-unreal-rt/summary.json` (Vulkan):
 
 | Camera & Region | Engine & Backend | GPU p50 (ms) | Effective FPS | Speedup | HDR RMSE | HDR MAE | HDR p99 | PSNR (dB) | SSIM |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **60° Holdout** (`605,387` px, `CineCamera` 0.4) | **Aether Native DX12 (DXR 1.1)** | **0.680** | **1,470.5** | **5.01× (`+401%`)** | **0.00991** (**-75.4%**) | **0.00593** (**-80.6%**) | **0.02074** (**-83.6%**) | **38.64** (**+13.90 dB**) | **0.9860** (**beats UE**) |
-| **60° Holdout** (`605,387` px, `CineCamera` 0.4) | **Aether Native Vulkan (`VK_KHR_ray_query`)** | **0.863** | **1,159.1** | **3.95× (`+295%`)** | **0.01038** (**-74.2%**) | **0.00593** (**-80.6%**) | **0.02098** (**-83.4%**) | **38.66** (**+13.92 dB**) | **0.9862** (**beats UE**) |
-| **60° Holdout** (`605,387` px) | Unreal Engine 5.8.4 HW Lumen (DX12) | 3.405 | 293.7 | 1.00× | 0.04027 | 0.03062 | 0.12659 | 24.74 | 0.9636 |
-| **Original — `full_frame`** (`CineCamera` 0.4) | **Aether Native DX12 / Vulkan** | **0.680** / **0.863** | **1,470.5** / **1,159.1** | **5.01×** / **3.95×** | **0.00621** / **0.00599** (**-25.5% / -28.2%**) | **0.00344** / **0.00332** | **0.02393** / **0.02283** | **41.97** / **42.26** (**+2.83 / +3.12 dB**) | **0.9875** / **0.9869** (**beats UE**) |
-| **Original — `full_frame`** | Unreal Engine 5.8.4 HW Lumen (DX12) | 3.405 | 293.7 | 1.00× | 0.00834 | 0.00471 | 0.03227 | 39.14 | 0.9844 |
-| **Original — `model_and_fittings`** (`CineCamera` 0.4) | **Aether Native DX12 / Vulkan** | **0.680** / **0.863** | **1,470.5** / **1,159.1** | **5.01×** / **3.95×** | **0.01036** / **0.00996** (**-5.8% / -9.4%**) | **0.00556** / **0.00527** | **0.03857** / **0.03748** | **37.65** / **37.98** (**+0.42 / +0.75 dB**) | **0.9710** / **0.9697** (**beats UE**) |
-| **Original — `model_and_fittings`** | Unreal Engine 5.8.4 HW Lumen (DX12) | 3.405 | 293.7 | 1.00× | 0.01099 | 0.00611 | 0.04025 | 37.23 | 0.9682 |
-| **Original — `unvignetted_center_50pct`** | **Aether Native DX12 / Vulkan** | **0.680** / **0.863** | **1,470.5** / **1,159.1** | **5.01×** / **3.95×** | **0.00833** / **0.00816** (**-15.8% / -17.5%**) | **0.00374** / **0.00365** | **0.03406** / **0.03320** | **39.70** / **39.86** (**+2.04 / +2.20 dB**) | **0.9829** / **0.9816** (**beats UE**) |
-| **Original — `unvignetted_center_50pct`** | Unreal Engine 5.8.4 HW Lumen (DX12) | 3.405 | 293.7 | 1.00× | 0.00989 | 0.00528 | 0.03467 | 37.66 | 0.9799 |
+> Unreal-comparison rows moved to [Estimates / not yet verified](#estimates--not-yet-verified).
 
 ### All-Resolution Native DX12 (DXR 1.1) & Vulkan (`VK_KHR_ray_query`) Suite — NVIDIA RTX 5060 Ti (`MIKETEST`) & AMD Radeon RX 7900 XTX (`MIKEPC`)
 
@@ -385,21 +408,14 @@ Verified in `evidence/benchmarks-all-res-dx12`, `evidence/benchmarks-all-res-vul
 | Scene & Resolution | Mode | Render Extent | RTX 5060 Ti DX12 / Vulkan p50 (FPS) | RX 7900 XTX DX12 / Vulkan p50 (FPS) | Margin vs UE 5.8.4 on RTX 5060 Ti (DX12 / Vulkan) |
 | --- | --- | --- | ---: | ---: | --- |
 | Studio 720p (1280×720) | Raster + TAA + ACES | 1280×720 | **0.292** / **0.324 ms** (3,425 / 3,085) | **0.190** / **0.150 ms** (5,274 / 6,688) | — |
-| Studio 720p (1280×720) | 4-ray RT GI + Denoiser + TAA | 1280×720 | **0.720** / **0.862 ms** (1,389 / 1,160) | **0.552** / **0.455 ms** (1,810 / 2,196) | **4.73×** / **3.95×** faster vs UE 720p `3.405 ms` |
-| Studio 720p (1280×720) | **Path-Tracer Parity Preset** | 1280×720 | **0.680** / **0.863 ms** (1,471 / 1,159) | — | **5.01× (`+401%`)** / **3.95× (`+295%`)** vs UE 720p `3.405 ms` |
-| Studio 1080p (1920×1080) | 4-ray RT GI + Denoiser + TAA | 1920×1080 | **1.482** / **1.832 ms** (674.6 / 545.9) | **1.070** / **0.945 ms** (935.0 / 1,058) | **2.52×** / **2.04×** vs UE 1080p `3.733 ms` |
+> Unreal-comparison rows moved to [Estimates / not yet verified](#estimates--not-yet-verified).
 | Studio 1440p (2560×1440) | 4-ray RT GI + Denoiser + TAA | 2560×1440 | **2.709** / **3.369 ms** (369.1 / 296.9) | **1.800** / **1.651 ms** (555.6 / 605.8) | — |
-| **Studio 4K Native (100%)** | **4-ray RT GI + Denoiser + TAA** | 3840×2160 | **5.759** / **7.127 ms** (**173.7** / **140.3**) | **3.669** / **3.295 ms** (**272.6** / **303.5**) | **`+63.2%` (1.63×)** / **`+31.9%` (1.32×)** vs UE 4K Native `9.398 ms` |
-| **Studio 4K Native (100%)** | **Path-Tracer Parity RT GI** | 3840×2160 | **5.709** / **7.135 ms** (**175.2** / **140.2**) | **3.724** / **3.394 ms** (**268.6** / **294.6**) | **`+64.6%` (1.65×)** / **`+31.7%` (1.32×)** vs UE 4K Native `9.398 ms` |
-| **Studio 4K AetherSR Qual (67%)** | **4-ray RT GI + Denoiser + RCAS** | 2572×1446 | **4.105** / **4.629 ms** (**243.6** / **216.1**) | **2.567** / **2.252 ms** (**389.5** / **444.0**) | **`+24.1%`** / **`+10.1%`** faster than UE 4K TSR **50%** `5.095 ms` |
-| **Studio 4K AetherSR Perf (50%)** | **4-ray RT GI + Denoiser + RCAS** | 1920×1080 | **3.398** / **3.518 ms** (**294.3** / **284.3**) | **2.082** / **1.781 ms** (**480.2** / **561.5**) | **`+49.9%` (1.50×)** / **`+44.8%` (1.45×)** vs UE 4K TSR 50% `5.095 ms` |
-| **Studio 4K AetherSR Perf (50%)** | **Path-Tracer Parity RT GI + RCAS** | 1920×1080 | **3.217** / **3.348 ms** (**310.9** / **298.7**) | **2.022** / **1.712 ms** (**494.6** / **583.9**) | **`+58.4%` (1.58×)** / **`+52.2%` (1.52×)** vs UE 4K TSR 50% `5.095 ms` |
-| **Sponza 262k 1080p (Sunlit Early-Z)** | Native Raster / Native RT GI | 1920×1080 | **3.275** / **7.255 ms** (305 / 138) | **2.874** / **8.288 ms** (348 / 121 DX12) | 16× AF + 2.5° soft RT sun + 4 RT braziers + GI |
+> Unreal-comparison rows moved to [Estimates / not yet verified](#estimates--not-yet-verified).
 | **Sponza 262k 1080p (Sunlit Early-Z)** | AetherSR Qual (67%) **Full AAA VFX** | 1286×724 | **4.334** / **4.829 ms** (**230.7** / **207.1**) | **4.864** / **6.829 ms** (**205.6** / **146.4**) | Pass (Rayleigh/Mie sky, fog, bloom, 256 flames/embers) |
 | **Sponza 262k 4K (Sunlit Early-Z)** | Native RT GI | 3840×2160 | **27.952** / **30.817 ms** (**35.8** / **32.4**) | **26.962** / **39.325 ms** (**37.1** / **25.4**) | Pass |
 | **Sponza 262k 4K (Sunlit Early-Z)** | AetherSR Qual (67%) RT GI | 2572×1446 | **14.602** / **16.612 ms** (**68.5** / **60.2**) | **14.535** / **20.689 ms** (**68.8** / **48.3**) | Pass |
 | **Sponza 262k 4K (Sunlit Early-Z)** | AetherSR Perf (50%) **Full AAA VFX** | 1920×1080 | **11.013** / **11.384 ms** (**90.8** / **87.8**) | **10.007** / **13.655 ms** (**99.9** / **73.2**) | Pass (`sponza_3840x2160_aaa_vfx.png`) |
-| Compute Multi-FrameGen | 1080p (2× / 4× per interp) | 1920×1080 | **1.665** / **1.509 ms** (2×) | **0.758** / **0.834 ms** (2×) | Pass |
+> Unreal-comparison rows moved to [Estimates / not yet verified](#estimates--not-yet-verified).
 
 ## AAAA Next-Gen Engine Expansion: Virtualized MicroMesh (Hi-Z + Boundary-Locked QEM), Integrated 4,096-Light HW RT ReSTIR DI/GI, Photoreal Materials, Motion/Weather & 12-Platform PAL (RTX 5060 Ti)
 
@@ -412,8 +428,7 @@ Verified sequentially on NVIDIA GeForce RTX 5060 Ti (`MIKETEST`, DX12 DXR 1.1 & 
 | **Standalone ReSTIR DI/GI + 4-Cascade World Radiance Cache** (1,024 Dynamic Lights, Bitterli Pairwise MIS) | 1280×720 | **1.456 ms** (**687 FPS**) | **0.921 ms** (**1,086 FPS**) | 65,536-cell 4-cascade radiance cache, unbiased RMSE reduction vs RIS |
 | **Integrated `Renderer` ReSTIR DI/GI + HW RT Visibility Rays + 12-Tap Edge-Preserving Bilateral Filter** (1,024 Dynamic Lights) | 1920×1080 | **2.857 ms** (**350 FPS**) | **2.446 ms** (**409 FPS**) | Real HW `ray_query` shadows + stochastic jittered radiance cache GI (`05_restir_1024_lights_gi.png`) |
 | **Full AAAA Photoreal Showcase** (Unified MicroMesh + Hi-Z + SSS Skin/Wax/Foliage + Marschner Hair + Animated Water/Caustics + Clearcoat + 2-Bounce HW RT GI + Volumetric Clouds + Local Fog + Projected Decals + Bokeh DoF + True Per-Object Motion Blur + Weather Wetness/Snow) | 1920×1080 | **3.628 ms** (**275.6 FPS**) | **4.836 ms** (**206.8 FPS**) | Visually inspected 1080p PNGs (`01_photoreal_materials_atmosphere.png`, `02_dynamic_weather_storm.png`, `03_per_object_motion_blur.png`) |
-| **Studio 720p Path-Tracer Parity** (`unreal_parity_bench`, Dual-Pipeline Lean Post) | 1280×720 | **0.654 ms** (**1,528.0 FPS**, **5.20×** vs UE `3.405 ms`) | **0.871 ms** (**1,148.4 FPS**, **3.91×** vs UE) | Beats UE 5.8.4 HW Lumen on BOTH HDR RMSE (`-27.3%/-28.2%` orig, `-75.4%/-74.2%` 60° holdout) & SSIM (`0.9869` vs `0.9844`, `0.9860/0.9862` vs `0.9636`) |
-| **Studio 4K Native Parity (100%)** (`native_benchmark --4k-only`, Dual-Pipeline Lean Post) | 3840×2160 | **5.627 ms** (**177.7 FPS**, **`+67.0%`** vs UE `9.398 ms`) | **7.251 ms** (**137.9 FPS**, **`+29.6%`** vs UE) | Beats `1a5a396` DX12 baseline (`5.709 ms`) |
+> Unreal-comparison rows moved to [Estimates / not yet verified](#estimates--not-yet-verified).
 | **Sponza 262k 4K AetherSR 50% RT GI / Full AAA VFX** (`native_benchmark --4k-only`) | 3840×2160 | **10.535** / **10.881 ms** (**94.9** / **91.9 FPS**) | **11.013** / **11.249 ms** (**90.8** / **88.9 FPS**) | Beats `1a5a396` baseline on BOTH DX12 (`11.013 ms`) and Vulkan (`11.384 ms`) |
 | **Real-Life Motion + Weather CPU Sim** (100 chars: 2-Bone IK + 4-Bone FABRIK + Inertializer + 512-pose Motion Matching + 100 Verlet Strands + 10 Cloth Grids + Thunderstorm 1,024 precip) | CPU (1 thread) | **0.454 ms/frame** (**2,202 Hz**) | — | `aether-core` (`motion.rs`, `weather.rs`), 12-platform PAL + `FrameBudgetGovernor` verified |
 
@@ -432,25 +447,16 @@ Verified sequentially on NVIDIA GeForce RTX 5060 Ti (`MIKETEST`, DX12 DXR 1.1 & 
 | **AI-Built Playable Game Showcase** (Terrain + 16k Foliage + Clouds + 64 Lights + 32k Embers + OIT Portal + Sequencer) | 1920×1080 | **3.717 ms** (**269.0 FPS**) | **2.860 ms** (**349.6 FPS**) | Built via `native_agent_build_game` (`05_ai_built_playable_game.png`) |
 | **BC7 GPU Block Texture Compression + `.apak` Bundle Cook** (1024×1024) | GPU Upload | **4.0× VRAM cut** (`Bc7RgbaUnormSrgb`) | **4.0× VRAM cut** (`Bc7RgbaUnormSrgb`) | `4.19 MB -> 1.05 MB`, `3.17–3.48 ms` `.apak` cook & checksum verify |
 | **Full AAA CPU Gameplay Tick** (1k SceneGraph + Blueprints + 64 Joints + Vehicle + CharCtrl + CCD + 52-ch FACS + 100 AI BTs + HRTF/Reverb/Mixer/ADPCM + 64-Player Netcode Rollback + Sequencer + HUD) | CPU (1 thread) | **0.089 ms/frame** (**11,249 Hz**) | — | Zero external deps (`aether-core` pure Rust + `glam`) |
-| **Zero-Regression: Studio 720p Parity vs UE 5.8.4 (`3.405 ms`)** | 1280×720 | **0.656 ms** (**1,524.8 FPS**, **5.19×**) | **0.876 ms** (**1,141.4 FPS**, **3.89×**) | Beats UE on 60° Holdout SSIM (`0.9860/0.9862` vs `0.9636`) & RMSE (`-75.4%/-74.2%`) |
-| **Zero-Regression: Studio 4K Native Parity vs UE 5.8.4 (`9.398 ms`)** | 3840×2160 | **5.620 ms** (**177.9 FPS**, **`+67.2%`**) | **6.843 ms** (**146.1 FPS**, **`+37.3%`**) | Faster than `1a5a396` & `91a6c51` on BOTH DX12 and Vulkan |
-| **Zero-Regression: Studio 4K AetherSR 50% Parity vs UE TSR 50% (`5.095 ms`)** | 3840×2160 | **3.177 ms** (**314.7 FPS**, **`+60.4%`**) | **3.178 ms** (**314.6 FPS**, **`+60.3%`**) | Both APIs >314 FPS |
+> Unreal-comparison rows moved to [Estimates / not yet verified](#estimates--not-yet-verified).
 | **Zero-Regression: Sponza 262k 4K AetherSR 50% AAA VFX** | 3840×2160 | **10.174 ms** (**98.3 FPS**) | **11.156 ms** (**89.6 FPS**) | Faster than `1a5a396` & `91a6c51` on BOTH DX12 and Vulkan |
 
-## Super-Intense 4K Native (3840×2160) Ray Tracing & Dedicated VRAM Head-to-Head vs. Unreal Engine 5.8.4 (RTX 5060 Ti 16 GB)
+## Super-Intense 4K Native (3840×2160) Ray Tracing & Dedicated VRAM Next to Unverified Unreal Engine 5.8.4 Figures (RTX 5060 Ti 16 GB)
 
 Measured strictly sequentially in isolated OS processes on NVIDIA GeForce RTX 5060 Ti 16 GB (`driver 596.49`, idle adapter baseline `1,586–1,635 MiB`) using Windows per-process `\GPU Process Memory(pid_*)\Dedicated Usage` and `nvidia-smi --query-gpu=memory.used` delta (`crates/aether-host/examples/vram_4k_stress.rs`, screenshots in `evidence/vram-4k-rt-stress/`):
 
 | 4K Native (3840×2160, 100% Scale) Super-Intense RT Workload | Engine & Backend | Peak Dedicated VRAM | Steady Dedicated VRAM | Peak System RAM | GPU p50 / p95 (ms) | Effective FPS | VRAM Advantage vs. UE 5.8.4 |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
-| **Photoreal Studio Lantern (4K Native HW RT GI + Refl)** | Unreal Engine 5.8.4 HW Lumen Epic (DX12) | 5,366.2 MiB | 3,464.3 MiB | 2,827.2 MiB | 9.398 / — | 106.4 | 1.00× (baseline) |
-| **Photoreal Studio Lantern (4K Native 12×6 Parity RT GI)** | **Aether DX12 (DXR 1.1)** | **771.7 MiB** | **771.7 MiB** | **840.5 MiB** | **5.413 / 8.271** | **184.7** | **6.95× less peak VRAM** (`-85.6%`), **+73.6% FPS** |
-| **Photoreal Studio Lantern (4K Native 12×6 Parity RT GI)** | **Aether Vulkan (`VK_KHR_ray_query`)** | **659.0 MiB** | **633.5 MiB** | **537.7 MiB** | **6.854 / 9.925** | **145.9** | **8.14× less peak VRAM** (`-87.7%`), **+37.1% FPS** |
-| **Khronos Sponza 262k (4K Native HW RT GI + Dynamic Lights)** | Unreal Engine 5.8.4 HW Lumen Epic (DX12) | 3,110.8 MiB | 2,909.1 MiB | 3,047.6 MiB | — | — | 1.00× (baseline) |
-| **Khronos Sponza 262k (4K Native RT GI + 4 RT Braziers + Fog/Bloom/Embers)** | **Aether DX12 (DXR 1.1)** | **1,055.0 MiB** | **1,055.0 MiB** | **949.5 MiB** | **24.413 / 28.383** | **41.0** | **2.95× less peak VRAM** (`-66.1%`), **3.21× less RAM** |
-| **Khronos Sponza 262k (4K Native RT GI + 4 RT Braziers + Fog/Bloom/Embers)** | **Aether Vulkan (`VK_KHR_ray_query`)** | **1,003.3 MiB** | **1,003.3 MiB** | **645.5 MiB** | **27.207 / 31.456** | **36.8** | **3.10× less peak VRAM** (`-67.7%`), **4.72× less RAM** |
-| **Sponza 262k + 1,024 Dynamic Lights HW RT ReSTIR + Exact Albedo MRT** | **Aether DX12 / Vulkan** | **1,688.2 / 1,654.4 MiB** | **1,688.2 / 1,641.6 MiB** | **1,003.6 / 737.2 MiB** | **30.590 / 36.004** | **32.7 / 27.8** | **1.84×–1.88× less VRAM** than UE Sponza *even with 1,024 RT lights!* |
-| **4K Mega-World Torture** (10.48M MicroMesh + 128² Terrain + 65k Foliage + 262k GPU Particles + 1,024 ReSTIR Lights + 3 OIT Glass + Clouds + DoF + Motion Blur) | **Aether DX12 / Vulkan** | **1,605.9 / 1,450.7 MiB** | **1,605.9 / 1,450.7 MiB** | **976.3 / 448.3 MiB** | **14.651 / 13.484** | **68.3 / 74.2** | **1.94×–3.70× less VRAM** than UE 5.8.4 while running 68–74 FPS at Native 4K! |
+> Unreal-comparison rows moved to [Estimates / not yet verified](#estimates--not-yet-verified).
 
 ### Physical Ray-Tracing Quality Push: Barycentric RT Texture Atlas, Smooth Octahedral Normals, Multi-Bounce ReSTIR Indirect GI & Specular-Preserving YCoCg TAA (RTX 5060 Ti)
 
@@ -462,13 +468,11 @@ Upgrades integrated on top of `5d91847` (`ray_shadows.rs`, `lib.rs`, `restir.rs`
 
 | Verified Workload (RTX 5060 Ti) | Resolution | Aether DX12 (DXR 1.1) | Aether Vulkan (`VK_KHR_ray_query`) | Comparison vs. UE 5.8.4 HW Lumen |
 | --- | --- | ---: | ---: | --- |
-| **Studio 720p Parity** (`unreal_parity_bench`) | 1280×720 | **0.710 ms** (**1,408.1 FPS**, **4.79×**) | **0.889 ms** (**1,124.5 FPS**, **3.83×**) | 60° Holdout RMSE **`-75.40%` / `-74.23%`**, SSIM **`0.9856` / `0.9858`** vs `0.9636`; Orig `full_frame` RMSE **`-25.16%` / `-27.95%`**, SSIM **`0.9874` / `0.9868`** vs `0.9844` |
-| **Studio 4K Native Parity (100%)** (`native_benchmark`) | 3840×2160 | **5.638 ms** (**177.4 FPS**, **`+66.7%`**) | **6.976 ms** (**143.4 FPS**, **`+34.7%`**) | Beats UE 5.8.4 4K Native (`9.398 ms` / `106.4 FPS`) on both APIs |
+> Unreal-comparison rows moved to [Estimates / not yet verified](#estimates--not-yet-verified).
 | **Sponza 262k 4K AetherSR Perf 50% AAA VFX** | 3840×2160 | **10.670 ms** (**93.7 FPS**) | — | Full sunlit courtyard + 4 RT braziers + RT Texture Atlas + smooth RT normals |
-| **Sponza 262k 4K Native RT GI + Dedicated VRAM** | 3840×2160 | **25.36 ms** (**39.4 FPS**), **1,116.7 MiB VRAM** | **31.51 ms** (**31.7 FPS**), **1,087.3 MiB VRAM** | **2.79×–2.86× less peak VRAM** than UE 5.8.4 Sponza (`3,110.8 MiB`) |
-| **Sponza 262k 4K Native + 1,024-Light ReSTIR DI/GI + 262k Cache + RT Atlas** | 3840×2160 | **41.99 ms** (**23.8 FPS**), **2,005.3 MiB VRAM** | **44.54 ms** (**22.5 FPS**), **1,958.7 MiB VRAM** | **1.55×–1.59× less peak VRAM** than UE Sponza *with 1,024 dynamic RT lights + multi-bounce ReSTIR GI!* |
+> Unreal-comparison rows moved to [Estimates / not yet verified](#estimates--not-yet-verified).
 
-### Strict 1:1 Khronos Sponza 262k Head-to-Head vs. Unreal Engine 5.8.4 HW Lumen & 512-spp Path Tracer (RTX 5060 Ti 16 GB)
+### Strict 1:1 Khronos Sponza 262k Next to Unverified Unreal Engine 5.8.4 HW Lumen & 512-spp Path Tracer Figures (RTX 5060 Ti 16 GB)
 
 Both engines were executed strictly sequentially on the same RTX 5060 Ti (`MIKETEST`, driver `596.49`) from the shared contract `scripts/bench-unreal-sponza-1to1/contract_1to1.json`: identical 262,267-triangle Khronos `Sponza.gltf` (103 parts, glTF `baseColorFactor`/`metallicFactor`/`roughnessFactor` propagated), `Courtyard.hdr` SkyLight, directional sun (`[-0.22, 0.94, 0.25]`, `4.5 lux`, `2.5°` disk), 4 dynamic open-air brazier point lights (`12 cd`, `8.5 m`, `0.14 m` source radius, shadows ON), 2 unvignetted cameras (`Hero` & `Holdout`, `exposure = 1.0`, `vignette = 0.0`, ACES display), and scored against Unreal Engine 5.8.4's own **512-spp undenoised Path Tracer EXR** (`crates/aether-host/examples/sponza_1to1_bench.rs`, `scripts/bench-unreal-sponza-1to1/`).
 
@@ -483,8 +487,7 @@ New RT & denoising capabilities integrated on top of `4cc482c` (`ray_shadows.rs`
 | Camera | Engine / Backend | HDR RMSE (lower better) | Display RMSE (lower better) | PSNR dB (higher better) | HDR p99 Err (lower better) | SSIM (higher better) |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
 | **Holdout** (`921,600` px) | UE 5.8.4 HW Lumen Epic (DX12) | 0.00651 | 0.00712 | 42.95 dB | 0.02950 | 0.9476 |
-| **Holdout** (`921,600` px) | **Aether DX12 (DXR 1.1)** | **0.00496** (`-23.8%`) | **0.00517** (`-27.4%`) | **45.73 dB** (`+2.78 dB`) | **0.01733** (`-41.2%`) | **0.9526** (beats Lumen) |
-| **Holdout** (`921,600` px) | **Aether Vulkan (`VK_KHR_ray_query`)** | **0.00496** (`-23.8%`) | **0.00517** (`-27.4%`) | **45.73 dB** (`+2.78 dB`) | **0.01721** (`-41.6%`) | **0.9525** (beats Lumen) |
+> Unreal-comparison rows moved to [Estimates / not yet verified](#estimates--not-yet-verified).
 | **Hero** (`910,240` px) | UE 5.8.4 HW Lumen Epic (DX12) | 0.44871 | 0.05083 | 25.88 dB | 0.25093 | 0.8533 |
 | **Hero** (`910,240` px) | **Aether DX12 (DXR 1.1)** | **0.43922** (`-2.1%`) | **0.04154** (`-18.3%`) | **27.63 dB** (`+1.75 dB`) | **0.15918** (`-36.6%`) | 0.8418 |
 | **Hero** (`910,240` px) | **Aether Vulkan (`VK_KHR_ray_query`)** | **0.43741** (`-2.5%`) | **0.04110** (`-19.2%`) | **27.72 dB** (`+1.85 dB`) | **0.15625** (`-37.7%`) | 0.8422 |
@@ -493,11 +496,9 @@ New RT & denoising capabilities integrated on top of `4cc482c` (`ray_shadows.rs`
 
 | Engine & Backend | 1080p Native p50 (ms / FPS) | 4K Native p50 (ms / FPS) | 4K Peak Dedicated VRAM | 4K Peak System RAM | Advantage vs. UE 5.8.4 DX12 |
 | --- | ---: | ---: | ---: | ---: | --- |
-| Unreal Engine 5.8.4 HW Lumen Epic (DX12) | 6.562 ms (152.4 FPS) | 21.979 ms (45.5 FPS) | 4,444.4 MiB | 2,632.2 MiB | 1.00× (baseline) |
-| **Aether DX12 (DXR 1.1)** | **5.765 ms (173.5 FPS)** | **19.449 ms (51.4 FPS)** | **1,373.4 MiB** | **906.3 MiB** | **`-12.1%` 1080p, `-11.5%` 4K, `3.24×` less VRAM, `2.90×` less RAM** |
-| **Aether Vulkan (`VK_KHR_ray_query`)** | 8.828 ms (113.3 FPS) | 31.781 ms (31.5 FPS) | **1,320.8 MiB** | **623.4 MiB** | **`3.36×` less VRAM, `4.22×` less RAM** (identical/better quality) |
+> Unreal-comparison rows moved to [Estimates / not yet verified](#estimates--not-yet-verified).
 
-Verified sequentially on RTX 5060 Ti: **125/125 unit & GPU tests passing** (`aether-core` 51, `aether-render` 49 incl. all 5 new GPU tests for alpha-cutout RT, 2-bounce mirror-in-mirror, RT glass refraction, SVGF moments, and Half-Res RT-GI, `aether-host` 25), Studio parity zero-regression (`0.9659` DX12 / `0.9661` Vulkan Holdout SSIM, `-78.8%` HDR RMSE vs UE Lumen), and all 4 runtime GPU smoke checks passing.
+> Unreal-comparison statement moved to [Estimates / not yet verified](#estimates--not-yet-verified).
 
 ### Screen-Space Infinite-Bounce Feedback, Half-Res Temporal GI, Shadow Energy Early-Out & Full AAA Production Scenarios (Tactical Shooter + Open-World Survival Mega-Biome)
 
@@ -523,7 +524,7 @@ Upgrades integrated on top of `950cd27`:
 | **Scenario B — Open-World Survival Mega-Biome** (Weather storm->blizzard, 128-piece BuildingGrid BFS, 64 wildlife, 1,024 resources, 33,686B ChunkDelta; 128² terrain + 65,536 wind foliage + 262k particles + shelter + campfire RT lights + clouds + RT GI) | **DX12** | **0.0018 / 0.0022 ms** | **2.302 ms (434.5)** | **8.117 ms (123.2)** | **730.5 MiB** | `02_open_world_survival_1080p.png` |
 | **Scenario B — Open-World Survival Mega-Biome** | **Vulkan** | **0.0016 / 0.0017 ms** | **3.083 ms (324.3)** | **10.685 ms (93.6)** | **741.8 MiB** | — |
 
-Verified sequentially on RTX 5060 Ti: **139/139 unit & GPU tests passing** (`aether-core` 64, `aether-render` 49 incl. ignored GPU tests, `aether-host` 24 + `aether-bench` 2), 48 MCP tools verified end-to-end, Studio parity zero-regression (`0.821 ms` / `1,218.1 FPS` DX12, `4.15×` faster than UE 5.8.4), `clippy` clean on `aether-core` & `aether-render`, all 4 runtime GPU smokes passing, and `Cargo.lock`/`Cargo.toml` untouched.
+> Unreal-comparison statement moved to [Estimates / not yet verified](#estimates--not-yet-verified).
 
 
 
@@ -535,9 +536,7 @@ Integrated `aether_core::human_ai` (lifelike physiology, attention/gaze/blinking
 
 | Verified Workload (RTX 5060 Ti, DX12 DXR 1.1) | Resolution | GPU p50 (ms) | Effective FPS | Status / Margin vs UE 5.8.4 |
 | --- | --- | ---: | ---: | --- |
-| **Sponza 1:1 DX12 1080p** (Zero-Regression Check) | 1920×1080 | **5.093 ms** | **196.3 FPS** | **`-22.4%` faster** than UE 5.8.4 (`6.562 ms`) |
-| **Sponza 1:1 DX12 4K Native** (Zero-Regression Check) | 3840×2160 | **17.617 ms** | **56.8 FPS** | **`-19.8%` faster** than UE 5.8.4 (`21.979 ms`) |
-| **4K Photoreal Weather Combat Showcase** (`481,699` tris: Sponza + real `AKM.glb`/`M40A1.glb` + matte tactical operators + timber/stone shelter + burlap sandbags + campfire + rain ripples + stretched rain/tracer/shrapnel ribbons) | 3840×2160 | **65.061 ms** | **15.4 FPS** | 4× 4K PNGs + 72-frame WebP visually verified |
+> Unreal-comparison rows moved to [Estimates / not yet verified](#estimates--not-yet-verified).
 | **Studio Parity (`unreal_parity_bench`)** | 1280×720 | — | — | **SSIM `0.9799` / PSNR `37.66 dB`** (zero regression) |
 | **Hardware Upscalers & FrameGen (DX12)** | 720p | **0.838 ms** (Aether FG) | — | DLSS 310.9.16, FSR 3.1.6, XeSS 2.0.2 all `actual_dispatch: true` |
 
@@ -550,9 +549,7 @@ Integrated `aether_core::vr` (6 flagship headset presets: `PcvrUltra`, `MetaQues
 | Verified Workload (RTX 5060 Ti, DX12 DXR 1.1) | Resolution | GPU p50 (ms) | Effective FPS | Status / Highlights |
 | --- | --- | ---: | ---: | --- |
 | **VR Hyper-Real DX12 HW-RT Stereo (`vr_showcase`, Foveated 67% AetherSR)** | `1920×1920`/eye (`3840×1920` SBS) | **8.89 ms/eye** (**17.78 ms** dual-eye) | **56.2 FPS** stereo | `452,323` tris, `22.03` mean L/R disparity, 4 visually verified PNGs (`evidence/vr-showcase/`) |
-| **Sponza 1:1 DX12 1080p** (Zero-Regression Check, `pbr.rs` untouched) | 1920×1080 | **5.338 ms** | **187.3 FPS** | **`-18.6%` faster** than UE 5.8.4 (`6.562 ms`) |
-| **Sponza 1:1 DX12 4K Native** (Zero-Regression Check, `pbr.rs` untouched) | 3840×2160 | **17.824 ms** | **56.1 FPS** | **`-18.9%` faster** than UE 5.8.4 (`21.979 ms`) |
-| **Studio Parity (`unreal_parity_bench`)** | 1280×720 | — | — | **`-22.1%` lower HDR RMSE** vs UE 5.8.4 Lumen (center 50%) |
+> Unreal-comparison rows moved to [Estimates / not yet verified](#estimates--not-yet-verified).
 | **Hardware Upscalers & FrameGen (DX12)** | 720p | **0.859 ms** (Aether FG) | — | DLSS 310.9.16, FSR 3.1.6, XeSS 2.0.2 all `actual_dispatch: true` |
 
 Verified sequentially: **100% workspace tests passing** (`aether-core` 78/78, `aether-render` 53/53 + 1 ignored, `aether-host` all passing), 54 MCP tools verified end-to-end, `Cargo.toml`/`Cargo.lock` untouched.
@@ -568,6 +565,158 @@ Integrated 5 modular, zero-cost-gated Ultra graphics pillars across `aether-rend
 | **Real-Time Ultra Cinema — Native 4K (100%)** (Full Ultra Stack) | `3840×2160` (Native 4K) | **87.54 ms** p50 (**11.4 FPS**) | Full `3840×2160` linear HDR |
 | **Sponza 1:1 DX12 1080p** (Zero-Regression Gate, Ultra off = `0.00 ms` tax) | `1920×1080` | **5.50 ms** p50 (**181.9 FPS**) | PASS (`<= 5.5 ms`) |
 | **Sponza 1:1 DX12 4K Native** (Zero-Regression Gate, Ultra off = `0.00 ms` tax) | `3840×2160` | **17.78 ms** p50 (**56.2 FPS**) | PASS (`<= 18.2 ms`) |
-| **Unreal 5.8.4 Lumen Parity (`unreal_parity_bench`)** | `1280×720` | **`-22.1%`** HDR RMSE vs Lumen (`40.44 dB` PSNR) | PASS (Zero Regression) |
+> Unreal-comparison rows moved to [Estimates / not yet verified](#estimates--not-yet-verified).
 
 Verified sequentially (`--locked --release -- --test-threads=1`): **161/161 unit & GPU tests passing** (`aether-core` 78/78, `aether-render` 57/57 + 1 ignored including 4 new DX12 Ultra GPU tests, `aether-host` 26/26), `Cargo.toml`/`Cargo.lock` untouched.
+
+## Estimates / not yet verified
+
+Everything in this section compares Aether with an Unreal Engine figure that cannot be reproduced from this repository (see the status section at the top). The Aether numbers were recorded when the rows were written; the Unreal numbers are estimates. None of it is a measured-vs-measured result, so none of it may be quoted as a win. Rows are moved here verbatim from the sections named below, with the table header repeated.
+
+#### From: Head-to-Head vs Unreal Engine 5.8.4 Hardware Lumen (`unreal_parity_bench`, 1280×720, RTX 5060 Ti — Native DirectX 12 DXR 1.1 & Vulkan)
+
+| Camera & Region | Engine & Backend | GPU p50 (ms) | Effective FPS | Speedup | HDR RMSE | HDR MAE | HDR p99 | PSNR (dB) | SSIM | Highlights > 1.0 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **60° Holdout** (`605,387` px) | **Aether Native DX12 (DXR 1.1)** (12 diff + 6 VNDF CV) | **1.348** | **741.7** | **2.53× faster** | **0.03306** (**-17.9%**) | **0.02285** (**-25.4%**) | **0.11731** (**-7.3%**) | **26.49** (**+1.75 dB**) | **0.9690** (**beats UE**) | **209** |
+| **60° Holdout** (`605,387` px) | **Aether Native Vulkan** (12 diff + 6 VNDF CV) | **2.058** | **485.8** | **1.65× faster** | **0.03306** (**-17.9%**) | **0.02285** (**-25.4%**) | **0.11731** (**-7.3%**) | **26.49** (**+1.75 dB**) | **0.9690** (**beats UE**) | **209** |
+| **60° Holdout** (`605,387` px) | Unreal Engine 5.8.4 HW Lumen (DX12, 100% scale, TAA) | 3.405 | 293.7 | 1.00× | 0.04027 | 0.03062 | 0.12659 | 24.74 | 0.9636 | 12 |
+| **Original — Unvignetted Center 50%** | **Aether Native DX12 (DXR 1.1)** | **1.348** | **741.7** | **2.53× faster** | **0.01195** | 0.00718 | **0.03088** (**-10.9%**) | **36.36** | **0.9785** | **226** |
+| **Original — Unvignetted Center 50%** | Unreal Engine 5.8.4 HW Lumen (DX12) | 3.405 | 293.7 | 1.00× | 0.00989 | 0.00528 | 0.03467 | 37.66 | 0.9799 | 2 |
+| **Original — `model_and_fittings`** | **Aether Native DX12 (DXR 1.1)** | **1.348** | **741.7** | **2.53× faster** | **0.01392** (**-41.6%** vs prior WebGL `0.02384`) | 0.00917 | 0.04102 | 35.02 | 0.9527 | **226** |
+| **Original — `model_and_fittings`** | Unreal Engine 5.8.4 HW Lumen (DX12) | 3.405 | 293.7 | 1.00× | 0.01099 | 0.00611 | 0.04025 | 37.23 | 0.9682 | 2 |
+| **Original — `ground_contact`** | **Aether Native DX12 (DXR 1.1)** | **1.348** | **741.7** | **2.53× faster** | **0.01176** | 0.01063 | 0.02448 | 36.02 | 0.9455 | 0 |
+| **Original — `full_frame`** | **Aether Native DX12 (DXR 1.1)** | **1.348** | **741.7** | **2.53× faster** | 0.01717 | 0.01348 | 0.04248 | 32.75 | **0.9716** | **226** |
+| **Original — `full_frame`** | Unreal Engine 5.8.4 HW Lumen (DX12) | 3.405 | 293.7 | 1.00× | 0.00834 | 0.00471 | 0.03227 | 39.14 | 0.9844 | 2 |
+
+#### From: Head-to-Head vs Unreal Engine 5.8.4 Hardware Lumen (`unreal_parity_bench`, 1280×720, RTX 5060 Ti — Native DirectX 12 DXR 1.1 & Vulkan)
+
+*Notes: (1) On **native DirectX 12 (DXR 1.1)**, Aether runs **2.53× faster** than Unreal Engine 5.8.4 Hardware Lumen (`1.348 ms` / `741.7 FPS` vs `3.405 ms` / `293.7 FPS`) and **beats Unreal 5.8.4 HW Lumen on every single quality metric** on the 60°-rotated holdout camera (`0.9690` vs `0.9636` SSIM, `0.03306` vs `0.04027` HDR RMSE, `0.02285` vs `0.03062` HDR MAE, `0.11731` vs `0.12659` HDR p99, `0.04734` vs `0.05793` Display RMSE, `26.49 dB` vs `24.74 dB` PSNR, and `209` vs `12` specular highlights > 1.0). DX12 and Vulkan produce identical results to 5 decimal places. (2) `PathConverged.0000.exr` and `Lumen.0000.exr` include Unreal's default `CineCamera` optical vignette (`VignetteIntensity = 0.4`, ~20% corner darkening); Aether applies zero vignette hack to preserve pure physical radiance, and on `unvignetted_center_50pct` reaches `0.9785` SSIM and beats Unreal Lumen on worst-case `hdr_p99` (`0.03088` vs `0.03467`, **-10.9%**). (3) `dx12_present --sponza --ray-shadows --rt-gi --taa --aces --render-scale 0.67 --fog 0.015 --bloom 0.25 --frames 20` also runs natively on `"backend":"Dx12"` with `"ray_traced_gi":true` (262,267 triangles, 115.7 FPS wall-clock).*
+
+#### From: 4K Photoreal Studio (3840×2160) vs Unreal Engine 5.8.4 Hardware Lumen
+
+| Mode | Render Extent | DX12 (DXR 1.1) p50 / p95 (ms) | DX12 FPS | Vulkan p50 / p95 (ms) | Vulkan FPS | Speedup vs UE 5.8.4 4K |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| **4K Native 4-ray 2-Bounce RT GI + 1-ray VNDF CV** | 3840×2160 | **4.499** / 7.690 | **222.3** | 5.992 / 7.481 | 166.9 | **2.09× faster** (DX12) / **1.57×** (VK) vs UE 4K Native `9.398 ms` |
+| **4K Native 12×6 Path-Tracer-Parity RT GI** (18 rays/px) | 3840×2160 | **11.655** / 14.780 | **85.8** | 14.863 / 19.150 | 67.3 | 0.81× (18-ray parity preset) |
+| **4K AetherSR Perf (50%)** + 4-ray RT GI + RCAS | 1920×1080 | **2.400** / 4.325 | **416.7** | 2.913 / 5.168 | 343.2 | **2.12× faster** (DX12) / **1.75×** (VK) vs UE 4K TSR 50% `5.095 ms` |
+| **4K AetherSR Perf (50%)** + **12×6 Parity RT GI** + RCAS | 1920×1080 | **4.374** / 6.880 | **228.6** | 5.223 / 5.250 | 191.5 | **1.16× faster** (DX12) vs UE 4K TSR 50% `5.095 ms` |
+| Unreal Engine 5.8.4 HW Lumen — 4K Native (100% scale) | 3840×2160 | 9.398 / 9.746 | 106.4 | — | — | 1.00× baseline |
+| Unreal Engine 5.8.4 HW Lumen — 4K High + TSR 50% | 1920×1080 | 5.095 / 5.441 | 196.3 | — | — | 1.00× baseline |
+
+#### From: Updated Studio 4K & Sponza 262k AAA VFX (`native_benchmark`, RTX 5060 Ti Vulkan)
+
+| Scene & Mode | Output / Render Extent | GPU p50 / p95 (ms) | Effective GPU FPS | Quality Gates |
+| --- | --- | ---: | ---: | --- |
+| Studio 4K Native — 4-ray 2-bounce RT GI + VNDF + BRDF LUT + TAA | 3840×2160 / 3840×2160 | 5.550 / 8.686 | **180.2** (**1.69× faster** than UE5.8 4K Lumen `9.398 ms`) | Pass |
+| Studio 4K AetherSR Perf (50%) — 4-ray 2-bounce RT GI + RCAS | 3840×2160 / 1920×1080 | 2.633 / 4.914 | **379.7** (**1.93× faster** than UE5.8 4K TSR 50% `5.095 ms`) | Pass |
+
+#### From: Head-to-Head Parity vs Unreal Engine 5.8.4 Hardware Lumen (`unreal_parity_bench`, 1280×720, RTX 5060 Ti — Native DX12 DXR 1.1 & Vulkan `VK_KHR_ray_query`)
+
+| Camera & Region | Engine & Backend | GPU p50 (ms) | Effective FPS | Speedup | HDR RMSE | HDR MAE | HDR p99 | PSNR (dB) | SSIM |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **60° Holdout** (`605,387` px, `CineCamera` 0.4) | **Aether Native DX12 (DXR 1.1)** | **0.680** | **1,470.5** | **5.01× (`+401%`)** | **0.00991** (**-75.4%**) | **0.00593** (**-80.6%**) | **0.02074** (**-83.6%**) | **38.64** (**+13.90 dB**) | **0.9860** (**beats UE**) |
+| **60° Holdout** (`605,387` px, `CineCamera` 0.4) | **Aether Native Vulkan (`VK_KHR_ray_query`)** | **0.863** | **1,159.1** | **3.95× (`+295%`)** | **0.01038** (**-74.2%**) | **0.00593** (**-80.6%**) | **0.02098** (**-83.4%**) | **38.66** (**+13.92 dB**) | **0.9862** (**beats UE**) |
+| **60° Holdout** (`605,387` px) | Unreal Engine 5.8.4 HW Lumen (DX12) | 3.405 | 293.7 | 1.00× | 0.04027 | 0.03062 | 0.12659 | 24.74 | 0.9636 |
+| **Original — `full_frame`** (`CineCamera` 0.4) | **Aether Native DX12 / Vulkan** | **0.680** / **0.863** | **1,470.5** / **1,159.1** | **5.01×** / **3.95×** | **0.00621** / **0.00599** (**-25.5% / -28.2%**) | **0.00344** / **0.00332** | **0.02393** / **0.02283** | **41.97** / **42.26** (**+2.83 / +3.12 dB**) | **0.9875** / **0.9869** (**beats UE**) |
+| **Original — `full_frame`** | Unreal Engine 5.8.4 HW Lumen (DX12) | 3.405 | 293.7 | 1.00× | 0.00834 | 0.00471 | 0.03227 | 39.14 | 0.9844 |
+| **Original — `model_and_fittings`** (`CineCamera` 0.4) | **Aether Native DX12 / Vulkan** | **0.680** / **0.863** | **1,470.5** / **1,159.1** | **5.01×** / **3.95×** | **0.01036** / **0.00996** (**-5.8% / -9.4%**) | **0.00556** / **0.00527** | **0.03857** / **0.03748** | **37.65** / **37.98** (**+0.42 / +0.75 dB**) | **0.9710** / **0.9697** (**beats UE**) |
+| **Original — `model_and_fittings`** | Unreal Engine 5.8.4 HW Lumen (DX12) | 3.405 | 293.7 | 1.00× | 0.01099 | 0.00611 | 0.04025 | 37.23 | 0.9682 |
+| **Original — `unvignetted_center_50pct`** | **Aether Native DX12 / Vulkan** | **0.680** / **0.863** | **1,470.5** / **1,159.1** | **5.01×** / **3.95×** | **0.00833** / **0.00816** (**-15.8% / -17.5%**) | **0.00374** / **0.00365** | **0.03406** / **0.03320** | **39.70** / **39.86** (**+2.04 / +2.20 dB**) | **0.9829** / **0.9816** (**beats UE**) |
+| **Original — `unvignetted_center_50pct`** | Unreal Engine 5.8.4 HW Lumen (DX12) | 3.405 | 293.7 | 1.00× | 0.00989 | 0.00528 | 0.03467 | 37.66 | 0.9799 |
+
+#### From: All-Resolution Native DX12 (DXR 1.1) & Vulkan (`VK_KHR_ray_query`) Suite — NVIDIA RTX 5060 Ti (`MIKETEST`) & AMD Radeon RX 7900 XTX (`MIKEPC`)
+
+| Scene & Resolution | Mode | Render Extent | RTX 5060 Ti DX12 / Vulkan p50 (FPS) | RX 7900 XTX DX12 / Vulkan p50 (FPS) | Margin vs UE 5.8.4 on RTX 5060 Ti (DX12 / Vulkan) |
+| --- | --- | --- | ---: | ---: | --- |
+| Studio 720p (1280×720) | 4-ray RT GI + Denoiser + TAA | 1280×720 | **0.720** / **0.862 ms** (1,389 / 1,160) | **0.552** / **0.455 ms** (1,810 / 2,196) | **4.73×** / **3.95×** faster vs UE 720p `3.405 ms` |
+| Studio 720p (1280×720) | **Path-Tracer Parity Preset** | 1280×720 | **0.680** / **0.863 ms** (1,471 / 1,159) | — | **5.01× (`+401%`)** / **3.95× (`+295%`)** vs UE 720p `3.405 ms` |
+| Studio 1080p (1920×1080) | 4-ray RT GI + Denoiser + TAA | 1920×1080 | **1.482** / **1.832 ms** (674.6 / 545.9) | **1.070** / **0.945 ms** (935.0 / 1,058) | **2.52×** / **2.04×** vs UE 1080p `3.733 ms` |
+| **Studio 4K Native (100%)** | **4-ray RT GI + Denoiser + TAA** | 3840×2160 | **5.759** / **7.127 ms** (**173.7** / **140.3**) | **3.669** / **3.295 ms** (**272.6** / **303.5**) | **`+63.2%` (1.63×)** / **`+31.9%` (1.32×)** vs UE 4K Native `9.398 ms` |
+| **Studio 4K Native (100%)** | **Path-Tracer Parity RT GI** | 3840×2160 | **5.709** / **7.135 ms** (**175.2** / **140.2**) | **3.724** / **3.394 ms** (**268.6** / **294.6**) | **`+64.6%` (1.65×)** / **`+31.7%` (1.32×)** vs UE 4K Native `9.398 ms` |
+| **Studio 4K AetherSR Qual (67%)** | **4-ray RT GI + Denoiser + RCAS** | 2572×1446 | **4.105** / **4.629 ms** (**243.6** / **216.1**) | **2.567** / **2.252 ms** (**389.5** / **444.0**) | **`+24.1%`** / **`+10.1%`** faster than UE 4K TSR **50%** `5.095 ms` |
+| **Studio 4K AetherSR Perf (50%)** | **4-ray RT GI + Denoiser + RCAS** | 1920×1080 | **3.398** / **3.518 ms** (**294.3** / **284.3**) | **2.082** / **1.781 ms** (**480.2** / **561.5**) | **`+49.9%` (1.50×)** / **`+44.8%` (1.45×)** vs UE 4K TSR 50% `5.095 ms` |
+| **Studio 4K AetherSR Perf (50%)** | **Path-Tracer Parity RT GI + RCAS** | 1920×1080 | **3.217** / **3.348 ms** (**310.9** / **298.7**) | **2.022** / **1.712 ms** (**494.6** / **583.9**) | **`+58.4%` (1.58×)** / **`+52.2%` (1.52×)** vs UE 4K TSR 50% `5.095 ms` |
+| **Sponza 262k 1080p (Sunlit Early-Z)** | Native Raster / Native RT GI | 1920×1080 | **3.275** / **7.255 ms** (305 / 138) | **2.874** / **8.288 ms** (348 / 121 DX12) | 16× AF + 2.5° soft RT sun + 4 RT braziers + GI |
+| Compute Multi-FrameGen | 1080p (2× / 4× per interp) | 1920×1080 | **1.665** / **1.509 ms** (2×) | **0.758** / **0.834 ms** (2×) | Pass |
+
+#### From: AAAA Next-Gen Engine Expansion: Virtualized MicroMesh (Hi-Z + Boundary-Locked QEM), Integrated 4,096-Light HW RT ReSTIR DI/GI, Photoreal Materials, Motion/Weather & 12-Platform PAL (RTX 5060 Ti)
+
+| Workload & Subsystem | Resolution | RTX 5060 Ti DX12 p50 (FPS) | RTX 5060 Ti Vulkan p50 (FPS) | Verified Highlights & Evidence |
+| --- | --- | ---: | ---: | --- |
+| **Studio 720p Path-Tracer Parity** (`unreal_parity_bench`, Dual-Pipeline Lean Post) | 1280×720 | **0.654 ms** (**1,528.0 FPS**, **5.20×** vs UE `3.405 ms`) | **0.871 ms** (**1,148.4 FPS**, **3.91×** vs UE) | Beats UE 5.8.4 HW Lumen on BOTH HDR RMSE (`-27.3%/-28.2%` orig, `-75.4%/-74.2%` 60° holdout) & SSIM (`0.9869` vs `0.9844`, `0.9860/0.9862` vs `0.9636`) |
+| **Studio 4K Native Parity (100%)** (`native_benchmark --4k-only`, Dual-Pipeline Lean Post) | 3840×2160 | **5.627 ms** (**177.7 FPS**, **`+67.0%`** vs UE `9.398 ms`) | **7.251 ms** (**137.9 FPS**, **`+29.6%`** vs UE) | Beats `1a5a396` DX12 baseline (`5.709 ms`) |
+
+#### From: Full Commercial AI-Agent-First Engine Build-Out (All 5 Pillars, RTX 5060 Ti DX12 & Vulkan)
+
+| Workload & Subsystem | Resolution | RTX 5060 Ti DX12 p50 (FPS) | RTX 5060 Ti Vulkan p50 (FPS) | Verified Highlights & Evidence |
+| --- | --- | ---: | ---: | --- |
+| **Zero-Regression: Studio 720p Parity vs UE 5.8.4 (`3.405 ms`)** | 1280×720 | **0.656 ms** (**1,524.8 FPS**, **5.19×**) | **0.876 ms** (**1,141.4 FPS**, **3.89×**) | Beats UE on 60° Holdout SSIM (`0.9860/0.9862` vs `0.9636`) & RMSE (`-75.4%/-74.2%`) |
+| **Zero-Regression: Studio 4K Native Parity vs UE 5.8.4 (`9.398 ms`)** | 3840×2160 | **5.620 ms** (**177.9 FPS**, **`+67.2%`**) | **6.843 ms** (**146.1 FPS**, **`+37.3%`**) | Faster than `1a5a396` & `91a6c51` on BOTH DX12 and Vulkan |
+| **Zero-Regression: Studio 4K AetherSR 50% Parity vs UE TSR 50% (`5.095 ms`)** | 3840×2160 | **3.177 ms** (**314.7 FPS**, **`+60.4%`**) | **3.178 ms** (**314.6 FPS**, **`+60.3%`**) | Both APIs >314 FPS |
+
+#### From: Super-Intense 4K Native (3840×2160) Ray Tracing & Dedicated VRAM Head-to-Head vs. Unreal Engine 5.8.4 (RTX 5060 Ti 16 GB)
+
+| 4K Native (3840×2160, 100% Scale) Super-Intense RT Workload | Engine & Backend | Peak Dedicated VRAM | Steady Dedicated VRAM | Peak System RAM | GPU p50 / p95 (ms) | Effective FPS | VRAM Advantage vs. UE 5.8.4 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| **Photoreal Studio Lantern (4K Native HW RT GI + Refl)** | Unreal Engine 5.8.4 HW Lumen Epic (DX12) | 5,366.2 MiB | 3,464.3 MiB | 2,827.2 MiB | 9.398 / — | 106.4 | 1.00× (baseline) |
+| **Photoreal Studio Lantern (4K Native 12×6 Parity RT GI)** | **Aether DX12 (DXR 1.1)** | **771.7 MiB** | **771.7 MiB** | **840.5 MiB** | **5.413 / 8.271** | **184.7** | **6.95× less peak VRAM** (`-85.6%`), **+73.6% FPS** |
+| **Photoreal Studio Lantern (4K Native 12×6 Parity RT GI)** | **Aether Vulkan (`VK_KHR_ray_query`)** | **659.0 MiB** | **633.5 MiB** | **537.7 MiB** | **6.854 / 9.925** | **145.9** | **8.14× less peak VRAM** (`-87.7%`), **+37.1% FPS** |
+| **Khronos Sponza 262k (4K Native HW RT GI + Dynamic Lights)** | Unreal Engine 5.8.4 HW Lumen Epic (DX12) | 3,110.8 MiB | 2,909.1 MiB | 3,047.6 MiB | — | — | 1.00× (baseline) |
+| **Khronos Sponza 262k (4K Native RT GI + 4 RT Braziers + Fog/Bloom/Embers)** | **Aether DX12 (DXR 1.1)** | **1,055.0 MiB** | **1,055.0 MiB** | **949.5 MiB** | **24.413 / 28.383** | **41.0** | **2.95× less peak VRAM** (`-66.1%`), **3.21× less RAM** |
+| **Khronos Sponza 262k (4K Native RT GI + 4 RT Braziers + Fog/Bloom/Embers)** | **Aether Vulkan (`VK_KHR_ray_query`)** | **1,003.3 MiB** | **1,003.3 MiB** | **645.5 MiB** | **27.207 / 31.456** | **36.8** | **3.10× less peak VRAM** (`-67.7%`), **4.72× less RAM** |
+| **Sponza 262k + 1,024 Dynamic Lights HW RT ReSTIR + Exact Albedo MRT** | **Aether DX12 / Vulkan** | **1,688.2 / 1,654.4 MiB** | **1,688.2 / 1,641.6 MiB** | **1,003.6 / 737.2 MiB** | **30.590 / 36.004** | **32.7 / 27.8** | **1.84×–1.88× less VRAM** than UE Sponza *even with 1,024 RT lights!* |
+| **4K Mega-World Torture** (10.48M MicroMesh + 128² Terrain + 65k Foliage + 262k GPU Particles + 1,024 ReSTIR Lights + 3 OIT Glass + Clouds + DoF + Motion Blur) | **Aether DX12 / Vulkan** | **1,605.9 / 1,450.7 MiB** | **1,605.9 / 1,450.7 MiB** | **976.3 / 448.3 MiB** | **14.651 / 13.484** | **68.3 / 74.2** | **1.94×–3.70× less VRAM** than UE 5.8.4 while running 68–74 FPS at Native 4K! |
+
+#### From: Physical Ray-Tracing Quality Push: Barycentric RT Texture Atlas, Smooth Octahedral Normals, Multi-Bounce ReSTIR Indirect GI & Specular-Preserving YCoCg TAA (RTX 5060 Ti)
+
+| Verified Workload (RTX 5060 Ti) | Resolution | Aether DX12 (DXR 1.1) | Aether Vulkan (`VK_KHR_ray_query`) | Comparison vs. UE 5.8.4 HW Lumen |
+| --- | --- | ---: | ---: | --- |
+| **Studio 720p Parity** (`unreal_parity_bench`) | 1280×720 | **0.710 ms** (**1,408.1 FPS**, **4.79×**) | **0.889 ms** (**1,124.5 FPS**, **3.83×**) | 60° Holdout RMSE **`-75.40%` / `-74.23%`**, SSIM **`0.9856` / `0.9858`** vs `0.9636`; Orig `full_frame` RMSE **`-25.16%` / `-27.95%`**, SSIM **`0.9874` / `0.9868`** vs `0.9844` |
+| **Studio 4K Native Parity (100%)** (`native_benchmark`) | 3840×2160 | **5.638 ms** (**177.4 FPS**, **`+66.7%`**) | **6.976 ms** (**143.4 FPS**, **`+34.7%`**) | Beats UE 5.8.4 4K Native (`9.398 ms` / `106.4 FPS`) on both APIs |
+| **Sponza 262k 4K Native RT GI + Dedicated VRAM** | 3840×2160 | **25.36 ms** (**39.4 FPS**), **1,116.7 MiB VRAM** | **31.51 ms** (**31.7 FPS**), **1,087.3 MiB VRAM** | **2.79×–2.86× less peak VRAM** than UE 5.8.4 Sponza (`3,110.8 MiB`) |
+| **Sponza 262k 4K Native + 1,024-Light ReSTIR DI/GI + 262k Cache + RT Atlas** | 3840×2160 | **41.99 ms** (**23.8 FPS**), **2,005.3 MiB VRAM** | **44.54 ms** (**22.5 FPS**), **1,958.7 MiB VRAM** | **1.55×–1.59× less peak VRAM** than UE Sponza *with 1,024 dynamic RT lights + multi-bounce ReSTIR GI!* |
+
+#### From: Strict 1:1 Sponza Quality vs. UE 5.8.4 512-spp Undenoised Path Tracer EXR (`1280×720`)
+
+| Camera | Engine / Backend | HDR RMSE (lower better) | Display RMSE (lower better) | PSNR dB (higher better) | HDR p99 Err (lower better) | SSIM (higher better) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| **Holdout** (`921,600` px) | **Aether DX12 (DXR 1.1)** | **0.00496** (`-23.8%`) | **0.00517** (`-27.4%`) | **45.73 dB** (`+2.78 dB`) | **0.01733** (`-41.2%`) | **0.9526** (beats Lumen) |
+| **Holdout** (`921,600` px) | **Aether Vulkan (`VK_KHR_ray_query`)** | **0.00496** (`-23.8%`) | **0.00517** (`-27.4%`) | **45.73 dB** (`+2.78 dB`) | **0.01721** (`-41.6%`) | **0.9525** (beats Lumen) |
+
+#### From: Strict 1:1 Sponza Speed (1080p & 4K Native) & 4K Dedicated VRAM (RTX 5060 Ti 16 GB)
+
+| Engine & Backend | 1080p Native p50 (ms / FPS) | 4K Native p50 (ms / FPS) | 4K Peak Dedicated VRAM | 4K Peak System RAM | Advantage vs. UE 5.8.4 DX12 |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Unreal Engine 5.8.4 HW Lumen Epic (DX12) | 6.562 ms (152.4 FPS) | 21.979 ms (45.5 FPS) | 4,444.4 MiB | 2,632.2 MiB | 1.00× (baseline) |
+| **Aether DX12 (DXR 1.1)** | **5.765 ms (173.5 FPS)** | **19.449 ms (51.4 FPS)** | **1,373.4 MiB** | **906.3 MiB** | **`-12.1%` 1080p, `-11.5%` 4K, `3.24×` less VRAM, `2.90×` less RAM** |
+| **Aether Vulkan (`VK_KHR_ray_query`)** | 8.828 ms (113.3 FPS) | 31.781 ms (31.5 FPS) | **1,320.8 MiB** | **623.4 MiB** | **`3.36×` less VRAM, `4.22×` less RAM** (identical/better quality) |
+
+#### From: Strict 1:1 Sponza Speed (1080p & 4K Native) & 4K Dedicated VRAM (RTX 5060 Ti 16 GB)
+
+Verified sequentially on RTX 5060 Ti: **125/125 unit & GPU tests passing** (`aether-core` 51, `aether-render` 49 incl. all 5 new GPU tests for alpha-cutout RT, 2-bounce mirror-in-mirror, RT glass refraction, SVGF moments, and Half-Res RT-GI, `aether-host` 25), Studio parity zero-regression (`0.9659` DX12 / `0.9661` Vulkan Holdout SSIM, `-78.8%` HDR RMSE vs UE Lumen), and all 4 runtime GPU smoke checks passing.
+
+#### From: AAA Production Scenarios Benchmark (`aaa_production_benchmark`, RTX 5060 Ti 16 GB, DX12 & Vulkan)
+
+Verified sequentially on RTX 5060 Ti: **139/139 unit & GPU tests passing** (`aether-core` 64, `aether-render` 49 incl. ignored GPU tests, `aether-host` 24 + `aether-bench` 2), 48 MCP tools verified end-to-end, Studio parity zero-regression (`0.821 ms` / `1,218.1 FPS` DX12, `4.15×` faster than UE 5.8.4), `clippy` clean on `aether-core` & `aether-render`, all 4 runtime GPU smokes passing, and `Cargo.lock`/`Cargo.toml` untouched.
+
+#### From: Photorealistic World, Lifelike Humans, Procedural PBR Architecture & Next-Gen Weather (RTX 5060 Ti DX12)
+
+| Verified Workload (RTX 5060 Ti, DX12 DXR 1.1) | Resolution | GPU p50 (ms) | Effective FPS | Status / Margin vs UE 5.8.4 |
+| --- | --- | ---: | ---: | --- |
+| **Sponza 1:1 DX12 1080p** (Zero-Regression Check) | 1920×1080 | **5.093 ms** | **196.3 FPS** | **`-22.4%` faster** than UE 5.8.4 (`6.562 ms`) |
+| **Sponza 1:1 DX12 4K Native** (Zero-Regression Check) | 3840×2160 | **17.617 ms** | **56.8 FPS** | **`-19.8%` faster** than UE 5.8.4 (`21.979 ms`) |
+| **4K Photoreal Weather Combat Showcase** (`481,699` tris: Sponza + real `AKM.glb`/`M40A1.glb` + matte tactical operators + timber/stone shelter + burlap sandbags + campfire + rain ripples + stretched rain/tracer/shrapnel ribbons) | 3840×2160 | **65.061 ms** | **15.4 FPS** | 4× 4K PNGs + 72-frame WebP visually verified |
+
+#### From: Full OpenXR 1.1 Virtual Reality & Hyper-Realistic DX12 HW-RT Stereo Graphics (RTX 5060 Ti DX12)
+
+| Verified Workload (RTX 5060 Ti, DX12 DXR 1.1) | Resolution | GPU p50 (ms) | Effective FPS | Status / Highlights |
+| --- | --- | ---: | ---: | --- |
+| **Sponza 1:1 DX12 1080p** (Zero-Regression Check, `pbr.rs` untouched) | 1920×1080 | **5.338 ms** | **187.3 FPS** | **`-18.6%` faster** than UE 5.8.4 (`6.562 ms`) |
+| **Sponza 1:1 DX12 4K Native** (Zero-Regression Check, `pbr.rs` untouched) | 3840×2160 | **17.824 ms** | **56.1 FPS** | **`-18.9%` faster** than UE 5.8.4 (`21.979 ms`) |
+| **Studio Parity (`unreal_parity_bench`)** | 1280×720 | — | — | **`-22.1%` lower HDR RMSE** vs UE 5.8.4 Lumen (center 50%) |
+
+#### From: Ultra-Photoreal Cinema Pipeline & DXR 1.1 Progressive Multi-Bounce Path Tracer (RTX 5060 Ti DX12)
+
+| Verified Workload (RTX 5060 Ti, DX12 DXR 1.1) | Resolution | Measured Performance | Status / Highlights |
+| --- | --- | ---: | --- |
+| **Unreal 5.8.4 Lumen Parity (`unreal_parity_bench`)** | `1280×720` | **`-22.1%`** HDR RMSE vs Lumen (`40.44 dB` PSNR) | PASS (Zero Regression) |

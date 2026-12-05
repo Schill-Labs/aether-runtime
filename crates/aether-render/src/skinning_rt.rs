@@ -6,6 +6,7 @@
 //! directly into `VERTEX | STORAGE | COPY_SRC | BLAS_INPUT` buffers with zero
 //! per-frame CPU vertex staging.
 
+use crate::pso::PsoDeviceExt;
 use crate::pbr::{DrawVertex, Vertex};
 use crate::RenderError;
 use bytemuck::{bytes_of, cast_slice, Pod, Zeroable};
@@ -543,7 +544,7 @@ impl SkinningRtGpu {
             bind_group_layouts: &[Some(&bgl)],
             immediate_size: 0,
         });
-        let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        let pipeline = device.create_compute_pipeline_cached(&wgpu::ComputePipelineDescriptor {
             label: Some("aether-skinning-pipeline"),
             layout: Some(&pl),
             module: &shader,

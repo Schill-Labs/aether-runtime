@@ -13,6 +13,7 @@
 //!
 //! Zero GPU/VRAM overhead when `PathTracerConfig::enabled == false`.
 
+use crate::pso::PsoDeviceExt;
 use crate::temporal::HDR_FORMAT;
 use bytemuck::{bytes_of, Pod, Zeroable};
 use glam::Mat4;
@@ -988,7 +989,7 @@ impl PathTracerPass {
             ],
             immediate_size: 0,
         });
-        let pt_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let pt_pipeline = device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
             label: Some("aether-pt-pipeline"),
             layout: Some(&pt_pl),
             vertex: wgpu::VertexState {
@@ -1019,7 +1020,7 @@ impl PathTracerPass {
             bind_group_layouts: &[Some(&blit_bgl)],
             immediate_size: 0,
         });
-        let blit_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let blit_pipeline = device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
             label: Some("aether-pt-blit-pipeline"),
             layout: Some(&blit_pl),
             vertex: wgpu::VertexState {

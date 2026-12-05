@@ -5,6 +5,9 @@
 //!
 //! Runs each configuration strictly sequentially with clean GPU session teardown between extents.
 
+use aether_core::bench_support::{
+    current_machine_label, sample_gpu_contention, Comparison, Direction, ReferenceSet,
+};
 use aether_host::app::{AppConfig, NativeAgentSession};
 use serde_json::{json, Value};
 use std::fs;
@@ -471,6 +474,44 @@ fn bench_framegen(backend: wgpu::Backends, width: u32, height: u32) -> Result<Va
     session.call("native_framegen_benchmark", json!({ "frames": 24 }))
 }
 
+/// Aether 4K timings against the Unreal reference numbers. Those numbers are unverified
+/// estimates (see `bench/reference/unreal_rendering.json`), so every entry is labelled
+/// `measured-vs-estimate`, and the render settings are not matched in quality.
+fn unreal_4k_comparisons(studio: &[Value], refs: &ReferenceSet) -> Result<Value, String> {
+    let machine = current_machine_label();
+    let entry = studio
+        .iter()
+        .find(|e| e["extent"][0].as_u64() == Some(3840) && e["extent"][1].as_u64() == Some(2160));
+    let mut out = Vec::new();
+    if let Some(entry) = entry {
+        for (label, ours_path, ref_id) in [
+            (
+                "studio 4K native 4-ray RT GI vs Unreal 4K native",
+                &entry["hw_rt_gi_4ray_taa_aces"]["profile"]["total_median_ms"],
+                "unreal_5_8_4.native_4k_p50_ms",
+            ),
+            (
+                "studio 4K AetherSR 50% vs Unreal 4K TSR 50%",
+                &entry["aethersr_perf_50_rt_gi"]["profile"]["total_median_ms"],
+                "unreal_5_8_4.tsr50_4k_p50_ms",
+            ),
+        ] {
+            if let Some(ours) = ours_path.as_f64() {
+                let c = Comparison::new(
+                    label,
+                    ours,
+                    refs.get(ref_id)?,
+                    Direction::LowerIsBetter,
+                    machine.as_deref(),
+                );
+                eprintln!("{}", c.headline());
+                out.push(c.to_json());
+            }
+        }
+    }
+    Ok(Value::Array(out))
+}
+
 fn main() -> Result<(), String> {
     let mut args = std::env::args().skip(1);
     let mut backend = wgpu::Backends::DX12;
@@ -518,6 +559,9 @@ fn main() -> Result<(), String> {
     } else {
         &[(1280, 720), (1920, 1080), (2560, 1440), (3840, 2160)]
     };
+    let refs = ReferenceSet::load_workspace(env!("CARGO_MANIFEST_DIR"), "unreal_rendering.json")?;
+    let contention = sample_gpu_contention();
+    eprintln!("GPU contention guard: {}", contention.note);
     let mut studio_results = Vec::new();
     for &(w, h) in studio_extents {
         eprintln!("benchmarking Studio {w}x{h} ({backend_label})...");
@@ -554,19 +598,28 @@ fn main() -> Result<(), String> {
     let summary = json!({
         "backend": backend_label,
         "only_4k": only_4k,
-        "unreal_584_4k_baseline": {
-            "native_4k_p50_ms": 9.398,
-            "native_4k_fps": 1000.0 / 9.398,
-            "tsr_50_4k_p50_ms": 5.095,
-            "tsr_50_4k_fps": 1000.0 / 5.095,
+        "contention": contention.to_json(),
+        "contended": contention.contended,
+        "unreal_584_4k_reference": {
+            "basis": "measured-vs-estimate",
+            "note": "Unreal timings are unverified estimates (bench/reference/unreal_rendering.json), not measured by this benchmark; render quality is not matched.",
+            "native_4k_p50_ms": refs.get("unreal_5_8_4.native_4k_p50_ms")?.to_json(),
+            "tsr_50_4k_p50_ms": refs.get("unreal_5_8_4.tsr50_4k_p50_ms")?.to_json(),
         },
+        "unreal_4k_comparisons": unreal_4k_comparisons(&studio_results, &refs)?,
         "studio": studio_results,
         "sponza_262k": sponza_results,
         "aether_framegen": framegen,
         "cpu_aaa_subsystems": cpu_subsystems,
     });
     let json_text = serde_json::to_string_pretty(&summary).map_err(|e| e.to_string())?;
-    fs::write(out_dir.join("summary.json"), &json_text).map_err(|e| e.to_string())?;
+    // A contended run is never recorded under the normal evidence name.
+    let summary_name = if contention.contended {
+        "summary.contended.json"
+    } else {
+        "summary.json"
+    };
+    fs::write(out_dir.join(summary_name), &json_text).map_err(|e| e.to_string())?;
     println!("{json_text}");
     Ok(())
 }

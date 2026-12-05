@@ -1,3 +1,4 @@
+use crate::pso::PsoDeviceExt;
 use crate::{
     environment::EnvironmentGpu,
     pbr::{vertex_layout, Camera, DrawVertex, InstanceGpu, Light, PointLight, Vertex},
@@ -909,7 +910,7 @@ impl BindlessSceneGpu {
                 (true, true, true) => "fs_temporal_restir_blend",
                 _ => fs_entry,
             };
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(pipeline_layout),
                 vertex: wgpu::VertexState {

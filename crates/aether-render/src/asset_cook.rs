@@ -1,6 +1,8 @@
 //! Pure-Rust BC1/BC4/BC6H/BC7 GPU Texture Compression, UDIM Virtual Texture Cooking,
 //! `.apak` Streaming Asset Bundles, and Persistent On-Disk `wgpu::PipelineCache` (PSO Disk Cache).
 
+#[cfg(test)]
+use crate::pso::PsoDeviceExt;
 use chacha20poly1305::aead::{Aead, Generate, KeyInit, Payload};
 use chacha20poly1305::{ChaCha20Poly1305, Key, Nonce};
 use half::f16;
@@ -2959,7 +2961,7 @@ mod tests {
             bind_group_layouts: &[Some(&bgl)],
             immediate_size: 0,
         });
-        let pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let pipe = device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
             label: None,
             layout: Some(&pl),
             vertex: wgpu::VertexState {
@@ -3237,7 +3239,7 @@ mod tests {
             bind_group_layouts: &[Some(&bgl)],
             immediate_size: 0,
         });
-        let pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let pipe = device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
             label: None,
             layout: Some(&pl),
             vertex: wgpu::VertexState {

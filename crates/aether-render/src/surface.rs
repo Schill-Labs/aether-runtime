@@ -255,6 +255,7 @@ impl<'window> SurfaceRenderer<'window> {
             })
             .await
             .map_err(|_| RenderError::NoAdapter)?;
+        crate::startup::mark("adapter_ready");
         let mut config = surface
             .get_default_config(&adapter, width, height)
             .ok_or(RenderError::Surface("adapter cannot present"))?;
@@ -661,6 +662,7 @@ impl<'window> SurfaceRenderer<'window> {
         }
         drop(view);
         self.renderer.gpu.as_ref().unwrap().queue.present(frame);
+        crate::startup::mark("first_frame_presented");
         if reconfigure {
             self.reset_temporal_history();
             self.configure()?;

@@ -1,5 +1,7 @@
 use serde_json::{json, Value};
-use crate::ui::{PanelId, Rect, UiBuilder};
+use crate::chrome_ui::fit_text;
+use crate::theme::{color, draw_icon, radius, space, type_scale, ButtonKind, Icon};
+use crate::ui::{edit_text, PanelId, Rect, UiBuilder};
 use aether_core::world_doc::{
     CameraDef, EntityId, LightDef, LightKind, MeshRef, PrefabDef, PrefabEntitySpec, Transform,
     UnifiedScene,
@@ -46,6 +48,8 @@ pub struct OutlinerState {
     /// Commands the panel's controls asked for this frame; the app runs them.
     pub requests: Vec<(&'static str, Value)>,
     pub filter: String,
+    /// The search box has the keyboard.
+    pub filter_focus: bool,
     pub collapsed: BTreeSet<EntityId>,
     pub selection: Vec<EntityId>,
     pub primary_selection: Option<EntityId>,
@@ -465,144 +469,172 @@ impl OutlinerState {
         if !content.is_non_empty() {
             return;
         }
+        // Typing goes to the search box while it has the keyboard.
+        if self.filter_focus {
+            edit_text(&mut self.filter, &ui.input);
+            if ui.input.enter {
+                self.filter_focus = false;
+            }
+        }
         let mut y = content.y;
-        let btn_h = 22.0_f32.min(content.h);
-        let gap = if content.w < 140.0 { 2.0 } else { 4.0 };
-        let row_gap = if content.h < 100.0 { 3.0 } else { 6.0 };
-        let btn_w = (content.w - gap * 3.0) / 4.0;
-
+        let btn_h = 26.0_f32.min(content.h);
+        let gap = space::XS;
+        let n = 5.0;
+        let btn_w = (content.w - gap * (n - 1.0)) / n;
         if y + btn_h <= content.bottom() && btn_w >= 8.0 {
-            if ui.button(
-                PanelId::Outliner,
-                "outliner.spawn_cube",
-                Rect::new(content.x, y, btn_w, btn_h),
-                "+Cube",
-                false,
-            ) && !read_only
-            {
-                self.request_spawn(host, "cube", [0.0, 0.5, 0.0]);
-            }
-            if ui.button(
-                PanelId::Outliner,
-                "outliner.spawn_sphere",
-                Rect::new(content.x + (btn_w + gap), y, btn_w, btn_h),
-                "+Sph",
-                false,
-            ) && !read_only
-            {
-                self.request_spawn(host, "sphere", [0.0, 0.5, 0.0]);
-            }
-            if ui.button(
-                PanelId::Outliner,
-                "outliner.spawn_light",
-                Rect::new(content.x + (btn_w + gap) * 2.0, y, btn_w, btn_h),
-                "+Light",
-                false,
-            ) && !read_only
-            {
-                self.request_spawn(host, "point_light", [0.0, 3.0, 0.0]);
-            }
-            if ui.button(
-                PanelId::Outliner,
-                "outliner.delete",
-                Rect::new(content.x + (btn_w + gap) * 3.0, y, btn_w, btn_h),
-                "Del",
-                false,
-            ) && !read_only
-            {
-                self.requests.push(("delete", json!({})));
+            let specs: [(&str, &str, Option<Icon>); 5] = [
+                ("outliner.spawn_cube", "+Cube", None),
+                ("outliner.spawn_sphere", "+Sph", None),
+                ("outliner.spawn_light", "+Light", None),
+                ("outliner.duplicate", "", Some(Icon::Group)),
+                ("outliner.delete", "", Some(Icon::Close)),
+            ];
+            for (i, (id, label, icon)) in specs.into_iter().enumerate() {
+                let rect = Rect::new(content.x + i as f32 * (btn_w + gap), y, btn_w, btn_h);
+                if ui.button_styled(PanelId::Outliner, id, rect, label, false, ButtonKind::Normal, icon)
+                    && !read_only
+                {
+                    match id {
+                        "outliner.spawn_cube" => self.request_spawn(host, "cube", [0.0, 0.5, 0.0]),
+                        "outliner.spawn_sphere" => self.request_spawn(host, "sphere", [0.0, 0.5, 0.0]),
+                        "outliner.spawn_light" => self.request_spawn(host, "point_light", [0.0, 3.0, 0.0]),
+                        "outliner.duplicate" => self.requests.push(("duplicate", json!({}))),
+                        _ => self.requests.push(("delete", json!({}))),
+                    }
+                }
             }
         }
-        y += btn_h + row_gap;
+        y += btn_h + space::SM;
 
-        let half_w = (content.w - gap) * 0.5;
-        if y + btn_h <= content.bottom() && half_w >= 8.0 {
-            if ui.button(
+        let search = Rect::new(content.x, y, content.w, 24.0);
+        if y + search.h <= content.bottom()
+            && ui.text_field(
                 PanelId::Outliner,
-                "outliner.duplicate",
-                Rect::new(content.x, y, half_w, btn_h),
-                "Duplicate",
-                false,
-            ) && !read_only
-            {
-                self.requests.push(("duplicate", json!({})));
-            }
-            if ui.button(
-                PanelId::Outliner,
-                "outliner.make_prefab",
-                Rect::new(content.x + half_w + gap, y, half_w, btn_h),
-                "Make Prefab",
-                false,
-            ) && !read_only
-            {
-                let idx = host.unified().scene.prefabs.len() + 1;
-                self.requests
-                    .push(("prefab_create", json!({"name": format!("Prefab_{idx}")})));
-            }
+                "outliner.search",
+                search,
+                &self.filter,
+                "Search the scene",
+                self.filter_focus,
+            )
+        {
+            self.filter_focus = true;
         }
-        y += btn_h + row_gap;
-
-        let filter_label = if self.filter.is_empty() {
-            format!("Entities: {}", host.unified().scene.len())
-        } else {
-            format!("Filter: {}", self.filter)
-        };
-        if y + 16.0 <= content.bottom() {
-            ui.label(content.x + 2.0, y, ui.palette.text_muted, &filter_label);
-        }
-        y += 18.0;
+        y += search.h + space::SM;
 
         let rows = self.build_rows(&host.unified().scene);
-        let row_h = 22.0;
-        let vis_w = 24.0_f32.min((content.w * 0.25).max(12.0));
+        let count = rows.len();
+        if y + 16.0 <= content.bottom() {
+            let label = if self.filter.is_empty() {
+                format!("{} objects", host.unified().scene.len())
+            } else {
+                format!("{count} of {} objects", host.unified().scene.len())
+            };
+            ui.draw.push_text(
+                content.x + 2.0,
+                y,
+                ui.ui_scale * type_scale::CAPTION,
+                color::TEXT_MUTED,
+                &label,
+            );
+        }
+        y += 20.0;
+
+        let row_h = 26.0;
+        let eye_w = 24.0;
+        let scale = ui.ui_scale * type_scale::BODY;
         for row in rows.into_iter().skip(self.scroll_offset) {
             if y + row_h > content.bottom() {
                 break;
             }
-            let avail_after_vis = (content.w - vis_w - 4.0).max(0.0);
-            let indent = (row.depth as f32 * 12.0).min(avail_after_vis * 0.4);
-            let vis_rect = Rect::new(content.x, y, vis_w, row_h - 2.0);
-            if vis_w >= 8.0
-                && vis_rect.right() <= content.right() + 0.5
-                && ui.button(
-                    PanelId::Outliner,
-                    &format!("outliner.vis.{}", row.id.0),
-                    vis_rect,
-                    if row.visible { "V" } else { "-" },
-                    row.visible,
-                )
-                && !read_only
-            {
+            let rect = Rect::new(content.x, y, content.w, row_h - 2.0);
+            let hover = rect.contains(ui.input.mouse_x, ui.input.mouse_y);
+            if row.selected {
+                ui.draw.push_rect(
+                    [rect.x, rect.y, rect.w, rect.h],
+                    color::ACCENT_SOFT,
+                    color::CLEAR,
+                    0.0,
+                    radius::SM,
+                );
+                ui.draw.push_rect(
+                    [rect.x, rect.y + 3.0, 3.0, rect.h - 6.0],
+                    color::ACCENT,
+                    color::CLEAR,
+                    0.0,
+                    1.5,
+                );
+            } else if hover {
+                ui.draw.push_rect(
+                    [rect.x, rect.y, rect.w, rect.h],
+                    [1.0, 1.0, 1.0, 0.05],
+                    color::CLEAR,
+                    0.0,
+                    radius::SM,
+                );
+            }
+            // Eye (visibility) at the right end.
+            let eye = Rect::new(rect.right() - eye_w, y + 1.0, eye_w, row_h - 4.0);
+            let (_, eye_clicked) = ui.hit(PanelId::Outliner, &format!("outliner.vis.{}", row.id.0), eye);
+            draw_icon(
+                &mut ui.draw,
+                [eye.x + 4.0, eye.y + (eye.h - 16.0) * 0.5, 16.0, 16.0],
+                if row.visible { color::TEXT } else { color::TEXT_DISABLED },
+                if row.visible { Icon::Eye } else { Icon::EyeOff },
+            );
+            if eye_clicked && !read_only {
                 self.requests.push((
                     "set_visible",
                     json!({"ids": [row.id.0], "visible": !row.visible}),
                 ));
             }
-
-            let row_x = content.x + vis_w + 4.0 + indent;
-            let row_w = content.right() - row_x;
-            if row_w >= 8.0 {
-                let row_rect = Rect::new(row_x, y, row_w, row_h - 2.0);
-                let prefix = if row.has_children {
-                    if row.collapsed {
-                        "> "
-                    } else {
-                        "v "
-                    }
-                } else {
-                    "  "
-                };
-                let label = format!("{prefix}{}", row.name);
-                let ctrl = ui.input.ctrl || ui.input.shift;
-                if ui.button(
-                    PanelId::Outliner,
-                    &format!("outliner.row.{}", row.id.0),
-                    row_rect,
-                    &label,
-                    row.selected,
-                ) && !read_only
-                {
-                    if ctrl {
+            // Indentation, expand arrow, type icon, name.
+            let indent = (row.depth as f32 * 14.0).min(rect.w * 0.4);
+            let mut x = rect.x + 6.0 + indent;
+            if row.has_children {
+                let arrow = Rect::new(x - 2.0, y + 2.0, 18.0, row_h - 6.0);
+                let (_, arrow_clicked) =
+                    ui.hit(PanelId::Outliner, &format!("outliner.expand.{}", row.id.0), arrow);
+                draw_icon(
+                    &mut ui.draw,
+                    [x, y + (row_h - 2.0 - 12.0) * 0.5, 12.0, 12.0],
+                    color::TEXT_MUTED,
+                    if row.collapsed { Icon::ChevronRight } else { Icon::ChevronDown },
+                );
+                if arrow_clicked && !self.collapsed.remove(&row.id) {
+                    self.collapsed.insert(row.id);
+                }
+            }
+            x += 18.0;
+            let kind_icon = match host.unified().scene.get(row.id) {
+                Some(e) if e.light.is_some() => Icon::Light,
+                Some(e) if e.camera.is_some() => Icon::Camera,
+                Some(e) if e.mesh.is_some() => Icon::Mesh,
+                _ if row.has_children => Icon::Folder,
+                _ => Icon::Group,
+            };
+            draw_icon(
+                &mut ui.draw,
+                [x, y + (row_h - 2.0 - 14.0) * 0.5, 14.0, 14.0],
+                if row.selected { color::ACCENT_HOVER } else { color::TEXT_MUTED },
+                kind_icon,
+            );
+            x += 14.0 + space::SM;
+            let name_w = (eye.x - x - 4.0).max(0.0);
+            if name_w >= 8.0 {
+                let name_start = rect.x + 6.0 + indent + 18.0;
+                let name_rect = Rect::new(name_start, y, eye.x - name_start, row_h - 2.0);
+                let (_, clicked) = ui.hit(PanelId::Outliner, &format!("outliner.row.{}", row.id.0), name_rect);
+                let color = if row.visible { color::TEXT } else { color::TEXT_DISABLED };
+                ui.draw.push_text(
+                    x,
+                    y + (row_h - 2.0 - 14.0 * ui.ui_scale) * 0.5,
+                    scale,
+                    color,
+                    &fit_text(&row.name, scale, name_w),
+                );
+                let multi = ui.input.ctrl || ui.input.shift;
+                if clicked && !read_only {
+                    if multi {
                         self.toggle_multi_select(host, row.id);
                     } else {
                         self.select_single(host, Some(row.id));

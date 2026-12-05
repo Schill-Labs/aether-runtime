@@ -4,6 +4,7 @@
 //!
 //! Zero `serde`. Zero GPU cost when weather effects are inactive.
 
+use crate::pso::PsoDeviceExt;
 use crate::froxel_fog::{
     camera_forward, inv_vp_array, FroxelUniformsGpu, WeatherFrontGpu, MAX_WEATHER_FRONTS_GPU,
 };
@@ -749,7 +750,7 @@ impl WeatherRenderGpu {
             immediate_size: 0,
         });
         let make_roof_pipe = |stride: u64, label: &str| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&roof_pl),
                 vertex: wgpu::VertexState {
@@ -869,7 +870,7 @@ impl WeatherRenderGpu {
             immediate_size: 0,
         });
         let precip_compute_pipe =
-            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            device.create_compute_pipeline_cached(&wgpu::ComputePipelineDescriptor {
                 label: Some("aether-weather-precip-cs"),
                 layout: Some(&precip_cpl),
                 module: &precip_mod,
@@ -937,7 +938,7 @@ impl WeatherRenderGpu {
             immediate_size: 0,
         });
         let make_precip_pipe = |format: wgpu::TextureFormat, label: &str| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&precip_rpl),
                 vertex: wgpu::VertexState {
@@ -1028,7 +1029,7 @@ impl WeatherRenderGpu {
             },
         };
         let make_bolt_pipe = |format: wgpu::TextureFormat, label: &str| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&bolt_pl),
                 vertex: wgpu::VertexState {
@@ -1125,7 +1126,7 @@ impl WeatherRenderGpu {
             immediate_size: 0,
         });
         let make_wall_pipe = |format: wgpu::TextureFormat, label: &str| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&wall_pl),
                 vertex: wgpu::VertexState {

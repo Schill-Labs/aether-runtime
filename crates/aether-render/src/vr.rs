@@ -10,6 +10,7 @@
 //!
 //! Zero GPU cost on flat-screen rendering (this pass only runs when explicitly invoked by VR callers).
 
+use crate::pso::PsoDeviceExt;
 use crate::RenderError;
 use bytemuck::{Pod, Zeroable};
 
@@ -316,7 +317,7 @@ impl VrStereoCompositor {
             bind_group_layouts: &[Some(&bgl)],
             immediate_size: 0,
         });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let pipeline = device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
             label: Some("aether-vr-compositor-pipe"),
             layout: Some(&layout),
             vertex: wgpu::VertexState {

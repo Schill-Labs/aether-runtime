@@ -33,6 +33,7 @@ fn studio(tag: &str) -> Studio {
         backend: BackendPreference::Auto,
         workspace_dir: dir.clone(),
         offline: true,
+        open_panels: vec!["all".to_string()],
         ..Default::default()
     };
     let mut app = StudioApp::new_with_paths(

@@ -6,6 +6,7 @@
 //!   before bilateral upsampling for rock-solid moving-camera stability and 6x lower GI noise).
 //! - 3x3 Depth+Normal Joint-Bilateral Additive HDR Composite preserving `previous_clip.w` alpha.
 
+use crate::pso::PsoDeviceExt;
 use crate::temporal::HDR_FORMAT;
 use bytemuck::{bytes_of, Pod, Zeroable};
 use glam::Mat4;
@@ -786,7 +787,7 @@ impl HalfResGiPass {
             ],
             immediate_size: 0,
         });
-        let trace_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let trace_pipeline = device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
             label: Some("aether-half-gi-trace-pipeline"),
             layout: Some(&trace_layout),
             vertex: wgpu::VertexState {
@@ -824,7 +825,7 @@ impl HalfResGiPass {
             bind_group_layouts: &[Some(frame_bgl), Some(&composite_bgl), Some(env_bgl)],
             immediate_size: 0,
         });
-        let composite_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let composite_pipeline = device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
             label: Some("aether-half-gi-composite-pipeline"),
             layout: Some(&comp_layout),
             vertex: wgpu::VertexState {

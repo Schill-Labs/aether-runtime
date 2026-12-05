@@ -21,6 +21,7 @@ use crate::greybox::register_greybox_brush_in_parry;
 use crate::physics_parry::{ParryBodyOwner, ParryPhysicsWorld};
 use crate::playtest::{PlaytestOutcome, SimEvent};
 use crate::scene::{LogicAction, LogicContext, LogicTrigger};
+use crate::script_api::gameplay::{with_gameplay, GameplayRuntime};
 use crate::scripting::{CompiledScript, ScriptHost, ScriptValue};
 use crate::world_doc::{
     EntityId, GameVarValue, PersistedSimState, PhysicsComponentRef, Transform, UnifiedEntity,
@@ -136,6 +137,8 @@ pub struct SimRuntimeState {
     pub fall_kill_y: f32,
     pub player_override: Option<String>,
     pub logic_begin_play_ran: bool,
+    /// Luau scripts, timers, events, spawning and registered systems (see `docs/scripting`).
+    pub gameplay: GameplayRuntime,
 }
 
 impl SimRuntimeState {
@@ -160,6 +163,7 @@ impl SimRuntimeState {
             fall_kill_y: -20.0,
             player_override: None,
             logic_begin_play_ran: false,
+            gameplay: GameplayRuntime::default(),
         }
     }
 
@@ -210,7 +214,11 @@ impl SimRuntimeState {
     }
 
     pub fn reset(&mut self, seed: u64) {
+        // Registered systems and script sources are configuration, not world state.
+        let mut gameplay = std::mem::take(&mut self.gameplay);
+        gameplay.reset_world_state();
         *self = Self::new(seed);
+        self.gameplay = gameplay;
     }
 
     pub fn mark_parry_dirty(&mut self) {
@@ -234,6 +242,10 @@ pub struct SimStepReport {
     pub player_pos: Option<[f32; 3]>,
     pub outcome: PlaytestOutcome,
     pub emitted_actions: Vec<LogicAction>,
+    /// Luau script instances that ran `on_tick` this tick.
+    pub luau_scripts_ticked: usize,
+    /// Script and system errors reported this tick (they never abort the tick).
+    pub script_errors: usize,
 }
 
 /// Returns `true` if `ent` is the scene's synthetic `World` root node.
@@ -411,38 +423,65 @@ pub fn rebuild_parry_from_scene(
         if !ent.visible {
             continue;
         }
-        let pos = ent.transform.translation;
-        if let Some(phys) = &ent.physics {
-            let solid = !phys.is_trigger;
-            let mass = if phys.body_type.eq_ignore_ascii_case("dynamic") {
-                phys.mass.max(0.0)
-            } else {
-                0.0
-            };
-            if phys.collider_shape.eq_ignore_ascii_case("sphere") {
-                let r = phys.radius.max(0.05);
-                if let Ok(bid) =
-                    parry.add_entity_sphere(Some(ent.id.0), &ent.name, pos, r, mass, solid)
-                {
-                    parry.set_body_owner(bid, ParryBodyOwner::Scene);
-                }
-            } else {
-                let he = entity_half_extents(ent);
-                if let Ok(bid) =
-                    parry.add_entity_box(Some(ent.id.0), &ent.name, pos, he, mass, solid)
-                {
-                    parry.set_body_owner(bid, ParryBodyOwner::Scene);
-                }
-            }
-        } else if entity_is_solid(ent) {
-            let he = entity_half_extents(ent);
-            if let Ok(bid) = parry.add_entity_box(Some(ent.id.0), &ent.name, pos, he, 0.0, true) {
-                parry.set_body_owner(bid, ParryBodyOwner::Scene);
-            }
-        }
+        register_entity_body(parry, ent);
     }
 
     Ok(())
+}
+
+/// `true` for entities tagged `trigger` or `zone`, which act as non-solid overlap volumes.
+pub fn is_trigger_tagged(ent: &UnifiedEntity) -> bool {
+    ent.tags
+        .iter()
+        .any(|t| t.eq_ignore_ascii_case("trigger") || t.eq_ignore_ascii_case("zone"))
+}
+
+/// `true` when [`register_entity_body`] creates a `ParryPhysicsWorld` body for `ent`.
+pub fn entity_has_body(ent: &UnifiedEntity) -> bool {
+    ent.visible
+        && !is_root_entity(ent)
+        && !ent.tags.iter().any(|t| t.eq_ignore_ascii_case("player"))
+        && (ent.physics.is_some() || is_trigger_tagged(ent) || entity_is_solid(ent))
+}
+
+/// Create the scene-owned collider for one entity: its physics component, a non-solid box for
+/// `trigger`/`zone` tagged entities, or a static box for solid-tagged props. Shared by the scene
+/// rebuild and by runtime spawning so both produce identical bodies.
+pub fn register_entity_body(parry: &mut ParryPhysicsWorld, ent: &UnifiedEntity) {
+    if !entity_has_body(ent) {
+        return;
+    }
+    let pos = ent.transform.translation;
+    if let Some(phys) = &ent.physics {
+        let solid = !phys.is_trigger;
+        let mass = if phys.body_type.eq_ignore_ascii_case("dynamic") {
+            phys.mass.max(0.0)
+        } else {
+            0.0
+        };
+        if phys.collider_shape.eq_ignore_ascii_case("sphere") {
+            let r = phys.radius.max(0.05);
+            if let Ok(bid) = parry.add_entity_sphere(Some(ent.id.0), &ent.name, pos, r, mass, solid)
+            {
+                parry.set_body_owner(bid, ParryBodyOwner::Scene);
+            }
+        } else {
+            let he = entity_half_extents(ent);
+            if let Ok(bid) = parry.add_entity_box(Some(ent.id.0), &ent.name, pos, he, mass, solid) {
+                parry.set_body_owner(bid, ParryBodyOwner::Scene);
+            }
+        }
+    } else if is_trigger_tagged(ent) {
+        let he = entity_half_extents(ent);
+        if let Ok(bid) = parry.add_entity_box(Some(ent.id.0), &ent.name, pos, he, 0.0, false) {
+            parry.set_body_owner(bid, ParryBodyOwner::Scene);
+        }
+    } else {
+        let he = entity_half_extents(ent);
+        if let Ok(bid) = parry.add_entity_box(Some(ent.id.0), &ent.name, pos, he, 0.0, true) {
+            parry.set_body_owner(bid, ParryBodyOwner::Scene);
+        }
+    }
 }
 
 /// Real [`ScriptHost`] binding `ScriptVm` directly to `&mut UnifiedScene`,
@@ -1192,6 +1231,21 @@ pub fn step_sim_tick(
         }
     }
 
+    // Per-entity Luau scripts run through the same world as everything else. Spawn requests made
+    // by the legacy VM and graph above are applied first so spawned scripts start this tick.
+    let legacy_spawns: Vec<LogicAction> = report
+        .emitted_actions
+        .iter()
+        .filter(|action| matches!(action, LogicAction::SpawnPrefab { .. }))
+        .cloned()
+        .collect();
+    let luau_actions = with_gameplay(rt, |gameplay, rt| {
+        gameplay.stage_scripts(scene, parry, rt, input, dt, &legacy_spawns);
+        report.luau_scripts_ticked = gameplay.last_tally.scripts_ticked;
+        std::mem::take(&mut gameplay.state.actions)
+    });
+    report.emitted_actions.extend(luau_actions);
+
     // ---- Stage 3: Character Controller & Single ParryPhysicsWorld ----
     let player_id = resolve_player_entity(
         scene,
@@ -1348,6 +1402,11 @@ pub fn step_sim_tick(
         }
         rt.velocities.insert(eid_raw, vel);
     }
+
+    // Overlap begin/end events and post-physics systems see where physics left everything.
+    with_gameplay(rt, |gameplay, rt| {
+        gameplay.stage_post_physics(scene, parry, rt, input, dt);
+    });
 
     // ---- Stage 4: Gameplay State ----
     for (target, amount) in &input.damage_targets {
@@ -1644,6 +1703,13 @@ pub fn step_sim_tick(
         PlaytestOutcome::Playing => {}
     }
 
+    with_gameplay(rt, |gameplay, rt| {
+        gameplay.stage_late(scene, parry, rt, input, dt);
+        report.script_errors = gameplay.last_tally.errors;
+    });
+    let late_actions = std::mem::take(&mut rt.gameplay.state.actions);
+    report.emitted_actions.extend(late_actions);
+
     scene.propagate_transforms();
     rt.tick = rt.tick.saturating_add(1);
     rt.elapsed += dt;
@@ -1715,6 +1781,8 @@ where
         total.elapsed = rep.elapsed;
         total.contacts += rep.contacts;
         total.scripts_executed += rep.scripts_executed;
+        total.luau_scripts_ticked += rep.luau_scripts_ticked;
+        total.script_errors += rep.script_errors;
         total.logic_graph_nodes_executed += rep.logic_graph_nodes_executed;
         total.player_id = rep.player_id;
         total.player_pos = rep.player_pos;

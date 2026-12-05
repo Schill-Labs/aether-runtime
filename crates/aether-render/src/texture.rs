@@ -1,3 +1,4 @@
+use crate::pso::PsoDeviceExt;
 use crate::RenderError;
 use bytemuck::{Pod, Zeroable};
 use std::{collections::HashMap, sync::OnceLock};
@@ -657,7 +658,7 @@ pub(crate) fn upload_rgba_texture_view(
 
 fn create_mip_pipeline(device: &wgpu::Device, format: wgpu::TextureFormat) -> wgpu::RenderPipeline {
     let shader = device.create_shader_module(wgpu::include_wgsl!("base_color_mips.wgsl"));
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+    device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
         label: Some("aether-material-mips"),
         layout: None,
         vertex: wgpu::VertexState {

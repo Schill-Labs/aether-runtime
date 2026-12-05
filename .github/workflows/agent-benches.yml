@@ -33,7 +33,8 @@ jobs:
       - run: cargo test -p aether-agent --lib
       - run: cargo test -p aether-agent --lib stability
 
-  # ZERO-LOSE density: lavapipe ICD so headless CI measures real GPU FPS (no fake numbers).
+  # Density: lavapipe ICD so headless CI measures a real (software) GPU FPS. It is a smoke check
+  # that the GPU path runs; FPS against competitor *estimates* is reported but never gates.
   density-fps-lavapipe:
     runs-on: ubuntu-latest
     steps:
@@ -58,9 +59,31 @@ jobs:
           code=$?
           set -e
           echo "$out"
-          node -e 'const j=JSON.parse(process.argv[1]); if(!j.gpu_measured){console.error("gpu_measured required");process.exit(2)} if(!j.beats_all_density){console.error("beats_all_density required");process.exit(3)} if(!(j.fps>=240)||!j.decent_margin_2x){console.error("decent margin ≥2× Unreal 120 requires fps≥240 (PulseLatch); got fps="+j.fps);process.exit(4)}' "$out"
+          node -e 'const j=JSON.parse(process.argv[1]); if(!j.gpu_measured||j.skipped){console.error("gpu_measured required (skipped is not a pass)");process.exit(2)} if(!(j.fps>0)){console.error("no fps measured");process.exit(3)} console.log("density fps="+j.fps+" ("+(j.comparison_basis||"measured-vs-estimate")+"; competitor numbers are estimates)")' "$out"
           # bench script may exit 1 before node gates; surface that only if JSON missing
           if [ -z "$out" ]; then exit ${code:-1}; fi
+
+  # Regression gate for the deterministic, GPU-free metrics (token counts, byte sizes, step
+  # checksums) against bench/baseline/cpu-baseline.json, 10% tolerance. Wall-clock timings are
+  # only compared on the machine that wrote the baseline, so they are not gated here, and the
+  # GPU world benchmark (p99 / hitch assertions) is a local step: see docs/rendering-benchmarks.md.
+  bench-regression-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.99.1'
+      - name: Install Linux ALSA headers for cpal
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y libasound2-dev pkg-config
+      - run: node scripts/bench-gate.mjs --selftest
+      - run: node scripts/bench-gate.mjs --deterministic-only
+      - run: cargo test -p aether-core --lib -- bench_support image_diff
 
   pipeline-subsystem-benches:
     runs-on: ubuntu-latest
