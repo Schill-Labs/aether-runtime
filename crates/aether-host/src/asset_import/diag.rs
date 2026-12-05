@@ -316,6 +316,19 @@ mod tests {
                 info.code
             );
         }
+        let mut saw_gen = false;
+        for info in aether_diag::iter_codes() {
+            if info.area() != "GEN" {
+                continue;
+            }
+            saw_gen = true;
+            assert!(
+                !covered.contains(info.code),
+                "{} is a game-ready code, not an import sample",
+                info.code
+            );
+        }
+        assert!(saw_gen, "AE-GEN codes must stay out of the import sample list");
     }
 
     #[test]
