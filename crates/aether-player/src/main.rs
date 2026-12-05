@@ -970,7 +970,7 @@ mod tests {
 
     #[test]
     fn quality_and_upscaler_flags_parse_and_reject_garbage() {
-        let CliAction::Run(c) = parse_cli(&["--quality", "high", "--upscaler", "fsr", "--upscale-quality", "balanced"], &[])
+        let CliAction::Run(c) = parse_cli(&["--ui-demo", "--quality", "high", "--upscaler", "fsr", "--upscale-quality", "balanced"], &[])
             .expect("flags parse")
         else {
             panic!("expected Run");
@@ -978,7 +978,7 @@ mod tests {
         assert_eq!(c.quality, aether_render::ScalabilityPreset::High);
         assert_eq!(c.upscaler.mode, Some(aether_render::UpscalerMode::AmdFsr));
         assert_eq!(c.upscaler.quality, Some(aether_render::UpscaleQuality::Balanced));
-        let CliAction::Run(c) = parse_cli(&[], &[]).expect("defaults") else {
+        let CliAction::Run(c) = parse_cli(&["--ui-demo"], &[]).expect("defaults") else {
             panic!("expected Run");
         };
         assert_eq!(c.upscaler, aether_render::UpscalerOverride::default());
