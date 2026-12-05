@@ -1841,18 +1841,20 @@ mod tests {
         bone_params: JiggleBoneParams,
         colliders: Vec<JiggleCollider>,
     ) -> JiggleSim {
-        let mut cfg = JiggleConfig::default();
-        cfg.wind_variation = 0.0;
-        cfg.colliders = colliders;
-        cfg.chains = vec![JiggleChain {
-            name: "c".into(),
-            bones: (0..n).collect(),
-            weight: 1.0,
-            lod_distance: 0.0,
-            per_bone: vec![bone_params; n],
-            params: bone_params,
-        }];
-        JiggleSim::new(cfg).unwrap()
+        JiggleSim::new(JiggleConfig {
+            wind_variation: 0.0,
+            colliders,
+            chains: vec![JiggleChain {
+                name: "c".into(),
+                bones: (0..n).collect(),
+                weight: 1.0,
+                lod_distance: 0.0,
+                per_bone: vec![bone_params; n],
+                params: bone_params,
+            }],
+            ..JiggleConfig::default()
+        })
+        .unwrap()
     }
 
     fn pose_along(root: Vec3, dir: Vec3, n: usize, len: f32) -> Vec<BoneWorld> {
@@ -2251,15 +2253,17 @@ mod tests {
 
         let mut bone_params = params();
         bone_params.inertia = 1.0;
-        let mut cfg = JiggleConfig::default();
-        cfg.chains = vec![JiggleChain {
-            name: "c".into(),
-            bones: vec![0, 1, 2, 3],
-            weight: 0.0,
-            lod_distance: 0.0,
-            per_bone: vec![bone_params; 4],
-            params: bone_params,
-        }];
+        let cfg = JiggleConfig {
+            chains: vec![JiggleChain {
+                name: "c".into(),
+                bones: vec![0, 1, 2, 3],
+                weight: 0.0,
+                lod_distance: 0.0,
+                per_bone: vec![bone_params; 4],
+                params: bone_params,
+            }],
+            ..JiggleConfig::default()
+        };
         let mut sim = JiggleSim::new(cfg).unwrap();
         step(&mut sim, &pose, 1.0 / 60.0, Vec3::ZERO, 0.0);
         step(&mut sim, &moved, 1.0 / 60.0, Vec3::ZERO, 0.0);
@@ -2269,15 +2273,17 @@ mod tests {
             assert!(blended[i].distance(bone.translation) < 1.0e-5);
         }
 
-        let mut cfg = JiggleConfig::default();
-        cfg.chains = vec![JiggleChain {
-            name: "c".into(),
-            bones: vec![0, 1, 2, 3],
-            weight: 1.0,
-            lod_distance: 2.0,
-            per_bone: vec![bone_params; 4],
-            params: bone_params,
-        }];
+        let cfg = JiggleConfig {
+            chains: vec![JiggleChain {
+                name: "c".into(),
+                bones: vec![0, 1, 2, 3],
+                weight: 1.0,
+                lod_distance: 2.0,
+                per_bone: vec![bone_params; 4],
+                params: bone_params,
+            }],
+            ..JiggleConfig::default()
+        };
         let mut sim = JiggleSim::new(cfg).unwrap();
         step(&mut sim, &pose, 1.0 / 60.0, Vec3::ZERO, 0.0);
         let status = step(&mut sim, &moved, 1.0 / 60.0, Vec3::ZERO, 10.0);
