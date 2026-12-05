@@ -4,7 +4,11 @@
 use glam::Vec3;
 use parry3d::math::{Pose, Vector};
 use parry3d::query::{contact, Ray};
-use parry3d::shape::{Ball, ConvexPolyhedron, Cuboid, HalfSpace, SharedShape, TriMesh};
+use parry3d::shape::{
+    Ball, ConvexPolyhedron, Cuboid, HalfSpace, HeightField, HeightFieldCellStatus, SharedShape,
+    TriMesh,
+};
+use parry3d::utils::Array2;
 use parry3d::transformation::vhacd::{VHACDParameters, VHACD};
 use std::collections::HashMap;
 
@@ -182,6 +186,7 @@ pub enum ParryColliderKind {
     Plane { normal: [f32; 3], offset: f32 },
     TriMesh { triangle_count: usize },
     ConvexHull { vertex_count: usize },
+    HeightField { nrows: usize, ncols: usize },
 }
 
 #[derive(Clone, Debug)]
@@ -453,6 +458,94 @@ impl ParryPhysicsWorld {
             ids.push(id);
         }
         Ok(ids)
+    }
+
+    /// Add a static `parry3d::shape::HeightField` collider with optional removed hole cells.
+    /// `heights_zx` is row-major with `nrows` rows along Z and `ncols` columns along X (`nrows * ncols`).
+    pub fn add_heightfield(
+        &mut self,
+        center: [f32; 3],
+        scale: [f32; 3],
+        nrows: usize,
+        ncols: usize,
+        heights_zx: &[f32],
+        hole_cells: &[(usize, usize)],
+    ) -> Result<u32, String> {
+        if nrows < 2 || ncols < 2 {
+            return Err(format!(
+                "heightfield requires at least 2x2 samples (got {nrows}x{ncols})"
+            ));
+        }
+        if heights_zx.len() != nrows * ncols {
+            return Err(format!(
+                "heightfield sample count {} != {nrows}x{ncols}",
+                heights_zx.len()
+            ));
+        }
+        if !Vec3::from_array(center).is_finite()
+            || !Vec3::from_array(scale).is_finite()
+            || scale[0] <= 0.0
+            || scale[1] <= 0.0
+            || scale[2] <= 0.0
+        {
+            return Err("heightfield center and positive scale must be finite".to_string());
+        }
+        if heights_zx.iter().any(|h| !h.is_finite()) {
+            return Err("heightfield contains non-finite height value".to_string());
+        }
+        let mut arr = Array2::repeat(nrows, ncols, 0.0f32);
+        for iz in 0..nrows {
+            for ix in 0..ncols {
+                arr[(iz, ix)] = heights_zx[iz * ncols + ix];
+            }
+        }
+        let mut hf = HeightField::new(arr, to_parry_vec(Vec3::from_array(scale)));
+        for &(iz, ix) in hole_cells {
+            if iz < nrows - 1 && ix < ncols - 1 {
+                hf.set_cell_status(iz, ix, HeightFieldCellStatus::CELL_REMOVED);
+            }
+        }
+        self.add_static_heightfield_body(
+            "terrain",
+            center,
+            0.1,
+            0.65,
+            ParryColliderKind::HeightField { nrows, ncols },
+            SharedShape::new(hf),
+        )
+    }
+
+    /// Build a static terrain heightfield collider through `add_ground_plane` so fields added to
+    /// `ParryBody` on `ag/oneworld` (`entity_id`, `label`, `solid`, `owner`) do not break
+    /// `add_heightfield` at merge time, and avoid clashing with `ag/oneworld`'s public
+    /// `ParryPhysicsWorld::push_static_body`.
+    /// Merge note: terrain heightfield bodies take `entity_id: None`, `label: "terrain"`,
+    /// `solid: true`, and `owner: External`.
+    fn add_static_heightfield_body(
+        &mut self,
+        _label: &str,
+        position: [f32; 3],
+        restitution: f32,
+        friction: f32,
+        kind: ParryColliderKind,
+        shape: SharedShape,
+    ) -> Result<u32, String> {
+        let id = self.add_ground_plane([0.0, 1.0, 0.0], 0.0)?;
+        if let Some(body) = self.bodies.last_mut() {
+            body.position = position;
+            body.restitution = restitution;
+            body.friction = friction;
+            body.kind = kind;
+            body.shape = shape;
+        }
+        Ok(id)
+    }
+
+    /// Remove a body by ID. Returns `true` if removed.
+    pub fn remove_body(&mut self, id: u32) -> bool {
+        let before = self.bodies.len();
+        self.bodies.retain(|b| b.id != id);
+        self.bodies.len() != before
     }
 
     /// Set velocity on a body by ID.
