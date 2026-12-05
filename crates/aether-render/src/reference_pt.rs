@@ -13,6 +13,7 @@
 //! - Matching of Aether's directional sun (with angular disk), point/spot lights,
 //!   tangent-space normal maps, alpha-cutout masks, and display tone mapping.
 
+use crate::pso::PsoDeviceExt;
 use crate::bindless::RenderSceneSnapshot;
 use crate::{Camera, Light, PointLight, RenderError, ToneMap, Vertex};
 use bytemuck::{bytes_of, cast_slice, Pod, Zeroable};
@@ -1806,7 +1807,7 @@ pub fn render_reference_scene_on_device(
             bind_group_layouts: &[Some(&lut_bgl)],
             immediate_size: 0,
         });
-        let p_2d = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        let p_2d = device.create_compute_pipeline_cached(&wgpu::ComputePipelineDescriptor {
             label: Some("aether-refpt-lut2d-pipe"),
             layout: Some(&lut_pl),
             module: &lut_shader,
@@ -1814,7 +1815,7 @@ pub fn render_reference_scene_on_device(
             compilation_options: Default::default(),
             cache: None,
         });
-        let p_avg = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        let p_avg = device.create_compute_pipeline_cached(&wgpu::ComputePipelineDescriptor {
             label: Some("aether-refpt-lutavg-pipe"),
             layout: Some(&lut_pl),
             module: &lut_shader,
@@ -2433,7 +2434,7 @@ pub fn render_reference_scene_on_device(
         bind_group_layouts: &[Some(&bgl0), Some(&bgl1), Some(&bgl2)],
         immediate_size: 0,
     });
-    let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+    let pipeline = device.create_compute_pipeline_cached(&wgpu::ComputePipelineDescriptor {
         label: Some("aether-refpt-pipeline"),
         layout: Some(&pl),
         module: &shader,

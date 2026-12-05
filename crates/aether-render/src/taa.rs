@@ -1,3 +1,4 @@
+use crate::pso::PsoDeviceExt;
 use crate::temporal::HDR_FORMAT;
 use bytemuck::{Pod, Zeroable};
 
@@ -53,7 +54,7 @@ impl TaaGpu {
         aux: &wgpu::TextureView,
     ) -> Self {
         let shader = device.create_shader_module(wgpu::include_wgsl!("taa.wgsl"));
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let pipeline = device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
             label: Some("aether-taa-resolve"),
             layout: None,
             vertex: wgpu::VertexState {

@@ -9,6 +9,7 @@
 //!
 //! Zero GPU/VRAM overhead when `RtaoConfig::enabled == false`.
 
+use crate::pso::PsoDeviceExt;
 use crate::temporal::HDR_FORMAT;
 use bytemuck::{bytes_of, Pod, Zeroable};
 use glam::Mat4;
@@ -483,7 +484,7 @@ impl RtaoPass {
             bind_group_layouts: &[Some(&trace_bgl), Some(ray_shadows_bgl)],
             immediate_size: 0,
         });
-        let trace_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let trace_pipeline = device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
             label: Some("aether-rtao-trace-pipe"),
             layout: Some(&trace_pl),
             vertex: wgpu::VertexState {
@@ -514,7 +515,7 @@ impl RtaoPass {
             bind_group_layouts: &[Some(&comp_bgl)],
             immediate_size: 0,
         });
-        let comp_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let comp_pipeline = device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
             label: Some("aether-rtao-comp-pipe"),
             layout: Some(&comp_pl),
             vertex: wgpu::VertexState {

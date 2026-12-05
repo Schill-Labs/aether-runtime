@@ -1,5 +1,6 @@
 //! Standalone TraceSeal engine — does not touch photoreal Renderer (IBL/SSR/BounceField).
 
+use crate::pso::PsoDeviceExt;
 use crate::pbr::{Camera, Light, MeshInstance};
 use crate::rt::{
     build_rt_uniforms, estimate_rays, instance_affine, instances_to_boxes, trace_cpu,
@@ -571,7 +572,7 @@ fn build_gpu(
         bind_group_layouts: &[Some(&bgl_compute)],
         immediate_size: 0,
     });
-    let compute_pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+    let compute_pipeline = device.create_compute_pipeline_cached(&wgpu::ComputePipelineDescriptor {
         label: Some("aether-rt-compute"),
         layout: Some(&compute_pl),
         module: &compute_shader,
@@ -641,7 +642,7 @@ fn build_gpu(
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let pipe = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        let pipe = device.create_compute_pipeline_cached(&wgpu::ComputePipelineDescriptor {
             label: Some("aether-rt-hw"),
             layout: Some(&hw_pl),
             module: &hw_shader,

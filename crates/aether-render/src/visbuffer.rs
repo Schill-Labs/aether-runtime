@@ -6,6 +6,7 @@
 //! a fullscreen MRT pass using `array<f32>` vertex pulling, analytic perspective-correct barycentrics,
 //! and exact screen-space `uv_dx` / `uv_dy` partial derivatives.
 
+use crate::pso::PsoDeviceExt;
 use crate::{
     meshlet::{
         create_cull_bgl, create_prep_pass2_pipeline, extract_frustum_planes, CullUniformsGpu,
@@ -1106,7 +1107,7 @@ fn create_vis_prep_bgl_and_pipe(device: &wgpu::Device) -> (wgpu::BindGroupLayout
         bind_group_layouts: &[Some(&bgl)],
         immediate_size: 0,
     });
-    let pipe = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+    let pipe = device.create_compute_pipeline_cached(&wgpu::ComputePipelineDescriptor {
         label: Some("aether-vis-prep-pipe"),
         layout: Some(&pl),
         module: &shader,
@@ -1164,7 +1165,7 @@ fn create_vis_write_bgl_and_pipes(
         format: wgpu::VertexFormat::Uint32,
     }];
     let make_pipe = |label: &str, cull_mode: Option<wgpu::Face>| {
-        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
             label: Some(label),
             layout: Some(&pl),
             vertex: wgpu::VertexState {
@@ -1636,7 +1637,7 @@ impl VisBufferEngine {
             bind_group_layouts: &[Some(&cull_bgl)],
             immediate_size: 0,
         });
-        let cull_pass1_pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        let cull_pass1_pipeline = device.create_compute_pipeline_cached(&wgpu::ComputePipelineDescriptor {
             label: Some("aether-vis-cull-p1"),
             layout: Some(&cull_pl),
             module: &cull_shader,
@@ -1644,7 +1645,7 @@ impl VisBufferEngine {
             compilation_options: Default::default(),
             cache: None,
         });
-        let cull_pass2_pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        let cull_pass2_pipeline = device.create_compute_pipeline_cached(&wgpu::ComputePipelineDescriptor {
             label: Some("aether-vis-cull-p2"),
             layout: Some(&cull_pl),
             module: &cull_shader,
@@ -1835,7 +1836,7 @@ impl VisBufferEngine {
             bind_group_layouts: &[Some(&vis_resolve_frame_bgl), Some(&vis_resolve_data_bgl)],
             immediate_size: 0,
         });
-        let vis_resolve_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let vis_resolve_pipeline = device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
             label: Some("aether-vis-resolve-pipe"),
             layout: Some(&resolve_pl),
             vertex: wgpu::VertexState {
@@ -2914,7 +2915,7 @@ impl VisBufferPass {
                 (false, true) => "fs_main_restir",
                 (true, true) => "fs_temporal_restir",
             };
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
                 label: Some("aether-vis-pass-resolve-pipe"),
                 layout: Some(&self.resolve_pl),
                 vertex: wgpu::VertexState {

@@ -1902,6 +1902,7 @@ impl StudioApp {
             .clone();
         self.force_resync = true;
         self.sync_gpu()?;
+        aether_render::startup::mark("scene_synced");
 
         let min_frame_dur = Duration::from_secs_f64(1.0 / self.config.fps_cap.max(1) as f64);
         let mut last_tick = Instant::now();
@@ -2814,6 +2815,7 @@ fn run_capture_png_inner(mut config: StudioConfig) -> Result<PathBuf, String> {
     app.viewport.open_offscreen(&app.config)?;
     app.force_resync = true;
     app.sync_gpu()?;
+    aether_render::startup::mark("scene_synced");
 
     let (w, h) = app.viewport.current_size;
     let _ = app.build_ui_and_handle_input(w, h, UiInputState::default(), 1.0 / 60.0);
@@ -2827,6 +2829,11 @@ fn run_capture_png_inner(mut config: StudioConfig) -> Result<PathBuf, String> {
             .ok_or_else(|| "offscreen renderer unavailable for --capture-png".to_string())?;
         for _ in 0..6 {
             r.frame();
+        }
+        if aether_render::startup::enabled() {
+            if let Some(m) = r.pipeline_metrics() {
+                println!("{}", m.to_json());
+            }
         }
         pollster::block_on(r.capture_rgba()).map_err(|e| format!("capture_rgba failed: {e}"))?
     };

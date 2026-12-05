@@ -1,3 +1,4 @@
+use aether_render::pso::PsoDeviceExt;
 use bytemuck::{bytes_of, cast_slice, Pod, Zeroable};
 use std::collections::HashMap;
 use std::ops::Range;
@@ -714,7 +715,7 @@ impl UiRenderer {
                 format: wgpu::VertexFormat::Float32x4,
             },
         ];
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let pipeline = device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
             label: Some("aether-studio-ui-pipeline"),
             layout: Some(&self.pipeline_layout),
             vertex: wgpu::VertexState {

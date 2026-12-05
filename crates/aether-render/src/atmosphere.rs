@@ -1,6 +1,7 @@
 //! Bruneton / Hillaire Precomputed Physical Sky, Aerial Perspective, 3D Cloud Noise LUTs,
 //! 2D Cloud Shadow Map, and Dynamic Weather Shader State.
 
+use crate::pso::PsoDeviceExt;
 use crate::post::VolumetricCloudsConfig;
 use bytemuck::{bytes_of, Pod, Zeroable};
 
@@ -736,7 +737,7 @@ impl AtmosphereGpu {
                 label: Some(label),
                 source: wgpu::ShaderSource::Wgsl(wgsl.into()),
             });
-            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            device.create_compute_pipeline_cached(&wgpu::ComputePipelineDescriptor {
                 label: Some(label),
                 layout: None,
                 module: &shader,
@@ -916,7 +917,7 @@ impl AtmosphereGpu {
             bind_group_layouts: &[Some(&cloud_shadow_bgl)],
             immediate_size: 0,
         });
-        let cloud_shadow_pipe = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        let cloud_shadow_pipe = device.create_compute_pipeline_cached(&wgpu::ComputePipelineDescriptor {
             label: Some("aether-cloud-shadow-pipe"),
             layout: Some(&cloud_shadow_pl),
             module: &shadow_shader,
@@ -924,7 +925,7 @@ impl AtmosphereGpu {
             compilation_options: Default::default(),
             cache: None,
         });
-        let cloud_shadow_clear_pipe = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        let cloud_shadow_clear_pipe = device.create_compute_pipeline_cached(&wgpu::ComputePipelineDescriptor {
             label: Some("aether-cloud-shadow-clear-pipe"),
             layout: Some(&cloud_shadow_pl),
             module: &shadow_shader,
@@ -1004,7 +1005,7 @@ impl AtmosphereGpu {
             bind_group_layouts: &[Some(&post_bgl), Some(&sky_hdr_depth_bgl)],
             immediate_size: 0,
         });
-        let sky_hdr_pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let sky_hdr_pipe = device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
             label: Some("aether-sky-hdr-pipe"),
             layout: Some(&sky_hdr_pl),
             vertex: wgpu::VertexState {

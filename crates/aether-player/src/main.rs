@@ -12,6 +12,7 @@ use scene_runtime::RuntimeState;
 use std::time::Instant;
 
 fn main() {
+    aether_render::startup::init(false);
     // Unoptimized debug builds on Windows can exceed the default 1 MB main-thread stack during
     // wgpu/DX12 surface pipeline creation; run the player on a 16 MB stack.
     let handle = std::thread::Builder::new()
@@ -481,6 +482,7 @@ fn run_interactive(cfg: &CliConfig, pak: Option<&LoadedPak>) -> Result<(), Strin
     }
 
     let window = Win32Window::open(cfg.width, cfg.height, w!("Aether Player"))?;
+    aether_render::startup::mark("window_created");
     win32_input::register_raw_input_devices(window.0);
     let backends = selected_backends(cfg.backend);
     let instance = wgpu::Instance::new(preferred_instance_descriptor(backends));

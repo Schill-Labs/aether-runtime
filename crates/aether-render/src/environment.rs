@@ -1,3 +1,4 @@
+use crate::pso::PsoDeviceExt;
 use crate::RenderError;
 use half::f16;
 use std::sync::OnceLock;
@@ -238,7 +239,7 @@ impl EnvironmentGpu {
         });
         let pipe = self.pipeline.get_or_init(|| {
             let shader = device.create_shader_module(wgpu::include_wgsl!("environment.wgsl"));
-            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            device.create_compute_pipeline_cached(&wgpu::ComputePipelineDescriptor {
                 label: Some("aether-hdr-environment-convolution"),
                 layout: None,
                 module: &shader,
@@ -366,7 +367,7 @@ fn compute_brdf_lut(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::Texture
         ..Default::default()
     });
     let shader = device.create_shader_module(wgpu::include_wgsl!("brdf_lut.wgsl"));
-    let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+    let pipeline = device.create_compute_pipeline_cached(&wgpu::ComputePipelineDescriptor {
         label: Some("aether-ggx-brdf-lut-pipeline"),
         layout: None,
         module: &shader,
