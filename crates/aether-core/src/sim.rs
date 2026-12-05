@@ -1913,6 +1913,7 @@ mod tests {
             ..Default::default()
         };
         step_sim_duration(&mut s2, &mut parry2, &wall_tris, &mut rt2, &input, 30.0 * FIXED_DT).unwrap();
+        s2.sim_state = Some(rt2.to_persisted());
 
         assert_eq!(
             pt_rep.scene_world_hash,

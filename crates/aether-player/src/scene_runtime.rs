@@ -60,6 +60,7 @@ impl RuntimeState {
         Self::from_unified_scene(scene, pak)
     }
 
+    #[allow(dead_code)]
     pub fn from_aether_file(path: &Path) -> Result<Self, String> {
         let text = std::fs::read_to_string(path)
             .map_err(|e| format!("failed to read '{}': {e}", path.display()))?;
@@ -271,6 +272,7 @@ impl RuntimeState {
         0.0
     }
 
+    #[allow(dead_code)]
     pub fn world_hash(&self) -> String {
         self.scene.deterministic_world_hash()
     }
