@@ -150,7 +150,7 @@ Compare a captured image against a reference image (PNG/WebP/HDR/EXR), returning
 }
 ```
 
-- **Key outputs**: `ssim`, `psnr_db`, `mae`, `rmse`, `max_abs_diff`, `changed_pixel_pct`, `width`, `height`, `heatmap_path`, `heatmap_sha256`, `top_regions[]` (`rank`, `grid_cell`, `bbox_px`, `bbox_norm`, `mean_diff`, `max_diff`, `changed_pixel_pct`, `local_ssim`), `elapsed_ms`.
+- **Key outputs**: `ssim`, `psnr_db`, `mae`, `rmse`, `max_abs_diff`, `changed_pixel_pct`, `mean_delta_e` (mean CIE76 ΔE over sRGB pixels), `p99_abs_diff` (99th-percentile per-pixel max channel difference, 0–255), `width`, `height`, `heatmap_path`, `heatmap_sha256`, `top_regions[]` (`rank`, `grid_cell`, `bbox_px`, `bbox_norm`, `mean_diff`, `max_diff`, `changed_pixel_pct`, `local_ssim`), `elapsed_ms`.
 - **Limits**: Read paths must stay inside the project folder; `heatmap_path` must stay under `evidence/agent/eyes/` and end with `.png`; dimension mismatches return an error unless `resize_to_reference: true`; `grid_cols`, `grid_rows`, `top_k` in `1..=64`.
 - **Measured cost**: `640x360`: **87.57 ms** (differing images), **82.28 ms** (identical images).
 
