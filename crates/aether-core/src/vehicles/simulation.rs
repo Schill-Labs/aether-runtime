@@ -4,13 +4,13 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::{
+    chassis::{DT, SUBSTEPS},
+    definition::{sane_position, MAX_WHEELS},
+    drivetrain::{wheel_torque, PowerState, MIN_GEAR_STEPS},
+    suspension::{anti_roll, contact, steering_angle, WheelContact},
+    tyre::slips,
     Cast, ChassisState, Differential, Drive, Surface, VehicleDefinition, VehicleInput,
     VehicleWorld, WheelState,
-    chassis::{DT, SUBSTEPS},
-    definition::sane_position,
-    drivetrain::{PowerState, wheel_torque},
-    suspension::{WheelContact, anti_roll, contact, steering_angle},
-    tyre::slips,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -37,6 +37,7 @@ pub struct VehicleSnapshot {
     orientation: [f32; 4],
     linear_velocity: [f32; 3],
     angular_momentum: [f32; 3],
+    #[serde(deserialize_with = "super::definition::read_snapshot_wheels")]
     wheels: Vec<WheelState>,
     power: PowerState,
     water_depth: f32,
@@ -61,6 +62,7 @@ impl VehicleSnapshot {
         digest.update(self.ticks.to_le_bytes());
         digest.update([self.power.gear as u8, self.power.target as u8]);
         digest.update(self.power.shift_steps.to_le_bytes());
+        digest.update(self.power.dwell_steps.to_le_bytes());
         for wheel in &self.wheels {
             for value in [
                 wheel.angular_speed,
@@ -195,6 +197,7 @@ impl Vehicle {
             || !(engine.idle_rpm..=engine.limiter_rpm).contains(&snapshot.power.rpm)
             || !(0..=(self.definition.drivetrain.gearbox.shift_time / DT).ceil() as u32)
                 .contains(&snapshot.power.shift_steps)
+            || snapshot.power.dwell_steps > MIN_GEAR_STEPS
             || !snapshot.water_depth.is_finite()
             || snapshot.water_depth < 0.0
         {
@@ -295,9 +298,24 @@ impl Vehicle {
         momentum / inertia
     }
 
-    fn drive(&mut self, input: VehicleInput) {
+    fn drive(&mut self, mut input: VehicleInput) {
         let mean = self.driven_speed();
         let power = &self.definition.drivetrain;
+        if power.traction_control {
+            let direction = f32::from(self.power.gear.signum());
+            let throttle_scale = self
+                .driven
+                .iter()
+                .filter_map(|&i| {
+                    let contact = self.contacts[i]?;
+                    let speed = contact.velocity.dot(contact.forward);
+                    let tread = self.wheels[i].angular_speed * self.definition.wheels[i].radius;
+                    let (ratio, _) = slips(tread, speed, 0.0);
+                    Some((1.7 - ratio * direction * 4.0).clamp(0.0, 1.0))
+                })
+                .fold(1.0, f32::min);
+            input.throttle *= throttle_scale;
+        }
         let torque = self.power.tick(power, input, mean);
         let share = torque / self.driven.len() as f32;
         let mut total = 0.0;
@@ -321,6 +339,11 @@ impl Vehicle {
         let definition = &self.definition;
         let power = &definition.drivetrain;
         let mass = definition.chassis.mass / self.wheels.len() as f32;
+        let parking = input.handbrake > 0.0
+            && input.throttle == 0.0
+            && self.body.linear_velocity.length_squared() < 0.25_f32.powi(2)
+            && self.body.angular_velocity(self.inertia).length_squared() < 0.5_f32.powi(2);
+        let mut parking_grip = parking.then(|| [ParkingContact::default(); MAX_WHEELS]);
         for (i, wheel) in definition.wheels.iter().enumerate() {
             let state = &mut self.wheels[i];
             let handbrake = if definition.axles[wheel.axle].handbrake {
@@ -329,7 +352,7 @@ impl Vehicle {
                 0.0
             };
             let mut brake = power.brake_torque * input.brake;
-            let mut drive = self.drive_torques[i];
+            let drive = self.drive_torques[i];
             let Some(contact) = self.contacts[i] else {
                 state.spin(wheel.inertia, drive, brake + handbrake);
                 continue;
@@ -342,14 +365,12 @@ impl Vehicle {
             if power.abs && speed.abs() > 2.0 {
                 brake *= (1.7 + ratio * speed.signum() * 6.0).clamp(0.0, 1.0);
             }
-            if power.traction_control {
-                drive *= (1.7 - ratio * drive.signum() * 4.0).clamp(0.0, 1.0);
-            }
             let rolling = definition.tyres.rolling_resistance
                 * surface.rolling_multiplier
                 * state.load
                 * wheel.radius;
             let previous_rotation = state.rotation;
+            let previous_spin = state.angular_speed;
             state.spin(wheel.inertia, drive, brake + handbrake + rolling);
             let slip_speed = state.angular_speed * wheel.radius - speed;
             let (ratio, angle) = slips(state.angular_speed * wheel.radius, speed, sideways);
@@ -361,6 +382,23 @@ impl Vehicle {
             let max_y = sideways.abs() * mass / DT;
             longitudinal = longitudinal.clamp(-max_x, max_x);
             lateral = lateral.clamp(-max_y, max_y);
+            if let Some(grip) = &mut parking_grip {
+                let spin_torque = (previous_spin * wheel.inertia / DT + drive).abs();
+                let brake_force = if handbrake > 0.0 && state.angular_speed == 0.0 {
+                    (brake + handbrake - spin_torque).max(0.0) / wheel.radius
+                } else {
+                    0.0
+                };
+                lateral = 0.0;
+                if brake_force > 0.0 {
+                    longitudinal = 0.0;
+                }
+                grip[i] = ParkingContact {
+                    grip: definition.tyres.grip(state.load, surface),
+                    brake_force,
+                    rolling_force: longitudinal,
+                };
+            }
             state.rotation = previous_rotation;
             state.spin(wheel.inertia, -longitudinal * wheel.radius, 0.0);
             wrench.at(
@@ -369,6 +407,59 @@ impl Vehicle {
                     + contact.right * lateral,
                 contact.arm,
             );
+        }
+        if let Some(grip) = &parking_grip {
+            self.apply_parking_grip(grip, wrench);
+        }
+    }
+
+    fn apply_parking_grip(&self, grip: &[ParkingContact], wrench: &mut Wrench) {
+        // Solve against next-step patch velocity so a stationary tyre can oppose gravity.
+        let inv_mass = self.definition.chassis.mass.recip();
+        let orientation = self.body.orientation;
+        let angular_response =
+            |moment: Vec3| orientation * ((orientation.conjugate() * moment) / self.inertia);
+        let tyres = &self.definition.tyres;
+        let mut applied = [(0.0_f32, 0.0_f32); MAX_WHEELS];
+        for _ in 0..6 {
+            for (i, &contact) in self.contacts.iter().enumerate() {
+                let Some(contact) = contact else { continue };
+                let ParkingContact {
+                    grip,
+                    brake_force,
+                    rolling_force,
+                } = grip[i];
+                if grip == 0.0 {
+                    continue;
+                }
+                let next_velocity = contact.velocity
+                    + wrench.force * (DT * inv_mass)
+                    + angular_response(wrench.torque * DT).cross(contact.arm);
+                let cancel = |axis: Vec3| {
+                    let moment = contact.arm.cross(axis);
+                    -next_velocity.dot(axis)
+                        / (DT * (inv_mass + moment.dot(angular_response(moment))))
+                };
+                let (x, y) = applied[i];
+                let limit_x = grip * tyres.longitudinal.peak;
+                let limit_y = grip * tyres.lateral.peak;
+                let mut next_x = (x + cancel(contact.forward)).clamp(-brake_force, brake_force);
+                let mut next_y = y + cancel(contact.right);
+                if brake_force == 0.0 {
+                    let used = (rolling_force / limit_x).clamp(-1.0, 1.0);
+                    let available = limit_y * (1.0 - used * used).sqrt();
+                    next_y = next_y.clamp(-available, available);
+                } else {
+                    let scale = (next_x / limit_x).hypot(next_y / limit_y).max(1.0);
+                    next_x /= scale;
+                    next_y /= scale;
+                }
+                applied[i] = (next_x, next_y);
+                wrench.at(
+                    contact.forward * (next_x - x) + contact.right * (next_y - y),
+                    contact.arm,
+                );
+            }
         }
     }
 
@@ -424,11 +515,22 @@ impl Vehicle {
             return;
         }
         let inv_mass = self.definition.chassis.mass.recip();
-        let angular = arm.cross(normal);
         let orientation = self.body.orientation;
-        let response = orientation * ((orientation.conjugate() * angular) / self.inertia);
-        let magnitude = closing / (inv_mass + angular.dot(response));
-        let impulse = normal * magnitude;
+        let angular_response =
+            |moment: Vec3| orientation * ((orientation.conjugate() * moment) / self.inertia);
+        let normal_moment = arm.cross(normal);
+        let normal_response = angular_response(normal_moment);
+        let magnitude = closing / (inv_mass + normal_moment.dot(normal_response));
+        let mut impulse = normal * magnitude;
+        let after_normal =
+            point_velocity + impulse * inv_mass + (normal_response * magnitude).cross(arm);
+        let slip = after_normal - normal * after_normal.dot(normal);
+        if let Some(tangent) = slip.try_normalize() {
+            let moment = arm.cross(tangent);
+            let stop = slip.length() / (inv_mass + moment.dot(angular_response(moment)));
+            let surface = Surface::lookup(&self.definition.surface_overrides, material);
+            impulse -= tangent * stop.min(0.65 * surface.grip * magnitude);
+        }
         self.body.linear_velocity += impulse * inv_mass;
         self.body.angular_momentum += arm.cross(impulse);
         self.events.push(VehicleEvent::Impulse {
@@ -449,6 +551,13 @@ fn validate_body(body: &ChassisState) -> Result<(), String> {
         return Err("vehicle chassis pose, velocity or momentum is invalid".into());
     }
     Ok(())
+}
+
+#[derive(Clone, Copy, Default)]
+struct ParkingContact {
+    grip: f32,
+    brake_force: f32,
+    rolling_force: f32,
 }
 
 #[derive(Default)]

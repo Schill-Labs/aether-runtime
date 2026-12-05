@@ -3,6 +3,7 @@
     "source_asset":  "/Game/VehicleTemplate/Blueprints/OffroadCar/BP_VehicleAdvOffroadCar",
     "definition":  "examples/vehicles/light-buggy.json",
     "matched_buggy":  false,
+    "comparison_status":  "partly mapped ? retained reference measurements",
     "method":  "NullRHI fixed timestep editor play on a flat cube with scripted full throttle and heading feedback. Separate skidpad run with pure pursuit.",
     "tested_tick_hz":  60,
     "unmatched":  "The sample physics asset and body inertia, ground material, tyre and clutch models, and differential behavior remained different.",

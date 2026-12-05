@@ -1,15 +1,15 @@
 use std::time::Instant;
 
 use aether_core::{
-    ParryPhysicsWorld,
     vehicles::{
-        ChassisState, ParryVehicleWorld, Surface, VEHICLE_HZ, Vehicle, VehicleDefinition,
-        VehicleEvent, VehicleInput, VehicleWorld,
+        ChassisState, Drive, ParryVehicleWorld, Surface, Vehicle, VehicleDefinition, VehicleEvent,
+        VehicleInput, VehicleWorld, VEHICLE_HZ,
     },
+    ParryPhysicsWorld,
 };
 use glam::Vec3;
 use parry3d::{math::Pose, shape::SharedShape, utils::Array2};
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
 const DT: f32 = 1.0 / VEHICLE_HZ as f32;
 const G: f32 = 9.81;
@@ -78,25 +78,87 @@ fn reference(def: &VehicleDefinition) -> Value {
         power.engine.torque_at(rpm.max(power.engine.idle_rpm)) * ratio * power.gearbox.efficiency
             / radius
     };
-    // Ideal longitudinal force balance. This envelope omits load transfer,
-    // transient clutch slip, and wheel rotational mass. Gearshift time is added.
+    let wheel_mass: f32 = def
+        .wheels
+        .iter()
+        .map(|w| w.inertia / w.radius.powi(2))
+        .sum();
+    let min = def
+        .wheels
+        .iter()
+        .map(|w| w.mount[2])
+        .fold(f32::INFINITY, f32::min);
+    let max = def
+        .wheels
+        .iter()
+        .map(|w| w.mount[2])
+        .fold(f32::NEG_INFINITY, f32::max);
+    let (front, rear): (Vec<_>, Vec<_>) = def
+        .wheels
+        .iter()
+        .partition(|w| w.mount[2] > (min + max) * 0.5);
+    let mean_z = |wheels: &[&aether_core::vehicles::WheelDefinition]| {
+        wheels.iter().map(|w| w.mount[2]).sum::<f32>() / wheels.len() as f32
+    };
+    let front_z = mean_z(&front);
+    let rear_z = mean_z(&rear);
+    let front_fraction = -rear_z / (front_z - rear_z);
+    let total_rate: f32 = def.wheels.iter().map(|w| w.suspension.spring_rate).sum();
+    let contact_height = (radius + def.wheels[0].suspension.rest_length
+        - def.chassis.mass * G / total_rate)
+        .max(0.0);
+    let static_grip = |weight_fraction: f32, count: usize| {
+        let load = def.chassis.mass * G * weight_fraction / count as f32;
+        def.tyres.reference_load
+            * (load / def.tyres.reference_load).powf(def.tyres.load_exponent)
+            * def.tyres.longitudinal.peak
+            * count as f32
+    };
+    let driven_grip = |force: f32| {
+        let front_load = (front_fraction
+            - force * contact_height / (def.chassis.mass * G * (front_z - rear_z)))
+            .clamp(0.0, 1.0);
+        match power.drive {
+            Drive::Front => static_grip(front_load, front.len()),
+            Drive::Rear => static_grip(1.0 - front_load, rear.len()),
+            Drive::All => {
+                static_grip(front_load, front.len()) + static_grip(1.0 - front_load, rear.len())
+            }
+        }
+    };
+    let mut budget = driven_grip(0.0);
+    for _ in 0..8 {
+        budget = driven_grip(budget);
+    }
     let mut speed = 0.0;
     let mut seconds = 0.0;
     let mut gear = 0;
-    let budget = def.chassis.mass * G * def.tyres.longitudinal.peak;
     while speed < SPEED_100 && seconds < 180.0 {
         if gear + 1 < ratios.len()
-            && speed * ratios[gear] / (radius * rad_per_rpm) >= power.gearbox.upshift_rpm
+            && speed * ratios[gear] / (radius * rad_per_rpm) >= power.automatic_upshift_rpm()
         {
             gear += 1;
             seconds += power.gearbox.shift_time;
         }
-        let force = available(speed, ratios[gear]).min(budget) - road_load(speed);
+        let force = available(speed, ratios[gear]) - road_load(speed);
         if force <= 0.0 || speed * ratios[gear] / (radius * rad_per_rpm) >= power.engine.limiter_rpm
         {
             break;
         }
-        seconds += 0.025 * def.chassis.mass / force;
+        // Below idle the launch clutch slips, so the engine is not spinning up with the wheels.
+        let ratio = ratios[gear];
+        let reflected = if speed * ratio / (radius * rad_per_rpm) >= power.engine.idle_rpm {
+            power.engine.inertia * (ratio / radius).powi(2)
+        } else {
+            0.0
+        };
+        let engine_limited = force / (def.chassis.mass + wheel_mass + reflected);
+        let grip_limited = (budget - road_load(speed)) / def.chassis.mass;
+        let acceleration = engine_limited.min(grip_limited);
+        if acceleration <= 0.0 {
+            break;
+        }
+        seconds += 0.025 / acceleration;
         speed += 0.025;
     }
     let mut top: f32 = 0.0;
@@ -123,6 +185,7 @@ fn reference(def: &VehicleDefinition) -> Value {
         "top_kmh": top * 3.6,
         "limiter_kmh_by_gear": gear_ceilings,
         "peak_knot_power_kw": top_power_kw,
+        "model": "Longitudinal force balance with rotating wheel mass, reflected engine inertia above idle, driven-axle grip with quasi-static load transfer, road load and shift delay. Separates torque-limited acceleration from the tyre force limit. Assumes full steady engine torque and peak available grip. Omits transient pitch, clutch synchronization, traction-control intervention and tyre slip dynamics.",
     })
 }
 
@@ -132,7 +195,10 @@ fn straight(world: &impl VehicleWorld, def: &VehicleDefinition) -> Value {
     let mut hundred = None;
     let mut peak: f32 = 0.0;
     let mut near_end: f32 = 0.0;
+    let mut shifts = Vec::new();
+    let mut gear_at_50_kmh = None;
     for i in 0..(120 * VEHICLE_HZ) {
+        let previous = car.gear();
         car.step(
             world,
             VehicleInput {
@@ -141,6 +207,17 @@ fn straight(world: &impl VehicleWorld, def: &VehicleDefinition) -> Value {
             },
         );
         let speed = flat_speed(&car);
+        if car.gear() != previous {
+            shifts.push(json!({
+                "seconds": (i + 1) as f32 * DT,
+                "kmh": speed * 3.6,
+                "from": previous,
+                "to": car.gear(),
+            }));
+        }
+        if speed >= 50.0 / 3.6 && gear_at_50_kmh.is_none() {
+            gear_at_50_kmh = Some(car.gear());
+        }
         if speed >= SPEED_100 && hundred.is_none() {
             hundred = Some((i + 1) as f32 * DT);
         }
@@ -160,6 +237,8 @@ fn straight(world: &impl VehicleWorld, def: &VehicleDefinition) -> Value {
         "final_kmh": flat_speed(&car) * 3.6,
         "delta_last_5_seconds_kmh": (flat_speed(&car) - near_end) * 3.6,
         "final_gear": car.gear(),
+        "gear_at_50_kmh": gear_at_50_kmh,
+        "engaged_shifts": shifts,
         "final_rpm": car.engine_rpm(),
         "grounded_wheels_at_end": car.wheels().iter().filter(|w| w.grounded).count(),
     })
@@ -341,7 +420,7 @@ fn kerb(physics: &ParryPhysicsWorld, def: &VehicleDefinition) -> Value {
     json!({"strike_kmh": strike_speed, "peak_com_height_m": peak_height, "exit_kmh": flat_speed(&car) * 3.6})
 }
 
-fn performance(physics: &ParryPhysicsWorld, def: &VehicleDefinition) -> Value {
+fn performance(physics: &ParryPhysicsWorld, def: &VehicleDefinition, colliders: usize) -> Value {
     let mut world = ParryVehicleWorld::new(physics);
     let side = 128;
     let heights = (0..side * side)
@@ -352,6 +431,16 @@ fn performance(physics: &ParryPhysicsWorld, def: &VehicleDefinition) -> Value {
         Pose::IDENTITY,
         Surface::DIRT,
     );
+    let kerb = SharedShape::cuboid(0.6, 0.045, 0.35);
+    for i in 0..colliders - 1 {
+        let x = (i % 25) as f32 * 6.0 - 72.0;
+        let z = (i / 25) as f32 * 7.0 - 65.0;
+        world.add_static(
+            kerb.clone(),
+            Pose::translation(x, 0.03, z),
+            Surface::WET_DIRT,
+        );
+    }
     let mut cars: Vec<_> = (0..50)
         .map(|i| {
             spawn(
@@ -382,13 +471,13 @@ fn performance(physics: &ParryPhysicsWorld, def: &VehicleDefinition) -> Value {
         }
         samples.push(start.elapsed().as_secs_f64() * 1000.0);
     }
-    assert!(
-        cars.iter()
-            .all(|car| car.wheels().iter().filter(|w| w.grounded).count() >= 2)
-    );
+    assert!(cars
+        .iter()
+        .all(|car| car.wheels().iter().filter(|w| w.grounded).count() >= 2));
     samples.sort_by(f64::total_cmp);
     json!({
         "vehicles": cars.len(),
+        "static_colliders": colliders,
         "sample_ticks": samples.len(),
         "tick_hz": VEHICLE_HZ,
         "mean_ms": samples.iter().sum::<f64>() / samples.len() as f64,
@@ -480,7 +569,8 @@ fn main() {
             "fixed_rear_yaw_rate_rad_s": fixed_rear},
         "skidpad": skidpad(&road, &buggy),
         "kerb_20_cm": kerb(&physics, &buggy),
-        "heightfield": performance(&physics, &buggy),
+        "heightfield": performance(&physics, &buggy, 1),
+        "heightfield_with_static_colliders": performance(&physics, &buggy, 500),
         "determinism": determinism(&road, &buggy),
     });
     println!("{}", serde_json::to_string_pretty(&report).unwrap());

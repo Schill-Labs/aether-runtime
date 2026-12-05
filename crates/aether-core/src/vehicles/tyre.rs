@@ -4,9 +4,13 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MagicFormula {
+    #[schemars(range(min = 0.01, max = 100))]
     pub stiffness: f32,
+    #[schemars(range(min = 0.1, max = 2))]
     pub shape: f32,
+    #[schemars(range(min = 0.01, max = 5))]
     pub peak: f32,
+    #[schemars(range(min = -3, max = 1))]
     pub curvature: f32,
 }
 
@@ -22,8 +26,11 @@ impl MagicFormula {
 pub struct TyreDefinition {
     pub longitudinal: MagicFormula,
     pub lateral: MagicFormula,
+    #[schemars(range(min = 1, max = 10000000.0))]
     pub reference_load: f32,
+    #[schemars(range(min = 0.1, max = 1))]
     pub load_exponent: f32,
+    #[schemars(range(min = 0, max = 0.4))]
     pub rolling_resistance: f32,
 }
 
@@ -32,8 +39,11 @@ pub struct TyreDefinition {
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Surface {
+    #[schemars(range(min = 0, max = 4294967295.0))]
     pub id: u32,
+    #[schemars(range(min = 0, max = 5))]
     pub grip: f32,
+    #[schemars(range(min = 0, max = 10))]
     pub rolling_multiplier: f32,
 }
 
@@ -82,11 +92,14 @@ pub(super) fn slips(tread_speed: f32, forward: f32, sideways: f32) -> (f32, f32)
 }
 
 impl TyreDefinition {
+    pub(super) fn grip(&self, load: f32, surface: Surface) -> f32 {
+        self.reference_load * (load / self.reference_load).powf(self.load_exponent) * surface.grip
+    }
+
     pub(super) fn force(&self, load: f32, surface: Surface, slip: (f32, f32)) -> (f32, f32) {
-        let scale = self.reference_load * (load / self.reference_load).powf(self.load_exponent);
         let x = self.longitudinal.normalized_force(slip.0);
         let y = self.lateral.normalized_force(slip.1);
-        let factor = scale * surface.grip / x.hypot(y).max(1.0);
+        let factor = self.grip(load, surface) / x.hypot(y).max(1.0);
         (
             x * factor * self.longitudinal.peak,
             y * factor * self.lateral.peak,

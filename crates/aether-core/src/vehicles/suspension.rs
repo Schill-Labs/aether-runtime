@@ -3,16 +3,23 @@ use parry3d::shape::Ball;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::{Cast, CastHit, ChassisState, VehicleWorld, chassis::DT};
+use super::{chassis::DT, Cast, CastHit, ChassisState, VehicleWorld};
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Suspension {
+    #[schemars(range(min = 0.01, max = 10))]
     pub rest_length: f32,
+    /// Must not exceed rest_length.
+    #[schemars(range(min = 0.001, max = 10))]
     pub bump_travel: f32,
+    #[schemars(range(min = 0.001, max = 5))]
     pub droop_travel: f32,
+    #[schemars(range(min = 1, max = 10000000.0))]
     pub spring_rate: f32,
+    #[schemars(range(min = 0, max = 1000000.0))]
     pub damper_rate: f32,
+    #[schemars(range(min = 0, max = 10000000.0))]
     pub bump_rate: f32,
 }
 
@@ -21,8 +28,12 @@ pub struct Suspension {
 pub struct WheelDefinition {
     /// Suspension top mount relative to the center of mass.
     pub mount: [f32; 3],
+    /// Index of an axle defined in the vehicle.
+    #[schemars(range(min = 0, max = 63))]
     pub axle: usize,
+    #[schemars(range(min = 0.03, max = 10))]
     pub radius: f32,
+    #[schemars(range(min = 0.005, max = 1000000.0))]
     pub inertia: f32,
     pub suspension: Suspension,
 }
@@ -31,7 +42,9 @@ pub struct WheelDefinition {
 #[serde(deny_unknown_fields)]
 pub struct AxleDefinition {
     /// Signed steering multiplier. A negative value gives rear counter-steer.
+    #[schemars(range(min = -1, max = 1))]
     pub steer: f32,
+    #[schemars(range(min = 0, max = 10000000.0))]
     pub anti_roll_rate: f32,
     pub handbrake: bool,
 }

@@ -4,6 +4,7 @@
     "source_asset":  "/Game/VehicleTemplate/Blueprints/OffroadCar/BP_VehicleAdvOffroadCar",
     "epic_reference":  "https://dev.epicgames.com/documentation/unreal-engine/vehicle-template-in-unreal-engine?application_version=5.8",
     "matched_buggy":  false,
+    "comparison_status":  "stock baseline for the partly mapped comparison ? retained reference measurements",
     "method":  "NullRHI editor play session on a flat cube with scripted throttle and 20 m path-following",
     "tested_tick_hz":  60,
     "straight":  {

@@ -1,12 +1,12 @@
 use std::time::Duration;
 
 use aether_core::{
-    ParryPhysicsWorld,
     vehicles::{
         Buoyancy, Cast, CastHit, ChassisState, Differential, Drive, ParryVehicleWorld, Surface,
-        VEHICLE_HZ, Vehicle, VehicleClock, VehicleDefinition, VehicleEvent, VehicleInput,
-        VehicleWorld,
+        Vehicle, VehicleClock, VehicleDefinition, VehicleEvent, VehicleInput, VehicleWorld,
+        MIN_GEAR_TIME_S, VEHICLE_HZ,
     },
+    ParryPhysicsWorld,
 };
 use glam::{Quat, Vec3};
 use parry3d::{math::Pose, shape::SharedShape};
@@ -70,6 +70,55 @@ fn out_of_range_unsigned_values_name_their_fields() {
         error.contains("bad.json: surface_overrides[0].id"),
         "{error}"
     );
+}
+
+#[test]
+fn vehicle_lists_reject_oversized_json_with_the_field_name() {
+    use serde_json::{json, Value};
+    for (path, field, max) in [
+        ("/access", "access", 256),
+        ("/surface_overrides", "surface_overrides", 256),
+        (
+            "/drivetrain/engine/torque_curve",
+            "drivetrain.engine.torque_curve",
+            256,
+        ),
+        (
+            "/drivetrain/gearbox/forward_ratios",
+            "drivetrain.gearbox.forward_ratios",
+            16,
+        ),
+        ("/wheels", "wheels", 64),
+        ("/axles", "axles", 64),
+    ] {
+        let mut doc: Value = serde_json::from_str(BUGGY).unwrap();
+        if path == "/surface_overrides" {
+            doc["surface_overrides"] = json!([{"id": 0, "grip": 1, "rolling_multiplier": 1}]);
+        }
+        let list = doc.pointer_mut(path).unwrap();
+        let item = list
+            .get(0)
+            .cloned()
+            .unwrap_or_else(|| json!({"id": 0, "grip": 1, "rolling_multiplier": 1}));
+        *list = Value::Array(vec![item; max + 1]);
+        let error = VehicleDefinition::from_json("bad.json", &doc.to_string()).unwrap_err();
+        assert!(
+            error.starts_with(&format!(
+                "bad.json: {field} must contain at most {max} entries"
+            )),
+            "{error}"
+        );
+    }
+
+    let mut def = definition();
+    let surface = Surface {
+        id: 42,
+        grip: 1.0,
+        rolling_multiplier: 1.0,
+    };
+    def.surface_overrides = vec![surface, surface];
+    let error = def.validate("bad.json").unwrap_err();
+    assert_eq!(error, "bad.json: surface_overrides[1].id is duplicated");
 }
 
 #[test]
@@ -145,6 +194,39 @@ fn upside_down_chassis_contacts_floor_and_stays_above_it() {
 }
 
 #[test]
+fn chassis_sliding_on_its_roof_comes_to_rest() {
+    let physics = ParryPhysicsWorld::default();
+    let world = floor(&physics);
+    let mut def = definition();
+    def.chassis.drag_area = 0.0;
+    let mut car = Vehicle::new(
+        def,
+        ChassisState {
+            position: Vec3::Y * 0.55,
+            orientation: Quat::from_xyzw(0.0, 0.0, 1.0, 0.0),
+            linear_velocity: Vec3::Z * 6.0,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let mut settled_position = Vec3::ZERO;
+    for tick in 0..5 * VEHICLE_HZ {
+        car.step(&world, VehicleInput::default());
+        if tick == 4 * VEHICLE_HZ {
+            settled_position = car.chassis().position;
+        }
+    }
+    assert!((car.chassis().position - settled_position).length() < 0.05);
+    assert!(
+        car.chassis().linear_velocity.with_y(0.0).length() < 0.1,
+        "{:?}",
+        car.chassis()
+    );
+    assert!((car.chassis().orientation * Vec3::Y).y < -0.9);
+    assert!(car.chassis().position.z < 12.0);
+}
+
+#[test]
 fn chassis_sweep_stops_a_300_kmh_impact_into_a_thin_wall() {
     let physics = ParryPhysicsWorld::default();
     let mut world = floor(&physics);
@@ -211,38 +293,49 @@ fn manual_shift_disengages_at_limiter_and_engages_target_after_delay() {
 }
 
 #[test]
-fn same_tick_inputs_at_30_and_120_hz_match_saved_replay() {
+fn frame_sampled_inputs_at_30_and_120_hz_match_unrestored_replay() {
     let physics = ParryPhysicsWorld::default();
     let world = floor(&physics);
-    let run = |cadence: u64| {
+    let run = |cadence: u64, restore: bool| {
         let mut car = spawn(Vec3::Y, Quat::IDENTITY, Vec3::ZERO);
         let mut clock = VehicleClock::default();
         let mut tick = 0;
+        let mut zero_tick_frames = 0;
+        let mut multi_tick_frames = 0;
         for frame in 0..cadence * 5 {
+            // Changes at common render boundaries give both runs the same control timeline.
+            let throttle = frame < 4 * cadence;
+            let input = VehicleInput {
+                throttle: if throttle { 1.0 } else { 0.0 },
+                brake: if throttle { 0.0 } else { 0.6 },
+                steer: if frame < 2 * cadence { 0.0 } else { 0.1 },
+                ..Default::default()
+            };
             let elapsed = (frame + 1) * 1_000_000_000 / cadence - frame * 1_000_000_000 / cadence;
-            for _ in 0..clock.advance(Duration::from_nanos(elapsed)) {
-                car.step(
-                    &world,
-                    VehicleInput {
-                        throttle: if tick < 230 { 1.0 } else { 0.0 },
-                        brake: if tick < 230 { 0.0 } else { 0.6 },
-                        steer: if tick < 120 { 0.0 } else { 0.1 },
-                        ..Default::default()
-                    },
-                );
+            let steps = clock.advance(Duration::from_nanos(elapsed));
+            zero_tick_frames += u64::from(steps == 0);
+            multi_tick_frames += u64::from(steps > 1);
+            for _ in 0..steps {
+                car.step(&world, input);
                 tick += 1;
-                if tick == 151 {
+                if restore && tick == 151 {
                     let encoded = serde_json::to_string(&car.snapshot()).unwrap();
+                    car = spawn(Vec3::ZERO, Quat::IDENTITY, Vec3::ZERO);
                     car.restore(serde_json::from_str(&encoded).unwrap())
                         .unwrap();
                 }
             }
         }
         assert_eq!(tick, VEHICLE_HZ * 5);
+        assert_eq!(zero_tick_frames > 0, cadence == 120);
+        assert_eq!(multi_tick_frames > 0, cadence == 30);
         assert!(car.chassis().position.z > 10.0);
         car.snapshot().state_hash()
     };
-    assert_eq!(run(30), run(120));
+    let baseline = run(30, false);
+    assert_eq!(baseline, run(120, false));
+    assert_eq!(baseline, run(30, true));
+    assert_eq!(baseline, run(120, true));
 }
 
 #[test]
@@ -284,6 +377,33 @@ fn parked_flat_stays_still_and_buoyancy_hook_supplies_force() {
 }
 
 #[test]
+fn handbrake_holds_on_a_fifteen_degree_slope() {
+    let physics = ParryPhysicsWorld::default();
+    let tilt = Quat::from_rotation_x(15_f32.to_radians());
+    let normal = tilt * Vec3::Y;
+    let mut world = ParryVehicleWorld::new(&physics);
+    world.add_static(
+        SharedShape::halfspace(normal.to_array().into()),
+        Pose::IDENTITY,
+        Surface::ASPHALT,
+    );
+    let input = VehicleInput {
+        handbrake: 1.0,
+        ..Default::default()
+    };
+    for yaw in [0.0, std::f32::consts::FRAC_PI_2] {
+        let mut car = spawn(normal * 0.64, tilt * Quat::from_rotation_y(yaw), Vec3::ZERO);
+        let start = car.chassis().position;
+        for _ in 0..10 * VEHICLE_HZ {
+            car.step(&world, input);
+            let delta = car.chassis().position - start;
+            let creep = (delta - normal * delta.dot(normal)).length();
+            assert!(creep <= 0.05, "creep {creep} m, heading {yaw}");
+        }
+    }
+}
+
+#[test]
 fn automatic_upshifts_with_the_threshold_at_the_limiter() {
     let mut def = definition();
     def.drivetrain.gearbox.upshift_rpm = def.drivetrain.engine.limiter_rpm;
@@ -297,7 +417,17 @@ fn automatic_upshifts_with_the_threshold_at_the_limiter() {
         },
     )
     .unwrap();
-    for _ in 0..10 * VEHICLE_HZ {
+    let mut last_shift = None;
+    let mut checked_fifty = false;
+    for tick in 0..10 * VEHICLE_HZ {
+        let previous = car.gear();
+        let gearbox = &car.definition().drivetrain.gearbox;
+        let shaft = (car.wheels()[2].angular_speed + car.wheels()[3].angular_speed) * 0.5;
+        let rpm = shaft
+            * gearbox.forward_ratios[(previous - 1) as usize]
+            * gearbox.final_drive
+            * (60.0 / std::f32::consts::TAU);
+        let downshift = gearbox.downshift_rpm;
         car.step(
             &world,
             VehicleInput {
@@ -305,13 +435,24 @@ fn automatic_upshifts_with_the_threshold_at_the_limiter() {
                 ..Default::default()
             },
         );
+        if car.gear() > previous {
+            assert!(
+                rpm >= downshift,
+                "upshift from gear {previous} at {rpm} wheel-side RPM"
+            );
+        }
+        if car.gear() != previous {
+            if let Some(last_tick) = last_shift {
+                assert!((tick - last_tick) as f32 / VEHICLE_HZ as f32 >= MIN_GEAR_TIME_S);
+            }
+            last_shift = Some(tick);
+        }
+        if !checked_fifty && car.chassis().linear_velocity.z >= 50.0 / 3.6 {
+            assert!(car.gear() <= 2, "gear {} at 50 km/h", car.gear());
+            checked_fifty = true;
+        }
     }
-    assert!(
-        car.gear() >= 2,
-        "gear {}, RPM {}",
-        car.gear(),
-        car.engine_rpm()
-    );
+    assert!(checked_fifty && last_shift.is_some() && car.gear() >= 2);
 }
 
 #[test]
@@ -344,11 +485,10 @@ fn locked_driven_wheels_share_speed_under_split_braking() {
     );
     let speed = car.wheels()[0].angular_speed;
     assert!(speed < before);
-    assert!(
-        car.wheels()
-            .iter()
-            .all(|w| w.angular_speed.to_bits() == speed.to_bits())
-    );
+    assert!(car
+        .wheels()
+        .iter()
+        .all(|w| w.angular_speed.to_bits() == speed.to_bits()));
 }
 
 #[test]

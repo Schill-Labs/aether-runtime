@@ -1,19 +1,105 @@
+use std::{collections::BTreeSet, fmt, marker::PhantomData};
+
 use glam::Vec3;
-use schemars::{JsonSchema, schema::RootSchema};
-use serde::{Deserialize, Serialize};
+use schemars::{
+    schema::{RootSchema, Schema, SingleOrVec},
+    JsonSchema,
+};
+use serde::{
+    de::{self, IgnoredAny, SeqAccess, Visitor},
+    Deserialize, Deserializer, Serialize,
+};
 use serde_json::Value;
 
 use super::{AxleDefinition, Differential, Drivetrain, Surface, TyreDefinition, WheelDefinition};
 
+const MAX_LIST_ENTRIES: usize = 256;
+pub(super) const MAX_WHEELS: usize = 64;
+const LIST_LIMIT_ERROR: &str = "vehicle list limit:";
+
+fn bounded_list<'de, D, T, const MAX: usize>(
+    deserializer: D,
+    field: &'static str,
+) -> Result<Vec<T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    struct Bounded<T, const MAX: usize>(&'static str, PhantomData<T>);
+    impl<'de, T: Deserialize<'de>, const MAX: usize> Visitor<'de> for Bounded<T, MAX> {
+        type Value = Vec<T>;
+
+        fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+            write!(formatter, "a list of at most {MAX} entries")
+        }
+
+        fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+            let mut values = Vec::new();
+            while values.len() < MAX {
+                match seq.next_element()? {
+                    Some(value) => values.push(value),
+                    None => return Ok(values),
+                }
+            }
+            if seq.next_element::<IgnoredAny>()?.is_some() {
+                return Err(de::Error::custom(format_args!(
+                    "{LIST_LIMIT_ERROR} {} must contain at most {MAX} entries",
+                    self.0
+                )));
+            }
+            Ok(values)
+        }
+    }
+    deserializer.deserialize_seq(Bounded::<T, MAX>(field, PhantomData))
+}
+
+macro_rules! bounded_field {
+    ($name:ident, $field:literal, $item:ty, $max:expr) => {
+        pub(super) fn $name<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<$item>, D::Error> {
+            bounded_list::<D, $item, $max>(d, $field)
+        }
+    };
+}
+
+bounded_field!(read_access, "access", AccessPoint, MAX_LIST_ENTRIES);
+bounded_field!(
+    read_surfaces,
+    "surface_overrides",
+    Surface,
+    MAX_LIST_ENTRIES
+);
+bounded_field!(read_axles, "axles", AxleDefinition, MAX_WHEELS);
+bounded_field!(read_wheels, "wheels", WheelDefinition, MAX_WHEELS);
+bounded_field!(
+    read_snapshot_wheels,
+    "wheels",
+    super::WheelState,
+    MAX_WHEELS
+);
+bounded_field!(
+    read_torque_curve,
+    "drivetrain.engine.torque_curve",
+    [f32; 2],
+    MAX_LIST_ENTRIES
+);
+bounded_field!(
+    read_forward_ratios,
+    "drivetrain.gearbox.forward_ratios",
+    f32,
+    16
+);
+
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ChassisDefinition {
+    #[schemars(range(min = 1, max = 1000000.0))]
     pub mass: f32,
     pub principal_inertia: [f32; 3],
     pub half_extents: [f32; 3],
     /// The local chassis collider center relative to the physical center of mass.
     pub collision_offset: [f32; 3],
     /// Aerodynamic drag coefficient times frontal area, in square meters.
+    #[schemars(range(min = 0, max = 100))]
     pub drag_area: f32,
 }
 
@@ -29,23 +115,94 @@ pub struct AccessPoint {
 pub struct VehicleDefinition {
     pub chassis: ChassisDefinition,
     pub tyres: TyreDefinition,
+    /// One or two wheels per axle. Paired wheels must be on opposite sides at the same longitudinal position.
+    #[serde(deserialize_with = "read_axles")]
+    #[schemars(length(min = 1, max = 64))]
     pub axles: Vec<AxleDefinition>,
+    /// Wheel mounts must span at least 0.1 m along the longitudinal axis.
+    #[serde(deserialize_with = "read_wheels")]
+    #[schemars(length(min = 2, max = 64))]
     pub wheels: Vec<WheelDefinition>,
     pub drivetrain: Drivetrain,
+    #[schemars(range(min = 0, max = 1.2))]
     pub max_steer_radians: f32,
+    #[serde(deserialize_with = "read_access")]
+    #[schemars(length(min = 0, max = 256))]
     pub access: Vec<AccessPoint>,
+    #[schemars(range(min = 0, max = 100))]
     pub wading_depth: f32,
+    /// Surface IDs must be unique.
     #[serde(default)]
+    #[serde(deserialize_with = "read_surfaces")]
+    #[schemars(length(min = 0, max = 256))]
     pub surface_overrides: Vec<Surface>,
 }
 
 impl VehicleDefinition {
     pub fn schema() -> RootSchema {
-        schemars::schema_for!(Self)
+        let mut schema = schemars::schema_for!(Self);
+        let property = |kind: &str, field: &str| {
+            schema.definitions[kind]
+                .clone()
+                .into_object()
+                .object()
+                .properties[field]
+                .clone()
+        };
+        let range = |schema: Schema, minimum: f64, maximum: f64| {
+            let mut schema = schema.into_object();
+            let number = schema.number();
+            number.minimum = Some(minimum);
+            number.maximum = Some(maximum);
+            Schema::Object(schema)
+        };
+        let mut updates = Vec::new();
+        for (kind, field, min, max) in [
+            ("AccessPoint", "enter", -100.0, 100.0),
+            ("AccessPoint", "exit", -100.0, 100.0),
+            ("ChassisDefinition", "principal_inertia", 0.1, 1e9),
+            ("ChassisDefinition", "half_extents", 0.01, 100.0),
+            ("ChassisDefinition", "collision_offset", -100.0, 100.0),
+            ("WheelDefinition", "mount", -100.0, 100.0),
+            ("Gearbox", "forward_ratios", 0.1, 30.0),
+        ] {
+            let mut field_schema = property(kind, field).into_object();
+            let items = field_schema.array().items.as_mut().unwrap();
+            if let SingleOrVec::Single(item) = items {
+                **item = range((**item).clone(), min, max);
+            }
+            updates.push((kind, field, field_schema));
+        }
+        let mut curve = property("Engine", "torque_curve").into_object();
+        if let Some(SingleOrVec::Single(knot)) = &mut curve.array().items {
+            let mut knot_schema = knot.as_ref().clone().into_object();
+            let items = &mut knot_schema.array().items;
+            if let Some(SingleOrVec::Single(item)) = items {
+                *items = Some(SingleOrVec::Vec(vec![
+                    range((**item).clone(), 0.0, 3e4),
+                    range((**item).clone(), 0.0, 1e5),
+                ]));
+            }
+            **knot = Schema::Object(knot_schema);
+        }
+        updates.push(("Engine", "torque_curve", curve));
+        for (kind, field, field_schema) in updates {
+            if let Some(Schema::Object(object)) = schema.definitions.get_mut(kind) {
+                object
+                    .object()
+                    .properties
+                    .insert(field.into(), Schema::Object(field_schema));
+            }
+        }
+        schema
     }
 
     pub fn from_json(file: &str, json: &str) -> Result<Self, String> {
         let definition: Self = serde_json::from_str(json).map_err(|error| {
+            let message = error.to_string();
+            if let Some(limit) = message.strip_prefix(LIST_LIMIT_ERROR) {
+                return format!("{file}:{}", limit);
+            }
             let field = serde_json::from_str::<Value>(json).ok().and_then(|value| {
                 let schema = serde_json::to_value(Self::schema()).ok()?;
                 invalid_field(&schema, &schema, &value, "")
@@ -99,9 +256,9 @@ impl VehicleDefinition {
         check("max_steer_radians", self.max_steer_radians, 0.0, 1.2)?;
         check("wading_depth", self.wading_depth, 0.0, 100.0)?;
 
-        if !(2..=64).contains(&self.wheels.len()) {
+        if !(2..=MAX_WHEELS).contains(&self.wheels.len()) {
             return Err(format!(
-                "{file}: wheels must contain between 2 and 64 entries"
+                "{file}: wheels must contain between 2 and {MAX_WHEELS} entries"
             ));
         }
         if self.axles.is_empty() || self.axles.len() > self.wheels.len() {
@@ -214,11 +371,19 @@ impl VehicleDefinition {
             0.0,
             0.4,
         )?;
+        for (field, count) in [
+            ("access", self.access.len()),
+            ("surface_overrides", self.surface_overrides.len()),
+        ] {
+            if count > MAX_LIST_ENTRIES {
+                return Err(format!(
+                    "{file}: {field} must contain at most {MAX_LIST_ENTRIES} entries"
+                ));
+            }
+        }
+        let mut surface_ids = BTreeSet::new();
         for (i, override_) in self.surface_overrides.iter().enumerate() {
-            if self.surface_overrides[..i]
-                .iter()
-                .any(|s| s.id == override_.id)
-            {
+            if !surface_ids.insert(override_.id) {
                 return Err(format!("{file}: surface_overrides[{i}].id is duplicated"));
             }
             check(
@@ -304,9 +469,9 @@ impl VehicleDefinition {
             )?;
             previous = ratio;
         }
-        if engine.torque_curve.len() < 2 {
+        if !(2..=MAX_LIST_ENTRIES).contains(&engine.torque_curve.len()) {
             return Err(format!(
-                "{file}: drivetrain.engine.torque_curve requires at least two knots"
+                "{file}: drivetrain.engine.torque_curve requires 2 to {MAX_LIST_ENTRIES} knots"
             ));
         }
         let mut previous = -1.0;

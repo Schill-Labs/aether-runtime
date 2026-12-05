@@ -9,9 +9,11 @@ mod suspension;
 mod tyre;
 mod world;
 
-pub use chassis::{ChassisState, VEHICLE_HZ, VehicleClock};
+pub use chassis::{ChassisState, VehicleClock, VEHICLE_HZ};
 pub use definition::{AccessPoint, ChassisDefinition, VehicleDefinition};
-pub use drivetrain::{Differential, Drive, Drivetrain, Engine, Gearbox, VehicleInput};
+pub use drivetrain::{
+    Differential, Drive, Drivetrain, Engine, Gearbox, VehicleInput, MIN_GEAR_TIME_S,
+};
 pub use simulation::{Vehicle, VehicleEvent, VehicleSnapshot};
 pub use suspension::{AxleDefinition, Suspension, WheelDefinition, WheelState};
 pub use tyre::{MagicFormula, Surface, TyreDefinition};
