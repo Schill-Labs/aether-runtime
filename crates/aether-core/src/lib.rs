@@ -44,6 +44,7 @@ pub mod inventory;
 pub mod metahuman;
 pub mod metasounds;
 pub mod mixamo;
+pub mod morph;
 pub mod motion;
 pub mod narrative;
 pub mod nav;
@@ -100,9 +101,17 @@ pub use anim_graph_data::{
     InertialPoseBlender, JointInertialState, RagdollBlendDef,
 };
 pub use animation::{
-    evaluate_batch_par, skin_vertices, skin_vertices_par, AnimChannel, AnimRuntimeInstance,
-    AnimationClip, AnimationPlayer, ChannelValues, GpuPoseOutput, Interpolation, Joint, JointPose,
-    RootMotionDelta, Skeleton, SkinnedVertex,
+    evaluate_batch_par, morph_and_skin_vertices, morph_and_skin_vertices_par, skin_vertices,
+    skin_vertices_par, AnimChannel, AnimRuntimeInstance, AnimationClip, AnimationPlayer,
+    ChannelValues, GpuPoseOutput, Interpolation, Joint, JointPose, RootMotionDelta, Skeleton,
+    SkinnedVertex,
+};
+pub use morph::{
+    evaluate_morph_targets, match_facs_channel, morph_target_rig_from_set, ActiveMorphTarget,
+    DenseMorphDeltas, FacsMorphMapping, MorphDeltaStorage, MorphEvalOutput, MorphTargetSet,
+    MorphWeightTrack, NamedMorphTarget, PackedMorphDelta, PackedMorphFrameGpu, PackedMorphMeshGpu,
+    PackedMorphVertexRange, SparseMorphDelta, MORPH_DELTA_EPSILON_SQ, MORPH_WEIGHT_EPSILON,
+    PACKED_MORPH_FLAG_HAS_NORMAL, PACKED_MORPH_FLAG_HAS_TANGENT,
 };
 pub use asset_meta::{
     AiProvenance, AssetId, AssetMeta, AssetRegistry, ASSET_META_EXT, ASSET_META_SCHEMA_VERSION,

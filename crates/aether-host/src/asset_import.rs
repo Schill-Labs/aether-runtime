@@ -2,7 +2,8 @@
 //! with Unity/Unreal PBR channel conversions, strict DRM refusal, and GPU upload adapters.
 
 use aether_core::{
-    decode_audio_bytes, AnimChannel, AnimationClip, ChannelValues, Interpolation, Joint, Skeleton,
+    decode_audio_bytes, AnimChannel, AnimationClip, ChannelValues, Interpolation, Joint,
+    MorphTargetSet, MorphWeightTrack, NamedMorphTarget, Skeleton, SparseMorphDelta,
 };
 pub use aether_core::{AudioAsset, AudioFormat};
 use aether_render::{
@@ -136,6 +137,16 @@ pub struct ImportedJoint {
     pub inverse_bind_matrix: [[f32; 4]; 4],
 }
 
+/// Imported per-primitive morph targets (blend shapes) in mesh-local bind space.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ImportedMorphTargets {
+    pub mesh_index: usize,
+    pub primitive_index: usize,
+    pub node_index: Option<usize>,
+    pub mesh_name: Option<String>,
+    pub target_set: MorphTargetSet,
+}
+
 #[derive(Clone)]
 pub struct ImportedScene {
     pub source_path: String,
@@ -152,6 +163,7 @@ pub struct ImportedScene {
     pub animations: Vec<AnimationClip>,
     pub morph_target_count: usize,
     pub morph_target_names: Vec<String>,
+    pub morph_target_sets: Vec<ImportedMorphTargets>,
 }
 
 impl std::fmt::Debug for ImportedScene {
@@ -308,7 +320,29 @@ impl ImportedScene {
         MaterialExtras::default()
     }
 
+    /// Return the first imported [`MorphTargetSet`] in the scene, if any.
+    pub fn primary_morph_targets(&self) -> Option<&MorphTargetSet> {
+        self.morph_target_sets.first().map(|m| &m.target_set)
+    }
+
+    /// Look up the imported [`MorphTargetSet`] for a specific glTF `(mesh_index, primitive_index)`.
+    pub fn morph_targets_for_mesh(
+        &self,
+        mesh_index: usize,
+        primitive_index: usize,
+    ) -> Option<&MorphTargetSet> {
+        self.morph_target_sets
+            .iter()
+            .find(|m| m.mesh_index == mesh_index && m.primitive_index == primitive_index)
+            .map(|m| &m.target_set)
+    }
+
     pub fn summary_json(&self) -> Value {
+        let morph_weight_tracks: usize = self
+            .animations
+            .iter()
+            .map(|clip| clip.morph_tracks.len())
+            .sum();
         json!({
             "ok": true,
             "source_path": self.source_path,
@@ -325,6 +359,8 @@ impl ImportedScene {
             "animations": self.animations.len(),
             "morph_target_count": self.morph_target_count,
             "morph_target_names": self.morph_target_names,
+            "morph_target_sets": self.morph_target_sets.len(),
+            "morph_weight_tracks": morph_weight_tracks,
         })
     }
 }
@@ -508,6 +544,7 @@ pub fn import_asset(path: &Path, options: &ImportOptions) -> Result<ImportedScen
                 animations: Vec::new(),
                 morph_target_count: 0,
                 morph_target_names: Vec::new(),
+                morph_target_sets: Vec::new(),
             })
         }
         _ => Err(format!(
@@ -661,6 +698,7 @@ pub fn import_pack_directory(
         animations: Vec::new(),
         morph_target_count: 0,
         morph_target_names: Vec::new(),
+        morph_target_sets: Vec::new(),
     };
     import_presets::apply_up_axis(&mut scene, prepared.up_axis);
     let report = json!({
@@ -1928,7 +1966,7 @@ fn load_gltf_or_glb(path: &Path, options: &ImportOptions) -> Result<ImportedScen
     let mut part_refs: Vec<&mut ImportedPart> = parts.iter_mut().collect();
     normalize_or_scale_parts(&mut part_refs, options);
     let (bounds_min, bounds_max, total_vertices, total_triangles) = compute_scene_stats(&parts);
-    let (skeleton_joints, animations, morph_target_count, morph_target_names) =
+    let (skeleton_joints, animations, morph_target_count, morph_target_names, morph_target_sets) =
         extract_gltf_skeleton_and_morphs(&gltf, &raw, &buffers);
 
     Ok(ImportedScene {
@@ -1954,7 +1992,231 @@ fn load_gltf_or_glb(path: &Path, options: &ImportOptions) -> Result<ImportedScen
         animations,
         morph_target_count,
         morph_target_names,
+        morph_target_sets,
     })
+}
+
+enum DecodedVec3Accessor {
+    Sparse(Vec<(u32, [f32; 3])>),
+    Dense(Vec<[f32; 3]>),
+}
+
+fn gltf_buffer_view_slice<'a>(
+    view: &gltf::buffer::View<'_>,
+    buffers: &'a [Vec<u8>],
+) -> Option<&'a [u8]> {
+    let buf = buffers.get(view.buffer().index())?;
+    let end = view.offset().checked_add(view.length())?;
+    buf.get(view.offset()..end)
+}
+
+fn decode_gltf_component_f32(
+    bytes: &[u8],
+    data_type: gltf::accessor::DataType,
+    normalized: bool,
+) -> Option<f32> {
+    use gltf::accessor::DataType;
+    match data_type {
+        DataType::F32 => {
+            let arr: [u8; 4] = bytes.get(0..4)?.try_into().ok()?;
+            let v = f32::from_le_bytes(arr);
+            Some(if v.is_finite() { v } else { 0.0 })
+        }
+        DataType::I8 => {
+            let v = *bytes.first()? as i8 as f32;
+            Some(if normalized { (v / 127.0).max(-1.0) } else { v })
+        }
+        DataType::U8 => {
+            let v = *bytes.first()? as f32;
+            Some(if normalized { v / 255.0 } else { v })
+        }
+        DataType::I16 => {
+            let arr: [u8; 2] = bytes.get(0..2)?.try_into().ok()?;
+            let v = i16::from_le_bytes(arr) as f32;
+            Some(if normalized { (v / 32767.0).max(-1.0) } else { v })
+        }
+        DataType::U16 => {
+            let arr: [u8; 2] = bytes.get(0..2)?.try_into().ok()?;
+            let v = u16::from_le_bytes(arr) as f32;
+            Some(if normalized { v / 65535.0 } else { v })
+        }
+        DataType::U32 => {
+            let arr: [u8; 4] = bytes.get(0..4)?.try_into().ok()?;
+            Some(u32::from_le_bytes(arr) as f32)
+        }
+    }
+}
+
+fn decode_gltf_vec3(
+    bytes: &[u8],
+    data_type: gltf::accessor::DataType,
+    normalized: bool,
+) -> Option<[f32; 3]> {
+    let comp_size = data_type.size();
+    let x = decode_gltf_component_f32(bytes.get(0..comp_size)?, data_type, normalized)?;
+    let y = decode_gltf_component_f32(bytes.get(comp_size..2 * comp_size)?, data_type, normalized)?;
+    let z = decode_gltf_component_f32(
+        bytes.get(2 * comp_size..3 * comp_size)?,
+        data_type,
+        normalized,
+    )?;
+    Some([x, y, z])
+}
+
+fn read_gltf_sparse_vec3_pairs(
+    sparse: &gltf::accessor::sparse::Sparse<'_>,
+    accessor: &gltf::Accessor<'_>,
+    buffers: &[Vec<u8>],
+) -> Option<Vec<(u32, [f32; 3])>> {
+    let sparse_count = sparse.count();
+    if sparse_count == 0 {
+        return Some(Vec::new());
+    }
+    let data_type = accessor.data_type();
+    let normalized = accessor.normalized();
+    let elem_size = 3usize.checked_mul(data_type.size())?;
+
+    let indices = sparse.indices();
+    let idx_view = indices.view();
+    let idx_slice = gltf_buffer_view_slice(&idx_view, buffers)?;
+    let idx_type = indices.index_type();
+    let idx_size = idx_type.size();
+    let idx_stride = idx_view.stride().unwrap_or(idx_size).max(idx_size);
+    let idx_base = indices.offset();
+
+    let values = sparse.values();
+    let val_view = values.view();
+    let val_slice = gltf_buffer_view_slice(&val_view, buffers)?;
+    let val_stride = val_view.stride().unwrap_or(elem_size).max(elem_size);
+    let val_base = values.offset();
+
+    let max_count = accessor.count() as u32;
+    let mut pairs = Vec::with_capacity(sparse_count);
+    for i in 0..sparse_count {
+        let i_off = idx_base.checked_add(i.checked_mul(idx_stride)?)?;
+        let idx_bytes = idx_slice.get(i_off..i_off.checked_add(idx_size)?)?;
+        let vi = match idx_type {
+            gltf::accessor::sparse::IndexType::U8 => u32::from(idx_bytes[0]),
+            gltf::accessor::sparse::IndexType::U16 => {
+                u32::from(u16::from_le_bytes([idx_bytes[0], idx_bytes[1]]))
+            }
+            gltf::accessor::sparse::IndexType::U32 => {
+                u32::from_le_bytes([idx_bytes[0], idx_bytes[1], idx_bytes[2], idx_bytes[3]])
+            }
+        };
+        let v_off = val_base.checked_add(i.checked_mul(val_stride)?)?;
+        let val_bytes = val_slice.get(v_off..v_off.checked_add(elem_size)?)?;
+        let vec = decode_gltf_vec3(val_bytes, data_type, normalized)?;
+        if vi < max_count {
+            pairs.push((vi, vec));
+        }
+    }
+    Some(pairs)
+}
+
+/// Safely decode a glTF `VEC3` morph delta accessor (supports dense, sparse-only, and sparse-over-dense).
+fn read_gltf_vec3_accessor(
+    accessor: &gltf::Accessor<'_>,
+    buffers: &[Vec<u8>],
+) -> Option<DecodedVec3Accessor> {
+    if accessor.dimensions() != gltf::accessor::Dimensions::Vec3 {
+        return None;
+    }
+    let data_type = accessor.data_type();
+    let normalized = accessor.normalized();
+    let elem_size = 3usize.checked_mul(data_type.size())?;
+    let count = accessor.count();
+
+    if let Some(view) = accessor.view() {
+        let slice = gltf_buffer_view_slice(&view, buffers)?;
+        let stride = view.stride().unwrap_or(elem_size).max(elem_size);
+        let base = accessor.offset();
+        let mut dense = Vec::with_capacity(count);
+        for i in 0..count {
+            let off = base.checked_add(i.checked_mul(stride)?)?;
+            let elem_bytes = slice.get(off..off.checked_add(elem_size)?)?;
+            dense.push(decode_gltf_vec3(elem_bytes, data_type, normalized)?);
+        }
+        if let Some(sparse) = accessor.sparse() {
+            for (vi, val) in read_gltf_sparse_vec3_pairs(&sparse, accessor, buffers)? {
+                if let Some(slot) = dense.get_mut(vi as usize) {
+                    *slot = val;
+                }
+            }
+        }
+        Some(DecodedVec3Accessor::Dense(dense))
+    } else if let Some(sparse) = accessor.sparse() {
+        Some(DecodedVec3Accessor::Sparse(read_gltf_sparse_vec3_pairs(
+            &sparse, accessor, buffers,
+        )?))
+    } else {
+        // Per glTF 2.0 spec, an accessor with neither `bufferView` nor `sparse` is initialized to zeros.
+        Some(DecodedVec3Accessor::Sparse(Vec::new()))
+    }
+}
+
+fn expand_decoded_vec3(decoded: Option<DecodedVec3Accessor>, vertex_count: usize) -> Vec<[f32; 3]> {
+    match decoded {
+        None => Vec::new(),
+        Some(DecodedVec3Accessor::Dense(mut v)) => {
+            v.resize(vertex_count, [0.0; 3]);
+            v
+        }
+        Some(DecodedVec3Accessor::Sparse(pairs)) => {
+            let mut out = vec![[0.0; 3]; vertex_count];
+            for (vi, val) in pairs {
+                if let Some(slot) = out.get_mut(vi as usize) {
+                    *slot = val;
+                }
+            }
+            out
+        }
+    }
+}
+
+fn extract_gltf_target_names_json(
+    raw_json: Option<&Value>,
+    mesh_index: usize,
+    primitive_index: Option<usize>,
+) -> Vec<String> {
+    let from_mesh = raw_json
+        .and_then(|j| j.get("meshes"))
+        .and_then(|m| m.get(mesh_index))
+        .and_then(|m| m.get("extras"))
+        .and_then(|e| e.get("targetNames"))
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    if !from_mesh.is_empty() {
+        return from_mesh;
+    }
+    let Some(prim_idx) = primitive_index else {
+        return Vec::new();
+    };
+    raw_json
+        .and_then(|j| j.get("meshes"))
+        .and_then(|m| m.get(mesh_index))
+        .and_then(|m| m.get("primitives"))
+        .and_then(|p| p.get(prim_idx))
+        .and_then(|p| p.get("extras"))
+        .and_then(|e| e.get("targetNames"))
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default()
+}
+
+fn accessor_is_readable(accessor: &gltf::Accessor<'_>) -> bool {
+    accessor.count() > 0 && accessor.sparse().is_none_or(|s| s.count() > 0)
 }
 
 fn parse_gltf_raw_json(raw: &[u8]) -> Option<Value> {
@@ -1968,18 +2230,38 @@ fn parse_gltf_raw_json(raw: &[u8]) -> Option<Value> {
     serde_json::from_slice(raw).ok()
 }
 
+#[allow(clippy::type_complexity)]
 fn extract_gltf_skeleton_and_morphs(
     gltf: &gltf::Gltf,
     raw: &[u8],
     buffers: &[Vec<u8>],
-) -> (Vec<ImportedJoint>, Vec<AnimationClip>, usize, Vec<String>) {
+) -> (
+    Vec<ImportedJoint>,
+    Vec<AnimationClip>,
+    usize,
+    Vec<String>,
+    Vec<ImportedMorphTargets>,
+) {
     let raw_json = parse_gltf_raw_json(raw);
 
-    // Build parent lookup across all glTF nodes (`child_node_index -> parent_node_index`).
+    // Build parent lookup across all glTF nodes (`child_node_index -> parent_node_index`)
+    // and first node reference / node-level morph weight override per mesh.
     let mut node_parent: HashMap<usize, usize> = HashMap::new();
+    let mut mesh_node_info: HashMap<usize, (usize, Option<Vec<f32>>)> = HashMap::new();
     for node in gltf.nodes() {
         for child in node.children() {
             node_parent.insert(child.index(), node.index());
+        }
+        if let Some(mesh) = node.mesh() {
+            let weights_override = node.weights().map(|w| w.to_vec());
+            mesh_node_info
+                .entry(mesh.index())
+                .and_modify(|entry| {
+                    if entry.1.is_none() && weights_override.is_some() {
+                        entry.1 = weights_override.clone();
+                    }
+                })
+                .or_insert((node.index(), weights_override));
         }
     }
 
@@ -2031,7 +2313,9 @@ fn extract_gltf_skeleton_and_morphs(
 
     let mut morph_target_count: usize = 0;
     let mut morph_target_names: Vec<String> = Vec::new();
+    let mut morph_target_sets: Vec<ImportedMorphTargets> = Vec::new();
     for mesh in gltf.meshes() {
+        let mesh_idx = mesh.index();
         let mesh_morphs = mesh
             .primitives()
             .map(|p| p.morph_targets().count())
@@ -2039,36 +2323,236 @@ fn extract_gltf_skeleton_and_morphs(
             .unwrap_or(0);
         morph_target_count += mesh_morphs;
 
-        if let Some(names) = raw_json
+        let mesh_extras_names = extract_gltf_target_names_json(raw_json.as_ref(), mesh_idx, None);
+        morph_target_names.extend(mesh_extras_names.iter().cloned());
+
+        if mesh_morphs == 0 {
+            continue;
+        }
+
+        let mesh_name = raw_json
             .as_ref()
             .and_then(|j| j.get("meshes"))
-            .and_then(|m| m.get(mesh.index()))
-            .and_then(|m| m.get("extras"))
-            .and_then(|e| e.get("targetNames"))
-            .and_then(|t| t.as_array())
-        {
-            for item in names {
-                if let Some(s) = item.as_str() {
-                    morph_target_names.push(s.to_string());
-                }
+            .and_then(|m| m.get(mesh_idx))
+            .and_then(|m| m.get("name"))
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        let (node_index, node_weights) = mesh_node_info
+            .get(&mesh_idx)
+            .map(|(ni, w)| (Some(*ni), w.as_deref()))
+            .unwrap_or((None, None));
+        let default_weights = node_weights.or_else(|| mesh.weights()).unwrap_or(&[]);
+
+        for (prim_idx, primitive) in mesh.primitives().enumerate() {
+            let prim_targets: Vec<gltf::mesh::MorphTarget<'_>> =
+                primitive.morph_targets().collect();
+            if prim_targets.is_empty() {
+                continue;
             }
+            let vertex_count = primitive
+                .get(&gltf::mesh::Semantic::Positions)
+                .map(|a| a.count())
+                .or_else(|| {
+                    prim_targets.first().and_then(|mt| {
+                        mt.positions()
+                            .or_else(|| mt.normals())
+                            .or_else(|| mt.tangents())
+                            .map(|a| a.count())
+                    })
+                })
+                .unwrap_or(0);
+            let prim_names =
+                extract_gltf_target_names_json(raw_json.as_ref(), mesh_idx, Some(prim_idx));
+
+            let mut target_set = MorphTargetSet::new(vertex_count);
+            for (t_idx, mt) in prim_targets.iter().enumerate() {
+                let target_name = prim_names
+                    .get(t_idx)
+                    .cloned()
+                    .unwrap_or_else(|| format!("target_{t_idx}"));
+                let default_weight = default_weights.get(t_idx).copied().unwrap_or(0.0);
+
+                let pos = mt
+                    .positions()
+                    .and_then(|acc| read_gltf_vec3_accessor(&acc, buffers));
+                let nrm = mt
+                    .normals()
+                    .and_then(|acc| read_gltf_vec3_accessor(&acc, buffers));
+                let tan = mt
+                    .tangents()
+                    .and_then(|acc| read_gltf_vec3_accessor(&acc, buffers));
+
+                let any_dense = matches!(pos, Some(DecodedVec3Accessor::Dense(_)))
+                    || matches!(nrm, Some(DecodedVec3Accessor::Dense(_)))
+                    || matches!(tan, Some(DecodedVec3Accessor::Dense(_)));
+
+                let target = if any_dense {
+                    let positions = expand_decoded_vec3(pos, vertex_count);
+                    let normals = expand_decoded_vec3(nrm, vertex_count);
+                    let tangents = expand_decoded_vec3(tan, vertex_count);
+                    NamedMorphTarget::dense(
+                        target_name,
+                        default_weight,
+                        positions,
+                        normals,
+                        tangents,
+                    )
+                } else {
+                    type DeltaTriple = ([f32; 3], [f32; 3], [f32; 3]);
+                    let mut by_vert: BTreeMap<u32, DeltaTriple> = BTreeMap::new();
+                    if let Some(DecodedVec3Accessor::Sparse(pairs)) = pos {
+                        for (vi, v) in pairs {
+                            by_vert
+                                .entry(vi)
+                                .or_insert(([0.0; 3], [0.0; 3], [0.0; 3]))
+                                .0 = v;
+                        }
+                    }
+                    if let Some(DecodedVec3Accessor::Sparse(pairs)) = nrm {
+                        for (vi, v) in pairs {
+                            by_vert
+                                .entry(vi)
+                                .or_insert(([0.0; 3], [0.0; 3], [0.0; 3]))
+                                .1 = v;
+                        }
+                    }
+                    if let Some(DecodedVec3Accessor::Sparse(pairs)) = tan {
+                        for (vi, v) in pairs {
+                            by_vert
+                                .entry(vi)
+                                .or_insert(([0.0; 3], [0.0; 3], [0.0; 3]))
+                                .2 = v;
+                        }
+                    }
+                    let deltas = by_vert
+                        .into_iter()
+                        .map(|(vi, (p, n, t))| SparseMorphDelta::new(vi, p, n, t))
+                        .collect();
+                    NamedMorphTarget::sparse(target_name, default_weight, deltas)
+                };
+                target_set.push(target);
+            }
+
+            morph_target_sets.push(ImportedMorphTargets {
+                mesh_index: mesh_idx,
+                primitive_index: prim_idx,
+                node_index,
+                mesh_name: mesh_name.clone(),
+                target_set,
+            });
         }
     }
 
-    // Extract skeletal AnimationClips mapped to joint indices.
+    // Extract skeletal AnimationClips mapped to joint indices and morph weight tracks.
     let mut animations: Vec<AnimationClip> = Vec::new();
     for anim in gltf.animations() {
         let mut channels = Vec::new();
+        let mut morph_tracks = Vec::new();
         let mut duration = 0.0f32;
         for ch in anim.channels() {
-            let target_node = ch.target().node().index();
-            let Some(&joint_index) = global_node_to_joint.get(&target_node) else {
-                continue;
-            };
+            let target_node_obj = ch.target().node();
+            let target_node = target_node_obj.index();
+            let prop = ch.target().property();
             let interp = match ch.sampler().interpolation() {
                 gltf::animation::Interpolation::Step => Interpolation::Step,
                 gltf::animation::Interpolation::Linear => Interpolation::Linear,
                 gltf::animation::Interpolation::CubicSpline => Interpolation::CubicSpline,
+            };
+
+            if !accessor_is_readable(&ch.sampler().input())
+                || !accessor_is_readable(&ch.sampler().output())
+            {
+                continue;
+            }
+
+            if prop == gltf::animation::Property::MorphTargetWeights {
+                let reader = ch.reader(|b| buffers.get(b.index()).map(Vec::as_slice));
+                let Some(inputs) = reader.read_inputs() else {
+                    continue;
+                };
+                let times: Vec<f32> = inputs.collect();
+                if times.is_empty() {
+                    continue;
+                }
+                if let Some(&last_t) = times.last() {
+                    duration = duration.max(last_t);
+                }
+                let Some(gltf::animation::util::ReadOutputs::MorphTargetWeights(w_iter)) =
+                    reader.read_outputs()
+                else {
+                    continue;
+                };
+                let values: Vec<f32> = w_iter.into_f32().collect();
+
+                let mut target_count = target_node_obj
+                    .mesh()
+                    .map(|m| {
+                        m.primitives()
+                            .map(|p| p.morph_targets().count())
+                            .max()
+                            .unwrap_or(0)
+                            .max(m.weights().map_or(0, |w| w.len()))
+                    })
+                    .unwrap_or(0);
+                if target_count == 0 {
+                    let divisor = match interp {
+                        Interpolation::CubicSpline => times.len().saturating_mul(3),
+                        Interpolation::Step | Interpolation::Linear => times.len(),
+                    };
+                    if divisor > 0 && values.len().is_multiple_of(divisor) {
+                        target_count = values.len() / divisor;
+                    }
+                }
+                if target_count == 0 {
+                    continue;
+                }
+
+                let mut target_names = target_node_obj
+                    .mesh()
+                    .map(|m| extract_gltf_target_names_json(raw_json.as_ref(), m.index(), Some(0)))
+                    .unwrap_or_default();
+                if !target_names.is_empty() && target_names.len() < target_count {
+                    for i in target_names.len()..target_count {
+                        target_names.push(format!("target_{i}"));
+                    }
+                }
+                let target_name = raw_json
+                    .as_ref()
+                    .and_then(|j| j.get("nodes"))
+                    .and_then(|n| n.get(target_node))
+                    .and_then(|n| n.get("name"))
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string)
+                    .or_else(|| {
+                        target_node_obj.mesh().and_then(|m| {
+                            raw_json
+                                .as_ref()
+                                .and_then(|j| j.get("meshes"))
+                                .and_then(|ms| ms.get(m.index()))
+                                .and_then(|ms| ms.get("name"))
+                                .and_then(Value::as_str)
+                                .filter(|s| !s.is_empty())
+                                .map(str::to_string)
+                        })
+                    })
+                    .unwrap_or_else(|| format!("node_{target_node}"));
+
+                morph_tracks.push(MorphWeightTrack {
+                    target_name,
+                    target_node_index: Some(target_node),
+                    target_names,
+                    target_count,
+                    interpolation: interp,
+                    times,
+                    values,
+                });
+                continue;
+            }
+
+            let Some(&joint_index) = global_node_to_joint.get(&target_node) else {
+                continue;
             };
             let reader = ch.reader(|b| buffers.get(b.index()).map(Vec::as_slice));
             let Some(inputs) = reader.read_inputs() else {
@@ -2102,7 +2586,7 @@ fn extract_gltf_skeleton_and_morphs(
                 values,
             });
         }
-        if !channels.is_empty() {
+        if !channels.is_empty() || !morph_tracks.is_empty() {
             let anim_name = raw_json
                 .as_ref()
                 .and_then(|j| j.get("animations"))
@@ -2115,11 +2599,18 @@ fn extract_gltf_skeleton_and_morphs(
                 name: anim_name,
                 duration,
                 channels,
+                morph_tracks,
             });
         }
     }
 
-    (skeleton_joints, animations, morph_target_count, morph_target_names)
+    (
+        skeleton_joints,
+        animations,
+        morph_target_count,
+        morph_target_names,
+        morph_target_sets,
+    )
 }
 
 fn collect_gltf_nodes<'a>(
@@ -2405,6 +2896,7 @@ fn load_obj_with_mtl(path: &Path, options: &ImportOptions) -> Result<ImportedSce
         animations: Vec::new(),
         morph_target_count: 0,
         morph_target_names: Vec::new(),
+        morph_target_sets: Vec::new(),
     })
 }
 
@@ -3821,6 +4313,7 @@ fn load_fbx_ascii(path: &Path, options: &ImportOptions) -> Result<ImportedScene,
         animations: Vec::new(),
         morph_target_count: 0,
         morph_target_names: Vec::new(),
+        morph_target_sets: Vec::new(),
     })
 }
 
@@ -3967,6 +4460,7 @@ fn load_stl(path: &Path, options: &ImportOptions) -> Result<ImportedScene, Strin
         animations: Vec::new(),
         morph_target_count: 0,
         morph_target_names: Vec::new(),
+        morph_target_sets: Vec::new(),
     })
 }
 
@@ -4186,6 +4680,7 @@ fn load_ply(path: &Path, options: &ImportOptions) -> Result<ImportedScene, Strin
         animations: Vec::new(),
         morph_target_count: 0,
         morph_target_names: Vec::new(),
+        morph_target_sets: Vec::new(),
     })
 }
 
@@ -4267,6 +4762,8 @@ pub fn generate_lod_for_scene(scene: &ImportedScene, target_ratio: f32) -> Impor
         animations: scene.animations.clone(),
         morph_target_count: scene.morph_target_count,
         morph_target_names: scene.morph_target_names.clone(),
+        // LOD decimation re-indexes vertices, invalidating vertex-indexed morph target deltas.
+        morph_target_sets: Vec::new(),
     }
 }
 
@@ -4967,6 +5464,7 @@ fn load_trenchbroom_map(path: &Path, options: &ImportOptions) -> Result<Imported
         animations: Vec::new(),
         morph_target_count: 0,
         morph_target_names: Vec::new(),
+        morph_target_sets: Vec::new(),
     })
 }
 
@@ -5163,6 +5661,7 @@ fn load_ldtk_json(path: &Path, options: &ImportOptions) -> Result<ImportedScene,
         animations: Vec::new(),
         morph_target_count: 0,
         morph_target_names: Vec::new(),
+        morph_target_sets: Vec::new(),
     })
 }
 
@@ -5398,6 +5897,7 @@ fn load_tiled_tmj(path: &Path, options: &ImportOptions) -> Result<ImportedScene,
         animations: Vec::new(),
         morph_target_count: 0,
         morph_target_names: Vec::new(),
+        morph_target_sets: Vec::new(),
     })
 }
 
@@ -5601,6 +6101,7 @@ fn load_tiled_tmx(path: &Path, options: &ImportOptions) -> Result<ImportedScene,
         animations: Vec::new(),
         morph_target_count: 0,
         morph_target_names: Vec::new(),
+        morph_target_sets: Vec::new(),
     })
 }
 
@@ -6766,6 +7267,516 @@ Objects: {
                 case_err.contains("EXT_meshopt_compression"),
                 "expected EXT_meshopt_compression Err for case {idx}, got: {case_err}"
             );
+        }
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    fn build_glb_bytes(doc: &Value, bin: &[u8]) -> Vec<u8> {
+        let mut json_bytes = serde_json::to_vec(doc).expect("serialize gltf json");
+        while !json_bytes.len().is_multiple_of(4) {
+            json_bytes.push(b' ');
+        }
+        let mut bin_padded = bin.to_vec();
+        while !bin_padded.len().is_multiple_of(4) {
+            bin_padded.push(0u8);
+        }
+        let total_len = 12 + 8 + json_bytes.len() + 8 + bin_padded.len();
+        let mut glb = Vec::with_capacity(total_len);
+        glb.extend_from_slice(b"glTF");
+        glb.extend_from_slice(&2u32.to_le_bytes());
+        glb.extend_from_slice(&(total_len as u32).to_le_bytes());
+        glb.extend_from_slice(&(json_bytes.len() as u32).to_le_bytes());
+        glb.extend_from_slice(b"JSON");
+        glb.extend_from_slice(&json_bytes);
+        glb.extend_from_slice(&(bin_padded.len() as u32).to_le_bytes());
+        glb.extend_from_slice(b"BIN\0");
+        glb.extend_from_slice(&bin_padded);
+        glb
+    }
+
+    fn append_aligned_f32s(bin: &mut Vec<u8>, vals: &[f32]) -> (usize, usize) {
+        while !bin.len().is_multiple_of(4) {
+            bin.push(0);
+        }
+        let offset = bin.len();
+        for &v in vals {
+            bin.extend_from_slice(&v.to_le_bytes());
+        }
+        (offset, bin.len() - offset)
+    }
+
+    fn append_aligned_u16s(bin: &mut Vec<u8>, vals: &[u16]) -> (usize, usize) {
+        while !bin.len().is_multiple_of(4) {
+            bin.push(0);
+        }
+        let offset = bin.len();
+        for &v in vals {
+            bin.extend_from_slice(&v.to_le_bytes());
+        }
+        (offset, bin.len() - offset)
+    }
+
+    #[test]
+    fn gltf_glb_imports_dense_and_sparse_morph_targets_defaults_names_and_weight_animations() {
+        use aether_core::{morph_and_skin_vertices, MorphDeltaStorage, SkinnedVertex};
+        use std::f32::consts::FRAC_PI_2;
+
+        let mut bin = Vec::new();
+        // 0: Base positions (4 verts forming a quad on XY plane)
+        let bv_pos = append_aligned_f32s(
+            &mut bin,
+            &[
+                0.0, 0.0, 0.0, // v0
+                1.0, 0.0, 0.0, // v1
+                1.0, 1.0, 0.0, // v2
+                0.0, 1.0, 0.0, // v3
+            ],
+        );
+        // 1: Base normals (+Z)
+        let bv_nrm = append_aligned_f32s(
+            &mut bin,
+            &[
+                0.0, 0.0, 1.0, // v0
+                0.0, 0.0, 1.0, // v1
+                0.0, 0.0, 1.0, // v2
+                0.0, 0.0, 1.0, // v3
+            ],
+        );
+        // 2: Base tangents (+X, w=+1)
+        let bv_tan = append_aligned_f32s(
+            &mut bin,
+            &[
+                1.0, 0.0, 0.0, 1.0, // v0
+                1.0, 0.0, 0.0, 1.0, // v1
+                1.0, 0.0, 0.0, 1.0, // v2
+                1.0, 0.0, 0.0, 1.0, // v3
+            ],
+        );
+        // 3: Indices (2 triangles)
+        let bv_idx = append_aligned_u16s(&mut bin, &[0, 1, 2, 0, 2, 3]);
+        // 4: JOINTS_0 (v0,v3 -> joint 0; v1,v2 -> joint 1)
+        let bv_joints = append_aligned_u16s(
+            &mut bin,
+            &[0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0],
+        );
+        // 5: WEIGHTS_0
+        let bv_weights = append_aligned_f32s(
+            &mut bin,
+            &[
+                1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0,
+            ],
+        );
+        // 6: Inverse bind matrices (2 * MAT4 identity)
+        let id = Mat4::IDENTITY.to_cols_array();
+        let mut ibms = Vec::with_capacity(32);
+        ibms.extend_from_slice(&id);
+        ibms.extend_from_slice(&id);
+        let bv_ibms = append_aligned_f32s(&mut bin, &ibms);
+
+        // 7..9: Target 0 ("Stretch") DENSE POSITION, NORMAL, TANGENT deltas
+        let bv_t0_pos = append_aligned_f32s(
+            &mut bin,
+            &[
+                0.0, 0.0, 0.0, // v0
+                0.5, 0.0, 0.0, // v1: +0.5 along +X
+                0.5, 0.0, 0.0, // v2: +0.5 along +X
+                0.0, 0.0, 0.0, // v3
+            ],
+        );
+        let bv_t0_nrm = append_aligned_f32s(
+            &mut bin,
+            &[
+                0.0, 0.0, 0.0, // v0
+                1.0, 0.0, 0.0, // v1
+                1.0, 0.0, 0.0, // v2
+                0.0, 0.0, 0.0, // v3
+            ],
+        );
+        let bv_t0_tan = append_aligned_f32s(
+            &mut bin,
+            &[
+                0.0, 0.0, 0.0, // v0
+                0.0, 0.5, 0.0, // v1
+                0.0, 0.5, 0.0, // v2
+                0.0, 0.0, 0.0, // v3
+            ],
+        );
+
+        // 10..12: Target 1 ("SparsePeak") SPARSE-ONLY POSITION and NORMAL (vertices 1 and 3)
+        let bv_t1_sparse_idx = append_aligned_u16s(&mut bin, &[1, 3]);
+        let bv_t1_sparse_pos = append_aligned_f32s(&mut bin, &[0.0, 0.25, 0.0, 0.0, 0.0, 0.75]);
+        let bv_t1_sparse_nrm = append_aligned_f32s(&mut bin, &[0.0, 1.0, 0.0, 0.0, -1.0, 0.0]);
+
+        // 13..15: Anim 0 ("BoneAndLinearMorph") times [0, 1], bone1 rot [I, rotZ(+90 deg)], morph weights [0,0 -> 1,0.5]
+        let bv_a0_times = append_aligned_f32s(&mut bin, &[0.0, 1.0]);
+        let q0 = Quat::IDENTITY;
+        let q1 = Quat::from_rotation_z(FRAC_PI_2);
+        let bv_a0_rot = append_aligned_f32s(
+            &mut bin,
+            &[q0.x, q0.y, q0.z, q0.w, q1.x, q1.y, q1.z, q1.w],
+        );
+        let bv_a0_w = append_aligned_f32s(&mut bin, &[0.0, 0.0, 1.0, 0.5]);
+
+        // 16..17: Anim 1 ("StepMorphOnly") times [0, 0.5, 1.0], STEP weights
+        let bv_a1_times = append_aligned_f32s(&mut bin, &[0.0, 0.5, 1.0]);
+        let bv_a1_w = append_aligned_f32s(&mut bin, &[0.0, 1.0, 0.8, 0.2, 0.4, 0.6]);
+
+        // 18..19: Anim 2 ("CubicSplineMorph") times [0, 2], CUBICSPLINE [a0(2), v0(2), b0(2), a1(2), v1(2), b1(2)]
+        let bv_a2_times = append_aligned_f32s(&mut bin, &[0.0, 2.0]);
+        let bv_a2_w = append_aligned_f32s(
+            &mut bin,
+            &[
+                0.0, 0.0, // a0 (unused)
+                0.0, 0.2, // v0
+                1.5, 0.0, // b0
+                -0.5, 0.0, // a1
+                1.0, 0.8, // v1
+                0.0, 0.0, // b1 (unused)
+            ],
+        );
+
+        let bvs = [
+            bv_pos,
+            bv_nrm,
+            bv_tan,
+            bv_idx,
+            bv_joints,
+            bv_weights,
+            bv_ibms,
+            bv_t0_pos,
+            bv_t0_nrm,
+            bv_t0_tan,
+            bv_t1_sparse_idx,
+            bv_t1_sparse_pos,
+            bv_t1_sparse_nrm,
+            bv_a0_times,
+            bv_a0_rot,
+            bv_a0_w,
+            bv_a1_times,
+            bv_a1_w,
+            bv_a2_times,
+            bv_a2_w,
+        ];
+        let buffer_views: Vec<Value> = bvs
+            .iter()
+            .map(|&(off, len)| json!({ "buffer": 0, "byteOffset": off, "byteLength": len }))
+            .collect();
+
+        let doc = json!({
+            "asset": { "version": "2.0" },
+            "scene": 0,
+            "scenes": [{ "nodes": [0, 1] }],
+            "nodes": [
+                { "name": "MorphQuad", "mesh": 0, "skin": 0 },
+                { "name": "Root", "children": [2] },
+                { "name": "Tip" }
+            ],
+            "skins": [{
+                "inverseBindMatrices": 6,
+                "joints": [1, 2]
+            }],
+            "meshes": [{
+                "name": "MorphQuadMesh",
+                "weights": [0.2, 0.5],
+                "extras": { "targetNames": ["Stretch", "SparsePeak"] },
+                "primitives": [{
+                    "attributes": {
+                        "POSITION": 0,
+                        "NORMAL": 1,
+                        "TANGENT": 2,
+                        "JOINTS_0": 4,
+                        "WEIGHTS_0": 5
+                    },
+                    "indices": 3,
+                    "targets": [
+                        { "POSITION": 7, "NORMAL": 8, "TANGENT": 9 },
+                        { "POSITION": 10, "NORMAL": 11 }
+                    ]
+                }]
+            }],
+            "animations": [
+                {
+                    "name": "BoneAndLinearMorph",
+                    "samplers": [
+                        { "input": 12, "interpolation": "LINEAR", "output": 13 },
+                        { "input": 12, "interpolation": "LINEAR", "output": 14 }
+                    ],
+                    "channels": [
+                        { "sampler": 0, "target": { "node": 2, "path": "rotation" } },
+                        { "sampler": 1, "target": { "node": 0, "path": "weights" } }
+                    ]
+                },
+                {
+                    "name": "StepMorphOnly",
+                    "samplers": [
+                        { "input": 15, "interpolation": "STEP", "output": 16 }
+                    ],
+                    "channels": [
+                        { "sampler": 0, "target": { "node": 0, "path": "weights" } }
+                    ]
+                },
+                {
+                    "name": "CubicSplineMorph",
+                    "samplers": [
+                        { "input": 17, "interpolation": "CUBICSPLINE", "output": 18 }
+                    ],
+                    "channels": [
+                        { "sampler": 0, "target": { "node": 0, "path": "weights" } }
+                    ]
+                }
+            ],
+            "buffers": [{ "byteLength": bin.len() }],
+            "bufferViews": buffer_views,
+            "accessors": [
+                // 0: POSITION
+                { "bufferView": 0, "componentType": 5126, "count": 4, "type": "VEC3", "min": [0,0,0], "max": [1,1,0] },
+                // 1: NORMAL
+                { "bufferView": 1, "componentType": 5126, "count": 4, "type": "VEC3" },
+                // 2: TANGENT
+                { "bufferView": 2, "componentType": 5126, "count": 4, "type": "VEC4" },
+                // 3: INDICES
+                { "bufferView": 3, "componentType": 5123, "count": 6, "type": "SCALAR" },
+                // 4: JOINTS_0
+                { "bufferView": 4, "componentType": 5123, "count": 4, "type": "VEC4" },
+                // 5: WEIGHTS_0
+                { "bufferView": 5, "componentType": 5126, "count": 4, "type": "VEC4" },
+                // 6: IBMs
+                { "bufferView": 6, "componentType": 5126, "count": 2, "type": "MAT4" },
+                // 7: Target 0 POSITION (dense)
+                { "bufferView": 7, "componentType": 5126, "count": 4, "type": "VEC3", "min": [0,0,0], "max": [0.5,0,0] },
+                // 8: Target 0 NORMAL (dense)
+                { "bufferView": 8, "componentType": 5126, "count": 4, "type": "VEC3" },
+                // 9: Target 0 TANGENT (dense)
+                { "bufferView": 9, "componentType": 5126, "count": 4, "type": "VEC3" },
+                // 10: Target 1 POSITION (sparse-only, no bufferView!)
+                {
+                    "componentType": 5126,
+                    "count": 4,
+                    "type": "VEC3",
+                    "min": [0,0,0],
+                    "max": [0,0.25,0.75],
+                    "sparse": {
+                        "count": 2,
+                        "indices": { "bufferView": 10, "componentType": 5123 },
+                        "values": { "bufferView": 11 }
+                    }
+                },
+                // 11: Target 1 NORMAL (sparse-only, no bufferView!)
+                {
+                    "componentType": 5126,
+                    "count": 4,
+                    "type": "VEC3",
+                    "sparse": {
+                        "count": 2,
+                        "indices": { "bufferView": 10, "componentType": 5123 },
+                        "values": { "bufferView": 12 }
+                    }
+                },
+                // 12: Anim 0 times
+                { "bufferView": 13, "componentType": 5126, "count": 2, "type": "SCALAR", "min": [0.0], "max": [1.0] },
+                // 13: Anim 0 bone rotations
+                { "bufferView": 14, "componentType": 5126, "count": 2, "type": "VEC4" },
+                // 14: Anim 0 morph weights (2 frames * 2 targets = 4)
+                { "bufferView": 15, "componentType": 5126, "count": 4, "type": "SCALAR" },
+                // 15: Anim 1 times
+                { "bufferView": 16, "componentType": 5126, "count": 3, "type": "SCALAR", "min": [0.0], "max": [1.0] },
+                // 16: Anim 1 STEP morph weights (3 frames * 2 targets = 6)
+                { "bufferView": 17, "componentType": 5126, "count": 6, "type": "SCALAR" },
+                // 17: Anim 2 times
+                { "bufferView": 18, "componentType": 5126, "count": 2, "type": "SCALAR", "min": [0.0], "max": [2.0] },
+                // 18: Anim 2 CUBICSPLINE morph weights (2 frames * 3 * 2 targets = 12)
+                { "bufferView": 19, "componentType": 5126, "count": 12, "type": "SCALAR" }
+            ]
+        });
+
+        let glb = build_glb_bytes(&doc, &bin);
+        let dir = std::env::temp_dir().join(format!(
+            "aether_morph_glb_test_{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("morph_anim.glb");
+        fs::write(&path, &glb).unwrap();
+
+        let scene = import_asset(&path, &ImportOptions::default()).expect("import morph_anim.glb");
+        let scene_repeat =
+            import_asset(&path, &ImportOptions::default()).expect("deterministic re-import");
+
+        // Names, counts, and default weights.
+        assert_eq!(scene.morph_target_count, 2);
+        assert_eq!(
+            scene.morph_target_names,
+            vec!["Stretch".to_string(), "SparsePeak".to_string()]
+        );
+        assert_eq!(scene.morph_target_sets.len(), 1);
+        assert_eq!(scene.morph_target_sets, scene_repeat.morph_target_sets);
+
+        let morphs = scene.primary_morph_targets().expect("primary morph target set");
+        assert_eq!(morphs.vertex_count, 4);
+        assert_eq!(morphs.len(), 2);
+        assert_eq!(morphs.target_names(), vec!["Stretch", "SparsePeak"]);
+        assert_eq!(morphs.default_weights(), vec![0.2, 0.5]);
+
+        // Target 0: Dense POSITION + NORMAL + TANGENT deltas.
+        match &morphs.targets[0].deltas {
+            MorphDeltaStorage::Dense(d) => {
+                assert_eq!(d.positions.len(), 4);
+                assert_eq!(d.positions[1], [0.5, 0.0, 0.0]);
+                assert_eq!(d.normals[1], [1.0, 0.0, 0.0]);
+                assert_eq!(d.tangents[1], [0.0, 0.5, 0.0]);
+            }
+            other => panic!("expected Dense deltas for Target 0, got {other:?}"),
+        }
+
+        // Target 1: Sparse-only POSITION + NORMAL deltas (only vertices 1 and 3 stored!).
+        match &morphs.targets[1].deltas {
+            MorphDeltaStorage::Sparse(s) => {
+                assert_eq!(s.len(), 2);
+                assert_eq!(s[0].vertex_index, 1);
+                assert_eq!(s[0].position, [0.0, 0.25, 0.0]);
+                assert_eq!(s[0].normal, [0.0, 1.0, 0.0]);
+                assert_eq!(s[1].vertex_index, 3);
+                assert_eq!(s[1].position, [0.0, 0.0, 0.75]);
+                assert_eq!(s[1].normal, [0.0, -1.0, 0.0]);
+            }
+            other => panic!("expected Sparse deltas for Target 1, got {other:?}"),
+        }
+
+        // All 3 animation clips imported (1 bone+morph + 2 morph-only clips).
+        assert_eq!(scene.animations.len(), 3);
+        assert_eq!(scene.animations[0].name, "BoneAndLinearMorph");
+        assert_eq!(scene.animations[0].channels.len(), 1);
+        assert_eq!(scene.animations[0].morph_tracks.len(), 1);
+        assert_eq!(scene.animations[0].morph_tracks[0].interpolation, Interpolation::Linear);
+        assert_eq!(scene.animations[0].morph_tracks[0].target_names, vec!["Stretch", "SparsePeak"]);
+
+        // End-to-end morph-then-skin on the imported GLB at t = 1.0 of BoneAndLinearMorph:
+        // At t = 1.0: bone 1 rotates +90 deg around Z; morph weights = [1.0, 0.5].
+        // Vertex 1 bind pos = (1, 0, 0), bound 100% to bone 1.
+        // Morphed bind pos = (1, 0, 0) + 1.0*(0.5, 0, 0) + 0.5*(0, 0.25, 0) = (1.5, 0.125, 0).
+        // After rotZ(+90 deg): (-0.125, 1.5, 0).
+        let skel = scene.to_skeleton();
+        let clip0 = &scene.animations[0];
+        let poses_end = clip0.sample_clamped(&skel, 1.0);
+        let skin_mats = skel.compute_skin_matrices(&poses_end);
+        let weights_end = clip0.sample_morph_weights_for_set_clamped(morphs, 1.0);
+        assert!((weights_end[0] - 1.0).abs() < 1e-5);
+        assert!((weights_end[1] - 0.5).abs() < 1e-5);
+
+        let part = &scene.parts[0];
+        let skinned_verts: Vec<SkinnedVertex> = part
+            .bind_vertices
+            .iter()
+            .enumerate()
+            .map(|(i, v)| SkinnedVertex {
+                position: v.position,
+                normal: v.normal,
+                joints: part.skin_joints[i],
+                weights: part.skin_weights[i],
+            })
+            .collect();
+        let final_v = morph_and_skin_vertices(&skinned_verts, morphs, &weights_end, &skin_mats);
+        assert!((final_v[1].0[0] + 0.125).abs() < 1e-4, "v1={:?}", final_v[1].0);
+        assert!((final_v[1].0[1] - 1.5).abs() < 1e-4, "v1={:?}", final_v[1].0);
+        assert!(final_v[1].0[2].abs() < 1e-4, "v1={:?}", final_v[1].0);
+
+        // Clip 1: STEP morph-only animation.
+        let clip1 = &scene.animations[1];
+        assert_eq!(clip1.name, "StepMorphOnly");
+        assert!(clip1.channels.is_empty());
+        assert_eq!(clip1.morph_tracks[0].interpolation, Interpolation::Step);
+        assert_eq!(clip1.sample_morph_weights_clamped(0.25), vec![0.0, 1.0]);
+        assert_eq!(clip1.sample_morph_weights_clamped(0.5), vec![0.8, 0.2]);
+
+        // Clip 2: CUBICSPLINE morph-only animation (glTF 2.0 Appendix C).
+        let clip2 = &scene.animations[2];
+        assert_eq!(clip2.name, "CubicSplineMorph");
+        assert_eq!(clip2.morph_tracks[0].interpolation, Interpolation::CubicSpline);
+        let cubic_at_05 = clip2.sample_morph_weights_clamped(0.5);
+        assert!(
+            (cubic_at_05[0] - 0.625).abs() < 1e-5,
+            "cubic_at_05={cubic_at_05:?}"
+        );
+        // Target 1 has zero tangents, v0=0.2, v1=0.8 at s=0.25 => 0.2 + 0.6*(3/16 - 2/64) = 0.29375.
+        assert!(
+            (cubic_at_05[1] - 0.29375).abs() < 1e-5,
+            "cubic_at_05={cubic_at_05:?}"
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn gltf_glb_node_weights_override_and_sparse_over_dense_accessor() {
+        let mut bin = Vec::new();
+        let bv_pos = append_aligned_f32s(&mut bin, &[0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0]);
+        let bv_t0_base =
+            append_aligned_f32s(&mut bin, &[0.1, 0.0, 0.0, 0.1, 0.0, 0.0, 0.1, 0.0, 0.0]);
+        let bv_t0_sidx = append_aligned_u16s(&mut bin, &[1]);
+        let bv_t0_sval = append_aligned_f32s(&mut bin, &[0.9, 0.2, 0.0]);
+
+        let bvs = [bv_pos, bv_t0_base, bv_t0_sidx, bv_t0_sval];
+        let buffer_views: Vec<Value> = bvs
+            .iter()
+            .map(|&(off, len)| json!({ "buffer": 0, "byteOffset": off, "byteLength": len }))
+            .collect();
+
+        let doc = json!({
+            "asset": { "version": "2.0" },
+            "scene": 0,
+            "scenes": [{ "nodes": [0] }],
+            "nodes": [{ "name": "OverrideNode", "mesh": 0, "weights": [0.75] }],
+            "meshes": [{
+                "name": "TriMesh",
+                "weights": [0.1],
+                "extras": { "targetNames": ["SparseOverDense"] },
+                "primitives": [{
+                    "attributes": { "POSITION": 0 },
+                    "targets": [{ "POSITION": 1 }]
+                }]
+            }],
+            "buffers": [{ "byteLength": bin.len() }],
+            "bufferViews": buffer_views,
+            "accessors": [
+                { "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0,0,0], "max": [1,1,0] },
+                {
+                    "bufferView": 1,
+                    "componentType": 5126,
+                    "count": 3,
+                    "type": "VEC3",
+                    "min": [0.1,0,0],
+                    "max": [0.9,0.2,0],
+                    "sparse": {
+                        "count": 1,
+                        "indices": { "bufferView": 2, "componentType": 5123 },
+                        "values": { "bufferView": 3 }
+                    }
+                }
+            ]
+        });
+
+        let glb = build_glb_bytes(&doc, &bin);
+        let dir = std::env::temp_dir().join(format!(
+            "aether_morph_override_glb_test_{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("sparse_override.glb");
+        fs::write(&path, &glb).unwrap();
+
+        let scene = import_asset(&path, &ImportOptions::default()).expect("import sparse_override.glb");
+        let morphs = scene.primary_morph_targets().expect("morph set");
+        assert_eq!(morphs.default_weights(), vec![0.75]);
+        match &morphs.targets[0].deltas {
+            aether_core::MorphDeltaStorage::Dense(d) => {
+                assert_eq!(d.positions[0], [0.1, 0.0, 0.0]);
+                assert_eq!(d.positions[1], [0.9, 0.2, 0.0]);
+                assert_eq!(d.positions[2], [0.1, 0.0, 0.0]);
+            }
+            other => panic!("expected Dense (sparse-over-dense), got {other:?}"),
         }
 
         let _ = fs::remove_dir_all(&dir);

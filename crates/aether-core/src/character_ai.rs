@@ -197,6 +197,23 @@ impl MorphTargetRig {
             }
         }
     }
+
+    /// Convert this 52-channel ARKit/FACS rig into a generic named [`crate::morph::MorphTargetSet`].
+    pub fn to_morph_target_set(&self, vertex_count: usize) -> crate::morph::MorphTargetSet {
+        crate::morph::MorphTargetSet::from_morph_target_rig(self, vertex_count)
+    }
+
+    /// Extract any FACS-named targets from a generic [`crate::morph::MorphTargetSet`] into a [`MorphTargetRig`].
+    pub fn from_morph_target_set(targets: &crate::morph::MorphTargetSet) -> Self {
+        crate::morph::morph_target_rig_from_set(targets)
+    }
+
+    /// Map this rig's 52 FACS weights by name onto a generic [`crate::morph::MorphTargetSet`]'s
+    /// weight vector (preserving default weights for unmapped non-FACS targets).
+    pub fn weights_for_target_set(&self, targets: &crate::morph::MorphTargetSet) -> Vec<f32> {
+        let mapping = targets.facs_mapping();
+        mapping.weights_from_rig(self, &targets.default_weights())
+    }
 }
 
 // ============================================================================
@@ -965,6 +982,7 @@ mod tests {
             name: "idle".into(),
             duration: 1.0,
             channels: vec![],
+            morph_tracks: Vec::new(),
         };
         let run = AnimationClip {
             name: "run".into(),
@@ -975,6 +993,7 @@ mod tests {
                 times: vec![0.0, 1.0],
                 values: ChannelValues::Translation(vec![Vec3::ZERO, Vec3::new(0.0, 0.0, 2.0)]),
             }],
+            morph_tracks: Vec::new(),
         };
 
         let mut sm = AnimStateMachine::new("idle", idle);

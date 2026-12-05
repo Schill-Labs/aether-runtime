@@ -1345,6 +1345,7 @@ mod tests {
             name: "Idle".into(),
             duration: 1.0,
             channels: vec![],
+            morph_tracks: Vec::new(),
         };
         let run = AnimationClip {
             name: "Run".into(),
@@ -1358,6 +1359,7 @@ mod tests {
                     Vec3::new(0.0, 0.9, 4.0),
                 ]),
             }],
+            morph_tracks: Vec::new(),
         };
         let mut db = MotionDatabase::default();
         db.build_from_clip(0, &idle, &skel, 0, 1, 2, 0.1);
@@ -1419,6 +1421,7 @@ mod tests {
                     Vec3::new(0.0, 0.9, 1.6),
                 ]),
             }],
+            morph_tracks: Vec::new(),
         };
         let mut db = MotionDatabase::default();
         db.build_from_clip(0, &walk, &skel, 0, 1, 2, 0.05);

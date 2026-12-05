@@ -992,6 +992,7 @@ fn make_humanoid_gait(
         name: name.to_string(),
         duration: dur,
         channels,
+        morph_tracks: Vec::new(),
     }
 }
 
@@ -1074,6 +1075,7 @@ fn make_humanoid_pose_clip(
         name: name.to_string(),
         duration: dur,
         channels,
+        morph_tracks: Vec::new(),
     }
 }
 
@@ -1652,6 +1654,7 @@ fn make_quadruped_gait(
         name: name.to_string(),
         duration: dur,
         channels,
+        morph_tracks: Vec::new(),
     }
 }
 
@@ -1874,6 +1877,7 @@ fn make_mech_gait(
         name: name.to_string(),
         duration: dur,
         channels,
+        morph_tracks: Vec::new(),
     }
 }
 
@@ -2047,6 +2051,7 @@ fn make_fps_clip(
         name: name.to_string(),
         duration: dur,
         channels,
+        morph_tracks: Vec::new(),
     }
 }
 
@@ -5664,6 +5669,7 @@ mod tests {
                     Quat::from_rotation_x(-0.45),
                 ]),
             }],
+            morph_tracks: Vec::new(),
         };
 
         let (mut ctrl, report) = SmartAnimController::from_mixamo_character(

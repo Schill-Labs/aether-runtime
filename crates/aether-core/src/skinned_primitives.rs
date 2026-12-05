@@ -40,6 +40,13 @@ pub struct SkinnedMeshBlueprint {
     pub bounds_max: [f32; 3],
 }
 
+impl SkinnedMeshBlueprint {
+    /// Convert this blueprint's sparse ARKit/FACS `morph_deltas` into a generic named [`crate::morph::MorphTargetSet`].
+    pub fn to_morph_target_set(&self) -> crate::morph::MorphTargetSet {
+        crate::morph::MorphTargetSet::from_skinned_blueprint(self)
+    }
+}
+
 // ============================================================================
 // Internal Sanitization & Skinning Helpers
 // ============================================================================
