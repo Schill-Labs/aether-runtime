@@ -1,6 +1,6 @@
 # `aether-asset` (C3)
 
-One binary, `aether-asset`, from the `aether-assetkit` crate. It inspects, imports, validates, fixes, and plans. It does not cook.
+One binary, `aether-asset`, from the `aether-assetkit` crate. It inspects, imports, validates, fixes, plans, and runs the [game-ready gate](GAMEREADY.md). It does not cook.
 
 ```text
 aether-asset inspect <asset> [--json]
@@ -8,6 +8,7 @@ aether-asset import <src> [--preset <name>] [--dry-run] [--json]
 aether-asset validate <project> [--rules <file>] [--changed-since <git-rev>] [--json]
 aether-asset fix <project|asset> [--codes AE-VAL-0402,AE-VAL-0403] [--dry-run] [--json]
 aether-asset plan <project> [--rules <file>] [--json]
+aether-asset gameready <asset> [--class <name>] [--apply] [--json]
 ```
 
 No arguments, or `--help`, prints this usage and exits 0.
@@ -103,8 +104,10 @@ Appliers, in this order, per file:
 | `rescale_to_meters` | `AE-VAL-0403` | Scales OBJ `v` so the largest extent lands on `min_m` or `max_m` from the diagnostic. |
 | `adjust_albedo_levels` | `AE-VAL-0301`, `AE-VAL-0302` | Shifts a P3 PPM so the mean sits on the near end of the albedo range. |
 | `snap_metalness` | `AE-VAL-0303` | P3 PPM. `_M` snaps red, `_ORM` snaps blue, to 0 or 255 when the texel is outside the tolerance. |
+| `generate_lods` | `AE-VAL-0405` | Writes `Name_LOD1.obj`, `Name_LOD2.obj`, … until `min` levels, each at half the previous triangle ratio, through `simplify_mesh_lod`. The source file is not rewritten. |
+| `build_collision` | `AE-GEN-0301` | Writes `<file>.collision.json` for each source OBJ that does not already have one. Box, sphere, or capsule fit, plus at most 16 convex hulls. LOD siblings are skipped. |
 
-Anything else with `fix.auto` (including `generate_lods`, `decimate_to_budget`, `resize_texture`) is `skipped` with reason `no applier`. An applier that cannot parse the file, or that would not change bytes, is `skipped` and not reported as applied.
+`decimate_to_budget` and `resize_texture` are still `skipped` with reason `no applier`. An applier that cannot parse the file, or that would not change bytes, is `skipped` and not reported as applied. `generate_lods` and `build_collision` count as applied when they would write a sibling, including on `--dry-run`.
 
 A successful write replaces the file via a sibling temp file. If a `.aether.meta` already exists, its `source_hash` is refreshed. Fix does not create a sidecar.
 
@@ -118,13 +121,14 @@ A successful write replaces the file via a sibling temp file. If a `.aether.meta
 
 ## plan
 
-No writes. Actions are sorted by kind (`import`, `fix`, `lod`), then asset, then code.
+No writes. Actions are sorted by kind (`import`, `fix`, `lod`, `collision`), then asset, then code.
 
 | kind | when |
 |---|---|
 | `import` | A file `import_asset` accepts has no `.aether.meta`. `preset` is the type default (`mesh`, `texture`, `audio`, `level`, `material`). |
 | `fix` | An auto fix other than `generate_lods`. |
-| `lod` | `generate_lods` (`AE-VAL-0405`). The plan does not build LOD files. |
+| `lod` | `generate_lods` (`AE-VAL-0405`). `fix` builds the LOD files. |
+| `collision` | A source OBJ has no `<file>.collision.json`. `code` is `AE-GEN-0301`. This action is not a validate finding. |
 
 ```json
 {
@@ -135,7 +139,8 @@ No writes. Actions are sorted by kind (`import`, `fix`, `lod`), then asset, then
   "actions": [
     {"kind": "import", "asset": "SM_Crate.obj", "preset": "mesh", "code": null, "fix": null},
     {"kind": "fix", "asset": "SM_Crate.obj", "preset": null, "code": "AE-VAL-0402", "fix": "drop_degenerate_tris"},
-    {"kind": "lod", "asset": "SM_Crate.obj", "preset": null, "code": "AE-VAL-0405", "fix": "generate_lods"}
+    {"kind": "lod", "asset": "SM_Crate.obj", "preset": null, "code": "AE-VAL-0405", "fix": "generate_lods"},
+    {"kind": "collision", "asset": "SM_Crate.obj", "preset": null, "code": "AE-GEN-0301", "fix": "build_collision"}
   ],
   "report": { "schema": "aether.diag.v1", "ok": false, "diagnostics": [], "stats": { "errors": 0, "infos": 0, "warnings": 0 } }
 }
@@ -148,5 +153,15 @@ No writes. Actions are sorted by kind (`import`, `fix`, `lod`), then asset, then
 - No cook passthrough.
 - Single-file PNG/JPG import is not in the host's `import_asset` match. Inspect decodes images; import returns `AE-IMP-0003`.
 - glTF class-from-sidecar tags are not applied. `meta_class` is not reachable outside `aether-validate`. Folder and asset rules still apply.
-- Fix rewrites OBJ and P3 PPM only. Other containers are `skipped`.
+- Fix rewrites OBJ and P3 PPM only. LOD and collision appliers also write sibling files next to an OBJ. Other containers are `skipped`.
 - Sibling LOD triangle counts are not measured.
+
+## gameready
+
+`aether-asset gameready <asset> [--class <name>] [--apply] [--json]`
+
+Runs the gate in [GAMEREADY.md](GAMEREADY.md). `--class` defaults to `prop` and must be a key of `aether-validate`'s triangle budgets (`prop`, `hero`, `character`, `foliage`, `ui`, `default`). `--class` and `--apply` on any other command are exit 2.
+
+OBJ is read directly. Other extensions go through `import_asset`. Diagnostics describe the mesh as it arrived, so a centimetre mesh still reports `AE-GEN-0101` after a successful `--apply`. Exit 1 in that case. `stats` on the report carries `budget`, `lod_triangles`, `hulls`, `extent_m`, `humanoid_coverage`, `uv2_quality`, `uv2_shipped`, and `hash`.
+
+`--apply` rewrites an OBJ in place (other formats get `<stem>.gameready.obj`), writes `<file>.collision.json`, and writes `<file>.uv2.json` only when lightmap UVs cleared the threshold.

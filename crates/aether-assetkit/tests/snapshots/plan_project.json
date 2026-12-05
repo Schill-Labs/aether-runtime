@@ -38,6 +38,20 @@
       "preset": null,
       "code": "AE-VAL-0405",
       "fix": "generate_lods"
+    },
+    {
+      "kind": "collision",
+      "asset": "SM_Open.obj",
+      "preset": null,
+      "code": "AE-GEN-0301",
+      "fix": "build_collision"
+    },
+    {
+      "kind": "collision",
+      "asset": "SM_Tri.obj",
+      "preset": null,
+      "code": "AE-GEN-0301",
+      "fix": "build_collision"
     }
   ],
   "report": {

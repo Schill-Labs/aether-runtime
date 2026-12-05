@@ -1,18 +1,22 @@
 //! `fix`: apply auto fixes that have an applier. Everything else is `skipped`.
 //!
 //! Appliers: `rescale_to_meters`, `rotate_up_axis`, `drop_degenerate_tris`,
-//! `adjust_albedo_levels`, `snap_metalness`. `generate_lods` and the other auto
-//! hints are reported and not invented.
+//! `adjust_albedo_levels`, `snap_metalness`, `generate_lods`, `build_collision`.
+//! `generate_lods` writes `_LOD` siblings via `simplify_mesh_lod`. `build_collision`
+//! writes a convex sidecar for each source OBJ that does not have one yet.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use aether_core::asset_meta::AssetRegistry;
+use aether_diag::codes;
 use aether_diag::{Diagnostic, Report};
 use serde::Serialize;
 
+use crate::gameready::{self, GameAsset};
+use crate::inspect::importable_rels;
 use crate::validate_cmd;
-use crate::{code_for, pretty, project_root, Output, UsageError, SCHEMA};
+use crate::{code_for, ext_of, pretty, project_root, Output, UsageError, SCHEMA};
 
 const APPLIERS: &[&str] = &[
     "drop_degenerate_tris",
@@ -20,6 +24,8 @@ const APPLIERS: &[&str] = &[
     "rescale_to_meters",
     "adjust_albedo_levels",
     "snap_metalness",
+    "generate_lods",
+    "build_collision",
 ];
 
 /// Apply auto fixes on a project or one asset.
@@ -39,12 +45,30 @@ pub fn run(
     let root = project_root(target);
     let mut applied = Vec::new();
     let mut skipped = Vec::new();
-    let mut jobs: Vec<&Diagnostic> = before
+    let mut jobs: Vec<Diagnostic> = before
         .diagnostics
         .iter()
         .filter(|d| d.fix.as_ref().is_some_and(|f| f.auto))
         .filter(|d| codes.is_empty() || codes.iter().any(|c| c == d.code))
+        .cloned()
         .collect();
+    if codes.is_empty() || codes.iter().any(|c| c == codes::GEN_COLLISION.code) {
+        for path in obj_sources(target)? {
+            if gameready::is_lod_file(&path) || gameready::collision_path(&path).is_file() {
+                continue;
+            }
+            let rel = path
+                .strip_prefix(&root)
+                .unwrap_or(&path)
+                .to_string_lossy()
+                .replace('\\', "/");
+            jobs.push(
+                Diagnostic::new(&codes::GEN_COLLISION, "mesh has no convex collision")
+                    .with_asset(rel)
+                    .with_span("collision"),
+            );
+        }
+    }
     jobs.sort_by(|a, b| {
         a.asset
             .cmp(&b.asset)
@@ -67,10 +91,22 @@ pub fn run(
         }
         let abs = root.join(&asset);
         match apply(fix.kind, &abs, &fix.args) {
-            Ok(next) if next != fs::read(&abs).unwrap_or_default() => {
+            Ok(Wrote::Replace(next)) if next != fs::read(&abs).unwrap_or_default() => {
                 if !dry_run {
                     write_atomic(&abs, &next).map_err(UsageError::new)?;
                     refresh_meta(&abs);
+                }
+                applied.push(FixRow {
+                    asset,
+                    code: diagnostic.code.to_string(),
+                    fix: fix.kind.to_string(),
+                });
+            }
+            Ok(Wrote::Files(files)) if !files.is_empty() => {
+                if !dry_run {
+                    for (path, bytes) in &files {
+                        write_atomic(path, bytes).map_err(UsageError::new)?;
+                    }
                 }
                 applied.push(FixRow {
                     asset,
@@ -122,6 +158,28 @@ pub fn run(
     })
 }
 
+fn obj_sources(target: &Path) -> Result<Vec<PathBuf>, UsageError> {
+    if target.is_file() {
+        return Ok(if ext_of(target) == "obj" {
+            vec![target.to_path_buf()]
+        } else {
+            Vec::new()
+        });
+    }
+    let mut out = Vec::new();
+    for path in importable_rels(target)? {
+        if ext_of(&path) == "obj" {
+            out.push(path);
+        }
+    }
+    Ok(out)
+}
+
+enum Wrote {
+    Replace(Vec<u8>),
+    Files(Vec<(PathBuf, Vec<u8>)>),
+}
+
 fn rank(diagnostic: &Diagnostic) -> usize {
     diagnostic
         .fix
@@ -156,19 +214,65 @@ struct SkipRow {
     reason: String,
 }
 
-fn apply(kind: &str, path: &Path, args: &serde_json::Value) -> Result<Vec<u8>, String> {
+fn apply(kind: &str, path: &Path, args: &serde_json::Value) -> Result<Wrote, String> {
     if !path.is_file() {
         return Err(format!("asset is missing: {}", path.display()));
     }
     let bytes = fs::read(path).map_err(|err| format!("read {}: {err}", path.display()))?;
     match kind {
-        "drop_degenerate_tris" => drop_degenerates(&bytes),
-        "rotate_up_axis" => rotate_up(&bytes, args),
-        "rescale_to_meters" => rescale(&bytes, args),
-        "adjust_albedo_levels" => albedo(&bytes, args),
-        "snap_metalness" => snap_metal(&bytes, path, args),
+        "drop_degenerate_tris" => drop_degenerates(&bytes).map(Wrote::Replace),
+        "rotate_up_axis" => rotate_up(&bytes, args).map(Wrote::Replace),
+        "rescale_to_meters" => rescale(&bytes, args).map(Wrote::Replace),
+        "adjust_albedo_levels" => albedo(&bytes, args).map(Wrote::Replace),
+        "snap_metalness" => snap_metal(&bytes, path, args).map(Wrote::Replace),
+        "generate_lods" => generate_lods(path, &bytes, args),
+        "build_collision" => build_collision(path, &bytes),
         other => Err(format!("no applier for {other}")),
     }
+}
+
+fn generate_lods(path: &Path, bytes: &[u8], args: &serde_json::Value) -> Result<Wrote, String> {
+    let levels = args
+        .get("levels")
+        .and_then(serde_json::Value::as_u64)
+        .unwrap_or(1) as u32;
+    let min = args
+        .get("min")
+        .and_then(serde_json::Value::as_u64)
+        .unwrap_or(3) as u32;
+    let need = min.saturating_sub(levels);
+    if need == 0 || gameready::is_lod_file(path) {
+        return Ok(Wrote::Files(Vec::new()));
+    }
+    let asset = gameready::read_obj(&path.display().to_string(), bytes)?;
+    let mut files = Vec::new();
+    for level in 1..=need {
+        let ratio = 0.5_f32.powi(level as i32);
+        files.push((
+            gameready::lod_path(path, level),
+            gameready::write_obj(&lod_asset(&asset, ratio)),
+        ));
+    }
+    Ok(Wrote::Files(files))
+}
+
+fn lod_asset(asset: &GameAsset, ratio: f32) -> GameAsset {
+    let lod = gameready::lod_at_ratio(asset, ratio);
+    let mut mesh = GameAsset::new(&asset.name);
+    mesh.positions = lod.positions;
+    mesh.normals = lod.normals;
+    mesh.uvs = lod.uvs;
+    mesh.indices = lod.indices;
+    mesh
+}
+
+fn build_collision(path: &Path, bytes: &[u8]) -> Result<Wrote, String> {
+    let asset = gameready::read_obj(&path.display().to_string(), bytes)?;
+    let (built, _) = gameready::collision(&asset);
+    Ok(Wrote::Files(vec![(
+        gameready::collision_path(path),
+        gameready::collision_json(&built),
+    )]))
 }
 
 fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {

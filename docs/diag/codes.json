@@ -341,26 +341,6 @@
       "summary": "Reserved for cook failures until the cook path adopts aether-diag."
     },
     {
-      "area": "GEN",
-      "code": "AE-GEN-0201",
-      "docs": "docs/diag/codes.json#AE-GEN-0201",
-      "fix_auto": false,
-      "fix_kind": null,
-      "reserved": true,
-      "severity": "error",
-      "summary": "Reserved for C5: game-ready topology found degenerate triangles."
-    },
-    {
-      "area": "GEN",
-      "code": "AE-GEN-0410",
-      "docs": "docs/diag/codes.json#AE-GEN-0410",
-      "fix_auto": false,
-      "fix_kind": null,
-      "reserved": true,
-      "severity": "error",
-      "summary": "Reserved for C5: lightmap UV quality is below the ship threshold."
-    },
-    {
       "area": "REF",
       "code": "AE-REF-0001",
       "docs": "docs/diag/codes.json#AE-REF-0001",
@@ -559,6 +539,136 @@
       "reserved": false,
       "severity": "warning",
       "summary": "A project import preset file could not be read. The built-in preset was used."
+    },
+    {
+      "area": "GEN",
+      "code": "AE-GEN-0101",
+      "docs": "docs/diag/codes.json#AE-GEN-0101",
+      "fix_auto": true,
+      "fix_kind": "normalize_mesh",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A mesh is outside its class size range."
+    },
+    {
+      "area": "GEN",
+      "code": "AE-GEN-0102",
+      "docs": "docs/diag/codes.json#AE-GEN-0102",
+      "fix_auto": true,
+      "fix_kind": "rotate_up_axis",
+      "reserved": false,
+      "severity": "warning",
+      "summary": "A mesh up axis is not the project up axis."
+    },
+    {
+      "area": "GEN",
+      "code": "AE-GEN-0103",
+      "docs": "docs/diag/codes.json#AE-GEN-0103",
+      "fix_auto": true,
+      "fix_kind": "recenter_pivot",
+      "reserved": false,
+      "severity": "warning",
+      "summary": "A mesh pivot is not at the base center."
+    },
+    {
+      "area": "GEN",
+      "code": "AE-GEN-0201",
+      "docs": "docs/diag/codes.json#AE-GEN-0201",
+      "fix_auto": true,
+      "fix_kind": "drop_degenerate_tris",
+      "reserved": false,
+      "severity": "error",
+      "summary": "Game-ready topology found degenerate or zero-area triangles."
+    },
+    {
+      "area": "GEN",
+      "code": "AE-GEN-0202",
+      "docs": "docs/diag/codes.json#AE-GEN-0202",
+      "fix_auto": false,
+      "fix_kind": "close_mesh",
+      "reserved": false,
+      "severity": "warning",
+      "summary": "Game-ready topology found non-manifold edges."
+    },
+    {
+      "area": "GEN",
+      "code": "AE-GEN-0203",
+      "docs": "docs/diag/codes.json#AE-GEN-0203",
+      "fix_auto": true,
+      "fix_kind": "recompute_normals",
+      "reserved": false,
+      "severity": "warning",
+      "summary": "A mesh has a high flipped-normal ratio."
+    },
+    {
+      "area": "GEN",
+      "code": "AE-GEN-0204",
+      "docs": "docs/diag/codes.json#AE-GEN-0204",
+      "fix_auto": true,
+      "fix_kind": "generate_lods",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A mesh exceeds its class triangle budget."
+    },
+    {
+      "area": "GEN",
+      "code": "AE-GEN-0301",
+      "docs": "docs/diag/codes.json#AE-GEN-0301",
+      "fix_auto": true,
+      "fix_kind": "build_collision",
+      "reserved": false,
+      "severity": "warning",
+      "summary": "A mesh has no convex collision hull."
+    },
+    {
+      "area": "GEN",
+      "code": "AE-GEN-0410",
+      "docs": "docs/diag/codes.json#AE-GEN-0410",
+      "fix_auto": false,
+      "fix_kind": "rebuild_uv2",
+      "reserved": false,
+      "severity": "error",
+      "summary": "Lightmap UV quality is below the ship threshold."
+    },
+    {
+      "area": "GEN",
+      "code": "AE-GEN-0501",
+      "docs": "docs/diag/codes.json#AE-GEN-0501",
+      "fix_auto": false,
+      "fix_kind": "delight_albedo",
+      "reserved": false,
+      "severity": "warning",
+      "summary": "Albedo luminance tracks the surface normal, which usually means baked lighting."
+    },
+    {
+      "area": "GEN",
+      "code": "AE-GEN-0601",
+      "docs": "docs/diag/codes.json#AE-GEN-0601",
+      "fix_auto": false,
+      "fix_kind": "review_rig",
+      "reserved": false,
+      "severity": "warning",
+      "summary": "A rig bone count is outside the character budget."
+    },
+    {
+      "area": "GEN",
+      "code": "AE-GEN-0602",
+      "docs": "docs/diag/codes.json#AE-GEN-0602",
+      "fix_auto": false,
+      "fix_kind": "map_humanoid",
+      "reserved": false,
+      "severity": "warning",
+      "summary": "Humanoid bone-map coverage is below 0.95."
+    },
+    {
+      "area": "GEN",
+      "code": "AE-GEN-0603",
+      "docs": "docs/diag/codes.json#AE-GEN-0603",
+      "fix_auto": false,
+      "fix_kind": "paint_weights",
+      "reserved": false,
+      "severity": "warning",
+      "summary": "A rig has vertices with zero skin weights."
     }
   ],
   "schema": "aether.diag.catalog.v1"

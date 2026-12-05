@@ -39,8 +39,8 @@ Reserved rows (C2, C4, C5, cook) are already in the table so later packages do n
 |---|---|
 | `AE-IMP-0301` | C4 reimport override hid a changed source value |
 | `AE-COOK-0001` | cook, when wp/ship adopts this crate |
-| `AE-GEN-0201` | C5 degenerate triangles |
-| `AE-GEN-0410` | C5 lightmap UV below the ship threshold |
+| `AE-GEN-0201` | C5 degenerate triangles. Emitted by the game-ready gate. |
+| `AE-GEN-0410` | C5 lightmap UV below the ship threshold. Emitted by the game-ready gate. |
 
 `AE-VAL-0201` and `AE-REF-0001` are in use by `aether-validate`. Free ranges for new rows: other `AE-VAL-*`, `AE-COOK-*` except `0001`, `AE-GEN-*` except `0201` and `0410`, `AE-REF-*` except `0001`, and unused `AE-IMP-*` numbers.
 
@@ -58,4 +58,4 @@ Warnings on a successful import are not returned. The signature only carries a `
 
 ## Not wired yet
 
-Cook, MCP, and `app.rs` still speak strings. Validate is the `aether-validate` crate (`docs/pipeline/VALIDATION.md`). C3 (`aether-asset`), C4 (import presets), and C5 (game-ready) consume this crate and add their own rows.
+Cook, MCP, and `app.rs` still speak strings. Validate is the `aether-validate` crate (`docs/pipeline/VALIDATION.md`). C3 (`aether-asset`) and C4 (import presets) consume this crate. C5 adds the `AE-GEN` block and the game-ready gate (`docs/pipeline/GAMEREADY.md`).

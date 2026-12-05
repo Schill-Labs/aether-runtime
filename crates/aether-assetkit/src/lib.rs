@@ -5,6 +5,7 @@
 //! There is no cook passthrough.
 
 mod fix;
+pub mod gameready;
 mod import_cmd;
 mod inspect;
 mod plan;
@@ -127,6 +128,8 @@ fn dispatch(args: &[String]) -> Result<Output, UsageError> {
     }
     let mut json = false;
     let mut dry_run = false;
+    let mut apply = false;
+    let mut class = None;
     let mut preset = None;
     let mut rules = None;
     let mut changed_since = None;
@@ -137,6 +140,8 @@ fn dispatch(args: &[String]) -> Result<Output, UsageError> {
         match arg.as_str() {
             "--json" => json = true,
             "--dry-run" => dry_run = true,
+            "--apply" => apply = true,
+            "--class" => class = Some(need(&mut it, "--class")?),
             "--preset" => preset = Some(need(&mut it, "--preset")?),
             "--rules" => rules = Some(PathBuf::from(need(&mut it, "--rules")?)),
             "--changed-since" => changed_since = Some(need(&mut it, "--changed-since")?),
@@ -162,12 +167,18 @@ fn dispatch(args: &[String]) -> Result<Output, UsageError> {
         )));
     }
     let path = PathBuf::from(&rest[0]);
+    if command != "gameready" && (apply || class.is_some()) {
+        return Err(UsageError::new(
+            "--class and --apply are only valid for gameready",
+        ));
+    }
     match command.as_str() {
         "inspect" => inspect::run(&path, json),
         "import" => import_cmd::run(&path, preset.as_deref(), dry_run, json),
         "validate" => validate_cmd::run(&path, rules.as_deref(), changed_since.as_deref(), json),
         "fix" => fix::run(&path, &codes, dry_run, json),
         "plan" => plan::run(&path, rules.as_deref(), json),
+        "gameready" => gameready::run(&path, class.as_deref(), apply, json),
         other => Err(UsageError::new(format!("unknown command {other}"))),
     }
 }
@@ -252,6 +263,7 @@ aether-asset import <src> [--preset <name>] [--dry-run] [--json]
 aether-asset validate <project> [--rules <file>] [--changed-since <git-rev>] [--json]
 aether-asset fix <project|asset> [--codes AE-VAL-0402,...] [--dry-run] [--json]
 aether-asset plan <project> [--rules <file>] [--json]
+aether-asset gameready <asset> [--class <name>] [--apply] [--json]
 
 Exit 0 ok, 1 errors found, 2 usage or IO. --json prints aether.asset.v1.
 Diagnostics in that document are aether.diag.v1. No cook passthrough.

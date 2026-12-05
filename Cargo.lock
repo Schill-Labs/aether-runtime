@@ -53,9 +53,12 @@ dependencies = [
  "aether-core",
  "aether-diag",
  "aether-host",
+ "aether-render",
  "aether-validate",
+ "parry3d",
  "serde",
  "serde_json",
+ "sha2",
 ]
 
 [[package]]

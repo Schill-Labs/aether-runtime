@@ -288,13 +288,20 @@ fn fix_applies_real_fixes_and_skips_the_rest() {
     assert_eq!(fs::read(dir.join("SM_Deg.obj")).unwrap(), deg);
     let dry_doc = json_of(&dry);
     assert!(dry_doc["dry_run"].as_bool().unwrap());
+    let dry_applied: Vec<&str> = dry_doc["applied"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["fix"].as_str().unwrap())
+        .collect();
     assert!(
-        dry_doc["skipped"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|row| { row["fix"] == "generate_lods" && row["reason"] == "no applier" }),
-        "{}",
+        dry_applied.contains(&"generate_lods"),
+        "dry-run should plan lods, got {dry_applied:?}\n{}",
+        dry.body
+    );
+    assert!(
+        dry_applied.contains(&"build_collision"),
+        "dry-run should plan collision, got {dry_applied:?}\n{}",
         dry.body
     );
 
@@ -321,13 +328,26 @@ fn fix_applies_real_fixes_and_skips_the_rest() {
         );
     }
     assert!(
-        doc["skipped"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|row| row["fix"] == "generate_lods"),
-        "{}",
+        applied.contains(&"generate_lods"),
+        "missing generate_lods in {applied:?}\n{}",
         fixed.body
+    );
+    assert!(
+        applied.contains(&"build_collision"),
+        "missing build_collision in {applied:?}\n{}",
+        fixed.body
+    );
+    assert!(
+        dir.join("SM_Deg_LOD1.obj").is_file(),
+        "LOD1 was not written"
+    );
+    assert!(
+        dir.join("SM_Deg_LOD2.obj").is_file(),
+        "LOD2 was not written"
+    );
+    assert!(
+        dir.join("SM_Tall.obj.collision.json").is_file(),
+        "collision sidecar was not written"
     );
     let again = run(&args(&["validate", &dir.display().to_string(), "--json"]));
     let again_doc = json_of(&again);

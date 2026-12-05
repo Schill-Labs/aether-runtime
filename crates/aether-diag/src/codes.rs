@@ -111,8 +111,6 @@ codes! {
     (OTHER, "AE-IMP-0900", Severity::Error, "The importer failed with a message that has no finer code yet.", Some("inspect_message"), false, false),
     (VAL_TRI_BUDGET, "AE-VAL-0201", Severity::Error, "A mesh exceeds its triangle budget.", Some("decimate_to_budget"), true, false),
     (COOK_FAILED, "AE-COOK-0001", Severity::Error, "Reserved for cook failures until the cook path adopts aether-diag.", None, false, true),
-    (GEN_DEGENERATE, "AE-GEN-0201", Severity::Error, "Reserved for C5: game-ready topology found degenerate triangles.", None, false, true),
-    (GEN_UV2, "AE-GEN-0410", Severity::Error, "Reserved for C5: lightmap UV quality is below the ship threshold.", None, false, true),
     (REF_MISSING, "AE-REF-0001", Severity::Error, "An asset reference does not resolve.", Some("restore_reference"), false, false),
 }
 
@@ -214,9 +212,30 @@ pub const IMPORT_PRESET_CODES: &[CodeInfo] = &[
     PRESET_UNREADABLE,
 ];
 
-/// Every registered code: the shared table, then the C4 preset block.
+// C5 game-ready gate. Own block so AE-GEN stays out of BASE_CODES and VALIDATE_CODES.
+codes! {
+    GAMEREADY_CODES;
+    (GEN_SCALE, "AE-GEN-0101", Severity::Error, "A mesh is outside its class size range.", Some("normalize_mesh"), true, false),
+    (GEN_UP, "AE-GEN-0102", Severity::Warning, "A mesh up axis is not the project up axis.", Some("rotate_up_axis"), true, false),
+    (GEN_PIVOT, "AE-GEN-0103", Severity::Warning, "A mesh pivot is not at the base center.", Some("recenter_pivot"), true, false),
+    (GEN_DEGENERATE, "AE-GEN-0201", Severity::Error, "Game-ready topology found degenerate or zero-area triangles.", Some("drop_degenerate_tris"), true, false),
+    (GEN_NONMANIFOLD, "AE-GEN-0202", Severity::Warning, "Game-ready topology found non-manifold edges.", Some("close_mesh"), false, false),
+    (GEN_FLIPPED, "AE-GEN-0203", Severity::Warning, "A mesh has a high flipped-normal ratio.", Some("recompute_normals"), true, false),
+    (GEN_TRI_BUDGET, "AE-GEN-0204", Severity::Error, "A mesh exceeds its class triangle budget.", Some("generate_lods"), true, false),
+    (GEN_COLLISION, "AE-GEN-0301", Severity::Warning, "A mesh has no convex collision hull.", Some("build_collision"), true, false),
+    (GEN_UV2, "AE-GEN-0410", Severity::Error, "Lightmap UV quality is below the ship threshold.", Some("rebuild_uv2"), false, false),
+    (GEN_BAKED, "AE-GEN-0501", Severity::Warning, "Albedo luminance tracks the surface normal, which usually means baked lighting.", Some("delight_albedo"), false, false),
+    (GEN_BONES, "AE-GEN-0601", Severity::Warning, "A rig bone count is outside the character budget.", Some("review_rig"), false, false),
+    (GEN_HUMANOID, "AE-GEN-0602", Severity::Warning, "Humanoid bone-map coverage is below 0.95.", Some("map_humanoid"), false, false),
+    (GEN_ZERO_WEIGHT, "AE-GEN-0603", Severity::Warning, "A rig has vertices with zero skin weights.", Some("paint_weights"), false, false),
+}
+
+/// Every registered code: the shared table, the C4 preset block, then the C5 game-ready block.
 pub fn iter_codes() -> impl Iterator<Item = &'static CodeInfo> {
-    CODES.iter().chain(IMPORT_PRESET_CODES.iter())
+    CODES
+        .iter()
+        .chain(IMPORT_PRESET_CODES.iter())
+        .chain(GAMEREADY_CODES.iter())
 }
 
 /// Look up `code`.

@@ -6,10 +6,11 @@ use aether_core::asset_meta::AssetRegistry;
 use aether_diag::Report;
 use serde::Serialize;
 
+use crate::gameready::{collision_path, is_lod_file};
 use crate::inspect::importable_rels;
 use crate::settings::kind_for_path;
 use crate::validate_cmd;
-use crate::{code_for, pretty, Output, UsageError, SCHEMA};
+use crate::{code_for, ext_of, pretty, Output, UsageError, SCHEMA};
 
 /// List the actions a game-ready project still needs.
 pub fn run(project: &Path, rules: Option<&Path>, json: bool) -> Result<Output, UsageError> {
@@ -72,6 +73,23 @@ pub fn run(project: &Path, rules: Option<&Path>, json: bool) -> Result<Output, U
             });
         }
     }
+    for path in importable_rels(project)? {
+        if ext_of(&path) != "obj" || is_lod_file(&path) || collision_path(&path).is_file() {
+            continue;
+        }
+        let rel = path
+            .strip_prefix(project)
+            .unwrap_or(&path)
+            .to_string_lossy()
+            .replace('\\', "/");
+        actions.push(Action {
+            kind: "collision",
+            asset: rel,
+            preset: None,
+            code: Some("AE-GEN-0301".to_string()),
+            fix: Some("build_collision".to_string()),
+        });
+    }
     actions.sort_by(|a, b| {
         kind_rank(a.kind)
             .cmp(&kind_rank(b.kind))
@@ -101,7 +119,8 @@ fn kind_rank(kind: &str) -> u8 {
         "import" => 0,
         "fix" => 1,
         "lod" => 2,
-        _ => 3,
+        "collision" => 3,
+        _ => 4,
     }
 }
 
