@@ -347,7 +347,8 @@ mod tests {
         let covered: std::collections::HashSet<&str> =
             cases.iter().map(|(_, code)| *code).collect();
         for info in aether_diag::CODES {
-            if info.reserved || AUDIT_ONLY.contains(&info.code) {
+            // Validation, cook, generation, and reference codes are not import strings.
+            if info.reserved || info.area() != "IMP" || AUDIT_ONLY.contains(&info.code) {
                 continue;
             }
             assert!(
