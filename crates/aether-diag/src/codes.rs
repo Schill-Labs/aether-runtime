@@ -1,0 +1,166 @@
+//! Registered `AE-*` codes. Add a row here, then regenerate `docs/diag/codes.json`.
+
+use std::fmt;
+
+use crate::Severity;
+
+/// One registered diagnostic code.
+///
+/// Construct diagnostics with [`crate::Diagnostic::new`]. Do not invent ids outside this table.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct CodeInfo {
+    /// Stable id, `AE-IMP-0001`.
+    pub code: &'static str,
+    /// Severity stamped onto every diagnostic of this code.
+    pub severity: Severity,
+    /// One-line catalog summary.
+    pub summary: &'static str,
+    /// Catalog anchor, `docs/diag/codes.json#AE-IMP-0001`.
+    pub docs: &'static str,
+    /// [`crate::Fix::kind`] when this code carries a hint.
+    pub fix_kind: Option<&'static str>,
+    /// The hint is safe to apply without asking a person.
+    pub fix_auto: bool,
+    /// Reserved for a later package. The import path does not emit it.
+    pub reserved: bool,
+}
+
+impl CodeInfo {
+    /// `IMP`, `VAL`, `COOK`, `GEN`, or `REF`.
+    pub fn area(self) -> &'static str {
+        match self.code.split('-').nth(1) {
+            Some("IMP") => "IMP",
+            Some("VAL") => "VAL",
+            Some("COOK") => "COOK",
+            Some("GEN") => "GEN",
+            Some("REF") => "REF",
+            _ => "UNK",
+        }
+    }
+}
+
+/// `code` is not in [`CODES`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct UnknownCode {
+    /// The rejected id.
+    pub code: String,
+}
+
+impl fmt::Display for UnknownCode {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "unregistered diagnostic code or fix kind {}", self.code)
+    }
+}
+
+impl std::error::Error for UnknownCode {}
+
+macro_rules! codes {
+    ($(($name:ident, $code:literal, $sev:expr, $summary:literal, $fix:expr, $auto:literal, $reserved:literal),)+) => {
+        $(
+            #[doc = $summary]
+            pub const $name: CodeInfo = CodeInfo {
+                code: $code,
+                severity: $sev,
+                summary: $summary,
+                docs: concat!("docs/diag/codes.json#", $code),
+                fix_kind: $fix,
+                fix_auto: $auto,
+                reserved: $reserved,
+            };
+        )+
+        /// Every code the pipeline may emit, in catalog order.
+        pub const CODES: &[CodeInfo] = &[$($name),+];
+    };
+}
+
+codes! {
+    (DRM, "AE-IMP-0001", Severity::Error, "Refused a DRM or editor-native package. Export glTF, FBX, OBJ, or images from the official editor.", Some("export_legal"), false, false),
+    (MISSING_PATH, "AE-IMP-0002", Severity::Error, "The import path or pack directory does not exist.", Some("check_path"), false, false),
+    (UNKNOWN_EXT, "AE-IMP-0003", Severity::Error, "The file extension is not a legal import. Convert it to glTF or another supported export.", Some("convert_to_gltf"), false, false),
+    (EMPTY_FILE, "AE-IMP-0004", Severity::Error, "The file is empty, so there is nothing to import.", Some("check_path"), false, false),
+    (READ_FAILED, "AE-IMP-0005", Severity::Error, "The file could not be read.", Some("check_path"), false, false),
+    (EMPTY_PACK, "AE-IMP-0006", Severity::Error, "The pack directory has no legal mesh or texture.", Some("check_path"), false, false),
+    (BLENDER_MISSING, "AE-IMP-0101", Severity::Error, "Binary FBX or USD needs Blender, and the Blender executable was not found.", Some("install_blender"), false, false),
+    (BLENDER_SCRIPT, "AE-IMP-0102", Severity::Error, "The headless Blender export script is missing.", Some("install_blender"), false, false),
+    (BLENDER_FAILED, "AE-IMP-0103", Severity::Error, "Blender failed to transcode this file. Re-export glTF from the DCC instead.", Some("install_blender"), false, false),
+    (GLTF_CONTAINER, "AE-IMP-0201", Severity::Error, "The glTF or GLB container is truncated or not a glTF document.", Some("reexport_gltf"), false, false),
+    (GLTF_JSON, "AE-IMP-0202", Severity::Error, "The glTF JSON could not be parsed.", Some("reexport_gltf"), false, false),
+    (BAD_ACCESSOR, "AE-IMP-0203", Severity::Error, "A glTF accessor index is missing or out of range.", Some("reexport_gltf"), false, false),
+    (NO_MESH, "AE-IMP-0204", Severity::Error, "The glTF has no triangle mesh.", Some("reexport_gltf"), false, false),
+    (BAD_URI, "AE-IMP-0205", Severity::Error, "An external glTF URI is empty, absolute, or escapes the asset directory.", Some("reexport_gltf"), false, false),
+    (MISSING_TEXTURE, "AE-IMP-0206", Severity::Error, "A referenced texture file is missing or unreadable.", Some("restore_texture"), false, false),
+    (MESHOPT, "AE-IMP-0207", Severity::Error, "EXT_meshopt_compression could not be decoded.", Some("reexport_gltf"), false, false),
+    (TOO_MANY_PRIMS, "AE-IMP-0208", Severity::Error, "The glTF has more primitives than the importer can instance.", Some("reexport_gltf"), false, false),
+    (GLTF_INDEX, "AE-IMP-0209", Severity::Error, "A glTF index other than an accessor is out of range.", Some("reexport_gltf"), false, false),
+    (MISSING_BUFFER, "AE-IMP-0210", Severity::Error, "A glTF buffer file is missing or unreadable.", Some("check_path"), false, false),
+    (IMPORT_OVERRIDE, "AE-IMP-0301", Severity::Warning, "Reserved for C4: a reimport override hid a changed source value.", None, false, true),
+    (OVERSIZED_TEXTURE, "AE-IMP-0302", Severity::Error, "A texture is larger than the decoder cap. Resize it and reimport.", Some("resize_texture"), true, false),
+    (IMAGE_DECODE, "AE-IMP-0310", Severity::Error, "A texture could not be decoded.", Some("reexport_image"), false, false),
+    (NAN_NORMALS, "AE-IMP-0401", Severity::Error, "A mesh has non-finite normals. Recompute them.", Some("recompute_normals"), true, false),
+    (ZERO_AREA_TRIS, "AE-IMP-0402", Severity::Error, "A mesh has zero-area triangles. Drop them.", Some("drop_degenerate_tris"), true, false),
+    (NPOT_BC_TARGET, "AE-IMP-0403", Severity::Error, "The BC texture target dimension is not a power of two.", Some("set_texture_dim_pot"), true, false),
+    (AUDIO, "AE-IMP-0501", Severity::Error, "The audio file could not be decoded.", Some("reexport_audio"), false, false),
+    (OBJ, "AE-IMP-0601", Severity::Error, "The OBJ or MTL file could not be parsed.", Some("reexport_mesh"), false, false),
+    (FBX, "AE-IMP-0602", Severity::Error, "The FBX file could not be parsed.", Some("reexport_mesh"), false, false),
+    (STL, "AE-IMP-0603", Severity::Error, "The STL file could not be parsed.", Some("reexport_mesh"), false, false),
+    (PLY, "AE-IMP-0604", Severity::Error, "The PLY file could not be parsed.", Some("reexport_mesh"), false, false),
+    (LEVEL, "AE-IMP-0605", Severity::Error, "The map, LDtk, or Tiled file could not be parsed.", Some("reexport_level"), false, false),
+    (OTHER, "AE-IMP-0900", Severity::Error, "The importer failed with a message that has no finer code yet.", Some("inspect_message"), false, false),
+    (VAL_TRI_BUDGET, "AE-VAL-0201", Severity::Error, "Reserved for C2: a mesh exceeds its triangle budget.", None, false, true),
+    (COOK_FAILED, "AE-COOK-0001", Severity::Error, "Reserved for cook failures until the cook path adopts aether-diag.", None, false, true),
+    (GEN_DEGENERATE, "AE-GEN-0201", Severity::Error, "Reserved for C5: game-ready topology found degenerate triangles.", None, false, true),
+    (GEN_UV2, "AE-GEN-0410", Severity::Error, "Reserved for C5: lightmap UV quality is below the ship threshold.", None, false, true),
+    (REF_MISSING, "AE-REF-0001", Severity::Error, "Reserved for C2: an asset reference does not resolve.", None, false, true),
+}
+
+/// Catalog document id written to `docs/diag/codes.json`.
+pub const CATALOG_SCHEMA: &str = "aether.diag.catalog.v1";
+
+/// Look up `code`.
+///
+/// shortcut: linear scan, fine under a few hundred codes; index if the table grows past that.
+pub fn code_info(code: &str) -> Option<&'static CodeInfo> {
+    CODES.iter().find(|info| info.code == code)
+}
+
+/// Look up `code`, or [`UnknownCode`] when it was never registered.
+pub fn require_code(code: &str) -> Result<&'static CodeInfo, UnknownCode> {
+    code_info(code).ok_or_else(|| UnknownCode {
+        code: code.to_string(),
+    })
+}
+
+/// The `'static` fix kind registered on some code, if `kind` is one of them.
+pub fn fix_kind(kind: &str) -> Option<&'static str> {
+    CODES
+        .iter()
+        .find_map(|info| info.fix_kind.filter(|k| *k == kind))
+}
+
+/// Pretty JSON catalog. Byte-identical to `docs/diag/codes.json`.
+pub fn catalog_pretty() -> String {
+    let codes: Vec<serde_json::Value> = CODES
+        .iter()
+        .map(|info| {
+            serde_json::json!({
+                "area": info.area(),
+                "code": info.code,
+                "docs": info.docs,
+                "fix_auto": info.fix_auto,
+                "fix_kind": info.fix_kind,
+                "reserved": info.reserved,
+                "severity": info.severity,
+                "summary": info.summary,
+            })
+        })
+        .collect();
+    let doc = serde_json::json!({
+        "codes": codes,
+        "schema": CATALOG_SCHEMA,
+    });
+    let mut text = serde_json::to_string_pretty(&doc).expect("catalog json");
+    text.push('\n');
+    text
+}

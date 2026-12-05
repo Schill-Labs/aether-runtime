@@ -1,0 +1,63 @@
+# Aether diagnostics (`aether.diag.v1`)
+
+Agents driving import, cook, and validate need a code, not a paragraph. `aether-diag` is that contract. `docs/diag/codes.json` is the catalog, generated from `crates/aether-diag/src/codes.rs`. Do not hand-edit the JSON.
+
+## Wire format
+
+A [`Report`](../../crates/aether-diag/src/lib.rs) is one JSON document:
+
+- `schema` is always `aether.diag.v1`.
+- `ok` is false when any diagnostic has severity `error`.
+- `diagnostics` is an array. Every key is present. Unknown values are `null`.
+- `stats` is an object. The crate fills `errors`, `warnings`, and `infos`.
+
+A diagnostic:
+
+| field | meaning |
+|---|---|
+| `code` | Stable id `AE-<AREA>-<NNNN>`. Areas: `IMP`, `VAL`, `COOK`, `GEN`, `REF`. |
+| `severity` | `error`, `warning`, or `info`. It must match the catalog. |
+| `message` | One line, for a person. |
+| `asset` | Path or asset id the caller passed. Not canonicalized. |
+| `entity` | Scene entity id, when the finding is about one entity. |
+| `span` | Location inside the asset, such as `part[0].normal` or `mesh 0 primitive 0 attribute POSITION accessor`. |
+| `fix.kind` | Registered hint. `fix.auto` means a later fixer may apply it. |
+| `fix.args` | Object of arguments for that kind. |
+| `docs` | `docs/diag/codes.json#<code>`. |
+
+Struct fields serialize in declaration order. Objects built with `serde_json::json!` sort keys alphabetically (`serde_json`'s map). Both orders are stable. Deserialization rejects an unknown code, an unknown fix kind, a severity that disagrees with the catalog, and a `Report.ok` that disagrees with the diagnostics.
+
+## Adding a code
+
+1. Add one row to the `codes!` table in `crates/aether-diag/src/codes.rs`.
+2. Regenerate the catalog: `AETHER_DIAG_WRITE_CATALOG=1 cargo test -p aether-diag -- catalog_file_matches_registry --offline`.
+3. Emit it with `Diagnostic::new(&codes::YOUR_CODE, "one line")`. Do not invent an id at the call site.
+
+Reserved rows (C2, C4, C5, cook) are already in the table so later packages do not collide:
+
+| code | owner |
+|---|---|
+| `AE-IMP-0301` | C4 reimport override hid a changed source value |
+| `AE-VAL-0201` | C2 triangle budget |
+| `AE-COOK-0001` | cook, when wp/ship adopts this crate |
+| `AE-GEN-0201` | C5 degenerate triangles |
+| `AE-GEN-0410` | C5 lightmap UV below the ship threshold |
+| `AE-REF-0001` | C2 missing reference |
+
+Free ranges for new rows: `AE-VAL-*` except `0201`, `AE-COOK-*` except `0001`, `AE-GEN-*` except `0201` and `0410`, `AE-REF-*` except `0001`, and unused `AE-IMP-*` numbers.
+
+`fix.auto: true` today: `resize_texture`, `recompute_normals`, `drop_degenerate_tris`, `set_texture_dim_pot`. Other kinds are hints.
+
+## Import adoption
+
+`import_asset` still returns `Result<ImportedScene, String>`. `import_asset_diag` returns `Result<ImportedScene, Report>` and classifies the legacy string. It also audits a scene the legacy importer accepted:
+
+- non-finite normals → `AE-IMP-0401`
+- zero-area triangles → `AE-IMP-0402`
+- `ImportOptions.max_texture_dim` not a power of two → `AE-IMP-0403` (BC cook target)
+
+Warnings on a successful import are not returned. The signature only carries a `Report` on `Err`.
+
+## Not wired yet
+
+Cook, validate, MCP, and `app.rs` still speak strings. Those files belong to other in-flight work. C2 (`aether-validate`), C3 (`aether-asset`), C4 (import presets), and C5 (game-ready) consume this crate and add their own rows.
