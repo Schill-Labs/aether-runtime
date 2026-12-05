@@ -275,6 +275,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "aether-world"
+version = "0.1.0"
+dependencies = [
+ "aether-core",
+ "aether-diag",
+ "glam 0.33.12",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "uuid",
+]
+
+[[package]]
 name = "aho-corasick"
 version = "1.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"

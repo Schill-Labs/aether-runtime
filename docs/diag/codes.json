@@ -799,6 +799,76 @@
       "reserved": false,
       "severity": "error",
       "summary": "The asset id or path is not in the graph."
+    },
+    {
+      "area": "WP",
+      "code": "AE-WP-0001",
+      "docs": "docs/diag/codes.json#AE-WP-0001",
+      "fix_auto": false,
+      "fix_kind": null,
+      "reserved": false,
+      "severity": "error",
+      "summary": "A grid, position, or origin is outside its supported range."
+    },
+    {
+      "area": "WP",
+      "code": "AE-WP-0002",
+      "docs": "docs/diag/codes.json#AE-WP-0002",
+      "fix_auto": false,
+      "fix_kind": null,
+      "reserved": false,
+      "severity": "error",
+      "summary": "A streaming source, budget, layer, or chunk is invalid."
+    },
+    {
+      "area": "WP",
+      "code": "AE-WP-0003",
+      "docs": "docs/diag/codes.json#AE-WP-0003",
+      "fix_auto": false,
+      "fix_kind": null,
+      "reserved": false,
+      "severity": "error",
+      "summary": "A streamed chunk could not be loaded or failed its size check."
+    },
+    {
+      "area": "WP",
+      "code": "AE-WP-0004",
+      "docs": "docs/diag/codes.json#AE-WP-0004",
+      "fix_auto": false,
+      "fix_kind": null,
+      "reserved": false,
+      "severity": "error",
+      "summary": "An external actor record is invalid."
+    },
+    {
+      "area": "WP",
+      "code": "AE-WP-0005",
+      "docs": "docs/diag/codes.json#AE-WP-0005",
+      "fix_auto": false,
+      "fix_kind": null,
+      "reserved": false,
+      "severity": "error",
+      "summary": "An external actor file could not be read or saved."
+    },
+    {
+      "area": "WP",
+      "code": "AE-WP-0006",
+      "docs": "docs/diag/codes.json#AE-WP-0006",
+      "fix_auto": false,
+      "fix_kind": null,
+      "reserved": false,
+      "severity": "error",
+      "summary": "A level instance has an invalid transform, reference, or hierarchy."
+    },
+    {
+      "area": "WP",
+      "code": "AE-WP-0007",
+      "docs": "docs/diag/codes.json#AE-WP-0007",
+      "fix_auto": false,
+      "fix_kind": null,
+      "reserved": false,
+      "severity": "error",
+      "summary": "HLOD geometry or capture settings are invalid."
     }
   ],
   "schema": "aether.diag.catalog.v1"
