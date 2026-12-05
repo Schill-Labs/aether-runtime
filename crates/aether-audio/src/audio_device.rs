@@ -5,7 +5,9 @@
 use crate::acoustics::AcousticWorld;
 use crate::audio::AudioEngine;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::sync::{mpsc, Arc, Mutex};
+#[cfg(windows)]
+use std::sync::mpsc;
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -78,6 +80,7 @@ pub struct AudioOutputDevice {
     stats: Arc<AudioStatsAtomic>,
     thread: Option<JoinHandle<()>>,
     headless_cb: Option<RenderCallback>,
+    #[cfg(feature = "cpal-output")]
     cpal_stream: Option<cpal::Stream>,
     #[cfg(windows)]
     wake_event: Option<Arc<win_audio::WakeEvent>>,
@@ -221,6 +224,7 @@ impl AudioOutputDevice {
             stats: Arc::new(AudioStatsAtomic::default()),
             thread: None,
             headless_cb: Some(cb),
+            #[cfg(feature = "cpal-output")]
             cpal_stream: None,
             #[cfg(windows)]
             wake_event: None,
@@ -267,7 +271,10 @@ impl AudioOutputDevice {
     /// Signal the audio thread to stop and join it cleanly.
     pub fn stop(&mut self) {
         self.stop_flag.store(true, Ordering::Release);
-        self.cpal_stream = None;
+        #[cfg(feature = "cpal-output")]
+        {
+            self.cpal_stream = None;
+        }
         #[cfg(windows)]
         if let Some(ev) = self.wake_event.as_ref() {
             ev.signal();
@@ -762,6 +769,7 @@ mod win_audio {
                 stats,
                 thread: Some(handle),
                 headless_cb: None,
+                #[cfg(feature = "cpal-output")]
                 cpal_stream: None,
                 wake_event: Some(wake),
             }),
@@ -1188,6 +1196,7 @@ mod win_audio {
                 stats,
                 thread: Some(handle),
                 headless_cb: None,
+                #[cfg(feature = "cpal-output")]
                 cpal_stream: None,
                 wake_event: Some(wake),
             }),
@@ -1346,6 +1355,7 @@ mod win_audio {
 // Cross-Platform `cpal` Audio Backend
 // ============================================================================
 
+#[cfg(feature = "cpal-output")]
 mod cpal_audio {
     use super::*;
     use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
@@ -1589,6 +1599,25 @@ mod cpal_audio {
             #[cfg(windows)]
             wake_event: None,
         })
+    }
+}
+
+#[cfg(not(feature = "cpal-output"))]
+mod cpal_audio {
+    use super::*;
+
+    pub fn enumerate_output_devices_cpal() -> Vec<AudioEndpointInfo> {
+        Vec::new()
+    }
+
+    pub fn try_start_cpal(
+        _config: AudioDeviceConfig,
+        cb: RenderCallback,
+    ) -> Result<AudioOutputDevice, (String, RenderCallback)> {
+        Err((
+            "cpal-output feature of aether-audio is disabled".to_string(),
+            cb,
+        ))
     }
 }
 
