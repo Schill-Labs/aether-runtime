@@ -19,6 +19,7 @@ pub mod chaos_physics;
 pub mod character_ai;
 pub mod cinematics;
 pub mod control_rig;
+pub mod creature_ai;
 pub mod etas_net;
 pub mod gameplay_systems;
 pub mod greybox;
