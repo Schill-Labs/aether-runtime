@@ -120,3 +120,9 @@ Useful state on `ctx.state` (`GameplayState`):
    physics bodies, pooling and script lifecycles consistent.
 4. Choose an `order` with room on both sides (multiples of 10) so another package can slot in
    between.
+
+## Systems registered by the engine
+
+| Name | Phase | Order | What it does |
+| --- | --- | --- | --- |
+| `anim.authored` | `PostPhysics` | 50 | `aether_core::anim_runtime::AnimRuntime`. Ticks every authored character (animation graph plus skinned model) on worker threads, applies the yaw-only root motion delta to the entity transform, and emits `anim.notify` events (payload: entity, name, payload, source, kind). Register with `AnimRuntime::register(&mut gameplay)`. |

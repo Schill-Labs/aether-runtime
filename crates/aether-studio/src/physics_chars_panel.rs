@@ -12,7 +12,7 @@ use aether_core::hair_groom::{HairGroomPreset, HairGroomSim};
 use aether_core::metahuman::{
     CharacterArchetype, CharacterDna, FacialExpressionPreset, SynthesizedCharacter,
 };
-use aether_core::world_doc::MeshRef;
+use aether_core::world_doc::{MeshRef, SmartAnimComponent};
 use aether_host::HostCore;
 use aether_render::pack_groom_vertices;
 
@@ -173,17 +173,27 @@ impl PhysicsCharsPanel {
         let id = host.unified_mut().scene.spawn(name);
         if let Some(ent) = host.unified_mut().scene.get_mut(id) {
             let h = self.character.bounds_height_m.clamp(1.2, 2.3);
-            let w = (0.36 + self.character.dna.shoulder_width * 0.24).clamp(0.3, 0.8);
-            ent.transform.translation = [0.0, h * 0.5, 0.0];
-            ent.transform.scale = [w, h, 0.32];
+            // A skinned, animatable procedural humanoid (the engine's synthetic rig) scaled to the
+            // DNA height. It is not a MetaHuman; authored glTF characters go through
+            // `SmartAnimComponent::anim_model` instead.
+            let s = h / 1.8;
+            ent.transform.translation = [0.0, 0.0, 0.0];
+            ent.transform.scale = [s, s, s];
             ent.mesh = Some(MeshRef {
-                asset_path: "primitive:cube".to_string(),
+                asset_path: "primitive:skinned_synthetic_coliseum_rig".to_string(),
                 asset_id: Some(format!(
-                    "metahuman_{}",
+                    "digital_human_{}",
                     self.archetype.label().to_ascii_lowercase()
                 )),
                 ..Default::default()
             });
+            ent.smart_anim = Some(SmartAnimComponent {
+                enabled: true,
+                preset: "synthetic_coliseum_rig".to_string(),
+                archetype: "humanoid".to_string(),
+                ..Default::default()
+            });
+            ent.tags.insert("digital_human".to_string());
             host.unified_mut().scene.propagate_transforms();
             self.status = format!(
                 "Spawned {} ({:.0}cm, {} bones, expr={})",

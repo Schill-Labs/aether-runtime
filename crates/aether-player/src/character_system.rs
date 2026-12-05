@@ -7,6 +7,7 @@ use aether_core::first_person_rig::{
     CameraViewMode, FirstPersonRigInput, FirstPersonRigOutput, FullBodyFirstPersonRig,
     WeaponActionState, WeaponRigDef,
 };
+use aether_core::anim_runtime::{AnimRuntime, AuthoredCharacter};
 use aether_core::grasp_affordance::builtin_held_item_affordance;
 use aether_core::player_controller::{
     LadderVolume, PlayerControlInput, PlayerController, PlayerControllerConfig, PlayerStepOutput,
@@ -23,7 +24,7 @@ use aether_render::{
 };
 use glam::{EulerRot, Mat3, Mat4, Quat, Vec3};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::f32::consts::{PI, TAU};
 use std::fs::{self, File};
 use std::io::{BufWriter, Write};
@@ -1060,7 +1061,9 @@ struct SceneAnimatedCharacter {
     mesh_handle: RenderMeshHandle,
     mesh_asset: RenderMeshAsset,
     skinned_mesh: CookedSkinnedMeshRecord,
-    ctrl: SmartAnimController,
+    /// Procedural controller; `None` for characters driven by an authored animation graph
+    /// (their pose comes from the shared [`AnimRuntime`]).
+    ctrl: Option<SmartAnimController>,
     prev_transform: [[f32; 4]; 4],
     cur_transform: [[f32; 4]; 4],
     prev_pos: Vec3,
@@ -1077,6 +1080,7 @@ struct SceneAnimatedCharacter {
 /// that carry an enabled `SmartAnimComponent`.
 pub struct SceneAnimatedCharacterSystem {
     characters: Vec<SceneAnimatedCharacter>,
+    anim_rt: AnimRuntime,
     sim_accumulator_s: f32,
     sim_time_s: f64,
     sim_tick_count: u64,
@@ -1086,12 +1090,61 @@ impl SceneAnimatedCharacterSystem {
     /// Discover every entity in `scene` with an enabled `SmartAnimComponent`, build its
     /// `SmartAnimController` and skinned mesh via fallible preset constructors, and cache its
     /// `RenderMeshAsset` once.
+    #[cfg(test)]
     pub fn from_scene(scene: &UnifiedScene) -> Result<Self, String> {
+        Self::from_scene_with_assets(scene, None)
+    }
+
+    /// Like [`Self::from_scene`], and builds characters that name an authored glTF model and
+    /// animation graph (`SmartAnimComponent::anim_model` / `anim_graph`) from the cooked
+    /// `anim/` entries of the pak (`assets`: entry name to bytes).
+    pub fn from_scene_with_assets(scene: &UnifiedScene, assets: Option<&BTreeMap<String, Vec<u8>>>) -> Result<Self, String> {
         let mut characters = Vec::new();
+        let anim_rt = AnimRuntime::new();
         for ent in scene.entities.values() {
             let Some(sa) = ent.smart_anim.as_ref().filter(|sa| sa.enabled) else {
                 continue;
             };
+            if let Some(model) = &sa.anim_model {
+                let entry = |n: &str| format!("anim/{}", Path::new(n).file_name().and_then(|f| f.to_str()).unwrap_or(n));
+                let graph_name = sa.anim_graph.as_deref().ok_or_else(|| format!("scene entity {} ('{}') names anim_model '{model}' but no anim_graph", ent.id.0, ent.name))?;
+                let missing = |n: &str| format!("scene entity {} ('{}') needs pak entry '{}' (cook the project with its animation assets)", ent.id.0, ent.name, entry(n));
+                let a = assets.ok_or_else(|| missing(model))?;
+                let glb = a.get(&entry(model)).ok_or_else(|| missing(model))?;
+                let graph_bytes = a.get(&entry(graph_name)).ok_or_else(|| missing(graph_name))?;
+                let graph_json = std::str::from_utf8(graph_bytes).map_err(|e| format!("animation graph '{graph_name}' is not UTF-8: {e}"))?;
+                let resolve = |uri: &str| a.get(&entry(uri)).cloned();
+                let ch = AuthoredCharacter::load(&ent.name, glb, graph_json, &resolve)?;
+                let bp = ch.mesh.as_ref().ok_or_else(|| format!("scene entity {} ('{}'): model '{model}' has no skinned mesh", ent.id.0, ent.name))?;
+                let skinned_mesh = CookedSkinnedMeshRecord::from_blueprint(&ent.name, bp);
+                let mesh_handle = RenderMeshHandle(SCENE_SKINNED_MESH_HANDLE_BASE + characters.len() as u32);
+                let mesh_asset = skinned_mesh.to_render_mesh_asset(mesh_handle);
+                let world_mat = entity_world_mat(ent);
+                let (_, rot, pos) = world_mat.to_scale_rotation_translation();
+                let pos = sanitize_vec3(pos);
+                let fwd = sanitize_quat(rot) * Vec3::Z;
+                let cur_transform = world_mat.to_cols_array_2d();
+                anim_rt.add_actor(ent.id, ch.graph.clone(), sa.root_motion);
+                let cached_bone_matrices = anim_rt.skin_matrices(ent.id).unwrap_or_default();
+                characters.push(SceneAnimatedCharacter {
+                    entity_id: ent.id,
+                    mesh_handle,
+                    mesh_asset,
+                    skinned_mesh,
+                    ctrl: None,
+                    prev_transform: cur_transform,
+                    cur_transform,
+                    prev_pos: pos,
+                    since_move_s: 0.0,
+                    last_vel: Vec3::ZERO,
+                    yaw_rad: wrap_angle(fwd.x.atan2(fwd.z)),
+                    cached_bone_matrices,
+                    cached_morph_weights: [0.0; MAX_ARKIT_MORPHS],
+                    bones_dirty: true,
+                    registered_on_gpu: false,
+                });
+                continue;
+            }
             let ctrl = SmartAnimController::try_from_preset(&sa.preset).map_err(|e| {
                 format!(
                     "scene entity {} ('{}') smart_anim preset '{}': {e}",
@@ -1126,7 +1179,7 @@ impl SceneAnimatedCharacterSystem {
                 mesh_handle,
                 mesh_asset,
                 skinned_mesh,
-                ctrl,
+                ctrl: Some(ctrl),
                 prev_transform: cur_transform,
                 cur_transform,
                 prev_pos: pos,
@@ -1142,6 +1195,7 @@ impl SceneAnimatedCharacterSystem {
 
         Ok(Self {
             characters,
+            anim_rt,
             sim_accumulator_s: 0.0,
             sim_time_s: 0.0,
             sim_tick_count: 0,
@@ -1150,6 +1204,21 @@ impl SceneAnimatedCharacterSystem {
 
     pub fn is_empty(&self) -> bool {
         self.characters.is_empty()
+    }
+
+    /// Handle gameplay uses to drive authored characters (parameters, montages, warp targets).
+    #[allow(dead_code)]
+    pub fn anim_runtime(&self) -> &AnimRuntime {
+        &self.anim_rt
+    }
+
+    /// Register the authored-animation system in the simulation so the graphs are evaluated in
+    /// the fixed tick (`SystemPhase::PostPhysics`). No-op when the scene has no authored actors.
+    pub fn register_systems(&self, gameplay: &mut aether_core::script_api::GameplayRuntime) -> Result<(), String> {
+        if self.anim_rt.actor_count() == 0 {
+            return Ok(());
+        }
+        self.anim_rt.register(gameplay)
     }
 
     #[allow(dead_code)]
@@ -1231,9 +1300,14 @@ impl SceneAnimatedCharacterSystem {
                 grounded: true,
                 ..SmartAnimInput::default()
             };
-            let out = ch.ctrl.step(&input, &ground, dt);
-            ch.cached_bone_matrices = out.gpu_pose.bone_matrices;
-            ch.cached_morph_weights = out.gpu_pose.morph_weights;
+            if let Some(ctrl) = ch.ctrl.as_mut() {
+                let out = ctrl.step(&input, &ground, dt);
+                ch.cached_bone_matrices = out.gpu_pose.bone_matrices;
+                ch.cached_morph_weights = out.gpu_pose.morph_weights;
+            } else if let (Some(m), Some(w)) = (self.anim_rt.skin_matrices(ch.entity_id), self.anim_rt.morph_weights(ch.entity_id)) {
+                ch.cached_bone_matrices = m;
+                ch.cached_morph_weights = w;
+            }
             ch.cur_transform = world_mat.to_cols_array_2d();
             ch.prev_pos = pos;
             ch.yaw_rad = yaw_rad;

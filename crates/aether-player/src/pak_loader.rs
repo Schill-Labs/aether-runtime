@@ -54,6 +54,8 @@ pub struct LoadedPak {
     pub textures: Vec<CookedTextureData>,
     pub hdr_env: Option<CookedHdrEnv>,
     pub manifest: Option<Value>,
+    /// Raw `anim/` entries (authored glTF models and animation graphs) by entry name.
+    pub anim_assets: BTreeMap<String, Vec<u8>>,
 }
 
 /// The entries of whatever archive version was opened: a v1/v2 reader or a v3 pak stack
@@ -278,6 +280,15 @@ fn load_from_source(reader: Source<'_>, version: u32) -> Result<LoadedPak, Strin
         Vec::new()
     };
 
+    let mut anim_assets = BTreeMap::new();
+    for name in &names {
+        if name.starts_with("anim/") {
+            if let Some(bytes) = reader.get(name)? {
+                anim_assets.insert(name.clone(), bytes.to_vec());
+            }
+        }
+    }
+
     Ok(LoadedPak {
         encrypted: reader.is_encrypted(),
         version,
@@ -288,6 +299,7 @@ fn load_from_source(reader: Source<'_>, version: u32) -> Result<LoadedPak, Strin
         textures,
         hdr_env,
         manifest,
+        anim_assets,
     })
 }
 

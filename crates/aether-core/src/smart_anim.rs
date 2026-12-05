@@ -214,6 +214,7 @@ impl SmartAnimConfig {
             max_pelvis_drop: sanitize_f32(self.max_pelvis_drop, 0.38).clamp(0.0, 1.2),
             gaze_target: self.gaze_target.and_then(sanitize_arr3_opt),
             held_item: self.held_item.clone(),
+            ..SmartAnimComponent::default()
         }
     }
 }
@@ -3240,6 +3241,9 @@ impl SmartAnimController {
 
         let prev_clip_t = self.clip_time_s;
         let mut fired_notifies = Vec::new();
+        // root motion the playing clip's pelvis/root carries over this step, in the clip's own
+        // frame: horizontal translation and yaw (vertical bounce is pose, not locomotion)
+        let mut root_motion = RootMotionDelta::default();
         let raw_poses = if let Some(entry) = self.catalog.get(self.active_clip_idx) {
             let dur = entry.clip.duration.max(1e-4);
             let adv = dt * playback_rate;
@@ -3249,6 +3253,13 @@ impl SmartAnimController {
                 (prev_clip_t + adv).min(dur)
             };
             self.clip_time_s = new_t;
+            let end_t = if entry.looping { prev_clip_t + adv } else { new_t };
+            let rm = entry.clip.extract_root_motion(&self.skeleton, self.roles.root, prev_clip_t, end_t, entry.looping);
+            let yaw = 2.0 * rm.delta_rotation.y.atan2(rm.delta_rotation.w);
+            root_motion = RootMotionDelta {
+                delta_translation: Vec3::new(rm.delta_translation.x, 0.0, rm.delta_translation.z),
+                delta_rotation: Quat::from_rotation_y(if yaw.is_finite() { yaw } else { 0.0 }),
+            };
             // Collect crossed AnimNotifies
             for n in &entry.notifies {
                 let nt = n.time.clamp(0.0, dur);
@@ -4206,7 +4217,7 @@ impl SmartAnimController {
             gpu_pose: GpuPoseOutput {
                 bone_matrices,
                 morph_weights,
-                root_motion: RootMotionDelta::default(),
+                root_motion,
             },
             fired_notifies,
             left_hand_grasp,
@@ -5392,6 +5403,27 @@ mod tests {
                 "preset {preset} should match distinct clips across idle vs fast speeds: {clips_seen:?}"
             );
         }
+    }
+
+    #[test]
+    fn legacy_controller_reports_real_root_motion_while_running() {
+        let world = FlatGroundQuery { ground_y: 0.0 };
+        let mut ctrl = SmartAnimController::from_preset("biped_shooter");
+        let run = SmartAnimInput {
+            velocity_world: Vec3::new(0.0, 0.0, 6.4),
+            desired_velocity_world: Vec3::new(0.0, 0.0, 6.4),
+            ..Default::default()
+        };
+        let mut travelled = 0.0f32;
+        for _ in 0..180 {
+            let out = ctrl.step(&run, &world, 1.0 / 60.0);
+            let d = out.gpu_pose.root_motion.delta_translation;
+            assert!(d.is_finite() && d.y == 0.0, "root motion must be finite and horizontal: {d:?}");
+            assert!(out.gpu_pose.root_motion.delta_rotation.is_finite());
+            travelled += d.length();
+        }
+        println!("legacy root motion over 3 s: {travelled:.3} m");
+        assert!(travelled > 0.0, "a playing locomotion clip must carry root motion, got {travelled}");
     }
 
     #[test]

@@ -18,7 +18,7 @@ pub struct Joint {
     pub rest_scale: Vec3,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct JointPose {
     pub translation: Vec3,
     pub rotation: Quat,
