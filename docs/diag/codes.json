@@ -799,6 +799,46 @@
       "reserved": false,
       "severity": "error",
       "summary": "The asset id or path is not in the graph."
+    },
+    {
+      "area": "GI",
+      "code": "AE-GI-0001",
+      "docs": "docs/diag/codes.json#AE-GI-0001",
+      "fix_auto": false,
+      "fix_kind": null,
+      "reserved": false,
+      "severity": "error",
+      "summary": "GI mesh geometry or signed-field topology is invalid."
+    },
+    {
+      "area": "GI",
+      "code": "AE-GI-0002",
+      "docs": "docs/diag/codes.json#AE-GI-0002",
+      "fix_auto": false,
+      "fix_kind": null,
+      "reserved": false,
+      "severity": "error",
+      "summary": "GI volume dimensions, transform, or sample budget are invalid."
+    },
+    {
+      "area": "GI",
+      "code": "AE-GI-0003",
+      "docs": "docs/diag/codes.json#AE-GI-0003",
+      "fix_auto": false,
+      "fix_kind": null,
+      "reserved": false,
+      "severity": "error",
+      "summary": "GI lighting inputs or integration settings are invalid."
+    },
+    {
+      "area": "GI",
+      "code": "AE-GI-0004",
+      "docs": "docs/diag/codes.json#AE-GI-0004",
+      "fix_auto": false,
+      "fix_kind": null,
+      "reserved": false,
+      "severity": "error",
+      "summary": "GI ray or view query is invalid."
     }
   ],
   "schema": "aether.diag.catalog.v1"

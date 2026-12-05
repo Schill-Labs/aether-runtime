@@ -27,7 +27,7 @@ pub struct CodeInfo {
 }
 
 impl CodeInfo {
-    /// `IMP`, `VAL`, `COOK`, `GEN`, or `REF`.
+    /// Registered diagnostic area, or `UNK` for an unknown prefix.
     pub fn area(self) -> &'static str {
         match self.code.split('-').nth(1) {
             Some("IMP") => "IMP",
@@ -35,6 +35,7 @@ impl CodeInfo {
             Some("COOK") => "COOK",
             Some("GEN") => "GEN",
             Some("REF") => "REF",
+            Some("GI") => "GI",
             _ => "UNK",
         }
     }
@@ -253,7 +254,15 @@ codes! {
     (REF_UNKNOWN, "AE-REF-0009", Severity::Error, "The asset id or path is not in the graph.", Some("check_path"), false, false),
 }
 
-/// Every registered code: the shared table, presets, binary FBX, game-ready, then the asset graph.
+codes! {
+    GI_CODES;
+    (GI_MESH, "AE-GI-0001", Severity::Error, "GI mesh geometry or signed-field topology is invalid.", None, false, false),
+    (GI_VOLUME, "AE-GI-0002", Severity::Error, "GI volume dimensions, transform, or sample budget are invalid.", None, false, false),
+    (GI_LIGHTING, "AE-GI-0003", Severity::Error, "GI lighting inputs or integration settings are invalid.", None, false, false),
+    (GI_QUERY, "AE-GI-0004", Severity::Error, "GI ray or view query is invalid.", None, false, false),
+}
+
+/// Every registered code, in catalog order.
 pub fn iter_codes() -> impl Iterator<Item = &'static CodeInfo> {
     CODES
         .iter()
@@ -261,6 +270,7 @@ pub fn iter_codes() -> impl Iterator<Item = &'static CodeInfo> {
         .chain(FBX_BINARY_CODES.iter())
         .chain(GAMEREADY_CODES.iter())
         .chain(REF_CODES.iter())
+        .chain(GI_CODES.iter())
 }
 
 /// Look up `code`.

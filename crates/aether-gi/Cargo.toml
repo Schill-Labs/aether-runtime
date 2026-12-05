@@ -1,0 +1,14 @@
+[package]
+name = "aether-gi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Software geometry and radiance caches for Aether global illumination"
+
+[dependencies]
+aether-diag = { path = "../aether-diag" }
+glam.workspace = true
+
+[dev-dependencies]
+naga = { version = "30.0.2", features = ["wgsl-in"] }
