@@ -21218,13 +21218,14 @@ mod tests {
             &px[mid..mid + 4]
         );
 
-        // Also verify LoadOp::Load preserves the rendered 3D clear color beneath a no-op overlay pass.
-        r.set_clear(ClearColor {
-            r: 0.9,
-            g: 0.1,
-            b: 0.1,
-            a: 1.0,
-        });
+        // Also verify LoadOp::Load preserves the rendered 3D frame beneath a no-op overlay pass.
+        assert!(r.frame(), "baseline 3D frame must succeed");
+        let px_3d = pollster::block_on(r.capture_rgba()).expect("capture 3D baseline");
+        assert!(
+            !(px_3d[mid] < 10 && px_3d[mid + 1] > 240 && px_3d[mid + 2] < 10),
+            "baseline 3D frame should differ from bright green overlay, got {:?}",
+            &px_3d[mid..mid + 4]
+        );
         r.frame_with_overlay(|device, queue, view, _format, _, _| {
             let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("test-overlay-load"),
@@ -21252,10 +21253,9 @@ mod tests {
         })
         .expect("frame_with_overlay LoadOp::Load must succeed");
         let px_load = pollster::block_on(r.capture_rgba()).expect("capture load overlay");
-        assert!(
-            px_load[mid] > 180 && px_load[mid + 1] < 120,
-            "LoadOp::Load overlay must preserve underlying red 3D frame, got {:?}",
-            &px_load[mid..mid + 4]
+        assert_eq!(
+            px_load, px_3d,
+            "LoadOp::Load overlay must preserve underlying 3D frame"
         );
     }
 
@@ -21316,10 +21316,10 @@ mod tests {
 
     #[test]
     fn resize_preserves_temporal_object_ids_and_taa_with_render_scale() {
-        let Some(mut r) = open_test_renderer_for_backend(wgpu::Backends::VULKAN, 160, 120, true)
+        let Some(mut r) = open_test_renderer_for_backend(wgpu::Backends::PRIMARY, 160, 120, true)
         else {
             if std::env::var("AETHER_REQUIRE_GPU").ok().as_deref() == Some("1") {
-                panic!("AETHER_REQUIRE_GPU=1 set, but no Vulkan GPU adapter available");
+                panic!("AETHER_REQUIRE_GPU=1 set, but no primary GPU adapter available");
             }
             return;
         };
