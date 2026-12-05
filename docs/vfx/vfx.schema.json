@@ -1,0 +1,387 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aether.schill-labs.dev/schemas/aether.vfx.v1.schema.json",
+  "title": "Aether VFX System Asset (aether.vfx.v1)",
+  "description": "Versioned, GPU-friendly multi-emitter particle/VFX authoring format with staged modules (spawn/init/update/render), curves/gradients, forces, collisions, sub-emitters, ribbons/meshes/sprites, LOD/budget rules, and seeded determinism.",
+  "type": "object",
+  "required": [
+    "schema",
+    "version",
+    "id",
+    "name",
+    "category",
+    "seed",
+    "duration_sec",
+    "looping",
+    "lod",
+    "budget_estimate",
+    "emitters"
+  ],
+  "properties": {
+    "schema": {
+      "const": "aether.vfx.v1"
+    },
+    "version": {
+      "type": "integer",
+      "const": 1
+    },
+    "upgrade_path": {
+      "type": "object",
+      "properties": {
+        "authored_version": { "type": "integer", "minimum": 0 },
+        "min_reader_version": { "type": "integer", "minimum": 1 },
+        "migrations_applied": { "type": "array", "items": { "type": "string" } },
+        "source_format": { "type": ["string", "null"] }
+      }
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9_]+$"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "category": {
+      "type": "string",
+      "enum": [
+        "combat",
+        "destruction",
+        "fire_smoke",
+        "weather",
+        "ambient",
+        "magic",
+        "nature",
+        "liquid",
+        "gore"
+      ]
+    },
+    "tags": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "content_flags": {
+      "type": "object",
+      "properties": {
+        "gore": { "type": "boolean" },
+        "toggleable": { "type": "boolean" },
+        "flashing_lights": { "type": "boolean" },
+        "fallback_preset": { "type": ["string", "null"] }
+      }
+    },
+    "seed": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "determinism": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["mode"],
+          "properties": {
+            "mode": { "const": "seeded" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["mode", "dt_sec"],
+          "properties": {
+            "mode": { "const": "fixed_timestep" },
+            "dt_sec": { "type": "number", "exclusiveMinimum": 0, "maximum": 0.25 }
+          }
+        }
+      ]
+    },
+    "duration_sec": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "looping": {
+      "type": "boolean"
+    },
+    "warmup_sec": {
+      "type": "number",
+      "minimum": 0
+    },
+    "space": {
+      "type": "string",
+      "enum": ["local", "world"]
+    },
+    "bounds": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["kind", "min", "max"],
+          "properties": {
+            "kind": { "const": "fixed" },
+            "min": { "$ref": "#/$defs/vec3" },
+            "max": { "$ref": "#/$defs/vec3" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["kind", "padding"],
+          "properties": {
+            "kind": { "const": "dynamic" },
+            "padding": { "type": "number", "minimum": 0 }
+          }
+        }
+      ]
+    },
+    "lod": {
+      "type": "object",
+      "required": ["max_particles_total", "culling", "levels"],
+      "properties": {
+        "max_particles_total": { "type": "integer", "minimum": 1, "maximum": 262144 },
+        "culling": {
+          "type": "object",
+          "required": ["max_distance_m", "frustum_cull"],
+          "properties": {
+            "max_distance_m": { "type": "number", "exclusiveMinimum": 0 },
+            "frustum_cull": { "type": "boolean" },
+            "occlusion_cull": { "type": "boolean" },
+            "offscreen_behavior": {
+              "type": "string",
+              "enum": ["pause", "cull", "continue_low_rate"]
+            }
+          }
+        },
+        "levels": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["max_distance_m", "spawn_rate_scale", "max_particles_scale"],
+            "properties": {
+              "max_distance_m": { "type": "number", "exclusiveMinimum": 0 },
+              "hysteresis_m": { "type": "number", "minimum": 0 },
+              "spawn_rate_scale": { "type": "number", "minimum": 0, "maximum": 1 },
+              "max_particles_scale": { "type": "number", "minimum": 0, "maximum": 1 },
+              "disable_sub_emitters": { "type": "boolean" },
+              "disable_collision": { "type": "boolean" },
+              "force_sprite_fallback": { "type": "boolean" }
+            }
+          }
+        }
+      }
+    },
+    "budget_estimate": {
+      "type": "object",
+      "required": [
+        "peak_particles",
+        "estimated_overdraw_layers",
+        "gpu_memory_bytes",
+        "draw_calls",
+        "target_tier"
+      ],
+      "properties": {
+        "peak_particles": { "type": "integer", "minimum": 1 },
+        "estimated_overdraw_layers": { "type": "number", "minimum": 0 },
+        "gpu_memory_bytes": { "type": "integer", "minimum": 0 },
+        "draw_calls": { "type": "integer", "minimum": 0 },
+        "target_tier": { "type": "string", "enum": ["mobile", "console", "pc"] }
+      }
+    },
+    "emitters": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/emitter" }
+    }
+  },
+  "$defs": {
+    "vec3": {
+      "type": "array",
+      "items": { "type": "number" },
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "vec4": {
+      "type": "array",
+      "items": { "type": "number" },
+      "minItems": 4,
+      "maxItems": 4
+    },
+    "value_range": {
+      "type": "object",
+      "required": ["min", "max"],
+      "properties": {
+        "min": { "type": "number" },
+        "max": { "type": "number" }
+      }
+    },
+    "float_curve": {
+      "type": "object",
+      "required": ["keys"],
+      "properties": {
+        "interpolation": { "type": "string", "enum": ["linear", "step", "smooth_step"] },
+        "keys": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["t", "value"],
+            "properties": {
+              "t": { "type": "number", "minimum": 0, "maximum": 1 },
+              "value": { "type": "number" }
+            }
+          }
+        }
+      }
+    },
+    "color_gradient": {
+      "type": "object",
+      "required": ["keys"],
+      "properties": {
+        "keys": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["t", "rgba"],
+            "properties": {
+              "t": { "type": "number", "minimum": 0, "maximum": 1 },
+              "rgba": { "$ref": "#/$defs/vec4" }
+            }
+          }
+        }
+      }
+    },
+    "blend_mode": {
+      "type": "string",
+      "enum": ["additive", "alpha", "premultiplied_alpha"]
+    },
+    "emitter_shape": {
+      "oneOf": [
+        { "type": "object", "required": ["kind"], "properties": { "kind": { "const": "point" } } },
+        {
+          "type": "object",
+          "required": ["kind", "radius"],
+          "properties": {
+            "kind": { "const": "sphere" },
+            "radius": { "type": "number", "exclusiveMinimum": 0 },
+            "surface_only": { "type": "boolean" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["kind", "angle_deg", "radius"],
+          "properties": {
+            "kind": { "const": "cone" },
+            "angle_deg": { "type": "number", "exclusiveMinimum": 0, "maximum": 90 },
+            "radius": { "type": "number", "minimum": 0 },
+            "length": { "type": "number", "minimum": 0 },
+            "surface_only": { "type": "boolean" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["kind", "half_extents"],
+          "properties": {
+            "kind": { "const": "box" },
+            "half_extents": { "$ref": "#/$defs/vec3" },
+            "surface_only": { "type": "boolean" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["kind", "mesh_asset"],
+          "properties": {
+            "kind": { "const": "mesh_surface" },
+            "mesh_asset": { "type": "string", "minLength": 1 },
+            "triangle_area_weighted": { "type": "boolean" },
+            "normal_offset": { "type": "number" }
+          }
+        }
+      ]
+    },
+    "emitter": {
+      "type": "object",
+      "required": ["id", "max_particles", "lifetime", "shape", "stages"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "enabled": { "type": "boolean" },
+        "seed_offset": { "type": "integer", "minimum": 0 },
+        "sim_target": { "type": "string", "enum": ["gpu_compute", "cpu_reference", "auto"] },
+        "max_particles": { "type": "integer", "minimum": 1, "maximum": 262144 },
+        "space": { "type": "string", "enum": ["local", "world"] },
+        "origin": { "$ref": "#/$defs/vec3" },
+        "lifetime": { "$ref": "#/$defs/value_range" },
+        "shape": { "$ref": "#/$defs/emitter_shape" },
+        "stages": {
+          "type": "object",
+          "required": ["spawn", "render"],
+          "properties": {
+            "spawn": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "required": ["type"],
+                "properties": {
+                  "type": { "enum": ["rate", "rate_curve", "burst", "on_event"] }
+                }
+              }
+            },
+            "init": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["type"],
+                "properties": {
+                  "type": {
+                    "enum": [
+                      "position_offset",
+                      "initial_velocity",
+                      "initial_color",
+                      "initial_size",
+                      "initial_rotation",
+                      "initial_age",
+                      "mass"
+                    ]
+                  }
+                }
+              }
+            },
+            "update": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["type"],
+                "properties": {
+                  "type": {
+                    "enum": [
+                      "gravity",
+                      "drag",
+                      "curl_noise",
+                      "vortex",
+                      "attractor",
+                      "wind",
+                      "color_over_life",
+                      "size_over_life",
+                      "alpha_over_life",
+                      "velocity_scale_over_life",
+                      "rotation_rate_over_life",
+                      "plane_collision",
+                      "depth_buffer_collision",
+                      "emit_event"
+                    ]
+                  }
+                }
+              }
+            },
+            "render": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "required": ["type"],
+                "properties": {
+                  "type": { "enum": ["sprite", "mesh", "ribbon", "point_light"] }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

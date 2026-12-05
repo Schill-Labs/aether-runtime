@@ -27,7 +27,7 @@ pub struct CodeInfo {
 }
 
 impl CodeInfo {
-    /// `IMP`, `VAL`, `COOK`, `GEN`, or `REF`.
+    /// `IMP`, `VAL`, `COOK`, `GEN`, `REF`, or `VFX`.
     pub fn area(self) -> &'static str {
         match self.code.split('-').nth(1) {
             Some("IMP") => "IMP",
@@ -35,6 +35,7 @@ impl CodeInfo {
             Some("COOK") => "COOK",
             Some("GEN") => "GEN",
             Some("REF") => "REF",
+            Some("VFX") => "VFX",
             _ => "UNK",
         }
     }
@@ -240,13 +241,34 @@ codes! {
     (FBX_INFLATE, "AE-IMP-0613", Severity::Error, "A zlib-compressed FBX array could not be inflated.", Some("reexport_mesh"), false, false),
 }
 
-/// Every registered code: the shared table, preset rows, binary FBX, then game-ready.
+// VFX authoring format & preset validation (aether-vfx). Own block so AE-VFX stays isolated.
+codes! {
+    VFX_CODES;
+    (VFX_PARSE, "AE-VFX-0001", Severity::Error, "The VFX asset JSON could not be parsed.", Some("fix_vfx_json"), false, false),
+    (VFX_MIGRATED, "AE-VFX-0002", Severity::Info, "An older VFX schema version was automatically upgraded to the current format.", None, false, false),
+    (VFX_UNSUPPORTED_VERSION, "AE-VFX-0003", Severity::Error, "The VFX asset schema version is newer than this loader supports.", Some("upgrade_vfx_schema"), false, false),
+    (VFX_NON_FINITE, "AE-VFX-0101", Severity::Error, "A VFX parameter contains NaN or infinite values.", Some("sanitize_vfx_numbers"), false, false),
+    (VFX_BAD_CURVE, "AE-VFX-0102", Severity::Error, "A VFX curve or color gradient has empty keys, out-of-range times, or non-monotonic keys.", Some("repair_vfx_curve"), true, false),
+    (VFX_BAD_RANGE, "AE-VFX-0103", Severity::Error, "A VFX min/max range is inverted or non-positive where positive values are required.", Some("repair_vfx_range"), true, false),
+    (VFX_BAD_SHAPE, "AE-VFX-0104", Severity::Error, "An emitter shape has invalid geometry parameters or an empty mesh reference.", Some("repair_vfx_shape"), false, false),
+    (VFX_UNBOUNDED_SPAWN, "AE-VFX-0201", Severity::Error, "An emitter has zero or unbounded max_particles, an unbounded burst loop, or negative spawn rate.", Some("cap_vfx_spawn"), false, false),
+    (VFX_BUDGET_EXCEEDED, "AE-VFX-0202", Severity::Error, "The VFX system or emitter exceeds its configured or platform-tier particle, memory, or overdraw budget.", Some("reduce_vfx_budget"), false, false),
+    (VFX_BAD_LOD, "AE-VFX-0203", Severity::Error, "VFX LOD levels are unsorted, overlap negatively, or have invalid distance or scale factors.", Some("repair_vfx_lod"), true, false),
+    (VFX_BAD_EVENT, "AE-VFX-0204", Severity::Error, "A sub-emitter event reference is empty, cyclic, unknown, or exceeds per-frame caps.", Some("repair_vfx_event"), false, false),
+    (VFX_BAD_RENDERER, "AE-VFX-0301", Severity::Error, "An emitter has no render module or invalid sprite, flipbook, ribbon, or mesh renderer parameters.", Some("repair_vfx_renderer"), false, false),
+    (VFX_MISSING_TEXTURE, "AE-VFX-0302", Severity::Warning, "A referenced VFX texture or mesh asset path is missing or unset.", Some("restore_vfx_texture"), false, false),
+    (VFX_OVERDRAW_RISK, "AE-VFX-0303", Severity::Warning, "Large or alpha-blended VFX emitters risk high overdraw without soft particles or LOD scaling.", Some("reduce_vfx_overdraw"), false, false),
+    (VFX_EMPTY_SYSTEM, "AE-VFX-0401", Severity::Error, "A VFX system has no emitters or contains duplicate emitter ids.", Some("add_vfx_emitter"), false, false),
+}
+
+/// Every registered code: the shared table, preset rows, binary FBX, game-ready, then VFX.
 pub fn iter_codes() -> impl Iterator<Item = &'static CodeInfo> {
     CODES
         .iter()
         .chain(IMPORT_PRESET_CODES.iter())
         .chain(FBX_BINARY_CODES.iter())
         .chain(GAMEREADY_CODES.iter())
+        .chain(VFX_CODES.iter())
 }
 
 /// Look up `code`.

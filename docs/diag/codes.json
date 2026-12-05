@@ -719,6 +719,156 @@
       "reserved": false,
       "severity": "warning",
       "summary": "A rig has vertices with zero skin weights."
+    },
+    {
+      "area": "VFX",
+      "code": "AE-VFX-0001",
+      "docs": "docs/diag/codes.json#AE-VFX-0001",
+      "fix_auto": false,
+      "fix_kind": "fix_vfx_json",
+      "reserved": false,
+      "severity": "error",
+      "summary": "The VFX asset JSON could not be parsed."
+    },
+    {
+      "area": "VFX",
+      "code": "AE-VFX-0002",
+      "docs": "docs/diag/codes.json#AE-VFX-0002",
+      "fix_auto": false,
+      "fix_kind": null,
+      "reserved": false,
+      "severity": "info",
+      "summary": "An older VFX schema version was automatically upgraded to the current format."
+    },
+    {
+      "area": "VFX",
+      "code": "AE-VFX-0003",
+      "docs": "docs/diag/codes.json#AE-VFX-0003",
+      "fix_auto": false,
+      "fix_kind": "upgrade_vfx_schema",
+      "reserved": false,
+      "severity": "error",
+      "summary": "The VFX asset schema version is newer than this loader supports."
+    },
+    {
+      "area": "VFX",
+      "code": "AE-VFX-0101",
+      "docs": "docs/diag/codes.json#AE-VFX-0101",
+      "fix_auto": false,
+      "fix_kind": "sanitize_vfx_numbers",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A VFX parameter contains NaN or infinite values."
+    },
+    {
+      "area": "VFX",
+      "code": "AE-VFX-0102",
+      "docs": "docs/diag/codes.json#AE-VFX-0102",
+      "fix_auto": true,
+      "fix_kind": "repair_vfx_curve",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A VFX curve or color gradient has empty keys, out-of-range times, or non-monotonic keys."
+    },
+    {
+      "area": "VFX",
+      "code": "AE-VFX-0103",
+      "docs": "docs/diag/codes.json#AE-VFX-0103",
+      "fix_auto": true,
+      "fix_kind": "repair_vfx_range",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A VFX min/max range is inverted or non-positive where positive values are required."
+    },
+    {
+      "area": "VFX",
+      "code": "AE-VFX-0104",
+      "docs": "docs/diag/codes.json#AE-VFX-0104",
+      "fix_auto": false,
+      "fix_kind": "repair_vfx_shape",
+      "reserved": false,
+      "severity": "error",
+      "summary": "An emitter shape has invalid geometry parameters or an empty mesh reference."
+    },
+    {
+      "area": "VFX",
+      "code": "AE-VFX-0201",
+      "docs": "docs/diag/codes.json#AE-VFX-0201",
+      "fix_auto": false,
+      "fix_kind": "cap_vfx_spawn",
+      "reserved": false,
+      "severity": "error",
+      "summary": "An emitter has zero or unbounded max_particles, an unbounded burst loop, or negative spawn rate."
+    },
+    {
+      "area": "VFX",
+      "code": "AE-VFX-0202",
+      "docs": "docs/diag/codes.json#AE-VFX-0202",
+      "fix_auto": false,
+      "fix_kind": "reduce_vfx_budget",
+      "reserved": false,
+      "severity": "error",
+      "summary": "The VFX system or emitter exceeds its configured or platform-tier particle, memory, or overdraw budget."
+    },
+    {
+      "area": "VFX",
+      "code": "AE-VFX-0203",
+      "docs": "docs/diag/codes.json#AE-VFX-0203",
+      "fix_auto": true,
+      "fix_kind": "repair_vfx_lod",
+      "reserved": false,
+      "severity": "error",
+      "summary": "VFX LOD levels are unsorted, overlap negatively, or have invalid distance or scale factors."
+    },
+    {
+      "area": "VFX",
+      "code": "AE-VFX-0204",
+      "docs": "docs/diag/codes.json#AE-VFX-0204",
+      "fix_auto": false,
+      "fix_kind": "repair_vfx_event",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A sub-emitter event reference is empty, cyclic, unknown, or exceeds per-frame caps."
+    },
+    {
+      "area": "VFX",
+      "code": "AE-VFX-0301",
+      "docs": "docs/diag/codes.json#AE-VFX-0301",
+      "fix_auto": false,
+      "fix_kind": "repair_vfx_renderer",
+      "reserved": false,
+      "severity": "error",
+      "summary": "An emitter has no render module or invalid sprite, flipbook, ribbon, or mesh renderer parameters."
+    },
+    {
+      "area": "VFX",
+      "code": "AE-VFX-0302",
+      "docs": "docs/diag/codes.json#AE-VFX-0302",
+      "fix_auto": false,
+      "fix_kind": "restore_vfx_texture",
+      "reserved": false,
+      "severity": "warning",
+      "summary": "A referenced VFX texture or mesh asset path is missing or unset."
+    },
+    {
+      "area": "VFX",
+      "code": "AE-VFX-0303",
+      "docs": "docs/diag/codes.json#AE-VFX-0303",
+      "fix_auto": false,
+      "fix_kind": "reduce_vfx_overdraw",
+      "reserved": false,
+      "severity": "warning",
+      "summary": "Large or alpha-blended VFX emitters risk high overdraw without soft particles or LOD scaling."
+    },
+    {
+      "area": "VFX",
+      "code": "AE-VFX-0401",
+      "docs": "docs/diag/codes.json#AE-VFX-0401",
+      "fix_auto": false,
+      "fix_kind": "add_vfx_emitter",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A VFX system has no emitters or contains duplicate emitter ids."
     }
   ],
   "schema": "aether.diag.catalog.v1"
