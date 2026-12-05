@@ -190,11 +190,23 @@ pub enum ParryColliderKind {
     ConvexHull { vertex_count: usize },
 }
 
+/// Collision/rigid body stored in [`ParryPhysicsWorld`].
+///
+/// Static geometry constructors that are not tied to a single `UnifiedScene` entity
+/// (such as ground planes, greybox slabs, or terrain heightfields like `add_heightfield`)
+/// should populate `entity_id: None`, a descriptive `label` (e.g. `"heightfield"`),
+/// and `solid: true`.
 #[derive(Clone, Debug)]
 pub struct ParryBody {
     pub id: u32,
+    /// Owning `UnifiedScene` `EntityId` when synchronized from a scene entity,
+    /// or `None` for scene-wide static geometry (ground planes, greybox slabs, terrain heightfields).
     pub entity_id: Option<u64>,
+    /// Human-readable diagnostic/contact identifier (e.g. entity name, `"ground"`, `"greybox:<id>"`, or `"heightfield"`).
     pub label: String,
+    /// `true` when this body physically blocks dynamic bodies and character sweeps
+    /// (the default for walls, terrain heightfields, closed doors, and rigid bodies);
+    /// `false` for non-solid triggers or opened/disabled doors.
     pub solid: bool,
     pub dynamic: bool,
     pub position: [f32; 3],
