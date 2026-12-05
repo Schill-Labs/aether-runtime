@@ -95,6 +95,7 @@ console.log(JSON.stringify({{ token: minted.token, manifest }}));
         .arg("-e")
         .arg(script)
         .env_remove("AETHER_LICENSE_PRIVATE_KEY")
+        .env("AETHER_SAAS_DEV_MODE", "1")
         .output()
         .expect("node must be available for cross-language Ed25519 check");
     assert!(

@@ -13975,11 +13975,145 @@ fn run_ws_viewport_client(
     }
 }
 
+/// Environment variable holding the bearer token required by the HTTP/WebSocket control plane.
+pub const HOST_TOKEN_ENV: &str = "AETHER_HOST_TOKEN";
+
+/// Authentication policy for the HTTP/WebSocket control plane.
+#[derive(Debug, Clone)]
+pub(crate) struct HttpAuth {
+    /// Bearer token; `None` means no token configured.
+    pub(crate) token: Option<String>,
+    /// Whether the listener is bound to a loopback address.
+    pub(crate) loopback: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum HttpAuthDecision {
+    Allow,
+    /// 401: missing or wrong bearer token.
+    Unauthorized,
+    /// 403: browser `Origin` that is not loopback on a mutating route.
+    ForbiddenOrigin,
+}
+
+impl HttpAuth {
+    /// Build the policy for a listener bound to `ip`. A non-loopback bind with no configured
+    /// token gets a random one, printed once to stderr.
+    fn for_listener(ip: std::net::IpAddr, configured: Option<String>) -> Self {
+        let loopback = ip.is_loopback();
+        let mut token = configured.map(|t| t.trim().to_string()).filter(|t| !t.is_empty());
+        if token.is_none() && !loopback {
+            let generated = format!(
+                "{}{}",
+                uuid::Uuid::new_v4().simple(),
+                uuid::Uuid::new_v4().simple()
+            );
+            eprintln!(
+                "aether-host: bound to non-loopback address {ip}; {HOST_TOKEN_ENV} not set, generated bearer token (send as 'Authorization: Bearer <token>'): {generated}"
+            );
+            token = Some(generated);
+        }
+        Self { token, loopback }
+    }
+
+    pub(crate) fn auth_required(&self) -> bool {
+        !self.loopback || self.token.is_some()
+    }
+}
+
+/// Constant-time token comparison (digests both sides so length does not leak).
+fn token_eq_constant_time(a: &str, b: &str) -> bool {
+    use sha2::{Digest, Sha256};
+    let da = Sha256::digest(a.as_bytes());
+    let db = Sha256::digest(b.as_bytes());
+    let mut diff = 0u8;
+    for (x, y) in da.iter().zip(db.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+/// True when an `Origin` header value names a loopback host (`localhost`, `127.x`, `[::1]`).
+pub(crate) fn origin_is_loopback(origin: &str) -> bool {
+    let o = origin.trim();
+    let rest = match o.strip_prefix("http://").or_else(|| o.strip_prefix("https://")) {
+        Some(r) => r,
+        None => return false,
+    };
+    let authority = rest.split('/').next().unwrap_or("");
+    if authority.is_empty() || authority.contains('@') {
+        return false;
+    }
+    let host = if let Some(inner) = authority.strip_prefix('[') {
+        match inner.split_once(']') {
+            Some((h, _)) => h,
+            None => return false,
+        }
+    } else {
+        authority.split(':').next().unwrap_or("")
+    };
+    if host.eq_ignore_ascii_case("localhost") {
+        return true;
+    }
+    host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback())
+}
+
+fn http_header<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
+    headers
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case(name))
+        .map(|(_, v)| v.as_str())
+}
+
+/// Public routes: static UI shell, health probe and the tool schema (no state change, no secrets).
+fn http_route_is_public(method: &str, path: &str) -> bool {
+    method == "GET" && matches!(path, "/" | "/index.html" | "/health" | "/agent/tools.json")
+}
+
+/// Pure auth decision for one request.
+pub(crate) fn http_auth_decision(
+    auth: &HttpAuth,
+    method: &str,
+    path: &str,
+    headers: &[(String, String)],
+) -> HttpAuthDecision {
+    if http_route_is_public(method, path) {
+        return HttpAuthDecision::Allow;
+    }
+    let mutating = !matches!(method, "GET" | "HEAD") || path == "/ws/viewport";
+    if mutating {
+        if let Some(origin) = http_header(headers, "origin") {
+            if !origin_is_loopback(origin) {
+                return HttpAuthDecision::ForbiddenOrigin;
+            }
+        }
+    }
+    if !auth.auth_required() {
+        return HttpAuthDecision::Allow;
+    }
+    let Some(expected) = auth.token.as_deref() else {
+        return HttpAuthDecision::Unauthorized;
+    };
+    let presented = http_header(headers, "authorization").and_then(|v| {
+        let v = v.trim();
+        if v.len() > 7 && v[..7].eq_ignore_ascii_case("bearer ") {
+            Some(v[7..].trim())
+        } else {
+            None
+        }
+    });
+    match presented {
+        Some(t) if token_eq_constant_time(t, expected) => HttpAuthDecision::Allow,
+        _ => HttpAuthDecision::Unauthorized,
+    }
+}
+
 fn handle_http_connection(
     mut stream: std::net::TcpStream,
     cmd_tx: mpsc::Sender<SessionCommand>,
     broadcaster: Arc<ViewportBroadcaster>,
     shutdown: Arc<AtomicBool>,
+    auth: Arc<HttpAuth>,
 ) {
     let _ = stream.set_nonblocking(false);
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
@@ -14023,6 +14157,26 @@ fn handle_http_connection(
                 content_length = v_trim.parse().unwrap_or(0);
             }
             headers.push((k_trim, v_trim));
+        }
+    }
+
+    match http_auth_decision(&auth, &method, &path_only, &headers) {
+        HttpAuthDecision::Allow => {}
+        HttpAuthDecision::Unauthorized => {
+            let payload = json!({ "ok": false, "error": "unauthorized: bearer token required" }).to_string();
+            let _ = write_http_with_headers(
+                &mut stream,
+                "401 Unauthorized",
+                "application/json",
+                "WWW-Authenticate: Bearer\r\n",
+                payload.as_bytes(),
+            );
+            return;
+        }
+        HttpAuthDecision::ForbiddenOrigin => {
+            let payload = json!({ "ok": false, "error": "forbidden: non-loopback Origin" }).to_string();
+            let _ = write_http(&mut stream, "403 Forbidden", "application/json", payload.as_bytes());
+            return;
         }
     }
 
@@ -14363,11 +14517,16 @@ pub fn serve_http_boxed(mut session: Box<NativeAgentSession>, bind_addr: &str) -
     listener
         .set_nonblocking(true)
         .map_err(|e| format!("set_nonblocking: {e}"))?;
+    let auth = Arc::new(HttpAuth::for_listener(
+        actual.ip(),
+        std::env::var(HOST_TOKEN_ENV).ok(),
+    ));
     println!(
         "{}",
         json!({
             "listening": actual.to_string(),
             "protocol": PROTOCOL,
+            "auth": if auth.auth_required() { "bearer" } else { "none (loopback)" },
             "endpoints": [
                 "GET /",
                 "GET /health",
@@ -14388,6 +14547,7 @@ pub fn serve_http_boxed(mut session: Box<NativeAgentSession>, bind_addr: &str) -
     let shutdown = Arc::new(AtomicBool::new(false));
     let (cmd_tx, cmd_rx) = mpsc::channel::<SessionCommand>();
 
+    let accept_auth = Arc::clone(&auth);
     let accept_tx = cmd_tx.clone();
     let accept_broadcaster = Arc::clone(&broadcaster);
     let accept_shutdown = Arc::clone(&shutdown);
@@ -14398,7 +14558,8 @@ pub fn serve_http_boxed(mut session: Box<NativeAgentSession>, bind_addr: &str) -
                     let tx = accept_tx.clone();
                     let bc = Arc::clone(&accept_broadcaster);
                     let sd = Arc::clone(&accept_shutdown);
-                    std::thread::spawn(move || handle_http_connection(stream, tx, bc, sd));
+                    let au = Arc::clone(&accept_auth);
+                    std::thread::spawn(move || handle_http_connection(stream, tx, bc, sd, au));
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                     std::thread::sleep(Duration::from_millis(4));
@@ -14770,9 +14931,127 @@ fn srgb_to_linear(color: f32) -> f32 {
 }
 
 #[cfg(test)]
+mod http_auth_tests {
+    use super::*;
+
+    fn auth(loopback: bool, token: Option<&str>) -> HttpAuth {
+        HttpAuth { token: token.map(str::to_string), loopback }
+    }
+    fn h(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
+        pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+    }
+
+    #[test]
+    fn http_auth_loopback_without_token_allows() {
+        let a = auth(true, None);
+        assert_eq!(http_auth_decision(&a, "POST", "/aether/call", &h(&[])), HttpAuthDecision::Allow);
+        assert_eq!(http_auth_decision(&a, "GET", "/api/introspect", &h(&[])), HttpAuthDecision::Allow);
+    }
+
+    #[test]
+    fn http_auth_non_loopback_without_header_is_401() {
+        let a = auth(false, Some("secret"));
+        assert_eq!(http_auth_decision(&a, "POST", "/aether/call", &h(&[])), HttpAuthDecision::Unauthorized);
+        assert_eq!(http_auth_decision(&a, "GET", "/frame.png", &h(&[])), HttpAuthDecision::Unauthorized);
+        assert_eq!(http_auth_decision(&a, "GET", "/ws/viewport", &h(&[])), HttpAuthDecision::Unauthorized);
+        // fail closed even if no token somehow configured
+        let b = auth(false, None);
+        assert_eq!(http_auth_decision(&b, "POST", "/aether/call", &h(&[])), HttpAuthDecision::Unauthorized);
+    }
+
+    #[test]
+    fn http_auth_wrong_token_is_401_right_token_allows() {
+        let a = auth(false, Some("secret"));
+        let bad = h(&[("Authorization", "Bearer nope")]);
+        let good = h(&[("authorization", "Bearer secret")]);
+        let wrong_scheme = h(&[("Authorization", "Basic secret")]);
+        assert_eq!(http_auth_decision(&a, "POST", "/aether/call", &bad), HttpAuthDecision::Unauthorized);
+        assert_eq!(http_auth_decision(&a, "POST", "/aether/call", &wrong_scheme), HttpAuthDecision::Unauthorized);
+        assert_eq!(http_auth_decision(&a, "POST", "/aether/call", &good), HttpAuthDecision::Allow);
+    }
+
+    #[test]
+    fn http_auth_token_configured_on_loopback_is_enforced() {
+        let a = auth(true, Some("secret"));
+        assert_eq!(http_auth_decision(&a, "POST", "/aether/call", &h(&[])), HttpAuthDecision::Unauthorized);
+        let good = h(&[("Authorization", "Bearer secret")]);
+        assert_eq!(http_auth_decision(&a, "POST", "/aether/call", &good), HttpAuthDecision::Allow);
+    }
+
+    #[test]
+    fn http_auth_bad_origin_is_403_on_mutating_routes() {
+        let a = auth(true, None);
+        let evil = h(&[("Origin", "https://evil.example")]);
+        assert_eq!(http_auth_decision(&a, "POST", "/aether/call", &evil), HttpAuthDecision::ForbiddenOrigin);
+        assert_eq!(http_auth_decision(&a, "GET", "/ws/viewport", &evil), HttpAuthDecision::ForbiddenOrigin);
+        let tricky = h(&[("Origin", "http://localhost.evil.example")]);
+        assert_eq!(http_auth_decision(&a, "POST", "/aether/call", &tricky), HttpAuthDecision::ForbiddenOrigin);
+        let local = h(&[("Origin", "http://localhost:5173")]);
+        assert_eq!(http_auth_decision(&a, "POST", "/aether/call", &local), HttpAuthDecision::Allow);
+        // origin check applies even with a valid token
+        let b = auth(false, Some("secret"));
+        let both = h(&[("Origin", "http://evil.example"), ("Authorization", "Bearer secret")]);
+        assert_eq!(http_auth_decision(&b, "POST", "/aether/call", &both), HttpAuthDecision::ForbiddenOrigin);
+    }
+
+    #[test]
+    fn http_auth_public_routes_need_no_token() {
+        let a = auth(false, Some("secret"));
+        assert_eq!(http_auth_decision(&a, "GET", "/health", &h(&[])), HttpAuthDecision::Allow);
+        assert_eq!(http_auth_decision(&a, "GET", "/agent/tools.json", &h(&[])), HttpAuthDecision::Allow);
+        assert_eq!(http_auth_decision(&a, "POST", "/health", &h(&[])), HttpAuthDecision::Unauthorized);
+    }
+
+    #[test]
+    fn http_auth_origin_parser_and_listener_policy() {
+        assert!(origin_is_loopback("http://127.0.0.1:8088"));
+        assert!(origin_is_loopback("http://[::1]:8088"));
+        assert!(origin_is_loopback("https://LOCALHOST"));
+        assert!(!origin_is_loopback("null"));
+        assert!(!origin_is_loopback("http://127.0.0.1@evil.example"));
+        assert!(!origin_is_loopback("http://192.168.1.5"));
+        let lo = HttpAuth::for_listener("127.0.0.1".parse().unwrap(), None);
+        assert!(lo.loopback && lo.token.is_none() && !lo.auth_required());
+        let lan = HttpAuth::for_listener("0.0.0.0".parse().unwrap(), None);
+        assert!(!lan.loopback && lan.token.as_deref().is_some_and(|t| t.len() == 64));
+        let cfg = HttpAuth::for_listener("0.0.0.0".parse().unwrap(), Some(" tok ".into()));
+        assert_eq!(cfg.token.as_deref(), Some("tok"));
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::path::PathBuf;
+
+    /// Open a GPU-backed session or return `None` (after printing `SKIPPED: ...`) when this machine
+    /// has no usable adapter (headless CI without a software Vulkan ICD) or only a software adapter
+    /// while hardware ray query is requested. Machines with a real GPU never skip.
+    fn open_gpu_session_or_skip(config: AppConfig, test: &str) -> Option<NativeAgentSession> {
+        let wants_rt = config.ray_traced_shadows;
+        let session = match NativeAgentSession::open(config) {
+            Ok(s) => s,
+            Err(e) if e.contains("no wgpu adapter") => {
+                eprintln!("SKIPPED: {test}: no wgpu adapter available ({e})");
+                return None;
+            }
+            Err(e) => panic!("{test}: open session failed: {e}"),
+        };
+        match &session.adapter_info {
+            None => {
+                eprintln!("SKIPPED: {test}: no wgpu adapter available (renderer fell back to stub)");
+                None
+            }
+            Some(info) if wants_rt && info.device_type == wgpu::DeviceType::Cpu => {
+                eprintln!(
+                    "SKIPPED: {test}: software adapter '{}' lacks hardware ray query required by this test",
+                    info.name
+                );
+                None
+            }
+            Some(_) => Some(session),
+        }
+    }
 
     struct TempLanternGuard {
         dir: PathBuf,
@@ -14806,14 +15085,15 @@ mod tests {
 
     #[test]
     fn native_agent_session_boots_edits_captures_and_profiles_on_gpu() {
-        let mut session = NativeAgentSession::open(AppConfig {
+        let Some(mut session) = open_gpu_session_or_skip(AppConfig {
             width: 320,
             height: 180,
             backend: wgpu::Backends::VULKAN,
             ray_traced_shadows: true,
             taa: true,
-        })
-        .expect("open native agent session");
+        }, "native_agent_session_boots_edits_captures_and_profiles_on_gpu") else {
+            return;
+        };
 
         let status = session.call("native_render_status", json!({})).unwrap();
         assert_eq!(status["protocol"], PROTOCOL);
@@ -14861,14 +15141,15 @@ mod tests {
 
     #[test]
     fn imports_lantern_and_sponza_262k_on_gpu() {
-        let mut session = NativeAgentSession::open(AppConfig {
+        let Some(mut session) = open_gpu_session_or_skip(AppConfig {
             width: 640,
             height: 360,
             backend: wgpu::Backends::VULKAN,
             ray_traced_shadows: true,
             taa: true,
-        })
-        .expect("open session");
+        }, "imports_lantern_and_sponza_262k_on_gpu") else {
+            return;
+        };
 
         let drm_err = session
             .call("native_import_asset", json!({ "path": "paid_pack.uasset" }))
@@ -15058,14 +15339,15 @@ End Actor"#,
 
     #[test]
     fn project_save_load_point_lights_aethersr_and_framegen_benchmark() {
-        let mut session = NativeAgentSession::open(AppConfig {
+        let Some(mut session) = open_gpu_session_or_skip(AppConfig {
             width: 320,
             height: 180,
             backend: wgpu::Backends::VULKAN,
             ray_traced_shadows: false,
             taa: true,
-        })
-        .expect("open session");
+        }, "project_save_load_point_lights_aethersr_and_framegen_benchmark") else {
+            return;
+        };
 
         session
             .call("spawn", json!({ "kind": "crystal", "x": 1.0, "y": 1.0, "z": -2.0, "tag": "hero" }))
@@ -15122,14 +15404,15 @@ End Actor"#,
 
     #[test]
     fn aaa_subsystems_mcp_tools_work_end_to_end() {
-        let mut session = NativeAgentSession::open(AppConfig {
+        let Some(mut session) = open_gpu_session_or_skip(AppConfig {
             width: 256,
             height: 144,
             backend: wgpu::Backends::VULKAN,
             ray_traced_shadows: false,
             taa: true,
-        })
-        .expect("open session");
+        }, "aaa_subsystems_mcp_tools_work_end_to_end") else {
+            return;
+        };
 
         let tools = mcp_tool_definitions();
         assert!(tools.len() >= 550, "expected >= 550 strict MCP tools, got {}", tools.len());
@@ -15825,7 +16108,9 @@ End Actor"#,
             )));
             let _ = std::fs::create_dir_all(&tmp_guard.0);
             let tmp04 = tmp_guard.0.join("verify_f06_04.png");
-            let mut s04 = NativeAgentSession::open(cfg()).unwrap();
+            let Some(mut s04) = open_gpu_session_or_skip(cfg(), "visbuffer_hiz_occlusion_and_monolith_quality_gates_pass") else {
+                return;
+            };
             let vcfg = s04.call("native_visbuffer_config", json!({ "enabled": true, "meshlet_culling": true })).unwrap();
             assert_eq!(vcfg["ok"], true);
             s04.call("spawn", json!({ "kind": "monolith", "x": 0.0, "y": 0.5, "z": -3.0 })).unwrap();
@@ -15835,7 +16120,9 @@ End Actor"#,
             assert_eq!(cap_vb["quality"]["gates_pass"], true, "T1_F06_04 quality gates failed: {}", cap_vb["quality"]);
         }
         {
-            let mut s05 = NativeAgentSession::open(cfg()).unwrap();
+            let Some(mut s05) = open_gpu_session_or_skip(cfg(), "visbuffer_hiz_occlusion_and_monolith_quality_gates_pass") else {
+                return;
+            };
             s05.call("spawn", json!({ "kind": "monolith", "x": 0.0, "y": 0.5, "z": -1.5, "scale": 3.0 })).unwrap();
             s05.call("spawn", json!({ "kind": "orb", "x": 0.0, "y": 0.5, "z": -8.0, "scale": 0.5 })).unwrap();
             s05.call("native_render_frame", json!({ "frames": 3 })).unwrap();

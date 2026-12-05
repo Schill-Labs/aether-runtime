@@ -2,7 +2,7 @@
 
 ## Competitive truth
 
-Aether aims to **beat Unity / Unreal / Bevy / Godot on every published scorecard axis** (tool-loop latency, zero-install, LLM schemas, `plan`/`run_plan`, verify, **Intent Weave** frame present) **and be the easiest engine for AI development** (`boot_playable`, `repair_from_error`, tip-enriched schemas). Invent agent-native systems; do not claim Lumen/Nanite/DLSS. Call `scorecard` / `list_catalog` / `npm run bench:scorecard` / `npm run bench:ease` / `npm run bench:weave` for the live matrix. Competitor ms/token figures are literature/est — not fake Unity benches.
+Aether aims to **beat Unity / Unreal / Bevy / Godot on every published scorecard axis** (tool-loop latency, zero-install, LLM schemas, `plan`/`run_plan`, verify, **Intent Weave** frame present) **and be the easiest engine for AI development** (`boot_playable`, `repair_from_error`, tip-enriched schemas). Invent agent-native systems; do not claim Lumen or Nanite (Aether's own techniques keep their own names). DLSS/FSR/XeSS are optional vendor integrations on DX12 that need the vendor DLLs, and may be named as such. Call `scorecard` / `list_catalog` / `npm run bench:scorecard` / `npm run bench:ease` / `npm run bench:weave` for the live matrix. Competitor ms/token figures are literature/est — not fake Unity benches.
 
 Protocol: `aether.agent.v1`  
 Entry: `await aether.call(tool, args)` (some tools async)  

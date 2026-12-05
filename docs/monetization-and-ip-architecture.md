@@ -14,14 +14,14 @@ This playbook documents how Aether Engine stays **100% source-private**, operate
 | **Automated Leak Gate** | Every release build runs a **strict Source-Leak Audit** that fails CI / local packaging if ANY `.rs`, `.wgsl`, `.ts`, `.mjs`, `.map`, `.pdb`, `.git`, `bench*`, `eval*`, or non-allowlisted file enters `dist-release/AetherStudio/`. | `scripts/package-proprietary-release.ps1` (Step 4). |
 | **Customer Game Assets** | Studio+ customers ship games inside encrypted `.apak` bundles cooked with BC7 textures so customer game art stays protected too. | Feature-gated by `LicenseTier::Studio` (`encrypted_apak: true`) in `crates/aether-host/src/license.rs`. |
 
-### Offline-Capable Signed License Leases (`aeth_lic_v1`)
+### Offline-Capable Signed License Leases (`aeth_lic_v2`, Ed25519)
 Customers hate always-online DRM that locks them out on a flight or studio firewall. Aether uses a compact, cryptographically signed offline lease token shared identically between Node (`saas/entitlements.mjs`) and Rust (`crates/aether-host/src/license.rs`):
 
 ```text
-aeth_lic_v1.<base64url_no_pad(payload_json)>.<hex_hmac_sha256(AETHER_LICENSE_SECRET, payload_b64)>
+aeth_lic_v2.<base64url_no_pad(payload_json)>.<base64url_no_pad(ed25519_sig_64bytes)>
 ```
 
-- **Constant-time HMAC-SHA256 verification** in pure Rust (`sha2`) and Node (`crypto.timingSafeEqual`).
+- **Asymmetric Ed25519 verification**: the signature covers the UTF-8 bytes of `aeth_lic_v2.<payload_b64>`. Client binaries embed only the 32-byte public verifying key (pure-Rust verifier in `crates/aether-host/src/license.rs`); the private key (`AETHER_LICENSE_PRIVATE_KEY`) stays on the SaaS control plane (`saas/entitlements.mjs`). `aeth_lic_v1` HMAC tokens are rejected.
 - **Privacy-safe hardware binding** (optional `machine_id`: first 16 hex chars of `SHA-256(hostname|os|arch)`).
 - **Offline grace window**: 14 days (Indie Pro), 30 days (Studio), 90 days (Enterprise) past `expires_at_unix`.
 - **Clean Dev vs. Release Switch**: Local development defaults to `AETHER_LICENSE_ENFORCE=0` (`dev_mode: true`). Commercial releases packaged by `package-proprietary-release.ps1` launch with `AETHER_LICENSE_ENFORCE=1`.
@@ -41,7 +41,7 @@ Most AI game-engine startups burn $5,000–$50,000/month subsidizing cloud GPUs 
    - API keys are stored locally in `%LOCALAPPDATA%\AetherEngine\ai_accounts.json` (never sent to Aether servers, always masked as `msy_••••1234` in UI/JSON).
    - Even with **zero cloud keys or offline**, Aether's built-in deterministic MCP planner and local procedural PBR generators work out of the box.
 3. **Tiny SaaS Control Plane (~$10–$25/mo total)**:
-   - `saas/server.mjs` only handles Stripe Checkout webhooks, Customer Portal redirects, and HMAC license lease minting (`POST /api/license/lease`, `POST /api/license/verify`).
+   - `saas/server.mjs` only handles Stripe Checkout webhooks, Customer Portal redirects, and Ed25519 license lease minting (`POST /api/license/lease`, `POST /api/license/verify`).
    - A single 256 MB Node instance on Fly.io, Railway, or a $5–$10 VPS behind Cloudflare handles tens of thousands of lease mints per month.
 
 ### Illustrative Monthly Cost & Margin Snapshot
@@ -60,7 +60,7 @@ All tiers promise **0% revenue royalty forever** and include **BYOK AI** — rem
 | Tier | Price | Royalty | Offline Grace | Key Capabilities & Feature Gates |
 | --- | --- | --- | --- | --- |
 | **Starter** | **$0 / mo** | 0% | — | Full Aether Studio, DX12/Vulkan RT, BYOK AI agents & Meshy/Tripo, single-scene Unity/Unreal/Godot port, splash watermark on exported builds. |
-| **Indie Pro** | **$29 / mo** | 0% | 14 days | Everything in Starter + **watermark-free shipping**, **4K Path Tracer & Ultra Cinema export**, **whole-project Unity/Unreal batch migration**, signed `aeth_lic_v1` offline lease. |
+| **Indie Pro** | **$29 / mo** | 0% | 14 days | Everything in Starter + **watermark-free shipping**, **4K Path Tracer & Ultra Cinema export**, **whole-project Unity/Unreal batch migration**, Ed25519-signed `aeth_lic_v2` offline lease. |
 | **Studio** | **$99 / mo / seat** | 0% | 30 days | Everything in Indie Pro + **Console C-ABI targets** (PS5, Xbox, Switch 2, OpenXR VR), **encrypted `.apak` asset packaging**, multi-seat team workspace. |
 | **Enterprise** | **Custom** | 0% | 90 days | Everything in Studio + **SSO / SCIM**, **dedicated SLA**, **custom stripped binary builds**, design-partner onboarding & legal schedule. |
 
@@ -84,7 +84,7 @@ Once core subscriptions are humming, offer optional **prepaid Aether Credit Pack
   - `STRIPE_SECRET_KEY=sk_live_...`
   - `STRIPE_WEBHOOK_SECRET=whsec_...`
   - `STRIPE_PRICE_ID=price_...`
-  - `AETHER_LICENSE_SECRET=<64-byte random hex>` (shared between `saas/server.mjs` and the production build/verification config; plan key rotation via `aeth_lic_v2` if ever needed).
+  - `AETHER_LICENSE_PRIVATE_KEY=<Ed25519 private key>` (kept only on `saas/server.mjs`; the matching 32-byte public verifying key is compiled into the client binaries, see `COMMERCIAL.md` section 4).
 - [ ] Deploy `saas/server.mjs` to **Fly.io**, **Railway**, or a dedicated VPS behind **Cloudflare Tunnel / TLS** (`https://license.aetherengine.com`).
 - [ ] Point Stripe Webhook to `https://license.aetherengine.com/api/webhook` for `checkout.session.completed`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid`, and `invoice.payment_failed`.
 - [ ] Verify `npm run test:saas` passes in CI before every deploy.
@@ -93,4 +93,4 @@ Once core subscriptions are humming, offer optional **prepaid Aether Credit Pack
 - [ ] **Windows SmartScreen**: Purchase an **EV Code Signing Certificate** (or Azure Trusted Signing / DigiCert / Sectigo HSM) and sign `dist-release\AetherStudio\aether-host.exe` with `signtool.exe /fd SHA256 /tr http://timestamp.digicert.com /td SHA256` immediately after `package-proprietary-release.ps1` passes the Source-Leak Audit.
 - [ ] **macOS Gatekeeper** (when shipping Apple Silicon builds): Enroll in **Apple Developer Program** ($99/yr), sign with `codesign --options runtime --timestamp`, and notarize with `xcrun notarytool submit --wait`.
 - [ ] **Release Packaging**: Run `.\scripts\package-proprietary-release.ps1 -Version "1.0.0" -EnforceLicense`, confirm `SOURCE-LEAK AUDIT PASSED`, zip `dist-release\AetherStudio`, and publish to Cloudflare R2 / S3 with signed download URLs gated by `/api/entitlement`.
-- [ ] **Smoke-Test Customer Flow**: Checkout -> receive `aeth_...` key -> mint `aeth_lic_v1...` lease -> paste into `AetherStudio` -> verify watermark-free export works offline with Wi-Fi disabled!
+- [ ] **Smoke-Test Customer Flow**: Checkout -> receive `aeth_...` key -> mint `aeth_lic_v2...` lease -> paste into `AetherStudio` -> verify watermark-free export works offline with Wi-Fi disabled!

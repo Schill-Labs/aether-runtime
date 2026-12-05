@@ -8,6 +8,7 @@ use crate::templates::{apply_template, GameTemplate};
 use crate::ui::{PanelId, Rect, UiBuilder};
 use aether_core::world_doc::{EntityId, NetworkReplicationComponent};
 use aether_host::HostCore;
+use aether_render::{ApakCrypto, PlatformTarget};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -18,14 +19,37 @@ pub struct StandaloneExportReport {
     pub game_name: String,
     pub pak_path: String,
     pub encrypted: bool,
+    /// Path of the hex title-key file (`<game>.key`) when `encrypted`, otherwise `None`.
+    pub key_path: Option<String>,
     pub exe_copied: bool,
     pub launch_script: String,
 }
 
-/// Package the active `UnifiedScene` into a clean standalone game folder (`game.apak` + player binary + launcher).
-/// Zero editor code or private signing keys are ever written to `output_dir`.
+/// Fresh random 256-bit per-title key from the OS CSPRNG (via `ApakCrypto::generate_nonce`,
+/// which draws from `getrandom`): three 96-bit draws, 32 bytes kept.
+fn generate_title_key() -> [u8; 32] {
+    let mut key = [0u8; 32];
+    for chunk in key.chunks_mut(12) {
+        let n = ApakCrypto::generate_nonce();
+        chunk.copy_from_slice(&n[..chunk.len()]);
+    }
+    key
+}
+
+fn key_to_hex(key: &[u8; 32]) -> String {
+    key.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Package the active `UnifiedScene` into a clean standalone game folder
+/// (`<game>.apak` + player binary + launcher).
+///
+/// The archive is produced by the real engine cooker (`EditorState::cook_scene_package`), so it
+/// contains `scene.aether`, `manifest.json`, meshes, BC7/BC6H textures and a precompiled shader
+/// bundle, and is accepted by `aether-player`'s loader. When `encrypt` is true the archive is
+/// ChaCha20-Poly1305 encrypted (`.apak` v2) with a fresh random per-title key that is written to
+/// `<game>.key` next to it. No editor code or private signing keys are written to `output_dir`.
 pub fn export_standalone_game(
-    host: &HostCore,
+    host: &mut HostCore,
     output_dir: &Path,
     game_name: &str,
     encrypt: bool,
@@ -41,14 +65,44 @@ pub fn export_standalone_game(
     };
     std::fs::create_dir_all(output_dir).map_err(|e| format!("create export dir failed: {e}"))?;
 
-    let scene_text = host.unified().scene.to_aether_text();
+    let mut scene = host.unified().scene.clone();
+    scene.propagate_transforms();
+    let entity_count = scene.len();
+
+    // Cook into a private staging folder (the cooker also writes its own sidecar scripts),
+    // then keep only the archive.
+    let stage_dir = output_dir.join(format!(".aether_cook_stage_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&stage_dir);
+    let title_key = if encrypt { Some(generate_title_key()) } else { None };
+    let cook_result = host.session_mut().editor_mut().cook_scene_package(
+        &stage_dir,
+        &scene,
+        None,
+        title_key.as_ref(),
+        PlatformTarget::PcDx12Ultra,
+        64,
+    );
     let pak_path = output_dir.join(format!("{game}.apak"));
-    let mut pak_payload = Vec::new();
-    pak_payload.extend_from_slice(b"APAK");
-    pak_payload.extend_from_slice(&(if encrypt { 2u32 } else { 1u32 }).to_le_bytes());
-    pak_payload.extend_from_slice(&(scene_text.len() as u64).to_le_bytes());
-    pak_payload.extend_from_slice(scene_text.as_bytes());
-    std::fs::write(&pak_path, &pak_payload).map_err(|e| format!("write .apak failed: {e}"))?;
+    let staged = stage_dir.join("game.apak");
+    let finish = cook_result.and_then(|_| {
+        if std::fs::rename(&staged, &pak_path).is_err() {
+            std::fs::copy(&staged, &pak_path)
+                .map_err(|e| format!("write .apak failed: {e}"))?;
+        }
+        Ok(())
+    });
+    let _ = std::fs::remove_dir_all(&stage_dir);
+    finish.map_err(|e| format!("cooking .apak failed (use `aether-cook` for full control): {e}"))?;
+
+    let key_path = match &title_key {
+        Some(key) => {
+            let p = output_dir.join(format!("{game}.key"));
+            std::fs::write(&p, format!("{}\n", key_to_hex(key)))
+                .map_err(|e| format!("write title key file failed: {e}"))?;
+            Some(p)
+        }
+        None => None,
+    };
 
     // Copy sibling `aether-player.exe` if present next to `aether-studio.exe`
     let mut exe_copied = false;
@@ -77,10 +131,22 @@ pub fn export_standalone_game(
     } else {
         format!("launch_{game}.sh")
     });
-    let launch_body = if cfg!(windows) {
-        format!("@echo off\r\n\"%~dp0{game}.exe\" --pak \"%~dp0{game}.apak\" --dx12\r\n")
-    } else {
-        format!("#!/usr/bin/env sh\nexec \"$(dirname \"$0\")/{game}\" --pak \"$(dirname \"$0\")/{game}.apak\" --vulkan\n")
+    // NOTE: the title key is shipped in `<game>.key` next to the archive and the launcher reads
+    // it from there, so it only obscures the assets from casual extraction. Anyone with the
+    // folder can decrypt the pak. It is not DRM.
+    let launch_body = match (cfg!(windows), key_path.is_some()) {
+        (true, true) => format!(
+            "@echo off\r\nREM The key file ships beside the pak: this only obscures the assets, it is not DRM.\r\nset /p AETHER_TITLE_KEY=<\"%~dp0{game}.key\"\r\n\"%~dp0{game}.exe\" --pak \"%~dp0{game}.apak\" --key-env AETHER_TITLE_KEY --dx12\r\n"
+        ),
+        (true, false) => {
+            format!("@echo off\r\n\"%~dp0{game}.exe\" --pak \"%~dp0{game}.apak\" --dx12\r\n")
+        }
+        (false, true) => format!(
+            "#!/usr/bin/env sh\n# The key file ships beside the pak: this only obscures the assets, it is not DRM.\nd=\"$(dirname \"$0\")\"\nAETHER_TITLE_KEY=\"$(cat \"$d/{game}.key\")\"\nexport AETHER_TITLE_KEY\nexec \"$d/{game}\" --pak \"$d/{game}.apak\" --key-env AETHER_TITLE_KEY --vulkan\n"
+        ),
+        (false, false) => format!(
+            "#!/usr/bin/env sh\nexec \"$(dirname \"$0\")/{game}\" --pak \"$(dirname \"$0\")/{game}.apak\" --vulkan\n"
+        ),
     };
     std::fs::write(&launch_script_path, launch_body)
         .map_err(|e| format!("write launcher failed: {e}"))?;
@@ -91,7 +157,8 @@ pub fn export_standalone_game(
         "royalty_percent": 0,
         "pak_file": pak_path.file_name().and_then(|n| n.to_str()).unwrap_or("game.apak"),
         "encrypted_v2": encrypt,
-        "entities": host.unified().scene.len(),
+        "key_file": key_path.as_ref().and_then(|p| p.file_name()).and_then(|n| n.to_str()),
+        "entities": entity_count,
         "exe_bundled": exe_copied,
     });
     let manifest_path = output_dir.join("game_manifest.json");
@@ -107,6 +174,7 @@ pub fn export_standalone_game(
         game_name: game,
         pak_path: pak_path.to_string_lossy().into_owned(),
         encrypted: encrypt,
+        key_path: key_path.map(|p| p.to_string_lossy().into_owned()),
         exe_copied,
         launch_script: launch_script_path.to_string_lossy().into_owned(),
     })
@@ -415,11 +483,10 @@ impl ShipPorterPanel {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use aether_core::world_doc::UnifiedScene;
+    use aether_render::ApakReader;
 
-    #[test]
-    fn standalone_export_writes_apak_launcher_and_manifest() {
-        let tmp = std::env::temp_dir().join(format!("aether_export_test_{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&tmp);
+    fn open_host(tmp: &Path) -> HostCore {
         let cfg = aether_host::AppConfig {
             width: 64,
             height: 64,
@@ -427,19 +494,101 @@ mod tests {
             ray_traced_shadows: false,
             taa: false,
         };
-        let host = HostCore::open_offline_with_paths(
-            cfg,
-            tmp.join("vault.json"),
-            tmp.join("cache"),
+        HostCore::open_offline_with_paths(cfg, tmp.join("vault.json"), tmp.join("cache"))
+            .expect("open offline host")
+    }
+
+    fn parse_hex_key(text: &str) -> [u8; 32] {
+        let t = text.trim();
+        assert_eq!(t.len(), 64, "key file must hold 64 hex chars");
+        let mut out = [0u8; 32];
+        for i in 0..32 {
+            out[i] = u8::from_str_radix(&t[i * 2..i * 2 + 2], 16).expect("hex");
+        }
+        out
+    }
+
+    fn contains(hay: &[u8], needle: &[u8]) -> bool {
+        !needle.is_empty() && hay.windows(needle.len()).any(|w| w == needle)
+    }
+
+    fn check_loadable(reader: &ApakReader<'_>, expected_scene: &str) {
+        reader.verify_all().expect("verify_all");
+        let scene_bytes = reader
+            .get("scene.aether")
+            .expect("get scene")
+            .expect("scene.aether entry");
+        assert_eq!(scene_bytes, expected_scene.as_bytes(), "scene must round-trip byte-identical");
+        // Same checks the Player loader performs.
+        UnifiedScene::from_aether_text(std::str::from_utf8(scene_bytes).unwrap())
+            .expect("Player parses scene.aether");
+        let manifest: serde_json::Value = serde_json::from_slice(
+            reader.get("manifest.json").unwrap().expect("manifest.json entry"),
         )
-        .expect("open offline host");
-        let out_dir = tmp.join("dist");
-        let rep = export_standalone_game(&host, &out_dir, "TestQuest", true)
-            .expect("export standalone game");
-        assert!(rep.ok);
-        assert!(Path::new(&rep.pak_path).is_file());
+        .expect("manifest.json is JSON");
+        assert_eq!(manifest["scene_entry"], "scene.aether");
+        let bundle = reader.read_shader_bundle().expect("shader bundle").expect("bundle entry");
+        assert!(!bundle.entries.is_empty());
+    }
+
+    #[test]
+    fn standalone_export_roundtrips_through_apak_reader() {
+        let tmp = std::env::temp_dir().join(format!("aether_export_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let mut host = open_host(&tmp);
+        let mut expected = host.unified().scene.clone();
+        expected.propagate_transforms();
+        let expected_text = expected.to_aether_text();
+        assert!(!expected_text.is_empty());
+
+        // Plain (v1).
+        let out_plain = tmp.join("dist_plain");
+        let rep = export_standalone_game(&mut host, &out_plain, "TestQuest", false)
+            .expect("plain export");
+        assert!(rep.ok && !rep.encrypted && rep.key_path.is_none());
         assert!(Path::new(&rep.launch_script).is_file());
-        assert!(out_dir.join("game_manifest.json").is_file());
+        assert!(out_plain.join("game_manifest.json").is_file());
+        assert!(!out_plain.join("TestQuest.key").exists());
+        let bytes = std::fs::read(&rep.pak_path).unwrap();
+        assert_eq!(&bytes[0..4], b"APAK");
+        let reader = ApakReader::open(&bytes).expect("Player-compatible v1 open");
+        check_loadable(&reader, &expected_text);
+
+        // Encrypted (v2).
+        let out_enc = tmp.join("dist_enc");
+        let rep = export_standalone_game(&mut host, &out_enc, "TestQuest", true)
+            .expect("encrypted export");
+        assert!(rep.encrypted);
+        let key_path = rep.key_path.clone().expect("key path in report");
+        let key = parse_hex_key(&std::fs::read_to_string(&key_path).unwrap());
+        assert_ne!(key, [0u8; 32]);
+        let bytes = std::fs::read(&rep.pak_path).unwrap();
+        assert_eq!(&bytes[0..4], b"APAK");
+        assert_eq!(u32::from_le_bytes(bytes[4..8].try_into().unwrap()), 2);
+        assert!(
+            !contains(&bytes, expected_text.as_bytes()),
+            "scene text must not appear in clear in the encrypted pak"
+        );
+        assert!(!contains(&bytes, b"scene.aether"), "entry names must be encrypted too");
+        let reader = ApakReader::open_encrypted(&bytes, &key).expect("open with right key");
+        assert!(reader.is_encrypted());
+        check_loadable(&reader, &expected_text);
+        let mut wrong = key;
+        wrong[0] ^= 0xff;
+        assert!(ApakReader::open_encrypted(&bytes, &wrong).is_err(), "wrong key must fail");
+        assert!(ApakReader::open(&bytes).is_err(), "v2 must not open as plain");
+
+        // Launcher passes the key file to the player; key is not in the launcher text.
+        let launcher = std::fs::read_to_string(&rep.launch_script).unwrap();
+        assert!(launcher.contains("--key-env"));
+        assert!(launcher.contains("TestQuest.key"));
+        assert!(!launcher.contains(&key_to_hex(&key)));
+
+        // Keys are fresh per export.
+        let rep2 = export_standalone_game(&mut host, &tmp.join("dist_enc2"), "TestQuest", true)
+            .expect("second encrypted export");
+        let key2 = parse_hex_key(&std::fs::read_to_string(rep2.key_path.unwrap()).unwrap());
+        assert_ne!(key, key2);
         let _ = std::fs::remove_dir_all(&tmp);
     }
 }

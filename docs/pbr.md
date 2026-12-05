@@ -32,7 +32,7 @@ Historical #20 GGX-only baseline: **0.50**.
 ## Benches
 
 ```bash
-rustc --version   # 1.87.x
+rustc --version   # expect 1.99.1 (MSRV 1.90)
 export VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json   # headless lavapipe
 cargo test -p aether-render
 cargo bench -p aether-render --bench photoreal_measure

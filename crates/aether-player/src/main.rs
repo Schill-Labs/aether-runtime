@@ -23,7 +23,7 @@ fn main() {
             println!("{}", usage_text());
             return;
         }
-        CliAction::Run(c) => c,
+        CliAction::Run(c) => *c,
     };
 
     if let Err(err) = run_player(&cfg) {
@@ -39,7 +39,12 @@ fn run_player(cfg: &CliConfig) -> Result<(), String> {
     };
 
     if let Some(bind_addr) = cfg.dedicated_server {
-        let report = server::run_dedicated_server(bind_addr, loaded_pak.as_ref(), cfg.smoke_frames)?;
+        let report = server::run_dedicated_server(
+            bind_addr,
+            cfg.session_key.as_ref().map(|k| *k.as_bytes()),
+            loaded_pak.as_ref(),
+            cfg.smoke_frames,
+        )?;
         println!(
             "aether-player dedicated-server ok addr={} ticks={} entities={}",
             report.local_addr, report.ticks_executed, report.spawned_entities
@@ -49,8 +54,16 @@ fn run_player(cfg: &CliConfig) -> Result<(), String> {
 
     if let Some(connect_addr) = cfg.connect_addr {
         if let Some(ticks) = cfg.smoke_frames {
-            let report =
-                server::run_client_connect_session(connect_addr, &cfg.player_name, ticks)?;
+            let session_key = cfg.session_key.as_ref().ok_or_else(|| {
+                "--connect requires the server's session key: pass --session-key-hex <64 hex>                  or set AETHER_SESSION_KEY (the dedicated server prints it at startup)"
+                    .to_string()
+            })?;
+            let report = server::run_client_connect_session(
+                connect_addr,
+                &cfg.player_name,
+                ticks,
+                *session_key.as_bytes(),
+            )?;
             println!(
                 "aether-player client-connect ok server={} player={} connected={} entity={} packets={} replicated={} pos={:?}",
                 connect_addr,
@@ -397,6 +410,28 @@ mod tests {
         })
     }
 
+    #[test]
+    fn session_key_flag_and_env_are_parsed_and_validated() {
+        let hex = "0f".repeat(32);
+        let from_flag = parse_cli(&["--connect", "127.0.0.1:1", "--session-key-hex", &hex], &[]).unwrap();
+        match from_flag {
+            CliAction::Run(c) => assert_eq!(c.session_key.unwrap().as_bytes(), &[0x0f; 32]),
+            CliAction::Help => panic_not_expected(),
+        }
+        let from_env = parse_cli(&["--dedicated-server", "127.0.0.1:0"], &[("AETHER_SESSION_KEY", &hex)]).unwrap();
+        match from_env {
+            CliAction::Run(c) => assert!(c.session_key.is_some()),
+            CliAction::Help => panic_not_expected(),
+        }
+        let none = parse_cli(&["--dedicated-server", "127.0.0.1:0"], &[]).unwrap();
+        match none {
+            CliAction::Run(c) => assert!(c.session_key.is_none()),
+            CliAction::Help => panic_not_expected(),
+        }
+        assert!(parse_cli(&["--connect", "127.0.0.1:1", "--session-key-hex", "abcd"], &[]).is_err());
+        assert!(parse_cli(&["--dedicated-server", "127.0.0.1:0"], &[("AETHER_SESSION_KEY", "nothex")]).is_err());
+    }
+
     fn sample_encrypted_apak_bytes(key: &[u8; 32]) -> Vec<u8> {
         let mut scene = UnifiedScene::new("TestWorld");
         let mid = scene.alloc_material("gold_emit");
@@ -597,6 +632,7 @@ mod tests {
         let cfg = CliConfig {
             pak_path: None,
             title_key: None,
+            session_key: None,
             dedicated_server: None,
             connect_addr: None,
             player_name: "Player".to_string(),
@@ -630,7 +666,7 @@ mod tests {
         });
 
         let report =
-            server::run_dedicated_server(addr, Some(&loaded), Some(5)).expect("dedicated server ok");
+            server::run_dedicated_server(addr, Some([0x42u8; 32]), Some(&loaded), Some(5)).expect("dedicated server ok");
         let _ = handle.join();
         assert_eq!(report.ticks_executed, 5);
         assert!(report.spawned_entities >= 1);

@@ -3466,6 +3466,22 @@ fn resolve_uri_path(base_dir: &Path, uri: &str) -> Result<PathBuf, String> {
     if decoded.starts_with("data:") || decoded.contains("://") {
         return Err(format!("unsupported URI scheme in external path '{uri}'"));
     }
+    // Platform-independent lexical checks (the same verdict on Windows, Linux and macOS):
+    // checked on both the raw and the percent-decoded form.
+    for candidate in [trimmed, decoded.as_str()] {
+        if candidate.contains('\\') {
+            return Err(format!("backslash not allowed in external URI '{uri}'"));
+        }
+        if candidate.starts_with('/') {
+            return Err(format!("absolute path denied in external URI '{uri}'"));
+        }
+        // A colon in the first path segment is a URI scheme or drive-letter prefix (`C:`, `file:`).
+        if candidate.split('/').next().is_some_and(|seg| seg.contains(':')) {
+            return Err(format!(
+                "scheme or drive-letter prefix denied in external URI '{uri}'"
+            ));
+        }
+    }
     if decoded.split(['/', '\\']).any(|seg| seg == "..") {
         return Err(format!(
             "path traversal ('..') denied in external URI '{uri}'"
@@ -6382,6 +6398,13 @@ Objects: {
             "C:\\Windows\\System32\\drivers\\etc\\hosts",
             "/etc/passwd",
             "file:///etc/passwd",
+            "file:foo.bin",
+            "c:foo.bin",
+            "\\\\server\\share\\x.bin",
+            "textures\\..\\..\\x.bin",
+            "%2Fetc%2Fpasswd",
+            "%43%3A%5Cx.bin",
+            "https://example.com/x.bin",
         ] {
             assert!(
                 resolve_uri_path(&sub, bad_uri).is_err(),

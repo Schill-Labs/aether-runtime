@@ -71,10 +71,13 @@ jobs:
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: '1.99.1'
-      - name: Install Linux ALSA headers for cpal
+      - name: Install ALSA headers for cpal and lavapipe (mesa Vulkan software ICD)
         run: |
           sudo apt-get update -qq
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y libasound2-dev pkg-config
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y mesa-vulkan-drivers libasound2-dev pkg-config
+          test -f /usr/share/vulkan/icd.d/lvp_icd.json
+      - name: Select lavapipe for wgpu
+        run: echo "VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json" >> "$GITHUB_ENV"
       - run: cargo test -p aether-core -p aether-agent -p aether-host
       - run: cargo bench -p aether-core --bench rerecast_parry3d
       - run: cargo bench -p aether-host --bench asset_cook

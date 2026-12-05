@@ -750,6 +750,11 @@ fn sanitize_relative_path(raw: &str) -> Option<String> {
         match comp {
             Component::Normal(seg) => {
                 let s = seg.to_string_lossy();
+                // A colon means a drive letter or an alternate data stream. `Path` only
+                // reports `Prefix` for these on Windows, so reject them on every platform.
+                if s.contains(':') {
+                    return None;
+                }
                 if !s.is_empty() {
                     parts.push(s.to_string());
                 }
