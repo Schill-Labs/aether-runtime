@@ -29,7 +29,7 @@ Struct fields serialize in declaration order. Objects built with `serde_json::js
 
 ## Adding a code
 
-1. Add one row to the `codes!` table in `crates/aether-diag/src/codes.rs`.
+1. Add one row to a `codes!` block in `crates/aether-diag/src/codes.rs`. Import, cook, and generation rows go in `BASE_CODES`. Validation rows go in `VALIDATE_CODES` (the C2 block). Do not interleave them.
 2. Regenerate the catalog: `AETHER_DIAG_WRITE_CATALOG=1 cargo test -p aether-diag -- catalog_file_matches_registry --offline`.
 3. Emit it with `Diagnostic::new(&codes::YOUR_CODE, "one line")`. Do not invent an id at the call site.
 
@@ -38,15 +38,13 @@ Reserved rows (C2, C4, C5, cook) are already in the table so later packages do n
 | code | owner |
 |---|---|
 | `AE-IMP-0301` | C4 reimport override hid a changed source value |
-| `AE-VAL-0201` | C2 triangle budget |
 | `AE-COOK-0001` | cook, when wp/ship adopts this crate |
 | `AE-GEN-0201` | C5 degenerate triangles |
 | `AE-GEN-0410` | C5 lightmap UV below the ship threshold |
-| `AE-REF-0001` | C2 missing reference |
 
-Free ranges for new rows: `AE-VAL-*` except `0201`, `AE-COOK-*` except `0001`, `AE-GEN-*` except `0201` and `0410`, `AE-REF-*` except `0001`, and unused `AE-IMP-*` numbers.
+`AE-VAL-0201` and `AE-REF-0001` are in use by `aether-validate`. Free ranges for new rows: other `AE-VAL-*`, `AE-COOK-*` except `0001`, `AE-GEN-*` except `0201` and `0410`, `AE-REF-*` except `0001`, and unused `AE-IMP-*` numbers.
 
-`fix.auto: true` today: `resize_texture`, `recompute_normals`, `drop_degenerate_tris`, `set_texture_dim_pot`. Other kinds are hints.
+`fix.auto: true` today includes `resize_texture`, `recompute_normals`, `drop_degenerate_tris`, `set_texture_dim_pot`, `decimate_to_budget`, `adjust_albedo_levels`, `snap_metalness`, `rescale_to_meters`, `rotate_up_axis`, and `generate_lods`. Other kinds are hints.
 
 ## Import adoption
 
@@ -60,4 +58,4 @@ Warnings on a successful import are not returned. The signature only carries a `
 
 ## Not wired yet
 
-Cook, validate, MCP, and `app.rs` still speak strings. Those files belong to other in-flight work. C2 (`aether-validate`), C3 (`aether-asset`), C4 (import presets), and C5 (game-ready) consume this crate and add their own rows.
+Cook, MCP, and `app.rs` still speak strings. Validate is the `aether-validate` crate (`docs/pipeline/VALIDATION.md`). C3 (`aether-asset`), C4 (import presets), and C5 (game-ready) consume this crate and add their own rows.
