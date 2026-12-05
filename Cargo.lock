@@ -255,6 +255,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "aether-terrain"
+version = "0.1.0"
+dependencies = [
+ "aether-diag",
+ "bytemuck",
+ "glam 0.33.12",
+ "png",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "aether-validate"
 version = "0.1.0"
 dependencies = [

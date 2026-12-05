@@ -27,7 +27,7 @@ pub struct CodeInfo {
 }
 
 impl CodeInfo {
-    /// `IMP`, `VAL`, `COOK`, `GEN`, or `REF`.
+    /// `IMP`, `VAL`, `COOK`, `GEN`, `REF`, or `TER`.
     pub fn area(self) -> &'static str {
         match self.code.split('-').nth(1) {
             Some("IMP") => "IMP",
@@ -35,6 +35,7 @@ impl CodeInfo {
             Some("COOK") => "COOK",
             Some("GEN") => "GEN",
             Some("REF") => "REF",
+            Some("TER") => "TER",
             _ => "UNK",
         }
     }
@@ -240,13 +241,33 @@ codes! {
     (FBX_INFLATE, "AE-IMP-0613", Severity::Error, "A zlib-compressed FBX array could not be inflated.", Some("reexport_mesh"), false, false),
 }
 
-/// Every registered code: the shared table, preset rows, binary FBX, then game-ready.
+// Terrain and procedural foliage scatter (aether-terrain). Own block to minimize merge conflicts.
+codes! {
+    TERRAIN_CODES;
+    (TER_PARSE, "AE-TER-0001", Severity::Error, "A terrain or scatter JSON document could not be parsed.", Some("fix_terrain_json"), false, false),
+    (TER_SCHEMA, "AE-TER-0002", Severity::Error, "A terrain or scatter document has an unsupported schema identifier.", Some("fix_terrain_json"), false, false),
+    (TER_HEIGHTMAP_DIM, "AE-TER-0101", Severity::Error, "Terrain heightmap or tile resolution is invalid.", Some("resize_heightmap"), false, false),
+    (TER_HEIGHTMAP_RANGE, "AE-TER-0102", Severity::Error, "Terrain elevation range, tile size, or world origin is non-finite or invalid.", Some("fix_terrain_config"), false, false),
+    (TER_IMPORT_DECODE, "AE-TER-0103", Severity::Error, "A raw16 or png16 heightmap payload could not be decoded.", Some("reexport_heightmap"), false, false),
+    (TER_LAYER_INVALID, "AE-TER-0201", Severity::Error, "A terrain splat layer rule has an invalid name, range, falloff, or blend parameter.", Some("fix_layer_rule"), false, false),
+    (TER_LAYER_COUNT, "AE-TER-0202", Severity::Error, "Terrain splat layer count is empty or exceeds the supported channel limit.", Some("trim_terrain_layers"), false, false),
+    (TER_SCATTER_RULE, "AE-TER-0301", Severity::Error, "A scatter species rule has invalid density, slope, altitude, spacing, or transform bounds.", Some("fix_scatter_rule"), false, false),
+    (TER_SCATTER_DUPLICATE, "AE-TER-0302", Severity::Error, "Two scatter species rules share the same species identifier.", Some("rename_species"), false, false),
+    (TER_SCATTER_LOD, "AE-TER-0303", Severity::Error, "Scatter LOD or impostor distances are non-finite, negative, or non-monotonic.", Some("fix_scatter_lod"), false, false),
+    (TER_SCATTER_WIND, "AE-TER-0304", Severity::Error, "Species wind parameters are non-finite or outside physical bounds.", Some("fix_wind_params"), false, false),
+    (TER_EXCLUSION_INVALID, "AE-TER-0305", Severity::Error, "A scatter exclusion mask has invalid geometry, radius, or weight threshold.", Some("fix_exclusion_mask"), false, false),
+    (TER_SCATTER_DENSE_WARN, "AE-TER-0401", Severity::Warning, "Requested scatter density exceeds the physical packing limit for its minimum spacing.", Some("reduce_scatter_density"), false, false),
+    (TER_LAYER_REF_WARN, "AE-TER-0402", Severity::Warning, "A scatter rule references a terrain material layer index not present in the splat rules.", Some("fix_scatter_rule"), false, false),
+}
+
+/// Every registered code: the shared table, preset rows, binary FBX, game-ready, then terrain.
 pub fn iter_codes() -> impl Iterator<Item = &'static CodeInfo> {
     CODES
         .iter()
         .chain(IMPORT_PRESET_CODES.iter())
         .chain(FBX_BINARY_CODES.iter())
         .chain(GAMEREADY_CODES.iter())
+        .chain(TERRAIN_CODES.iter())
 }
 
 /// Look up `code`.
