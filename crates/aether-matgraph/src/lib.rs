@@ -1,14 +1,20 @@
 //! CPU-side authoring and compilation of fragment material graphs for Standard PBR.
 #![forbid(unsafe_code)]
 
+mod compile;
+mod fold;
 mod graph;
 mod validate;
+mod wgsl;
+
+pub use compile::{CompiledMaterial, InstanceBindings, MaterialInstance, PermutationKey};
 
 pub use graph::{
     BinaryOp, ColorSpace, Input, MaterialFunction, MaterialGraph, Node, NodeId, PbrSlot,
     TextureParameter, UnaryOp, Value, ValueType,
 };
 pub use validate::ValidatedGraph;
+pub use wgsl::{BindingLayout, ParameterBinding, TextureBinding, MATERIAL_GROUP};
 
 use aether_diag::{CodeInfo, Diagnostic};
 use std::fmt;

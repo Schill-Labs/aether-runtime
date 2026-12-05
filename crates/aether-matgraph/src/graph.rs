@@ -28,6 +28,15 @@ impl ValueType {
             .get(lanes.checked_sub(1)?)
             .copied()
     }
+
+    pub(crate) fn wgsl(self) -> &'static str {
+        match self {
+            Self::Float => "f32",
+            Self::Vec2 => "vec2<f32>",
+            Self::Vec3 => "vec3<f32>",
+            Self::Vec4 => "vec4<f32>",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -40,6 +49,16 @@ pub enum Value {
 }
 
 impl Value {
+    pub(crate) fn from_lanes(lanes: &[f32]) -> Self {
+        match lanes {
+            [x] => Self::Float(*x),
+            [x, y] => Self::Vec2([*x, *y]),
+            [x, y, z] => Self::Vec3([*x, *y, *z]),
+            [x, y, z, w] => Self::Vec4([*x, *y, *z, *w]),
+            _ => unreachable!("validated lane count"),
+        }
+    }
+
     pub fn value_type(self) -> ValueType {
         match self {
             Self::Float(_) => ValueType::Float,
@@ -78,6 +97,17 @@ pub enum Input {
 }
 
 impl Input {
+    pub(crate) const ALL: [Self; 8] = [
+        Self::Uv0,
+        Self::Uv1,
+        Self::WorldPosition,
+        Self::WorldNormal,
+        Self::WorldTangent,
+        Self::ViewDirection,
+        Self::VertexColor,
+        Self::Time,
+    ];
+
     pub(crate) fn info(self) -> (&'static str, ValueType) {
         use ValueType::*;
         match self {
