@@ -530,7 +530,7 @@ pub struct NativeAgentSession {
     volumetric_rt_cfg: aether_render::VolumetricRtConfig,
     rtao_cfg: aether_render::RtaoConfig,
     cinema_post_cfg: aether_render::CinemaPostConfig,
-    plugin_registry: aether_core::PluginRegistry,
+    plugin_registry: aether_core::plugin::PluginRegistry,
     nav_baked: Option<aether_core::NavMesh3D>,
     nav_carved_obstacles: BTreeMap<u64, aether_core::DynamicObstacle3D>,
     nav_next_obstacle_id: u64,
@@ -688,7 +688,13 @@ impl NativeAgentSession {
             volumetric_rt_cfg: aether_render::VolumetricRtConfig::default(),
             rtao_cfg: aether_render::RtaoConfig::default(),
             cinema_post_cfg: aether_render::CinemaPostConfig::default(),
-            plugin_registry: aether_core::PluginRegistry::new(),
+            plugin_registry: {
+                let mut plugins = aether_core::plugin::PluginRegistry::new(aether_core::plugin::PluginTarget::Editor);
+                // First-party static plugin; installed native plugins are discovered by `native_plugins_reload`.
+                let _ = plugins.add_static(Box::new(aether_core::plugin::stats::StatsPlugin::new()));
+                plugins.activate();
+                plugins
+            },
             nav_baked: None,
             nav_carved_obstacles: BTreeMap::new(),
             nav_next_obstacle_id: 1,
@@ -935,6 +941,20 @@ impl NativeAgentSession {
         } else {
             crate::ai_hub::AiHub::new_offline_with_paths(vault_path, cache_dir)
         };
+    }
+
+    /// Plugin registry (static + native) shared by the editor panel and agent tools.
+    pub fn plugins(&self) -> &aether_core::plugin::PluginRegistry {
+        &self.plugin_registry
+    }
+
+    pub fn plugins_mut(&mut self) -> &mut aether_core::plugin::PluginRegistry {
+        &mut self.plugin_registry
+    }
+
+    /// Tick every active plugin once against the live scene (editor frame / PIE step).
+    pub fn tick_plugins(&mut self, dt_sec: f32) {
+        self.plugin_registry.tick(dt_sec, &mut self.unified.scene);
     }
 
     pub fn license(&self) -> &crate::license::LicenseManager {
@@ -1496,6 +1516,9 @@ impl NativeAgentSession {
                     "native_meshlet_streaming_stats",
                     "native_plugins_list",
                     "native_plugins_reload",
+                    "native_plugins_enable",
+                    "native_plugins_disable",
+                    "native_plugin_call",
                     "native_anim_editor",
                     "native_port_project",
                     "native_ai_accounts",
@@ -1789,6 +1812,9 @@ impl NativeAgentSession {
             "native_meshlet_streaming_stats" => Ok(self.meshlet_streaming_stats_cmd(&args)),
             "native_plugins_list" => Ok(self.plugins_list_cmd()),
             "native_plugins_reload" => Ok(self.plugins_reload_cmd(&args)),
+            "native_plugins_enable" => self.plugins_enable_cmd(&args, true),
+            "native_plugins_disable" => self.plugins_enable_cmd(&args, false),
+            "native_plugin_call" => self.plugin_call_cmd(&args),
             "native_anim_editor" => {
                 let res = self.editor.handle_anim_editor(&args)?;
                 self.unified.sync_anim_editor_pose(&mut self.editor);
@@ -9613,55 +9639,130 @@ impl NativeAgentSession {
             .map(|p| {
                 json!({
                     "id": p.id,
+                    "display_name": p.display_name,
                     "version": p.version,
                     "author": p.author,
+                    "tier": p.tier,
                     "abi_version": p.abi_version,
-                    "capabilities_mask": p.capabilities_mask,
                     "enabled": p.enabled,
+                    "state": p.state,
+                    "state_detail": p.state_detail,
+                    "declared_capabilities": p.declared,
+                    "granted_capabilities": p.granted,
+                    "capabilities_mask": p.capabilities_mask,
+                    "dependencies": p.dependencies,
+                    "signature": p.signature,
                     "ticks_executed": p.ticks_executed,
                     "source_path": p.source_path,
                     "reload_count": p.reload_count,
+                    "last_reload_micros": p.last_reload_micros,
                     "status_text": p.status_text,
+                    "denied_calls": p.denied_calls,
+                    "systems": p.systems,
+                    "tools": p.tools,
                 })
             })
+            .collect();
+        let tools: Vec<Value> = self
+            .plugin_registry
+            .tools()
+            .into_iter()
+            .map(|t| json!({ "name": t.name, "description": t.description, "plugin": t.plugin }))
             .collect();
         json!({
             "ok": true,
             "abi_version": aether_core::AETHER_PLUGIN_ABI_VERSION,
             "count": items.len(),
             "plugins": items,
+            "tools": tools,
+            "faults": self.plugin_registry.faults().iter().map(|(id, why)| json!({"plugin": id, "fault": why})).collect::<Vec<_>>(),
         })
     }
 
+    /// Discover/activate installed plugins (`dir`, default `plugins`), load a loose library
+    /// (`dll_path`), or hot-reload one plugin (`id`) / every plugin whose binary changed.
     fn plugins_reload_cmd(&mut self, args: &Value) -> Value {
-        let api = aether_core::AetherHostApiV1::default();
-        let mut loaded = 0usize;
         let mut errors = Vec::<String>::new();
+        let mut loaded = 0usize;
+        let mut reload_reports = Vec::<Value>::new();
+        if let Some(pd) = args["project_dir"].as_str() {
+            if let Err(e) = self.plugin_registry.set_project_dir(Path::new(pd)) {
+                errors.push(e);
+            }
+        }
         if let Some(dll_path) = args["dll_path"].as_str() {
-            match self.plugin_registry.load_dynamic_library(dll_path, api) {
+            match self.plugin_registry.add_loose_library(std::path::Path::new(dll_path)) {
                 Ok(_) => loaded += 1,
                 Err(e) => errors.push(e),
             }
         }
         let dir = args["dir"].as_str().unwrap_or("plugins");
-        for res in self.plugin_registry.scan_directory(dir, api) {
+        for res in self.plugin_registry.discover_dir(std::path::Path::new(dir)) {
             match res {
                 Ok(_) => loaded += 1,
+                Err(e) if e.contains("already registered") => {}
                 Err(e) => errors.push(e),
             }
         }
+        let activation = self.plugin_registry.activate();
+        for (id, why) in &activation.problems {
+            errors.push(format!("{id}: {why}"));
+        }
+        let results = match args["id"].as_str() {
+            Some(id) => vec![self
+                .plugin_registry
+                .reload(id, Some(&mut self.unified.scene))],
+            None => self.plugin_registry.poll_hot_reloads(),
+        };
         let mut reloaded = 0usize;
-        for res in self.plugin_registry.poll_hot_reloads(api) {
+        for res in results {
             match res {
-                Ok(_) => reloaded += 1,
+                Ok(r) => {
+                    reloaded += 1;
+                    reload_reports.push(json!({
+                        "id": r.id,
+                        "micros": r.micros,
+                        "state_bytes": r.state_bytes,
+                        "state_restored": r.state_restored,
+                        "old_build": r.old_build,
+                        "new_build": r.new_build,
+                    }));
+                }
                 Err(e) => errors.push(e),
             }
         }
         let mut out = self.plugins_list_cmd();
         out["newly_loaded"] = json!(loaded);
+        out["activated"] = json!(activation.activated);
         out["hot_reloaded"] = json!(reloaded);
+        out["reloads"] = json!(reload_reports);
         out["errors"] = json!(errors);
         out
+    }
+
+    fn plugins_enable_cmd(&mut self, args: &Value, enable: bool) -> Result<Value, String> {
+        let id = args["id"].as_str().ok_or("`id` (plugin id) is required")?;
+        if let Some(pd) = args["project_dir"].as_str() {
+            self.plugin_registry.set_project_dir(Path::new(pd))?;
+        }
+        let report = self.plugin_registry.set_enabled(id, enable)?;
+        let mut out = self.plugins_list_cmd();
+        out["changed"] = json!({ "id": id, "enabled": enable });
+        out["activated"] = json!(report.activated);
+        out["errors"] = json!(report.problems.iter().map(|(i, w)| format!("{i}: {w}")).collect::<Vec<_>>());
+        Ok(out)
+    }
+
+    /// Run a tool a plugin registered (see `tools` in `native_plugins_list`).
+    fn plugin_call_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let name = args["tool"].as_str().ok_or("`tool` (plugin tool name) is required")?;
+        let call_args = if args["args"].is_null() { "{}".to_string() } else { args["args"].to_string() };
+        let text = self
+            .plugin_registry
+            .call_tool(name, &call_args, Some(&mut self.unified.scene))?;
+        self.scene_sync_pending = true;
+        let parsed = serde_json::from_str::<Value>(&text).unwrap_or_else(|_| json!(text));
+        Ok(json!({ "ok": true, "tool": name, "result": parsed }))
     }
 
     fn port_project_cmd(&mut self, args: &Value) -> Result<Value, String> {

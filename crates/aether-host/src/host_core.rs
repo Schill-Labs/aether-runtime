@@ -92,6 +92,19 @@ impl HostCore {
         self.session.ai_hub_mut()
     }
 
+    pub fn plugins(&self) -> &aether_core::plugin::PluginRegistry {
+        self.session.plugins()
+    }
+
+    pub fn plugins_mut(&mut self) -> &mut aether_core::plugin::PluginRegistry {
+        self.session.plugins_mut()
+    }
+
+    /// Tick every active plugin once against the live scene.
+    pub fn tick_plugins(&mut self, dt_sec: f32) {
+        self.session.tick_plugins(dt_sec);
+    }
+
     pub fn license(&self) -> &crate::license::LicenseManager {
         self.session.license()
     }
