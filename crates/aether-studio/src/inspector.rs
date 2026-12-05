@@ -1,19 +1,16 @@
-use aether_core::world_doc::{
-    EntityId, LightDef, MaterialGraphDef, Transform,
-};
+use aether_core::world_doc::{EntityId, LightDef, MaterialGraphDef, Transform};
 use aether_host::HostCore;
 use glam::{EulerRot, Quat};
+use serde_json::{json, Value};
 
-/// Live component Inspector syncing Transform, MaterialGraphDef, LightDef, and multi-edit batches
-/// atomically through `HostCore` transactions (`begin_tx` / `commit_tx`).
+/// Component edits by entity, for scripted callers. Each call is one batch of editor commands,
+/// so it is validated and undone like any other edit.
 #[derive(Clone, Debug, Default)]
-pub struct InspectorState {
-    pub active_tx: Option<u64>,
-}
+pub struct InspectorState;
 
 impl InspectorState {
     pub fn new() -> Self {
-        Self::default()
+        Self
     }
 
     pub fn set_entity_translation(
@@ -22,15 +19,8 @@ impl InspectorState {
         id: EntityId,
         translation: [f32; 3],
     ) -> Result<(), String> {
-        let tx = host.begin_tx("inspector_translate")?;
-        let Some(ent) = host.unified_mut().scene.get_mut(id) else {
-            let _ = host.rollback_tx(tx);
-            return Err(format!("entity {} not found", id.0));
-        };
-        ent.transform.translation = translation;
-        host.unified_mut().scene.propagate_transforms();
-        host.commit_tx(tx)?;
-        Ok(())
+        let commands = vec![set(id, "transform.translation", json!(translation))];
+        batch(host, "inspector_translate", commands)
     }
 
     pub fn set_entity_euler_deg(
@@ -39,16 +29,8 @@ impl InspectorState {
         id: EntityId,
         euler_deg: [f32; 3],
     ) -> Result<(), String> {
-        let tx = host.begin_tx("inspector_rotate")?;
-        let q = euler_deg_to_quat(euler_deg);
-        let Some(ent) = host.unified_mut().scene.get_mut(id) else {
-            let _ = host.rollback_tx(tx);
-            return Err(format!("entity {} not found", id.0));
-        };
-        ent.transform.rotation = q;
-        host.unified_mut().scene.propagate_transforms();
-        host.commit_tx(tx)?;
-        Ok(())
+        let commands = vec![set(id, "transform.rotation_deg", json!(euler_deg))];
+        batch(host, "inspector_rotate", commands)
     }
 
     pub fn set_entity_scale(
@@ -57,19 +39,12 @@ impl InspectorState {
         id: EntityId,
         scale: [f32; 3],
     ) -> Result<(), String> {
-        let tx = host.begin_tx("inspector_scale")?;
-        let Some(ent) = host.unified_mut().scene.get_mut(id) else {
-            let _ = host.rollback_tx(tx);
-            return Err(format!("entity {} not found", id.0));
-        };
-        ent.transform.scale = [
-            scale[0].max(0.01),
-            scale[1].max(0.01),
-            scale[2].max(0.01),
-        ];
-        host.unified_mut().scene.propagate_transforms();
-        host.commit_tx(tx)?;
-        Ok(())
+        let commands = vec![set(
+            id,
+            "transform.scale",
+            json!(scale.map(|v| v.max(0.01))),
+        )];
+        batch(host, "inspector_scale", commands)
     }
 
     pub fn set_entity_transform(
@@ -78,15 +53,16 @@ impl InspectorState {
         id: EntityId,
         transform: Transform,
     ) -> Result<(), String> {
-        let tx = host.begin_tx("inspector_transform")?;
-        let Some(ent) = host.unified_mut().scene.get_mut(id) else {
-            let _ = host.rollback_tx(tx);
-            return Err(format!("entity {} not found", id.0));
-        };
-        ent.transform = transform;
-        host.unified_mut().scene.propagate_transforms();
-        host.commit_tx(tx)?;
-        Ok(())
+        let commands = vec![
+            set(id, "transform.translation", json!(transform.translation)),
+            set(
+                id,
+                "transform.rotation_deg",
+                json!(quat_to_euler_deg(transform.rotation)),
+            ),
+            set(id, "transform.scale", json!(transform.scale)),
+        ];
+        batch(host, "inspector_transform", commands)
     }
 
     pub fn edit_entity_material(
@@ -95,32 +71,8 @@ impl InspectorState {
         id: EntityId,
         mut edit: impl FnMut(&mut MaterialGraphDef),
     ) -> Result<(), String> {
-        let tx = host.begin_tx("inspector_material")?;
-        let mat_id = match host.unified().scene.get(id).and_then(|e| e.material) {
-            Some(mid) if host.unified().scene.materials.contains_key(&mid) => mid,
-            _ => {
-                let name = host
-                    .unified()
-                    .scene
-                    .get(id)
-                    .map(|e| format!("{}_Mat", e.name))
-                    .unwrap_or_else(|| "Material".to_string());
-                let mid = host.unified_mut().scene.alloc_material(name);
-                if let Some(ent) = host.unified_mut().scene.get_mut(id) {
-                    ent.material = Some(mid);
-                } else {
-                    let _ = host.rollback_tx(tx);
-                    return Err(format!("entity {} not found", id.0));
-                }
-                mid
-            }
-        };
-        if let Some(mat) = host.unified_mut().scene.materials.get_mut(&mat_id) {
-            edit(mat);
-        }
-        host.unified_mut().scene.mark_dirty(id);
-        host.commit_tx(tx)?;
-        Ok(())
+        let commands = material_commands(host, id, &mut edit)?;
+        batch(host, "inspector_material", commands)
     }
 
     pub fn edit_entity_light(
@@ -129,18 +81,35 @@ impl InspectorState {
         id: EntityId,
         mut edit: impl FnMut(&mut LightDef),
     ) -> Result<(), String> {
-        let tx = host.begin_tx("inspector_light")?;
-        {
-            let Some(ent) = host.unified_mut().scene.get_mut(id) else {
-                let _ = host.rollback_tx(tx);
-                return Err(format!("entity {} not found", id.0));
-            };
-            let light = ent.light.get_or_insert_with(LightDef::default);
-            edit(light);
+        let current = host
+            .unified()
+            .scene
+            .get(id)
+            .ok_or_else(|| format!("entity {} not found", id.0))?
+            .light;
+        let before = current.unwrap_or_default();
+        let mut after = before;
+        edit(&mut after);
+        let mut changed = changed_fields(&before, &after, current.is_none())?;
+        // The cone angles are checked against each other, so widen before narrowing.
+        if after.outer_cone_deg >= before.outer_cone_deg {
+            changed.sort_by_key(|(key, _)| key != "outer_cone_deg");
+        } else {
+            changed.sort_by_key(|(key, _)| key != "inner_cone_deg");
         }
-        host.unified_mut().scene.propagate_transforms();
-        host.commit_tx(tx)?;
-        Ok(())
+        let mut commands = Vec::new();
+        if current.is_none() {
+            commands.push(json!({
+                "name": "add_component",
+                "args": {"ids": [id.0], "component": "light"},
+            }));
+        }
+        commands.extend(
+            changed
+                .into_iter()
+                .map(|(key, value)| set(id, &format!("light.{key}"), value)),
+        );
+        batch(host, "inspector_light", commands)
     }
 
     /// Apply a single atomic batch transform delta across multiple selected entities.
@@ -150,22 +119,14 @@ impl InspectorState {
         ids: &[EntityId],
         delta: [f32; 3],
     ) -> Result<usize, String> {
-        if ids.is_empty() {
+        let found = existing(host, ids);
+        if found.is_empty() {
             return Ok(0);
         }
-        let tx = host.begin_tx("inspector_batch_translate")?;
-        let mut count = 0usize;
-        for &id in ids {
-            if let Some(ent) = host.unified_mut().scene.get_mut(id) {
-                ent.transform.translation[0] += delta[0];
-                ent.transform.translation[1] += delta[1];
-                ent.transform.translation[2] += delta[2];
-                count += 1;
-            }
-        }
-        host.unified_mut().scene.propagate_transforms();
-        host.commit_tx(tx)?;
-        Ok(count)
+        let raw: Vec<u64> = found.iter().map(|id| id.0).collect();
+        let commands = vec![json!({"name": "translate", "args": {"ids": raw, "delta": delta}})];
+        batch(host, "inspector_batch_translate", commands)?;
+        Ok(found.len())
     }
 
     /// Apply a single atomic batch material update across multiple selected entities.
@@ -175,35 +136,16 @@ impl InspectorState {
         ids: &[EntityId],
         mut edit: impl FnMut(&mut MaterialGraphDef),
     ) -> Result<usize, String> {
-        if ids.is_empty() {
+        let found = existing(host, ids);
+        if found.is_empty() {
             return Ok(0);
         }
-        let tx = host.begin_tx("inspector_batch_material")?;
-        let mut count = 0usize;
-        for &id in ids {
-            let mid = match host.unified().scene.get(id).and_then(|e| e.material) {
-                Some(m) if host.unified().scene.materials.contains_key(&m) => m,
-                _ => {
-                    let m = host
-                        .unified_mut()
-                        .scene
-                        .alloc_material(format!("BatchMat_{}", id.0));
-                    if let Some(ent) = host.unified_mut().scene.get_mut(id) {
-                        ent.material = Some(m);
-                    } else {
-                        continue;
-                    }
-                    m
-                }
-            };
-            if let Some(mat) = host.unified_mut().scene.materials.get_mut(&mid) {
-                edit(mat);
-            }
-            host.unified_mut().scene.mark_dirty(id);
-            count += 1;
+        let mut commands = Vec::new();
+        for &id in &found {
+            commands.extend(material_commands(host, id, &mut edit)?);
         }
-        host.commit_tx(tx)?;
-        Ok(count)
+        batch(host, "inspector_batch_material", commands)?;
+        Ok(found.len())
     }
 
     /// Apply a single atomic batch material update across multiple selected entities.
@@ -223,7 +165,71 @@ impl InspectorState {
             mat.roughness = r_clamped;
         })
     }
+}
 
+fn set(id: EntityId, field: &str, value: Value) -> Value {
+    json!({"name": "set", "args": {"ids": [id.0], "field": field, "value": value}})
+}
+
+fn batch(host: &mut HostCore, label: &str, commands: Vec<Value>) -> Result<(), String> {
+    host.user_editor_command("batch", json!({"label": label, "commands": commands}))
+        .map(|_| ())
+}
+
+fn existing(host: &HostCore, ids: &[EntityId]) -> Vec<EntityId> {
+    let scene = &host.unified().scene;
+    ids.iter()
+        .copied()
+        .filter(|&id| scene.get(id).is_some())
+        .collect()
+}
+
+/// The serialised fields of `after` that differ from `before`, or all of them.
+fn changed_fields<T: serde::Serialize>(
+    before: &T,
+    after: &T,
+    all: bool,
+) -> Result<Vec<(String, Value)>, String> {
+    let before = serde_json::to_value(before).map_err(|e| e.to_string())?;
+    let after = serde_json::to_value(after).map_err(|e| e.to_string())?;
+    let Value::Object(after) = after else {
+        return Err("component is not a record".to_string());
+    };
+    Ok(after
+        .into_iter()
+        .filter(|(key, value)| (all && !value.is_null()) || before.get(key) != Some(value))
+        .collect())
+}
+
+/// Commands that turn the material of `id` (created if it has none) into the edited one.
+fn material_commands(
+    host: &HostCore,
+    id: EntityId,
+    edit: &mut impl FnMut(&mut MaterialGraphDef),
+) -> Result<Vec<Value>, String> {
+    let scene = &host.unified().scene;
+    let entity = scene
+        .get(id)
+        .ok_or_else(|| format!("entity {} not found", id.0))?;
+    let current = entity.material.and_then(|m| scene.materials.get(&m));
+    let before = current.cloned().unwrap_or_else(|| {
+        let name = format!("{}_Mat", entity.name);
+        MaterialGraphDef {
+            name: name.clone(),
+            preset: name,
+            ..Default::default()
+        }
+    });
+    let mut after = before.clone();
+    edit(&mut after);
+    let mut changed = changed_fields(&before, &after, false)?;
+    if current.is_none() && changed.is_empty() {
+        changed.push(("roughness".to_string(), json!(before.roughness)));
+    }
+    Ok(changed
+        .into_iter()
+        .map(|(key, value)| set(id, &format!("material.{key}"), value))
+        .collect())
 }
 
 pub fn quat_to_euler_deg(q_xyzw: [f32; 4]) -> [f32; 3] {

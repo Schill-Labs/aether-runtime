@@ -544,15 +544,21 @@ impl StudioApp {
                     // so that the edit below records the change.
                     bridge.scene.weather = previous;
                     // As an edit, so that it can be undone and counts as unsaved work.
-                    let _ = bridge
+                    let recorded = bridge
                         .editor
                         .edit(&mut bridge.scene, "weather", |tx, _| {
                             tx.scene_meta(|s| s.weather = next);
                             Ok(())
                         });
-                    self.shipped_view.mark_dirty();
+                    // A refused edit (a drag or transaction is open) leaves the previous
+                    // weather in the scene and is tried again on a later frame.
+                    if recorded.is_ok() {
+                        self.shipped_view.mark_dirty();
+                        self.session_weather = Some(session_weather);
+                    }
+                } else {
+                    self.session_weather = Some(session_weather);
                 }
-                self.session_weather = Some(session_weather);
             }
         }
         if self.force_resync {
