@@ -3,4 +3,5 @@
 
 pub mod cli;
 pub mod pak_loader;
+pub mod plugin_host;
 pub mod scene_runtime;
