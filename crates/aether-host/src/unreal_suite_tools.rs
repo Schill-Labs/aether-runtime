@@ -27,7 +27,7 @@ use aether_core::metahuman::{
 use aether_core::metasounds::MetaSoundGraph;
 use aether_core::platform_export::{ExportConfig, ExportTargetPlatform, PlatformExporter};
 use aether_core::starter_vault::{GenreTemplateKind, ProceduralMeshKind, StarterContentVault};
-use aether_core::world_doc::{MeshRef, UnifiedScene};
+use aether_core::world_doc::{MeshRef, SmartAnimComponent, UnifiedScene};
 use aether_render::hair_groom::{hair_groom_wgsl, pack_groom_vertices, GpuHairVertex};
 use aether_render::movie_render_queue::{
     MovieRenderQueue, MrqAovPass, MrqJobConfig, MrqOutputFormat,
@@ -403,14 +403,23 @@ impl UnrealSuiteState {
                 let position = arg_vec3(args, "position", [0.0, 0.0, 0.0]);
                 let id = scene.spawn(self.character.name.clone());
                 if let Some(ent) = scene.get_mut(id) {
+                    // Skinned, animatable procedural humanoid scaled to the DNA height; not a
+                    // MetaHuman. Authored glTF characters use `SmartAnimComponent::anim_model`.
+                    let s = self.character.bounds_height_m / 1.8;
                     ent.transform.translation = position;
-                    ent.transform.scale = [0.55, self.character.bounds_height_m, 0.35];
+                    ent.transform.scale = [s, s, s];
                     ent.mesh = Some(MeshRef {
-                        asset_path: "primitive:cube".to_string(),
-                        asset_id: Some(format!("metahuman:{}", self.character.name)),
+                        asset_path: "primitive:skinned_synthetic_coliseum_rig".to_string(),
+                        asset_id: Some(format!("digital_human:{}", self.character.name)),
                         ..Default::default()
                     });
-                    ent.tags.insert("metahuman".to_string());
+                    ent.smart_anim = Some(SmartAnimComponent {
+                        enabled: true,
+                        preset: "synthetic_coliseum_rig".to_string(),
+                        archetype: "humanoid".to_string(),
+                        ..Default::default()
+                    });
+                    ent.tags.insert("digital_human".to_string());
                 }
                 Ok(json!({
                     "ok": true,
