@@ -550,6 +550,7 @@ fn ogg_crc32(page: &[u8]) -> u32 {
 #[derive(Debug)]
 struct OggStreamInfo {
     is_vorbis: bool,
+    #[cfg(feature = "symphonia-decode")]
     is_opus: bool,
     has_vorbis_setup: bool,
     vorbis_sample_rate: u32,
@@ -565,6 +566,7 @@ fn validate_ogg_stream(bytes: &[u8]) -> Result<OggStreamInfo, String> {
     let mut page_count = 0usize;
     let mut info = OggStreamInfo {
         is_vorbis: false,
+        #[cfg(feature = "symphonia-decode")]
         is_opus: false,
         has_vorbis_setup: false,
         vorbis_sample_rate: 0,
@@ -621,6 +623,7 @@ fn validate_ogg_stream(bytes: &[u8]) -> Result<OggStreamInfo, String> {
                 payload[15],
             ]);
         }
+        #[cfg(feature = "symphonia-decode")]
         if (header_type & 0x02) != 0 && payload.starts_with(b"OpusHead") && payload.len() >= 19 {
             info.is_opus = true;
         }
@@ -641,6 +644,7 @@ fn validate_ogg_stream(bytes: &[u8]) -> Result<OggStreamInfo, String> {
     Ok(info)
 }
 
+#[cfg(feature = "symphonia-decode")]
 fn append_symphonia_interleaved_f32(
     buf: &symphonia::core::audio::GenericAudioBufferRef<'_>,
     out: &mut Vec<f32>,
@@ -784,168 +788,191 @@ pub fn decode_audio_bytes(
         }
     }
 
-    let mut codecs = symphonia::core::codecs::registry::CodecRegistry::new();
-    symphonia::default::register_enabled_codecs(&mut codecs);
-    codecs.register_audio_decoder_at_tier::<symphonia_opus::OpusDecoder>(
-        symphonia::core::common::Tier::Fallback,
-    );
-
-    let mut probe_hint = symphonia::core::formats::probe::Hint::new();
-    let symphonia_ext = if detected_ext == "opus" { "ogg" } else { detected_ext };
-    probe_hint.with_extension(symphonia_ext);
-
-    let mss = symphonia::core::io::MediaSourceStream::new(
-        Box::new(std::io::Cursor::new(bytes.to_vec())),
-        Default::default(),
-    );
-
-    let mut format_reader = symphonia::default::get_probe()
-        .probe(
-            &probe_hint,
-            mss,
-            Default::default(),
-            Default::default(),
-        )
-        .map_err(|e| format!("{detected_ext} decode error: probe failed: {e}"))?;
-
-    let track = format_reader
-        .default_track(symphonia::core::formats::TrackType::Audio)
-        .ok_or_else(|| format!("{detected_ext} decode error: no audio track found"))?;
-    let track_id = track.id;
-    let audio_params = track
-        .codec_params
-        .as_ref()
-        .and_then(|cp| cp.audio())
-        .ok_or_else(|| format!("{detected_ext} decode error: missing audio codec parameters"))?
-        .clone();
-
-    let is_opus = audio_params.codec
-        == symphonia::core::codecs::audio::well_known::CODEC_ID_OPUS
-        || ogg_info.as_ref().is_some_and(|i| i.is_opus);
-    let is_vorbis = audio_params.codec
-        == symphonia::core::codecs::audio::well_known::CODEC_ID_VORBIS
-        || ogg_info.as_ref().is_some_and(|i| i.is_vorbis);
-    let is_flac = audio_params.codec
-        == symphonia::core::codecs::audio::well_known::CODEC_ID_FLAC
-        || bytes.starts_with(b"fLaC");
-
-    let sample_rate = audio_params
-        .sample_rate
-        .or_else(|| ogg_info.as_ref().map(|i| i.vorbis_sample_rate).filter(|&r| r > 0))
-        .unwrap_or(if is_opus { 48_000 } else { 0 });
-    let channels = audio_params
-        .channels
-        .as_ref()
-        .map(|c| c.count() as u16)
-        .or_else(|| ogg_info.as_ref().map(|i| i.vorbis_channels).filter(|&c| c > 0))
-        .unwrap_or(0);
-
-    if sample_rate == 0 || channels == 0 {
-        return Err(format!(
-            "{detected_ext} invalid audio stream parameters: sample_rate={sample_rate}, channels={channels}"
-        ));
+    #[cfg(not(feature = "symphonia-decode"))]
+    {
+        if let Some(ref oi) = ogg_info {
+            if oi.is_vorbis && !oi.has_vorbis_setup && oi.audio_page_count == 0 {
+                return Err(format!(
+                    "{detected_ext} invalid audio stream parameters: sample_rate={}, channels={}",
+                    oi.vorbis_sample_rate, oi.vorbis_channels
+                ));
+            }
+        }
+        let kind = if detected_ext == "wav" {
+            "non-16-bit wav"
+        } else {
+            detected_ext
+        };
+        Err(format!(
+            "{kind} decoding requires the `symphonia-decode` feature of `aether-audio`"
+        ))
     }
 
-    let format_kind = if is_opus {
-        AudioFormat::Opus
-    } else if is_vorbis {
-        AudioFormat::Ogg
-    } else if is_flac {
-        AudioFormat::Flac
-    } else {
-        match detected_ext {
-            "wav" => AudioFormat::Wav,
-            "flac" => AudioFormat::Flac,
-            _ => AudioFormat::Ogg,
-        }
-    };
+    #[cfg(feature = "symphonia-decode")]
+    {
+        let mut codecs = symphonia::core::codecs::registry::CodecRegistry::new();
+        symphonia::default::register_enabled_codecs(&mut codecs);
+        codecs.register_audio_decoder_at_tier::<symphonia_opus::OpusDecoder>(
+            symphonia::core::common::Tier::Fallback,
+        );
 
-    // Valid-CRC header-only Ogg Vorbis streams (e.g. BOS \x01vorbis + comment \x03vorbis + EOS
-    // without setup codebook \x05vorbis or audio packets) carry valid stream parameters with 0 frames.
-    if let Some(ref oi) = ogg_info {
-        if oi.is_vorbis && !oi.has_vorbis_setup && oi.audio_page_count == 0 {
-            return Ok(AudioAsset {
-                name: name.to_string(),
-                source_path: String::new(),
-                format: AudioFormat::Ogg,
-                sample_rate,
-                channels,
-                samples: Vec::new(),
-                duration_secs: 0.0,
-                streaming: true,
-            });
-        }
-    }
+        let mut probe_hint = symphonia::core::formats::probe::Hint::new();
+        let symphonia_ext = if detected_ext == "opus" { "ogg" } else { detected_ext };
+        probe_hint.with_extension(symphonia_ext);
 
-    let mut decoder = match codecs.make_audio_decoder(
-        &audio_params,
-        &symphonia::core::codecs::audio::AudioDecoderOptions::default(),
-    ) {
-        Ok(dec) => dec,
-        Err(e) => {
-            if let Some(ref oi) = ogg_info {
-                if oi.is_vorbis && !oi.has_vorbis_setup && oi.audio_page_count == 0 {
-                    return Ok(AudioAsset {
-                        name: name.to_string(),
-                        source_path: String::new(),
-                        format: AudioFormat::Ogg,
-                        sample_rate,
-                        channels,
-                        samples: Vec::new(),
-                        duration_secs: 0.0,
-                        streaming: true,
-                    });
-                }
-            }
-            return Err(format!("{detected_ext} decode error: decoder init failed: {e}"));
-        }
-    };
+        let mss = symphonia::core::io::MediaSourceStream::new(
+            Box::new(std::io::Cursor::new(bytes.to_vec())),
+            Default::default(),
+        );
 
-    let mut samples = Vec::new();
-    let mut decoded_packets = 0usize;
-    loop {
-        match format_reader.next_packet() {
-            Ok(Some(packet)) => {
-                if packet.track_id != track_id {
-                    continue;
-                }
-                let decoded = decoder
-                    .decode(&packet)
-                    .map_err(|e| format!("{detected_ext} decode error: corrupt packet: {e}"))?;
-                append_symphonia_interleaved_f32(&decoded, &mut samples);
-                decoded_packets += 1;
+        let mut format_reader = symphonia::default::get_probe()
+            .probe(
+                &probe_hint,
+                mss,
+                Default::default(),
+                Default::default(),
+            )
+            .map_err(|e| format!("{detected_ext} decode error: probe failed: {e}"))?;
+
+        let track = format_reader
+            .default_track(symphonia::core::formats::TrackType::Audio)
+            .ok_or_else(|| format!("{detected_ext} decode error: no audio track found"))?;
+        let track_id = track.id;
+        let audio_params = track
+            .codec_params
+            .as_ref()
+            .and_then(|cp| cp.audio())
+            .ok_or_else(|| format!("{detected_ext} decode error: missing audio codec parameters"))?
+            .clone();
+
+        let is_opus = audio_params.codec
+            == symphonia::core::codecs::audio::well_known::CODEC_ID_OPUS
+            || ogg_info.as_ref().is_some_and(|i| i.is_opus);
+        let is_vorbis = audio_params.codec
+            == symphonia::core::codecs::audio::well_known::CODEC_ID_VORBIS
+            || ogg_info.as_ref().is_some_and(|i| i.is_vorbis);
+        let is_flac = audio_params.codec
+            == symphonia::core::codecs::audio::well_known::CODEC_ID_FLAC
+            || bytes.starts_with(b"fLaC");
+
+        let sample_rate = audio_params
+            .sample_rate
+            .or_else(|| ogg_info.as_ref().map(|i| i.vorbis_sample_rate).filter(|&r| r > 0))
+            .unwrap_or(if is_opus { 48_000 } else { 0 });
+        let channels = audio_params
+            .channels
+            .as_ref()
+            .map(|c| c.count() as u16)
+            .or_else(|| ogg_info.as_ref().map(|i| i.vorbis_channels).filter(|&c| c > 0))
+            .unwrap_or(0);
+
+        if sample_rate == 0 || channels == 0 {
+            return Err(format!(
+                "{detected_ext} invalid audio stream parameters: sample_rate={sample_rate}, channels={channels}"
+            ));
+        }
+
+        let format_kind = if is_opus {
+            AudioFormat::Opus
+        } else if is_vorbis {
+            AudioFormat::Ogg
+        } else if is_flac {
+            AudioFormat::Flac
+        } else {
+            match detected_ext {
+                "wav" => AudioFormat::Wav,
+                "flac" => AudioFormat::Flac,
+                _ => AudioFormat::Ogg,
             }
-            Ok(None) => break,
-            Err(symphonia::core::errors::Error::ResetRequired) => {
-                decoder.reset();
+        };
+
+        // Valid-CRC header-only Ogg Vorbis streams (e.g. BOS \x01vorbis + comment \x03vorbis + EOS
+        // without setup codebook \x05vorbis or audio packets) carry valid stream parameters with 0 frames.
+        if let Some(ref oi) = ogg_info {
+            if oi.is_vorbis && !oi.has_vorbis_setup && oi.audio_page_count == 0 {
+                return Ok(AudioAsset {
+                    name: name.to_string(),
+                    source_path: String::new(),
+                    format: AudioFormat::Ogg,
+                    sample_rate,
+                    channels,
+                    samples: Vec::new(),
+                    duration_secs: 0.0,
+                    streaming: true,
+                });
             }
+        }
+
+        let mut decoder = match codecs.make_audio_decoder(
+            &audio_params,
+            &symphonia::core::codecs::audio::AudioDecoderOptions::default(),
+        ) {
+            Ok(dec) => dec,
             Err(e) => {
-                return Err(format!("{detected_ext} decode error: corrupt stream: {e}"));
+                if let Some(ref oi) = ogg_info {
+                    if oi.is_vorbis && !oi.has_vorbis_setup && oi.audio_page_count == 0 {
+                        return Ok(AudioAsset {
+                            name: name.to_string(),
+                            source_path: String::new(),
+                            format: AudioFormat::Ogg,
+                            sample_rate,
+                            channels,
+                            samples: Vec::new(),
+                            duration_secs: 0.0,
+                            streaming: true,
+                        });
+                    }
+                }
+                return Err(format!("{detected_ext} decode error: decoder init failed: {e}"));
+            }
+        };
+
+        let mut samples = Vec::new();
+        let mut decoded_packets = 0usize;
+        loop {
+            match format_reader.next_packet() {
+                Ok(Some(packet)) => {
+                    if packet.track_id != track_id {
+                        continue;
+                    }
+                    let decoded = decoder
+                        .decode(&packet)
+                        .map_err(|e| format!("{detected_ext} decode error: corrupt packet: {e}"))?;
+                    append_symphonia_interleaved_f32(&decoded, &mut samples);
+                    decoded_packets += 1;
+                }
+                Ok(None) => break,
+                Err(symphonia::core::errors::Error::ResetRequired) => {
+                    decoder.reset();
+                }
+                Err(e) => {
+                    return Err(format!("{detected_ext} decode error: corrupt stream: {e}"));
+                }
             }
         }
-    }
 
-    if decoded_packets == 0 && format_kind == AudioFormat::Flac {
-        return Err("corrupt flac stream: no valid audio frames decoded".to_string());
-    }
-    if decoded_packets == 0 && format_kind == AudioFormat::Opus {
-        return Err("corrupt opus stream: no valid audio frames decoded".to_string());
-    }
+        if decoded_packets == 0 && format_kind == AudioFormat::Flac {
+            return Err("corrupt flac stream: no valid audio frames decoded".to_string());
+        }
+        if decoded_packets == 0 && format_kind == AudioFormat::Opus {
+            return Err("corrupt opus stream: no valid audio frames decoded".to_string());
+        }
 
-    let frames = samples.len() / usize::from(channels.max(1));
-    let duration_secs = frames as f32 / sample_rate.max(1) as f32;
-    let streaming = duration_secs > 10.0;
+        let frames = samples.len() / usize::from(channels.max(1));
+        let duration_secs = frames as f32 / sample_rate.max(1) as f32;
+        let streaming = duration_secs > 10.0;
 
-    Ok(AudioAsset {
-        name: name.to_string(),
-        source_path: String::new(),
-        format: format_kind,
-        sample_rate,
-        channels,
-        samples,
-        duration_secs,
-        streaming,
-    })
+        Ok(AudioAsset {
+            name: name.to_string(),
+            source_path: String::new(),
+            format: format_kind,
+            sample_rate,
+            channels,
+            samples,
+            duration_secs,
+            streaming,
+        })
+    }
 }
 
 #[cfg(test)]
@@ -1295,10 +1322,18 @@ mod tests {
         assert_eq!(a_wav.mono_samples().len(), 2);
 
         let flac = build_test_minimal_flac_44k();
-        let a_flac = decode_audio_bytes(&flac, Some("flac"), "loop").expect("decode flac");
-        assert_eq!(a_flac.format, AudioFormat::Flac);
-        assert_eq!((a_flac.sample_rate, a_flac.channels), (44_100, 1));
-        assert_eq!(a_flac.frame_count(), 192);
+        #[cfg(feature = "symphonia-decode")]
+        {
+            let a_flac = decode_audio_bytes(&flac, Some("flac"), "loop").expect("decode flac");
+            assert_eq!(a_flac.format, AudioFormat::Flac);
+            assert_eq!((a_flac.sample_rate, a_flac.channels), (44_100, 1));
+            assert_eq!(a_flac.frame_count(), 192);
+        }
+        #[cfg(not(feature = "symphonia-decode"))]
+        {
+            let err = decode_audio_bytes(&flac, Some("flac"), "loop").unwrap_err();
+            assert!(err.contains("symphonia-decode"), "expected feature error, got: {err}");
+        }
 
         let ogg = build_test_minimal_ogg_vorbis(44_100, 1);
         let a_ogg = decode_audio_bytes(&ogg, Some("ogg"), "ambience").expect("decode ogg");
@@ -1307,10 +1342,18 @@ mod tests {
         assert!(a_ogg.streaming);
 
         let opus = build_test_minimal_opus(48_000, 1);
-        let a_opus = decode_audio_bytes(&opus, Some("opus"), "dialogue").expect("decode opus");
-        assert_eq!(a_opus.format, AudioFormat::Opus);
-        assert_eq!((a_opus.sample_rate, a_opus.channels), (48_000, 1));
-        assert!(a_opus.frame_count() > 0);
+        #[cfg(feature = "symphonia-decode")]
+        {
+            let a_opus = decode_audio_bytes(&opus, Some("opus"), "dialogue").expect("decode opus");
+            assert_eq!(a_opus.format, AudioFormat::Opus);
+            assert_eq!((a_opus.sample_rate, a_opus.channels), (48_000, 1));
+            assert!(a_opus.frame_count() > 0);
+        }
+        #[cfg(not(feature = "symphonia-decode"))]
+        {
+            let err = decode_audio_bytes(&opus, Some("opus"), "dialogue").unwrap_err();
+            assert!(err.contains("symphonia-decode"), "expected feature error, got: {err}");
+        }
 
         for ext in ["wav", "flac", "ogg", "opus"] {
             let err = decode_audio_bytes(b"", Some(ext), "empty").unwrap_err();

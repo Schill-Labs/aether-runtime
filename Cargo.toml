@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
+  "crates/aether-audio",
   "crates/aether-core",
   "crates/aether-editor",
   "crates/aether-agent",
@@ -53,6 +54,7 @@ polyanya = { version = "0.18.0", default-features = false, features = ["async"] 
 parry3d = { version = "0.31.1", features = ["serde-serialize", "enhanced-determinism"] }
 sentry = { version = "0.49.6", default-features = false, features = ["minidump", "panic", "serde_json", "backtrace", "contexts", "ureq"] }
 sentry-minidump = "0.49.6"
+aether-audio = { path = "crates/aether-audio" }
 aether-core = { path = "crates/aether-core" }
 aether-agent = { path = "crates/aether-agent" }
 aether-render = { path = "crates/aether-render" }

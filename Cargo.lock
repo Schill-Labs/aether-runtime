@@ -47,11 +47,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "aether-audio"
+version = "0.1.0"
+dependencies = [
+ "cpal",
+ "glam 0.33.12",
+ "serde",
+ "serde_json",
+ "symphonia",
+ "symphonia-opus",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "aether-core"
 version = "0.1.0"
 dependencies = [
+ "aether-audio",
  "chacha20poly1305",
- "cpal",
  "getrandom",
  "glam 0.33.12",
  "hkdf",
@@ -69,11 +82,8 @@ dependencies = [
  "serde_json",
  "sha2",
  "subtle",
- "symphonia",
- "symphonia-opus",
  "tracy-client",
  "uuid",
- "windows-sys 0.61.2",
  "x25519-dalek",
  "zeroize",
 ]

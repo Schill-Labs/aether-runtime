@@ -1,0 +1,31 @@
+[package]
+name = "aether-audio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Standalone spatial audio, acoustics, MetaSounds DSP, and audio output device crate for Aether"
+
+[features]
+default = ["cpal-output", "symphonia-decode"]
+cpal-output = ["dep:cpal"]
+symphonia-decode = ["dep:symphonia", "dep:symphonia-opus"]
+
+[dependencies]
+glam.workspace = true
+serde.workspace = true
+cpal = { workspace = true, optional = true }
+symphonia = { workspace = true, optional = true }
+symphonia-opus = { workspace = true, optional = true }
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = [
+    "Win32_Foundation",
+    "Win32_Media_Audio",
+    "Win32_Media_Multimedia",
+    "Win32_System_Com",
+    "Win32_System_Threading",
+] }

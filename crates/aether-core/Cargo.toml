@@ -7,7 +7,9 @@ rust-version.workspace = true
 description = "Custom SoA sim core for Aether (agent-owned layouts)"
 
 [features]
-default = []
+default = ["audio-cpal", "audio-symphonia"]
+audio-cpal = ["aether-audio/cpal-output"]
+audio-symphonia = ["aether-audio/symphonia-decode"]
 profile-tracy = ["dep:tracy-client"]
 profile-puffin = ["dep:puffin"]
 
@@ -27,9 +29,7 @@ getrandom.workspace = true
 zeroize.workspace = true
 subtle.workspace = true
 lz4_flex.workspace = true
-cpal.workspace = true
-symphonia.workspace = true
-symphonia-opus.workspace = true
+aether-audio = { path = "../aether-audio", default-features = false }
 rerecast.workspace = true
 polyanya.workspace = true
 parry3d.workspace = true
@@ -39,15 +39,6 @@ puffin = { version = "0.19.1", optional = true }
 
 [dev-dependencies]
 proptest = "1.12"
-
-[target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61.2", features = [
-    "Win32_Foundation",
-    "Win32_Media_Audio",
-    "Win32_Media_Multimedia",
-    "Win32_System_Com",
-    "Win32_System_Threading",
-] }
 
 [[bench]]
 name = "soa_step"
