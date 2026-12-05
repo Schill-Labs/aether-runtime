@@ -1,0 +1,52 @@
+{
+  "date": "2026-12-04",
+  "pack": "sample_neutral_pack",
+  "passed": true,
+  "count": 11,
+  "results": [
+    {
+      "attack": "duplicate_container_ids_underpay",
+      "passed": true
+    },
+    {
+      "attack": "transfer_rollback_conservation",
+      "passed": true
+    },
+    {
+      "attack": "full_inventory_demolish_spills_to_pile",
+      "passed": true
+    },
+    {
+      "attack": "mid_air_placement_rejected",
+      "passed": true
+    },
+    {
+      "attack": "stability_slope_stilt_limits_plus_one",
+      "passed": true
+    },
+    {
+      "attack": "renamed_def_save_compat_and_refund",
+      "passed": true
+    },
+    {
+      "attack": "broken_json_reload_preserves_live_values",
+      "passed": true
+    },
+    {
+      "attack": "pack_id_mismatch_refused",
+      "passed": true
+    },
+    {
+      "attack": "originless_default_payment_refused",
+      "passed": true
+    },
+    {
+      "attack": "corrupt_slot_preserves_live_world",
+      "passed": true
+    },
+    {
+      "attack": "corrupt_sidecar_preserves_live_world",
+      "passed": true
+    }
+  ]
+}
