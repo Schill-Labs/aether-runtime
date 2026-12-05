@@ -4099,6 +4099,7 @@ mod tests {
             animations: Vec::new(),
             morph_target_count: 0,
             morph_target_names: Vec::new(),
+            morph_target_sets: Vec::new(),
         };
 
         let mut bridge = UnifiedBridge::new(BTreeMap::new());

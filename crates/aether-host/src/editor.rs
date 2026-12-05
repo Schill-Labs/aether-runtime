@@ -228,6 +228,7 @@ impl EditorState {
                     Vec3::new(0.0, 1.0, 0.0),
                 ]),
             }],
+            morph_tracks: Vec::new(),
         };
         let run_clip = AnimationClip {
             name: "Run".into(),
@@ -242,6 +243,7 @@ impl EditorState {
                     Vec3::new(0.0, 0.96, 0.0),
                 ]),
             }],
+            morph_tracks: Vec::new(),
         };
         let mut anim_sm = AnimStateMachine::new("Idle", idle_clip);
         anim_sm.add_state("Run", run_clip);
