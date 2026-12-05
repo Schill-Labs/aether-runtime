@@ -92,7 +92,7 @@ entity 2 "PonytailHero" {
     enabled = true
     time_scale = 1
     wind_scale = 1
-    document = "{\"chains\":[{\"angle_limit_deg\":75.0,\"bones\":[22,23,24,25,26,27],\"damping\":2.2,\"drag\":1.4,\"inertia\":0.9,\"lod_distance\":40.0,\"name\":\"ponytail\",\"preset\":\"hair\",\"stiffness\":0.06,\"weight\":1.0}],\"colliders\":[{\"a\":[0.0,-0.2,0.0],\"b\":[0.0,0.18,0.0],\"bone\":2,\"kind\":\"capsule\",\"radius\":0.19},{\"a\":[0.0,-0.1,0.0],\"b\":[0.0,0.14,0.0],\"bone\":1,\"kind\":\"capsule\",\"radius\":0.17},{\"bone\":4,\"center\":[0.0,0.07,0.0],\"kind\":\"sphere\",\"radius\":0.115}],\"fixed_dt\":0.016666666666666666,\"gravity\":[0.0,-9.81,0.0],\"schema\":\"aether.jiggle.v1\",\"substeps\":4,\"teleport_distance\":2.5,\"wind\":[0.0,0.0,0.0],\"wind_variation\":0.0}"
+    document = "{\"chains\":[{\"angle_limit_deg\":75.0,\"bones\":[22,23,24,25,26,27],\"damping\":0.8,\"drag\":8.0,\"gravity_scale\":0.6,\"inertia\":1.0,\"lod_distance\":40.0,\"name\":\"ponytail\",\"preset\":\"hair\",\"stiffness\":0.03,\"weight\":1.0}],\"colliders\":[{\"a\":[0.0,-0.2,0.0],\"b\":[0.0,0.18,0.0],\"bone\":2,\"kind\":\"capsule\",\"radius\":0.19},{\"a\":[0.0,-0.1,0.0],\"b\":[0.0,0.14,0.0],\"bone\":1,\"kind\":\"capsule\",\"radius\":0.17},{\"bone\":4,\"center\":[0.0,0.07,0.0],\"kind\":\"sphere\",\"radius\":0.115}],\"fixed_dt\":0.016666666666666666,\"gravity\":[0.0,-9.81,0.0],\"schema\":\"aether.jiggle.v1\",\"substeps\":4,\"teleport_distance\":2.5,\"wind\":[0.0,0.0,0.0],\"wind_variation\":0.0}"
   }
 }
 entity 3 "Sun" {

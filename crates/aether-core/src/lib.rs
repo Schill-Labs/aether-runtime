@@ -260,7 +260,9 @@ pub use jiggle::{
     BoneWorld, JiggleCollider, JiggleConfig, JiggleDiagnostic, JiggleDocument, JigglePreset,
     JiggleReport, JiggleSim, JiggleStep, StepStatus,
 };
-pub use jiggle_runtime::{JiggleActor, JiggleComponent, JiggleEnv, JiggleRig};
+pub use jiggle_runtime::{
+    simulate_headless, HeadlessReport, HeadlessScript, JiggleActor, JiggleComponent, JiggleEnv, JiggleRig,
+};
 pub use metahuman::{
     CharacterArchetype, CharacterDna, FacialExpressionPreset, HumanoidBone, SynthesizedCharacter,
 };

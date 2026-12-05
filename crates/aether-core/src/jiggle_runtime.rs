@@ -127,6 +127,24 @@ pub fn skeleton_parents(skeleton: &Skeleton) -> Vec<Option<usize>> {
     skeleton.joints.iter().map(|j| j.parent).collect()
 }
 
+/// The skeleton a `SmartAnimComponent::preset` name builds (`None` for authored / unknown ones).
+pub fn preset_skeleton(preset: &str) -> Option<Skeleton> {
+    if preset == crate::jiggle_demo_rig::PRESET {
+        return Some(crate::jiggle_demo_rig::ponytail_skeleton());
+    }
+    if preset.trim().is_empty() {
+        return None;
+    }
+    let mut editor = crate::anim_editor::AnimEditorState::new();
+    editor.load_preset(preset).ok()?;
+    Some(editor.skeleton)
+}
+
+/// Skeleton of an entity whose smart-animation preset names a built-in rig.
+pub fn skeleton_of_entity(ent: &crate::world_doc::UnifiedEntity) -> Option<Skeleton> {
+    ent.smart_anim.as_ref().and_then(|s| preset_skeleton(&s.preset))
+}
+
 /// `validate_bone_count` plus `validate_hierarchy` for `cfg` against `skeleton`.
 pub fn validate_for_skeleton(cfg: &JiggleConfig, skeleton: &Skeleton) -> JiggleReport {
     let parents = skeleton_parents(skeleton);
@@ -524,6 +542,172 @@ pub fn scene_jiggle_diagnostics(
     out
 }
 
+/// Scripted motion for [`simulate_headless`]: the character walks along +X for `move_frames`, then
+/// stands still; wind blows for the whole run when set.
+#[derive(Clone, Debug, PartialEq)]
+pub struct HeadlessScript {
+    pub frames: u32,
+    pub move_frames: u32,
+    /// Walking speed in m/s.
+    pub speed: f32,
+    /// Wind (m/s) overriding the document wind; `None` keeps the document's.
+    pub wind: Option<[f32; 3]>,
+    /// Frame time in seconds.
+    pub dt: f32,
+    /// Chain whose tip is measured.
+    pub chain: usize,
+}
+
+impl Default for HeadlessScript {
+    fn default() -> Self {
+        Self {
+            frames: 240,
+            move_frames: 60,
+            speed: 2.0,
+            wind: None,
+            dt: 1.0 / 60.0,
+            chain: 0,
+        }
+    }
+}
+
+/// Settle metrics from [`simulate_headless`]. Offsets are the simulated tip minus the animated tip,
+/// along the walking direction (+X): negative while it trails the walk, positive on overshoot.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct HeadlessReport {
+    pub frames: u32,
+    pub steps_advanced: u64,
+    /// Largest trailing offset while moving (metres, positive number).
+    pub peak_lag: f32,
+    /// Largest swing past the final hanging position after the character stopped (metres).
+    pub overshoot: f32,
+    /// First frame after which the tip stays within `settle_tolerance` of where it finally hangs.
+    pub settle_frame: Option<u32>,
+    pub settle_tolerance: f32,
+    /// Tip minus animated tip at the final frame (world, metres).
+    pub final_offset: [f32; 3],
+    pub tip: [f32; 3],
+    /// Largest deviation of a segment from its rest length (metres).
+    pub max_segment_error: f32,
+    pub finite: bool,
+    pub state_hash: u64,
+}
+
+/// Run `rig` headless against `skeleton`'s rest pose with a scripted walk-then-stop and report how
+/// the chain moved. Deterministic: the same rig, script and skeleton give the same hash.
+pub fn simulate_headless(
+    rig: &mut JiggleRig,
+    skeleton: &Skeleton,
+    script: &HeadlessScript,
+) -> Result<HeadlessReport, JiggleReport> {
+    let chain = script.chain;
+    let Some(&tip_joint) = rig
+        .sim
+        .config()
+        .chains
+        .get(chain)
+        .and_then(|c| c.bones.last())
+    else {
+        return Err(error_report(
+            "AE-JIG-0015",
+            format!("chain {chain} does not exist"),
+            Some("headless.chain".to_string()),
+        ));
+    };
+    if skeleton.joints.len() != rig.parents.len() || tip_joint >= skeleton.joints.len() {
+        return Err(error_report(
+            "AE-JIG-0015",
+            "skeleton does not match the rig".to_string(),
+            Some("headless.skeleton".to_string()),
+        ));
+    }
+    let rest = skeleton.rest_poses();
+    let rest_world = skeleton.compute_world_matrices(&rest);
+    let rest_tip = rest_world[tip_joint].w_axis.truncate();
+    let last = rig
+        .sim
+        .config()
+        .chains[chain]
+        .bones
+        .len()
+        .saturating_sub(1);
+    let tol = 0.01;
+    let saved_wind = rig.env.wind;
+    if script.wind.is_some() {
+        rig.env.wind = script.wind;
+    }
+    let mut poses = rest.clone();
+    let mut report = HeadlessReport {
+        frames: script.frames,
+        steps_advanced: 0,
+        peak_lag: 0.0,
+        overshoot: 0.0,
+        settle_frame: None,
+        settle_tolerance: tol,
+        final_offset: [0.0; 3],
+        tip: [0.0; 3],
+        max_segment_error: 0.0,
+        finite: true,
+        state_hash: 0,
+    };
+    let start_steps = rig.steps_advanced();
+    let mut x = 0.0f32;
+    let mut tips: Vec<Vec3> = Vec::with_capacity(script.frames as usize);
+    for f in 0..script.frames {
+        if f < script.move_frames {
+            x += script.speed * script.dt;
+        }
+        poses.clone_from_slice(&rest);
+        let actor = JiggleActor {
+            position: Vec3::new(x, 0.0, 0.0),
+            rotation: Quat::IDENTITY,
+        };
+        rig.apply_joint_poses(&mut poses, actor, script.dt);
+        let animated_tip = actor.position + rest_tip;
+        let Some(tip) = rig.bone_position(chain, last) else {
+            continue;
+        };
+        report.finite &= tip.is_finite();
+        let off = tip - animated_tip;
+        report.tip = tip.to_array();
+        report.final_offset = off.to_array();
+        tips.push(tip);
+        if f < script.move_frames {
+            report.peak_lag = report.peak_lag.max(-off.x * script.speed.signum());
+        }
+        for k in 1..=last {
+            if let (Some(a), Some(b), Some(len)) = (
+                rig.bone_position(chain, k - 1),
+                rig.bone_position(chain, k),
+                rig.sim.rest_length(chain, k),
+            ) {
+                report.max_segment_error = report.max_segment_error.max(((b - a).length() - len).abs());
+            }
+        }
+    }
+    // After the stop: how far the tip swings past where it finally hangs, and the first frame from
+    // which it stays within the tolerance of that final position.
+    if let Some(&final_tip) = tips.last() {
+        let dir = if script.speed < 0.0 { -1.0 } else { 1.0 };
+        let mut last_bad: Option<usize> = None;
+        for (f, tip) in tips.iter().enumerate().skip(script.move_frames as usize) {
+            report.overshoot = report.overshoot.max((tip.x - final_tip.x) * dir);
+            if tip.distance(final_tip) > tol {
+                last_bad = Some(f);
+            }
+        }
+        report.settle_frame = match last_bad {
+            None => Some(script.move_frames),
+            Some(f) if f + 1 < tips.len() => Some(f as u32 + 1),
+            Some(_) => None,
+        };
+    }
+    report.steps_advanced = rig.steps_advanced() - start_steps;
+    report.state_hash = rig.state_hash();
+    rig.env.wind = saved_wind;
+    Ok(report)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -865,5 +1049,44 @@ mod tests {
         assert!(err.diagnostics.iter().any(|d| d.code == "AE-JIG-0012"));
         let err = JiggleRig::new(cfg, chain_skeleton(4)).err().unwrap();
         assert!(!err.ok);
+    }
+
+    #[test]
+    fn headless_walk_and_stop_reports_lag_overshoot_and_settle() {
+        let skel = test_skeleton();
+        let mut rig = make_rig(&test_doc(""));
+        let script = HeadlessScript { frames: 600, ..HeadlessScript::default() };
+        let r = simulate_headless(&mut rig, &skel, &script).unwrap();
+        assert!(r.finite);
+        assert!(r.peak_lag > 0.02, "chain trails the walk: {r:?}");
+        assert!(r.overshoot > 0.0, "chain swings past on stop: {r:?}");
+        let settle = r.settle_frame.expect("settles within 10 s");
+        assert!(settle > script.move_frames && settle < 600, "{r:?}");
+        assert!(r.max_segment_error < 0.02, "{r:?}");
+        let again = simulate_headless(&mut make_rig(&test_doc("")), &skel, &script).unwrap();
+        let third = simulate_headless(&mut make_rig(&test_doc("")), &skel, &script).unwrap();
+        assert_eq!(r.state_hash, again.state_hash);
+        assert_eq!(r.state_hash, third.state_hash);
+        let bad = HeadlessScript { chain: 7, ..script };
+        assert!(simulate_headless(&mut make_rig(&test_doc("")), &skel, &bad).is_err());
+    }
+
+    #[test]
+    fn headless_wind_pushes_the_tip_downwind() {
+        let skel = test_skeleton();
+        let calm = simulate_headless(
+            &mut make_rig(&test_doc("")),
+            &skel,
+            &HeadlessScript { frames: 300, move_frames: 0, ..HeadlessScript::default() },
+        )
+        .unwrap();
+        let windy = simulate_headless(
+            &mut make_rig(&test_doc("")),
+            &skel,
+            &HeadlessScript { frames: 300, move_frames: 0, wind: Some([0.0, 0.0, 9.0]), ..HeadlessScript::default() },
+        )
+        .unwrap();
+        assert!(calm.final_offset[2].abs() < 0.01, "{calm:?}");
+        assert!(windy.final_offset[2] > 0.03, "{windy:?}");
     }
 }
