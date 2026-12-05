@@ -60,3 +60,9 @@ Reproduce (PowerShell, debug build, `cargo build -p aether-assetkit -p aether-ho
 - `native_import_asset` and the other legacy import replies still print the absolute `source_path` the caller passed in; only the `aether.asset.v1` documents and the failure envelopes are project-relative.
 - The gate result is not applied to the placed mesh: the orchestrator imports the original asset (keeping its materials and textures) and uses the gate's hulls, LOD counts and diagnostics. Auto fixes are offered, not applied; an agent runs `asset_gameready` with `apply` or `asset_fix` and calls again.
 - 48 registered tools outside the pipeline are still `unaudited` in the inventory (audio, build, defs, input, inventory, ui, world families).
+
+## Test and lint results
+
+- `aether-diag` 5 passed, `aether-validate` 2 unit + 6 integration passed, `aether-assetkit` 7 CLI + 6 game-ready passed.
+- `aether-host` lib 155 passed (`--test-threads=1`); integration targets `tool_inventory` 5, `agent_pipeline_e2e` 7, `phase4_authoring_tests` 4, `cook_and_cli_tests` 4 passed. A full `cargo test -p aether-host -- --test-threads=1` before the last lint edits had every target passing except the two the branch then fixed.
+- `cargo clippy --offline --locked -j 2 --workspace --all-targets -- -D warnings`: clean for every crate this branch touches. Two failures exist outside it and are not touched here: `aether-player` test target (`LoadedPak` initializer in `server.rs` misses `anim_assets` and `audio`) and `aether-render` test `shadow_maps_gpu` (`chunks_exact(4)` lints). Both come from the merged base.
