@@ -1,3 +1,4 @@
+use crate::pso::PsoDeviceExt;
 use crate::pbr::Camera;
 use bytemuck::{bytes_of, cast_slice, Pod, Zeroable};
 use glam::{Mat4, Quat, Vec3, Vec4};
@@ -112,7 +113,7 @@ impl GizmoGpu {
                 format: wgpu::VertexFormat::Float32x4,
             },
         ];
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let pipeline = device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
             label: Some("aether-gizmo-pipeline"),
             layout: Some(&pl),
             vertex: wgpu::VertexState {

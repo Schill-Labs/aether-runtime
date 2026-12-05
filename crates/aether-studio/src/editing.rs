@@ -15,6 +15,7 @@ use serde_json::{json, Value};
 use std::path::Path;
 
 const VK_ESCAPE: u32 = 0x1B;
+const VK_F11: u32 = 0x7A;
 const VK_DELETE: u32 = 0x2E;
 const VK_CONTROL: u32 = 0x11;
 const VK_SHIFT: u32 = 0x10;
@@ -74,12 +75,18 @@ impl StudioApp {
         }
         self.push_selection();
         self.record_panel_edits();
+        let opened = (name == "project_open")
+            .then(|| args.get("path").and_then(|p| p.as_str()).map(str::to_string))
+            .flatten();
         let result = self.host.user_editor_command(name, args);
         // The command (an undo, say) may have changed the weather; that is not a new change
         // made through the session.
         self.forget_session_weather();
         self.pull_selection();
         self.outliner.sync_from_host(&self.host);
+        if let (Some(path), true) = (opened, result.is_ok()) {
+            self.chrome.remember_project(&path);
+        }
         self.current_scene_path = match name {
             "scene_new" | "scene_open" | "scene_save" if result.is_ok() => {
                 self.host.unified().scene_path.clone()
@@ -180,7 +187,7 @@ impl StudioApp {
         }
     }
 
-    fn focus_selection(&mut self) {
+    pub(crate) fn focus_selection(&mut self) {
         let Some(id) = self.outliner.primary_selection else {
             return;
         };
@@ -208,8 +215,12 @@ impl StudioApp {
     }
 
     fn escape(&mut self) {
-        if self.palette.open {
+        if self.welcome_open() {
+            self.chrome.welcome_done = true;
+        } else if self.palette.open {
             self.palette.close();
+        } else if self.chrome.focus {
+            self.chrome.set_focus(false);
         } else if self.content.typing {
             self.content.typing = false;
         } else if self.details.is_typing() {
@@ -233,7 +244,13 @@ impl StudioApp {
         }
         let ctrl = input.ctrl || input.pressed_keys.contains(&VK_CONTROL);
         let shift = input.shift || input.pressed_keys.contains(&VK_SHIFT);
-        if ctrl && input.just_pressed_keys.contains(&key('P')) && !self.pie.active {
+        if input.just_pressed_keys.contains(&VK_F11) {
+            self.run_ui_action(crate::chrome::UiAction::ToggleFocus);
+            return;
+        }
+        let palette_key = input.just_pressed_keys.contains(&key('P'))
+            || input.just_pressed_keys.contains(&key('K'));
+        if ctrl && palette_key && !self.pie.active {
             self.details.cancel();
             self.palette.show();
             return;
@@ -429,6 +446,7 @@ impl StudioApp {
     pub(crate) fn content_action(&mut self, layout: &StudioLayout, action: BrowserAction) {
         self.content.last_status.clear();
         match action {
+            BrowserAction::Noop => {}
             BrowserAction::ShowFiles => self.content.active = false,
             BrowserAction::OpenProject => {
                 let hwnd = self.window_handle();

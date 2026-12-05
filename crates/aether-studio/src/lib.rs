@@ -3,12 +3,15 @@ pub mod anim_sequencer;
 pub mod app;
 pub mod asset_browser;
 pub mod blueprint_editor;
+pub mod chrome;
+mod chrome_ui;
 pub mod cinema_audio_panel;
 pub mod command_palette;
 pub mod details_panel;
 pub mod content_browser;
 mod editing;
 pub mod config;
+pub mod console;
 pub mod dock_layout;
 pub mod game_ui_editor;
 pub mod gizmo_ctrl;
@@ -25,6 +28,8 @@ pub mod shipped_view;
 pub mod subsystems;
 pub mod templates;
 pub mod terrain_tools;
+pub mod theme;
+pub mod welcome;
 pub mod ui;
 pub mod ui_renderer;
 pub mod vault_export_panel;
@@ -41,6 +46,7 @@ pub use app::{
 };
 pub use asset_browser::{AssetBrowserState, AssetEntry};
 pub use blueprint_editor::BlueprintSubsystem;
+pub use chrome::{fuzzy_score, ChromeState, Drawer, UiAction, UiCommand, UI_COMMANDS};
 pub use config::{
     BackendPreference, CliMode, CliOptions, GraphicsPresetPreference, PresentModePreference,
     StudioConfig,

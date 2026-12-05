@@ -7,6 +7,7 @@
 //! - Mode 2: Textured images and 9-slice panels
 //! - Mode 3: Anti-aliased radial arcs / progress rings / radial wheel wedges
 
+use crate::pso::PsoDeviceExt;
 use aether_core::ui_font::GlyphAtlas;
 use aether_core::ui_runtime::UiDrawList;
 use bytemuck::{bytes_of, cast_slice, Pod, Zeroable};
@@ -368,7 +369,7 @@ impl UiRenderPass {
         if self.pipelines.contains_key(&format) {
             return;
         }
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let pipeline = device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
             label: Some("aether_ui_pipeline"),
             layout: Some(&self.pipeline_layout),
             vertex: wgpu::VertexState {

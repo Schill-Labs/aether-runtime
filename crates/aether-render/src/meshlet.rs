@@ -8,6 +8,7 @@
 //! - GPU compute culling (`meshlet_cull.wgsl`) -> compacted `DrawIndexedIndirect` buffer
 //! - Real GPU indirect rasterization + exact GPU culling telemetry
 
+use crate::pso::PsoDeviceExt;
 use crate::{pbr::DrawVertex, Camera, Light, MeshInstance, RenderError, Vertex};
 use bytemuck::{bytes_of, cast_slice, Pod, Zeroable};
 use glam::{Mat4, Vec3};
@@ -1385,7 +1386,7 @@ impl HizPyramid {
             bind_group_layouts: &[Some(&copy_bgl)],
             immediate_size: 0,
         });
-        let copy_pipe = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        let copy_pipe = device.create_compute_pipeline_cached(&wgpu::ComputePipelineDescriptor {
             label: Some("aether-hiz-copy-pipe"),
             layout: Some(&copy_pl),
             module: &copy_shader,
@@ -1428,7 +1429,7 @@ impl HizPyramid {
             bind_group_layouts: &[Some(&down_bgl)],
             immediate_size: 0,
         });
-        let down_pipe = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        let down_pipe = device.create_compute_pipeline_cached(&wgpu::ComputePipelineDescriptor {
             label: Some("aether-hiz-down-pipe"),
             layout: Some(&down_pl),
             module: &down_shader,
@@ -1669,7 +1670,7 @@ pub(crate) fn create_prep_pass2_pipeline(
         bind_group_layouts: &[Some(&bgl)],
         immediate_size: 0,
     });
-    let pipe = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+    let pipe = device.create_compute_pipeline_cached(&wgpu::ComputePipelineDescriptor {
         label: Some("aether-meshlet-prep-p2-pipe"),
         layout: Some(&pl),
         module: &shader,
@@ -1841,7 +1842,7 @@ impl MeshletGpuEngine {
             bind_group_layouts: &[Some(&cull_bgl)],
             immediate_size: 0,
         });
-        let cull_pass1_pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        let cull_pass1_pipeline = device.create_compute_pipeline_cached(&wgpu::ComputePipelineDescriptor {
             label: Some("aether-meshlet-cull-p1-pipe"),
             layout: Some(&cull_pl),
             module: &cull_shader,
@@ -1849,7 +1850,7 @@ impl MeshletGpuEngine {
             compilation_options: Default::default(),
             cache: None,
         });
-        let cull_pass2_pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        let cull_pass2_pipeline = device.create_compute_pipeline_cached(&wgpu::ComputePipelineDescriptor {
             label: Some("aether-meshlet-cull-p2-pipe"),
             layout: Some(&cull_pl),
             module: &cull_shader,
@@ -1919,7 +1920,7 @@ impl MeshletGpuEngine {
             shader_location: 2,
             format: wgpu::VertexFormat::Uint32,
         }];
-        let raster_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let raster_pipeline = device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
             label: Some("aether-meshlet-raster-pipe"),
             layout: Some(&raster_pl),
             vertex: wgpu::VertexState {
@@ -2694,7 +2695,7 @@ impl MicroMeshSceneGpu {
             bind_group_layouts: &[Some(&cull_bgl)],
             immediate_size: 0,
         });
-        let cull_pass1_pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        let cull_pass1_pipeline = device.create_compute_pipeline_cached(&wgpu::ComputePipelineDescriptor {
             label: Some("aether-mm-scene-cull-p1-pipe"),
             layout: Some(&cull_pl),
             module: &cull_shader,
@@ -2702,7 +2703,7 @@ impl MicroMeshSceneGpu {
             compilation_options: Default::default(),
             cache: None,
         });
-        let cull_pass2_pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        let cull_pass2_pipeline = device.create_compute_pipeline_cached(&wgpu::ComputePipelineDescriptor {
             label: Some("aether-mm-scene-cull-p2-pipe"),
             layout: Some(&cull_pl),
             module: &cull_shader,

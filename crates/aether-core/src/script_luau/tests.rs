@@ -164,6 +164,7 @@ fn deep_luau_recursion_reports_stack_error() {
         Limits {
             interrupts_per_call: 80_000,
             memory_bytes: 16 * 1024 * 1024,
+            ..Limits::default()
         },
     )
     .unwrap();

@@ -12,6 +12,7 @@
 //!
 //! Zero GPU/VRAM overhead when `RtReflectionsConfig::enabled == false`.
 
+use crate::pso::PsoDeviceExt;
 use crate::temporal::HDR_FORMAT;
 use bytemuck::{bytes_of, Pod, Zeroable};
 use glam::Mat4;
@@ -721,7 +722,7 @@ impl RtReflectionsPass {
             ],
             immediate_size: 0,
         });
-        let trace_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let trace_pipeline = device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
             label: Some("aether-rt-refl-trace-pipe"),
             layout: Some(&trace_pl),
             vertex: wgpu::VertexState {
@@ -763,7 +764,7 @@ impl RtReflectionsPass {
             bind_group_layouts: &[Some(&atrous_bgl)],
             immediate_size: 0,
         });
-        let atrous_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let atrous_pipeline = device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
             label: Some("aether-rt-refl-atrous-pipe"),
             layout: Some(&atrous_pl),
             vertex: wgpu::VertexState {
@@ -798,7 +799,7 @@ impl RtReflectionsPass {
             bind_group_layouts: &[Some(frame_bgl), Some(&comp_bgl)],
             immediate_size: 0,
         });
-        let comp_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let comp_pipeline = device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
             label: Some("aether-rt-refl-comp-pipe"),
             layout: Some(&comp_pl),
             vertex: wgpu::VertexState {

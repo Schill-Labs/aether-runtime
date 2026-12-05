@@ -2,6 +2,7 @@
 //! (LOD0 / LOD1 / Impostors past 150 m / Stumps / Saplings) with wind & directional shadows,
 //! and far HLOD / tall landmark proxies visible at 7+ km.
 
+use crate::pso::PsoDeviceExt;
 use crate::temporal::{HDR_FORMAT, MOTION_FORMAT};
 use aether_core::forest::{TreeInstance, TreeSpeciesDef, TreeStage};
 use aether_core::large_world::{camera_relative_view_proj, world_to_camera_relative, WorldPos};
@@ -851,7 +852,7 @@ impl OpenWorldGpu {
             },
         });
 
-        let pipe_terrain_shadow = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let pipe_terrain_shadow = device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
             label: Some("aether-ow-terrain-shadow"),
             layout: Some(&shadow_pl),
             vertex: wgpu::VertexState {
@@ -871,7 +872,7 @@ impl OpenWorldGpu {
             cache: None,
         });
 
-        let pipe_tree_shadow = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let pipe_tree_shadow = device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
             label: Some("aether-ow-tree-shadow"),
             layout: Some(&shadow_pl),
             vertex: wgpu::VertexState {
@@ -891,7 +892,7 @@ impl OpenWorldGpu {
             cache: None,
         });
 
-        let pipe_landmark_shadow = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let pipe_landmark_shadow = device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
             label: Some("aether-ow-landmark-shadow"),
             layout: Some(&shadow_pl),
             vertex: wgpu::VertexState {
@@ -911,7 +912,7 @@ impl OpenWorldGpu {
             cache: None,
         });
 
-        let pipe_terrain = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let pipe_terrain = device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
             label: Some("aether-ow-terrain"),
             layout: Some(&pl),
             vertex: wgpu::VertexState {
@@ -936,7 +937,7 @@ impl OpenWorldGpu {
             cache: None,
         });
 
-        let pipe_tree = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let pipe_tree = device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
             label: Some("aether-ow-tree"),
             layout: Some(&pl),
             vertex: wgpu::VertexState {
@@ -961,7 +962,7 @@ impl OpenWorldGpu {
             cache: None,
         });
 
-        let pipe_impostor = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let pipe_impostor = device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
             label: Some("aether-ow-impostor"),
             layout: Some(&pl),
             vertex: wgpu::VertexState {
@@ -986,7 +987,7 @@ impl OpenWorldGpu {
             cache: None,
         });
 
-        let pipe_landmark = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let pipe_landmark = device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
             label: Some("aether-ow-landmark"),
             layout: Some(&pl),
             vertex: wgpu::VertexState {

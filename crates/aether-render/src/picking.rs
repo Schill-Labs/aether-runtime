@@ -1,3 +1,4 @@
+use crate::pso::PsoDeviceExt;
 use crate::{
     bindless::BindlessDrawItem,
     pbr::{vertex_layout, InstanceGpu},
@@ -176,7 +177,7 @@ impl PickingGpu {
         });
 
         let make_pipe = |label: &str, cull_mode: Option<wgpu::Face>| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&pl),
                 vertex: wgpu::VertexState {

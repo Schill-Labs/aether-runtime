@@ -1,3 +1,4 @@
+use crate::pso::PsoDeviceExt;
 use crate::{RenderError, TemporalFrame};
 use bytemuck::{Pod, Zeroable};
 
@@ -66,7 +67,7 @@ impl AetherFrameGen {
             depth_or_array_layers: 1,
         };
         let interp_shader = device.create_shader_module(wgpu::include_wgsl!("aether_fg.wgsl"));
-        let interp_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let interp_pipeline = device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
             label: Some("aether-fg-interpolate"),
             layout: None,
             vertex: wgpu::VertexState {
@@ -92,7 +93,7 @@ impl AetherFrameGen {
             label: Some("aether-fg-depth-convert"),
             source: wgpu::ShaderSource::Wgsl(DEPTH_CONVERT_WGSL.into()),
         });
-        let depth_copy_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let depth_copy_pipeline = device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
             label: Some("aether-fg-depth-copy"),
             layout: None,
             vertex: wgpu::VertexState {
