@@ -54,6 +54,7 @@ pub mod physics_parry;
 pub mod platform_export;
 pub mod player_controller;
 pub mod playtest;
+pub mod plugin;
 pub mod plugin_abi;
 pub mod profiler;
 pub mod quest_world; // QUEST HOOK: flags, quests, encounter Director
