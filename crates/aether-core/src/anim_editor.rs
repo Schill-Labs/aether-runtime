@@ -811,6 +811,7 @@ impl AnimEditorState {
             name: trimmed.to_string(),
             duration,
             channels: Vec::new(),
+            morph_tracks: Vec::new(),
         });
         Ok(())
     }
@@ -1169,6 +1170,25 @@ impl AnimEditorState {
                 self.morph_rig.set_weight(idx, w.clamp(0.0, 1.0));
             }
         }
+    }
+
+    /// Sample morph target weights for `target_set` from the active clip's morph tracks
+    /// (falling back to `morph_rig`'s FACS mapping when the active clip has no morph tracks).
+    pub fn sample_active_morph_weights(
+        &self,
+        target_set: &crate::morph::MorphTargetSet,
+        time_s: f32,
+    ) -> Vec<f32> {
+        if let Some(clip) = self.clips.iter().find(|c| c.name == self.active_clip) {
+            if !clip.morph_tracks.is_empty() {
+                return if self.looping {
+                    clip.sample_morph_weights_for_set(target_set, time_s)
+                } else {
+                    clip.sample_morph_weights_for_set_clamped(target_set, time_s)
+                };
+            }
+        }
+        self.morph_rig.weights_for_target_set(target_set)
     }
 
     /// Auto-detect external rig convention (Mixamo, UE5 Mannequin, Unity Humanoid, glTF) and map
@@ -3145,6 +3165,7 @@ fn clip_humanoid_idle(name: &str, dur: f32, rifle_ready: bool) -> AnimationClip 
         name: name.into(),
         duration: dur,
         channels,
+        morph_tracks: Vec::new(),
     }
 }
 
@@ -3216,6 +3237,7 @@ fn clip_humanoid_locomotion(
             rot_ch(19, times.clone(), &r_shin, Interpolation::CubicSpline),
             rot_ch(20, times, &r_foot, Interpolation::CubicSpline),
         ],
+        morph_tracks: Vec::new(),
     }
 }
 
@@ -3232,6 +3254,7 @@ fn clip_humanoid_crouch_idle(name: &str, dur: f32) -> AnimationClip {
             rot_ch(18, t.clone(), &[[-58.0, 0.0, 0.0], [-56.0, 0.0, 0.0], [-58.0, 0.0, 0.0]], Interpolation::CubicSpline),
             rot_ch(19, t, &[[92.0, 0.0, 0.0], [90.0, 0.0, 0.0], [92.0, 0.0, 0.0]], Interpolation::CubicSpline),
         ],
+        morph_tracks: Vec::new(),
     }
 }
 
@@ -3248,6 +3271,7 @@ fn clip_shooter_ads(name: &str, dur: f32) -> AnimationClip {
             rot_ch(10, t.clone(), &[[-66.0, -24.0, -18.0], [-67.0, -24.0, -18.0], [-66.0, -24.0, -18.0]], Interpolation::CubicSpline),
             rot_ch(11, t, &[[-82.0, 0.0, 0.0], [-82.5, 0.0, 0.0], [-82.0, 0.0, 0.0]], Interpolation::CubicSpline),
         ],
+        morph_tracks: Vec::new(),
     }
 }
 
@@ -3262,6 +3286,7 @@ fn clip_shooter_fire_recoil(name: &str, dur: f32) -> AnimationClip {
             rot_ch(12, t.clone(), &[[0.0, 0.0, 0.0], [-18.0, 0.0, 0.0], [-4.0, 0.0, 0.0], [0.0, 0.0, 0.0]], Interpolation::CubicSpline),
             pos_ch(13, t, &[[0.0, -0.04, 0.14], [0.0, -0.02, 0.08], [0.0, -0.035, 0.125], [0.0, -0.04, 0.14]], Interpolation::CubicSpline),
         ],
+        morph_tracks: Vec::new(),
     }
 }
 
@@ -3276,6 +3301,7 @@ fn clip_shooter_reload(name: &str, dur: f32) -> AnimationClip {
             rot_ch(10, t.clone(), &[[-38.0, -18.0, -10.0], [-46.0, -12.0, -24.0], [-44.0, -14.0, -20.0], [-40.0, -18.0, -12.0], [-38.0, -18.0, -10.0]], Interpolation::CubicSpline),
             rot_ch(13, t, &[[0.0, 0.0, 0.0], [0.0, 0.0, 28.0], [0.0, 0.0, 22.0], [0.0, 0.0, 6.0], [0.0, 0.0, 0.0]], Interpolation::CubicSpline),
         ],
+        morph_tracks: Vec::new(),
     }
 }
 
@@ -3289,6 +3315,7 @@ fn clip_rpg_light_attack(name: &str, dur: f32) -> AnimationClip {
             rot_ch(10, t.clone(), &[[-20.0, 0.0, -12.0], [-78.0, -35.0, -35.0], [-22.0, 48.0, 12.0], [-20.0, 0.0, -12.0]], Interpolation::CubicSpline),
             rot_ch(11, t, &[[-28.0, 0.0, 0.0], [-45.0, 0.0, 0.0], [-12.0, 0.0, 0.0], [-28.0, 0.0, 0.0]], Interpolation::CubicSpline),
         ],
+        morph_tracks: Vec::new(),
     }
 }
 
@@ -3303,6 +3330,7 @@ fn clip_rpg_heavy_slash(name: &str, dur: f32) -> AnimationClip {
             rot_ch(10, t.clone(), &[[-20.0, 0.0, -10.0], [-135.0, -20.0, -25.0], [18.0, 55.0, 15.0], [-20.0, 0.0, -10.0]], Interpolation::CubicSpline),
             rot_ch(6, t, &[[-15.0, 0.0, 10.0], [-110.0, 20.0, 15.0], [12.0, -35.0, 10.0], [-15.0, 0.0, 10.0]], Interpolation::CubicSpline),
         ],
+        morph_tracks: Vec::new(),
     }
 }
 
@@ -3317,6 +3345,7 @@ fn clip_rpg_dodge_roll(name: &str, dur: f32) -> AnimationClip {
             rot_ch(14, t.clone(), &[[0.0, 0.0, 0.0], [-85.0, 0.0, 0.0], [-95.0, 0.0, 0.0], [-45.0, 0.0, 0.0], [0.0, 0.0, 0.0]], Interpolation::CubicSpline),
             rot_ch(18, t, &[[0.0, 0.0, 0.0], [-85.0, 0.0, 0.0], [-95.0, 0.0, 0.0], [-45.0, 0.0, 0.0], [0.0, 0.0, 0.0]], Interpolation::CubicSpline),
         ],
+        morph_tracks: Vec::new(),
     }
 }
 
@@ -3330,6 +3359,7 @@ fn clip_rpg_block_parry(name: &str, dur: f32) -> AnimationClip {
             rot_ch(6, t.clone(), &[[-68.0, 38.0, 22.0], [-74.0, 44.0, 26.0], [-68.0, 38.0, 22.0]], Interpolation::CubicSpline),
             rot_ch(7, t, &[[-82.0, 0.0, 0.0], [-88.0, 0.0, 0.0], [-82.0, 0.0, 0.0]], Interpolation::CubicSpline),
         ],
+        morph_tracks: Vec::new(),
     }
 }
 
@@ -3345,6 +3375,7 @@ fn clip_rpg_jump(name: &str, dur: f32) -> AnimationClip {
             rot_ch(18, t.clone(), &[[0.0, 0.0, 0.0], [-36.0, 0.0, 0.0], [-14.0, 0.0, 0.0], [-42.0, 0.0, 0.0], [0.0, 0.0, 0.0]], Interpolation::CubicSpline),
             rot_ch(19, t, &[[0.0, 0.0, 0.0], [62.0, 0.0, 0.0], [28.0, 0.0, 0.0], [72.0, 0.0, 0.0], [0.0, 0.0, 0.0]], Interpolation::CubicSpline),
         ],
+        morph_tracks: Vec::new(),
     }
 }
 
@@ -3360,6 +3391,7 @@ fn clip_survival_climb(name: &str, dur: f32) -> AnimationClip {
             rot_ch(14, t.clone(), &[[-20.0, 0.0, 0.0], [-74.0, 0.0, 0.0], [-20.0, 0.0, 0.0]], Interpolation::CubicSpline),
             rot_ch(18, t, &[[-74.0, 0.0, 0.0], [-20.0, 0.0, 0.0], [-74.0, 0.0, 0.0]], Interpolation::CubicSpline),
         ],
+        morph_tracks: Vec::new(),
     }
 }
 
@@ -3373,6 +3405,7 @@ fn clip_survival_chop(name: &str, dur: f32) -> AnimationClip {
             rot_ch(6, t.clone(), &[[-30.0, 14.0, 8.0], [-128.0, 16.0, 12.0], [-24.0, 22.0, 6.0], [-30.0, 14.0, 8.0]], Interpolation::CubicSpline),
             rot_ch(10, t, &[[-30.0, -14.0, -8.0], [-132.0, -16.0, -12.0], [-24.0, -22.0, -6.0], [-30.0, -14.0, -8.0]], Interpolation::CubicSpline),
         ],
+        morph_tracks: Vec::new(),
     }
 }
 
@@ -3388,6 +3421,7 @@ fn clip_survival_swim(name: &str, dur: f32) -> AnimationClip {
             rot_ch(14, t.clone(), &[[18.0, 0.0, 0.0], [-16.0, 0.0, 0.0], [18.0, 0.0, 0.0]], Interpolation::CubicSpline),
             rot_ch(18, t, &[[-16.0, 0.0, 0.0], [18.0, 0.0, 0.0], [-16.0, 0.0, 0.0]], Interpolation::CubicSpline),
         ],
+        morph_tracks: Vec::new(),
     }
 }
 
@@ -3411,6 +3445,7 @@ fn clip_survival_shiver(name: &str, dur: f32) -> AnimationClip {
             rot_ch(6, times.clone(), &l_arm, Interpolation::Linear),
             rot_ch(10, times, &r_arm, Interpolation::Linear),
         ],
+        morph_tracks: Vec::new(),
     }
 }
 
@@ -3426,6 +3461,7 @@ fn clip_survival_warm_campfire(name: &str, dur: f32) -> AnimationClip {
             rot_ch(14, t.clone(), &[[-52.0, 0.0, 0.0], [-50.0, 0.0, 0.0], [-52.0, 0.0, 0.0]], Interpolation::CubicSpline),
             rot_ch(18, t, &[[-52.0, 0.0, 0.0], [-50.0, 0.0, 0.0], [-52.0, 0.0, 0.0]], Interpolation::CubicSpline),
         ],
+        morph_tracks: Vec::new(),
     }
 }
 
@@ -3440,6 +3476,7 @@ fn clip_quadruped_idle(name: &str, dur: f32) -> AnimationClip {
             rot_ch(7, t.clone(), &[[0.0, -14.0, 0.0], [0.0, 14.0, 0.0], [0.0, -14.0, 0.0]], Interpolation::CubicSpline),
             rot_ch(8, t, &[[0.0, -18.0, 0.0], [0.0, 18.0, 0.0], [0.0, -18.0, 0.0]], Interpolation::CubicSpline),
         ],
+        morph_tracks: Vec::new(),
     }
 }
 
@@ -3474,6 +3511,7 @@ fn clip_quadruped_gait(name: &str, dur: f32, limb_amp: f32, spine_amp: f32, bob:
             rot_ch(14, times.clone(), &bl, Interpolation::CubicSpline),
             rot_ch(16, times, &br, Interpolation::CubicSpline),
         ],
+        morph_tracks: Vec::new(),
     }
 }
 
@@ -3489,6 +3527,7 @@ fn clip_quadruped_pounce(name: &str, dur: f32) -> AnimationClip {
             rot_ch(10, t.clone(), &[[0.0, 0.0, 0.0], [32.0, 0.0, 0.0], [-62.0, 0.0, 0.0], [0.0, 0.0, 0.0]], Interpolation::CubicSpline),
             rot_ch(12, t, &[[0.0, 0.0, 0.0], [32.0, 0.0, 0.0], [-62.0, 0.0, 0.0], [0.0, 0.0, 0.0]], Interpolation::CubicSpline),
         ],
+        morph_tracks: Vec::new(),
     }
 }
 
@@ -3501,6 +3540,7 @@ fn clip_mech_idle(name: &str, dur: f32) -> AnimationClip {
             pos_ch(0, t.clone(), &[[0.0, 1.85, 0.0], [0.0, 1.88, 0.0], [0.0, 1.85, 0.0]], Interpolation::CubicSpline),
             rot_ch(2, t, &[[0.0, -8.0, 0.0], [0.0, 8.0, 0.0], [0.0, -8.0, 0.0]], Interpolation::CubicSpline),
         ],
+        morph_tracks: Vec::new(),
     }
 }
 
@@ -3529,6 +3569,7 @@ fn clip_mech_stomp_walk(name: &str, dur: f32) -> AnimationClip {
             rot_ch(5, times.clone(), &l_hip, Interpolation::CubicSpline),
             rot_ch(9, times, &r_hip, Interpolation::CubicSpline),
         ],
+        morph_tracks: Vec::new(),
     }
 }
 
@@ -3543,6 +3584,7 @@ fn clip_mech_boost_dash(name: &str, dur: f32) -> AnimationClip {
             rot_ch(5, t.clone(), &[[26.0, 0.0, 0.0], [28.0, 0.0, 0.0], [26.0, 0.0, 0.0]], Interpolation::CubicSpline),
             rot_ch(9, t, &[[26.0, 0.0, 0.0], [28.0, 0.0, 0.0], [26.0, 0.0, 0.0]], Interpolation::CubicSpline),
         ],
+        morph_tracks: Vec::new(),
     }
 }
 
@@ -3556,6 +3598,7 @@ fn clip_mech_salvo_fire(name: &str, dur: f32) -> AnimationClip {
             pos_ch(4, t.clone(), &[[0.68, 0.05, 0.35], [0.68, 0.05, 0.35], [0.68, 0.05, 0.35], [0.68, 0.05, 0.12], [0.68, 0.05, 0.35]], Interpolation::CubicSpline),
             rot_ch(2, t, &[[0.0, 0.0, 0.0], [-4.0, 3.0, 0.0], [0.0, 0.0, 0.0], [-4.0, -3.0, 0.0], [0.0, 0.0, 0.0]], Interpolation::CubicSpline),
         ],
+        morph_tracks: Vec::new(),
     }
 }
 
@@ -3568,6 +3611,7 @@ fn clip_fps_idle_sway(name: &str, dur: f32) -> AnimationClip {
             pos_ch(7, t.clone(), &[[0.0, 0.04, 0.10], [0.008, 0.048, 0.10], [0.0, 0.04, 0.10]], Interpolation::CubicSpline),
             rot_ch(7, t, &[[0.0, 0.0, -1.2], [0.8, 0.6, 1.2], [0.0, 0.0, -1.2]], Interpolation::CubicSpline),
         ],
+        morph_tracks: Vec::new(),
     }
 }
 
@@ -3580,6 +3624,7 @@ fn clip_fps_ads_in(name: &str, dur: f32) -> AnimationClip {
             pos_ch(6, t.clone(), &[[-0.04, 0.04, 0.20], [-0.18, 0.14, 0.16]], Interpolation::CubicSpline),
             rot_ch(7, t, &[[0.0, 0.0, 0.0], [0.0, 0.0, 0.0]], Interpolation::CubicSpline),
         ],
+        morph_tracks: Vec::new(),
     }
 }
 
@@ -3593,6 +3638,7 @@ fn clip_fps_fire_kick(name: &str, dur: f32) -> AnimationClip {
             rot_ch(7, t.clone(), &[[0.0, 0.0, 0.0], [-6.5, 0.0, 0.0], [-1.5, 0.0, 0.0], [0.0, 0.0, 0.0]], Interpolation::CubicSpline),
             pos_ch(8, t, &[[0.0, 0.05, 0.04], [0.0, 0.05, -0.05], [0.0, 0.05, 0.04], [0.0, 0.05, 0.04]], Interpolation::Linear),
         ],
+        morph_tracks: Vec::new(),
     }
 }
 
@@ -3606,6 +3652,7 @@ fn clip_fps_tactical_reload(name: &str, dur: f32) -> AnimationClip {
             pos_ch(9, t.clone(), &[[0.0, -0.12, 0.08], [0.0, -0.34, 0.08], [0.0, -0.12, 0.08], [0.0, -0.12, 0.08], [0.0, -0.12, 0.08]], Interpolation::CubicSpline),
             pos_ch(8, t, &[[0.0, 0.05, 0.04], [0.0, 0.05, 0.04], [0.0, 0.05, 0.04], [0.0, 0.05, -0.04], [0.0, 0.05, 0.04]], Interpolation::CubicSpline),
         ],
+        morph_tracks: Vec::new(),
     }
 }
 
@@ -3617,6 +3664,7 @@ fn clip_fps_inspect(name: &str, dur: f32) -> AnimationClip {
         channels: vec![
             rot_ch(7, t, &[[0.0, 0.0, 0.0], [12.0, -42.0, 38.0], [6.0, 34.0, -28.0], [0.0, 0.0, 0.0]], Interpolation::CubicSpline),
         ],
+        morph_tracks: Vec::new(),
     }
 }
 
@@ -4009,6 +4057,7 @@ mod tests {
                 &[[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [0.0, 0.0, 0.0]],
                 Interpolation::Linear,
             )],
+            morph_tracks: Vec::new(),
         };
         let walk = AnimationClip {
             name: "Walk".to_string(),
@@ -4019,6 +4068,7 @@ mod tests {
                 &[[0.0, 0.0, 0.0], [0.0, 0.0, 1.0]],
                 Interpolation::Linear,
             )],
+            morph_tracks: Vec::new(),
         };
         let morphs = vec!["jawOpen".to_string(), "eyeBlinkLeft".to_string()];
 

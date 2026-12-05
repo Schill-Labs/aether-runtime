@@ -449,6 +449,7 @@ pub fn retarget_mixamo_clip(
             name: clip.name.clone(),
             duration: dur,
             channels: out_channels,
+            morph_tracks: clip.morph_tracks.clone(),
         },
         measured_vel,
         measured_yaw_rate,
@@ -1011,6 +1012,7 @@ impl SyntheticBakedRig {
                     name: c.name.clone(),
                     duration,
                     channels,
+                    morph_tracks: Vec::new(),
                 },
                 nom_vel,
                 nom_yaw,
@@ -1165,6 +1167,7 @@ pub(crate) mod tests {
                     ]),
                 },
             ],
+            morph_tracks: Vec::new(),
         };
 
         let (retargeted, vel, _yaw) =
