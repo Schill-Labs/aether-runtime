@@ -154,6 +154,7 @@ fn from_pv(v: parry3d::math::Vector) -> Vec3 {
 impl Cloth {
     /// A rectangular sheet: `cols x rows` particles, `spacing` apart, spanning the `u` and
     /// `v` axes from `origin`. Stretch edges, shear diagonals and skip-one bend constraints.
+    #[allow(clippy::too_many_arguments)]
     pub fn grid(
         cols: usize,
         rows: usize,
@@ -277,7 +278,7 @@ impl Cloth {
             }
             tri_edges.push(te);
         }
-        for (_, (_, opps)) in edge_map.iter() {
+        for (_, opps) in edge_map.values() {
             if opps.len() == 2 && opps[0] != opps[1] {
                 cons.push(Constraint {
                     a: opps[0],

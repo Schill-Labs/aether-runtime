@@ -95,6 +95,8 @@ pub struct RigidConfig {
     pub max_speed: f32,
     pub restitution_threshold: f32,
     pub max_world_dv: f32,
+    /// Body-body contact passes per substep (bottom-up ordered); more passes stack taller.
+    pub pair_iters: u32,
 }
 
 impl Default for RigidConfig {
@@ -113,6 +115,7 @@ impl Default for RigidConfig {
             max_speed: 60.0,
             restitution_threshold: 1.0,
             max_world_dv: 20.0,
+            pair_iters: 1,
         }
     }
 }
@@ -307,6 +310,16 @@ impl RigidPool {
         }
 
         self.build_pairs(dt);
+        {
+            // Solve low pairs first so support propagates up a stack within one pass.
+            let bodies = &self.bodies;
+            let low = |p: &(u32, u32)| {
+                let ya = bodies.at(p.0 as usize).map(|b| b.pos.y).unwrap_or(0.0);
+                let yb = bodies.at(p.1 as usize).map(|b| b.pos.y).unwrap_or(0.0);
+                ya.min(yb)
+            };
+            self.pairs.sort_by(|a, b| low(a).total_cmp(&low(b)).then(a.cmp(b)));
+        }
 
         for _ in 0..cfg.substeps.max(1) {
             self.recs.clear();
@@ -332,9 +345,11 @@ impl RigidPool {
                 self.collide_leaves(i, dests, h, sinks);
             }
             // Body-body contacts.
-            for k in 0..self.pairs.len() {
-                let (a, b) = self.pairs[k];
-                self.collide_pair(a as usize, b as usize, h);
+            for _ in 0..cfg.pair_iters.max(1) {
+                for k in 0..self.pairs.len() {
+                    let (a, b) = self.pairs[k];
+                    self.collide_pair(a as usize, b as usize, h);
+                }
             }
             // Velocities from positions.
             for &i in &self.live {
@@ -700,55 +715,35 @@ impl RigidPool {
             let b = self.bodies.at(bi).expect("live");
             (b.pos, b.rot, b.box_center, b.box_half)
         };
-        let (acen, arot, ah) = {
-            let a = self.bodies.at(ai).expect("live");
-            (a.pos + a.rot * a.box_center, a.rot, a.box_half)
-        };
         let brot_inv = brot.conjugate();
-        // Face axis of B with the least overlap between the two boxes (separating-axis test over
-        // B's three face normals); stacked, face-aligned boxes then always push along the face
-        // normal rather than a coincidental edge direction.
-        let d = brot_inv * (acen - (bpos + brot * bc));
-        let rel = brot_inv * arot;
-        let cols = [rel * Vec3::X, rel * Vec3::Y, rel * Vec3::Z];
-        let mut best = (0usize, f32::MAX);
-        for k in 0..3 {
-            let ra = cols[0][k].abs() * ah.x + cols[1][k].abs() * ah.y + cols[2][k].abs() * ah.z;
-            let pen = bh[k] + ra - d[k].abs();
-            if pen <= 0.0 {
-                return;
-            }
-            if pen < best.1 {
-                best = (k, pen);
-            }
-        }
-        let axis = best.0;
-        let sign = if d[axis] >= 0.0 { 1.0 } else { -1.0 };
-        let skin = 1.0e-3;
+        // Corners sitting on a side face of B (within `skin`) do not push sideways: face-aligned
+        // stacks have their corners exactly on the neighbour's boundary, and treating those
+        // as lateral penetration would shove the stack apart.
+        let skin = 2.0e-3;
         for corner in 0..8 {
             let p = self.bodies.at(ai).expect("live").corner(corner);
             let q = brot_inv * (p - bpos) - bc;
-            let depth = bh[axis] - sign * q[axis];
-            if depth <= 0.0 || depth > 2.0 * bh[axis] {
+            let pen = bh - q.abs();
+            if pen.x <= -skin || pen.y <= -skin || pen.z <= -skin {
                 continue;
             }
-            let mut inside = true;
+            let mut best: Option<(usize, f32)> = None;
             for k in 0..3 {
-                if k != axis && q[k].abs() > bh[k] + skin {
-                    inside = false;
+                if pen[k] > skin && best.is_none_or(|(_, d)| pen[k] < d) {
+                    best = Some((k, pen[k]));
                 }
             }
-            if !inside {
-                continue;
-            }
+            let Some((axis, depth)) = best else { continue };
             let mut nl = Vec3::ZERO;
-            nl[axis] = sign;
+            nl[axis] = if q[axis] >= 0.0 { 1.0 } else { -1.0 };
             let n = brot * nl; // out of B, towards A
             self.solve_pair(ai, bi, p, n, depth, h);
         }
     }
 
     fn solve_pair(&mut self, ai: usize, bi: usize, p: Vec3, n: Vec3, depth: f32, h: f32) {
+        // Bounded depenetration keeps deeply overlapping proxies from being ejected violently.
+        let depth = depth.min(0.005);
         let (wa, ra, ia, a_static) = {
             let a = self.bodies.at(ai).expect("live");
             let iw = a.inv_inertia_world();

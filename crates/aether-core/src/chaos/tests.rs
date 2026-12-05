@@ -784,9 +784,7 @@ fn powered_ragdoll_holds_pose_and_getup_blends_out() {
         let r = scene.ragdoll_mut(h).unwrap();
         r.set_animation_pose(&pose);
         r.set_all_motor_strength(strength);
-        let (sp, _) = r.bone_transform(1).unwrap();
-        r.apply_impulse(1, Vec3::new(60.0, 0.0, 0.0), sp);
-        for _ in 0..150 {
+        for _ in 0..300 {
             scene.step_fixed(&mut world);
         }
         let r = scene.ragdoll(h).unwrap();

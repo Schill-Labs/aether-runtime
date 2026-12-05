@@ -541,10 +541,12 @@ impl ChaosScene {
         // Hard-hit chunks split into their child clusters.
         self.split_scratch.clear();
         for (bh, b) in self.rigid.bodies.iter() {
-            if b.leaf_count > 1 && !b.sleeping && b.impact_speed > b.break_speed {
-                if self.split_scratch.len() < self.split_scratch.capacity() {
-                    self.split_scratch.push(bh);
-                }
+            if b.leaf_count > 1
+                && !b.sleeping
+                && b.impact_speed > b.break_speed
+                && self.split_scratch.len() < self.split_scratch.capacity()
+            {
+                self.split_scratch.push(bh);
             }
         }
         for k in 0..self.split_scratch.len() {

@@ -931,6 +931,7 @@ impl Destructible {
     }
 
     /// Create a rigid body (or a particle) from `group`. Bonds leaving the group are broken.
+    #[allow(clippy::ptr_arg)]
     fn spawn_group(
         &mut self,
         group: &mut Vec<u32>,
@@ -948,6 +949,7 @@ impl Destructible {
         for &l in group.iter() {
             self.group_mark[l as usize] = ge;
         }
+        #[allow(clippy::needless_range_loop)]
         for gi in 0..group.len() {
             let x = group[gi] as usize;
             let (a0, a1) = (self.adj_start[x] as usize, self.adj_start[x + 1] as usize);
@@ -1484,6 +1486,7 @@ impl Destructible {
         }
         let mut reach = vec![false; self.n];
         let mut stack: Vec<usize> = Vec::new();
+        #[allow(clippy::needless_range_loop)]
         for i in 0..self.n {
             if self.leaf_anchor[i] && self.state[i] == LeafState::Attached {
                 reach[i] = true;
