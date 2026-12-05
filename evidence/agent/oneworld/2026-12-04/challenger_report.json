@@ -1,5 +1,8 @@
 {
+  "generator": "bench/b2p/challenger_oneworld.py",
+  "command": "python -m bench.b2p.challenger_oneworld --scene evidence/agent/oneworld/2026-12-04/b1_http_run1/scene.aether --out-dir evidence/agent/oneworld/2026-12-04",
   "scene": "evidence/agent/oneworld/2026-12-04/b1_http_run1/scene.aether",
+  "playtest_fixed_dt": 0.016666666666666666,
   "checks": {
     "angled_wall_walk_45deg": {
       "passed": true,
@@ -57,6 +60,7 @@
   },
   "brief01_room_png": {
     "ok": true,
+    "path": "evidence/agent/oneworld/2026-12-04/brief01_room.png",
     "bytes": 91360
   },
   "all_passed": true
