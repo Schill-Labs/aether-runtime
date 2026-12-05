@@ -1358,7 +1358,7 @@ mod tests {
         let profile = NetConditionProfile::parse("lag=50,seed=3").unwrap().unwrap();
         let mut sender = SimulatedUdpSocket::bind(loopback_ephemeral(), profile).unwrap();
         sender.use_virtual_clock();
-        let mut receiver = RealUdpSocket::bind(loopback_ephemeral()).unwrap();
+        let receiver = RealUdpSocket::bind(loopback_ephemeral()).unwrap();
         let dst = receiver.local_addr().unwrap();
         sender.send_to(b"tick", dst).unwrap();
         assert_eq!(sender.queued_len(), 1);

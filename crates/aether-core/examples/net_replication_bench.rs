@@ -75,21 +75,10 @@ fn main() {
     let net = InMemoryNetwork::new();
     let st = net.add_endpoint();
     let server_peer = EtasTransport::local_peer_id(&st);
-    let mut server = EtasServer::new(st, EtasServerConfig::dedicated(key));
-    let mut clients: Vec<EtasClient<InMemoryTransport>> = (0..args.players)
-        .map(|i| {
-            EtasClient::connect(
-                net.add_endpoint(),
-                server_peer,
-                EtasClientConfig {
-                    session_key: key,
-                    expected_server_pub: None,
-                    player_name: format!("bench{i}"),
-                    resume_token: None,
-                },
-            )
-        })
-        .collect();
+    let mut cfg = EtasServerConfig::dedicated(key);
+    cfg.max_clients = args.players.max(1);
+    let mut server = EtasServer::new(st, cfg);
+    let mut clients: Vec<EtasClient<InMemoryTransport>> = Vec::new();
 
     // Square world, one entity per grid cell of `spacing` metres.
     let side = (args.objects as f32).sqrt().ceil().max(1.0);
@@ -109,14 +98,32 @@ fn main() {
             .insert(i + 1, ReplEntity::new(i + 1, 0, pos_of(i)));
     }
 
+    // Players join in batches: the server caps simultaneous handshakes (a flood guard), so a
+    // real population arrives in waves exactly like this.
     let join_start = Instant::now();
-    for _ in 0..4000 {
-        server.pump_network_only();
-        for c in &mut clients {
-            c.poll();
+    while clients.len() < args.players {
+        let batch = (args.players - clients.len()).min(32);
+        for _ in 0..batch {
+            let i = clients.len();
+            clients.push(EtasClient::connect(
+                net.add_endpoint(),
+                server_peer,
+                EtasClientConfig {
+                    session_key: key,
+                    expected_server_pub: None,
+                    player_name: format!("bench{i}"),
+                    resume_token: None,
+                },
+            ));
         }
-        if clients.iter().all(EtasClient::is_connected) && server.all_clients_idle() {
-            break;
+        for _ in 0..4000 {
+            server.pump_network_only();
+            for c in &mut clients {
+                c.poll();
+            }
+            if clients.iter().all(EtasClient::is_connected) && server.all_clients_idle() {
+                break;
+            }
         }
     }
     let joined = clients.iter().filter(|c| c.is_connected()).count();
@@ -159,7 +166,7 @@ fn main() {
             let c0 = Instant::now();
             c.send_input(PlayerInputCmd {
                 tick: t,
-                move_x: if (i as u32 + t / 120) % 2 == 0 { 0.7 } else { -0.7 },
+                move_x: if (i as u32 + t / 120).is_multiple_of(2) { 0.7 } else { -0.7 },
                 move_z: 0.3,
                 ..Default::default()
             });
