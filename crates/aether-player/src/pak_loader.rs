@@ -1,8 +1,9 @@
 use crate::cli::TitleKey;
 use aether_core::world_doc::{EntityId, MaterialGraphDef, MeshRef, Transform, UnifiedEntity, UnifiedScene};
 use aether_pak::{Pak, PakStack};
+use aether_render::tex_codec::{decode_cooked_texture, TexFormat};
 use aether_render::{
-    decode_bc6h_ufloat, decode_bc7_mode6, ApakReader, PrecompiledShaderBundle, ShaderBytecodeKind,
+    decode_bc6h_ufloat, ApakReader, PrecompiledShaderBundle, ShaderBytecodeKind,
     APAK_ENCRYPTED_VERSION, APAK_MAGIC, APAK_VERSION,
 };
 use serde::{Deserialize, Serialize};
@@ -224,23 +225,42 @@ fn load_from_source(reader: Source<'_>, version: u32) -> Result<LoadedPak, Strin
         .and_then(Value::as_u64)
         .map(|v| v as u32);
 
+    let cook_manifest = match reader.get("cook_manifest.json")? {
+        Some(raw) => serde_json::from_slice::<Value>(&raw).ok(),
+        None => None,
+    };
     let mut textures = Vec::new();
     let mut names: Vec<String> = reader.names();
     names.sort();
     for name in &names {
-        if name.starts_with("textures/") && name.ends_with(".bc7") {
-            if let Some(bc7_bytes) = reader.get(name)? {
-                let (w, h) = resolve_bc7_dims(name, bc7_bytes.len(), manifest.as_ref(), default_tex_dim)?;
-                let rgba = decode_bc7_mode6(w, h, &bc7_bytes);
-                let srgb = name.contains("albedo") || name.contains("base_color");
-                textures.push(CookedTextureData {
-                    name: name.clone(),
-                    width: w,
-                    height: h,
-                    rgba,
-                    srgb,
-                });
-            }
+        let Some(ext) = name.strip_prefix("textures/").and_then(|n| n.rsplit_once('.')).map(|(_, e)| e) else {
+            continue;
+        };
+        let Some(fmt) = TexFormat::from_ext(ext) else { continue };
+        let Some(bytes) = reader.get(name)? else { continue };
+        // Cooked entries (aether-cook) are mip blobs of any block format; raw single-level BC7
+        // (editor and test packs) is the legacy form.
+        let report = cook_manifest
+            .as_ref()
+            .and_then(|m| m.get("textures"))
+            .and_then(Value::as_array)
+            .and_then(|a| a.iter().find(|t| t.get("entry").and_then(Value::as_str) == Some(name.as_str())));
+        let extent = report
+            .and_then(|t| Some((t.get("width")?.as_u64()? as u32, t.get("height")?.as_u64()? as u32)))
+            .filter(|_| decode_cooked_texture(fmt, &bytes, None).is_some());
+        if let Some((w, h, rgba)) = decode_cooked_texture(fmt, &bytes, extent) {
+            let srgb = match report.and_then(|t| t.get("srgb")).and_then(Value::as_bool) {
+                Some(s) => s,
+                None => !fmt.is_normal() && (name.contains("albedo") || name.contains("base_color")),
+            };
+            textures.push(CookedTextureData { name: name.clone(), width: w, height: h, rgba, srgb });
+        } else if fmt == TexFormat::Bc7 {
+            let (w, h) = resolve_bc7_dims(name, bytes.len(), manifest.as_ref(), default_tex_dim)?;
+            let rgba = aether_render::tex_codec::bc7::decode_bc7(w, h, &bytes);
+            let srgb = name.contains("albedo") || name.contains("base_color");
+            textures.push(CookedTextureData { name: name.clone(), width: w, height: h, rgba, srgb });
+        } else {
+            return Err(format!("texture '{name}' is not a valid {ext} mip blob"));
         }
     }
 

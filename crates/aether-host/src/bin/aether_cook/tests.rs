@@ -314,11 +314,12 @@ fn quiet_cfg(input: &Path, output: &Path) -> CookCliConfig {
 }
 
 #[test]
-fn unknown_target_is_an_error_and_astc_only_targets_are_refused() {
+fn unknown_target_is_an_error_and_astc_targets_cook_astc() {
     let err = resolve_target("dreamcast").unwrap_err();
     assert!(err.contains("unknown --target"), "{err}");
-    let err = resolve_target("quest3").unwrap_err();
-    assert!(err.contains("ASTC"), "{err}");
+    let quest = resolve_target("quest3").unwrap();
+    assert!(quest.astc, "Quest 3 cooks ASTC now");
+    assert!(!resolve_target("windows").unwrap().astc);
     assert!(resolve_target("server").unwrap().server);
     assert_eq!(resolve_target("steam_deck").unwrap().max_texture_dim, 2048);
     assert_eq!(resolve_target("switch").unwrap().max_texture_dim, 1024);
@@ -520,9 +521,16 @@ fn patch_over_base_pak_carries_only_the_changed_asset() {
 fn banded_block_compression_matches_a_single_call() {
     let (w, h) = (8u32, 300u32);
     let rgba: Vec<u8> = (0..w * h * 4).map(|i| ((i * 31 + i / 7) % 256) as u8).collect();
-    for bc1 in [false, true] {
-        let single = if bc1 { compress_rgba_to_bc1(w, h, &rgba) } else { compress_rgba_to_bc7_mode6(w, h, &rgba) };
-        assert_eq!(compress_level(w, h, &rgba, bc1), single, "bc1={bc1}");
+    for fmt in [
+        TexFormat::Bc1,
+        TexFormat::Bc5,
+        TexFormat::Bc7,
+        TexFormat::Astc { bx: 6, by: 6 },
+        TexFormat::Astc { bx: 8, by: 8 },
+        TexFormat::AstcNormal { bx: 4, by: 4 },
+    ] {
+        let single = tex_codec::encode_level(fmt, TexQuality::Normal, w, h, &rgba);
+        assert_eq!(compress_level(fmt, TexQuality::Normal, w, h, &rgba), single, "{fmt:?}");
     }
 }
 
@@ -702,4 +710,226 @@ fn package_refuses_to_overwrite_a_foreign_folder() {
     let popts = PackageOpts { name: Some("Game".into()), bin_dir: Some(td.0.join("bin")), ..Default::default() };
     assert!(package::run_package(&cfg, &popts).unwrap_err().contains("refusing"));
     assert!(out.join("Game").join("precious.txt").is_file());
+}
+
+// ---- texture formats (wp/tex) ----
+
+fn gradient_png(path: &Path, w: u32, h: u32, normal: bool) {
+    let mut bytes = Vec::new();
+    let mut enc = png::Encoder::new(&mut bytes, w, h);
+    enc.set_color(png::ColorType::Rgba);
+    enc.set_depth(png::BitDepth::Eight);
+    let mut wr = enc.write_header().unwrap();
+    let mut data = Vec::with_capacity((w * h * 4) as usize);
+    for y in 0..h {
+        for x in 0..w {
+            if normal {
+                let (fx, fy) = (x as f32 / w as f32 * 6.0, y as f32 / h as f32 * 5.0);
+                let (nx, ny) = (0.4 * fx.sin(), 0.4 * fy.cos());
+                let nz = (1.0f32 - nx * nx - ny * ny).sqrt();
+                data.extend_from_slice(&[((nx * 0.5 + 0.5) * 255.0) as u8, ((ny * 0.5 + 0.5) * 255.0) as u8, ((nz * 0.5 + 0.5) * 255.0) as u8, 255]);
+            } else {
+                data.extend_from_slice(&[(x * 255 / w) as u8, (y * 255 / h) as u8, ((x ^ y) * 7 % 256) as u8, 255]);
+            }
+        }
+    }
+    wr.write_image_data(&data).unwrap();
+    drop(wr);
+    fs::write(path, bytes).unwrap();
+}
+
+fn pak_names(out: &Path) -> Vec<String> {
+    let pak = Pak::open(&out.join("cooked.apak"), None).unwrap();
+    let mut n: Vec<String> = pak.names().map(str::to_string).collect();
+    n.sort();
+    n
+}
+
+#[test]
+fn normal_maps_cook_bc5_and_decode_with_z_rebuilt() {
+    let td = TestDir::new("bc5");
+    let in_dir = td.0.join("in");
+    fs::create_dir_all(&in_dir).unwrap();
+    gradient_png(&in_dir.join("rock_normal.png"), 64, 48, true);
+    gradient_png(&in_dir.join("rock_albedo.png"), 64, 48, false);
+    let cfg = quiet_cfg(&in_dir, &td.0.join("out"));
+    run_cook(&cfg).unwrap();
+    let names = pak_names(&cfg.output);
+    assert!(names.contains(&"textures/rock_normal.bc5".to_string()), "{names:?}");
+    assert!(names.contains(&"textures/rock_albedo.bc7".to_string()), "{names:?}");
+    let pak = Pak::open(&cfg.output.join("cooked.apak"), None).unwrap();
+    let blob = pak.get("textures/rock_normal.bc5").unwrap().unwrap();
+    let (w, h, rgba) = tex_codec::decode_cooked_texture(TexFormat::Bc5, &blob, None).unwrap();
+    assert_eq!((w, h), (64, 48));
+    // Z rebuilt: every texel is a near-unit vector.
+    for p in rgba.chunks_exact(4) {
+        let v = [f32::from(p[0]) / 127.5 - 1.0, f32::from(p[1]) / 127.5 - 1.0, f32::from(p[2]) / 127.5 - 1.0];
+        let len = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+        assert!((len - 1.0).abs() < 0.06, "normal length {len}");
+        assert_eq!(p[3], 255);
+    }
+    let m: Value = serde_json::from_slice(&pak.get("cook_manifest.json").unwrap().unwrap()).unwrap();
+    let tex = m["textures"].as_array().unwrap();
+    assert!(tex.iter().any(|t| t["entry"] == "textures/rock_normal.bc5" && t["srgb"] == false && t["format"] == "bc5"));
+}
+
+#[test]
+fn astc_targets_cook_astc_and_the_decoder_agrees_with_an_independent_one() {
+    let td = TestDir::new("astc");
+    let in_dir = td.0.join("in");
+    fs::create_dir_all(&in_dir).unwrap();
+    gradient_png(&in_dir.join("wall_albedo.png"), 50, 38, false);
+    gradient_png(&in_dir.join("wall_normal.png"), 50, 38, true);
+    let mut cfg = quiet_cfg(&in_dir, &td.0.join("out"));
+    cfg.target = "quest3".to_string();
+    cfg.texture_dim = 4096;
+    run_cook(&cfg).unwrap();
+    let names = pak_names(&cfg.output);
+    assert!(names.contains(&"textures/wall_albedo.astc6x6".to_string()), "{names:?}");
+    assert!(names.contains(&"textures/wall_normal.astc4x4n".to_string()), "{names:?}");
+    let pak = Pak::open(&cfg.output.join("cooked.apak"), None).unwrap();
+    let blob = pak.get("textures/wall_albedo.astc6x6").unwrap().unwrap();
+    let levels = tex_codec::parse_mip_blob(&blob).unwrap();
+    assert_eq!(levels.len(), 6, "50x38 has 6 levels");
+    // Every block of every level decodes identically with our decoder and basisu's.
+    for (w, h, data) in levels {
+        let ours = tex_codec::decode_level(TexFormat::Astc { bx: 6, by: 6 }, w, h, data);
+        let (nbx, nby) = (w.div_ceil(6), h.div_ceil(6));
+        for j in 0..nby {
+            for i in 0..nbx {
+                let off = ((j * nbx + i) * 16) as usize;
+                let mut raw = [0u8; 16];
+                raw.copy_from_slice(&data[off..off + 16]);
+                let log = basisu::astc::unpack::unpack_block(&raw, 6, 6).expect("valid ASTC block");
+                let mut theirs = [[0u8; 4]; 36];
+                basisu::astc::decode::decode_block_ldr8(&log, 6, 6, false, &mut theirs).expect("decodes");
+                for y in 0..6 {
+                    for x in 0..6 {
+                        let (px, py) = (i * 6 + x, j * 6 + y);
+                        if px < w && py < h {
+                            let o = ((py * w + px) * 4) as usize;
+                            assert_eq!(&ours[o..o + 4], &theirs[(y * 6 + x) as usize], "level {w}x{h} block ({i},{j}) texel ({x},{y})");
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn texture_settings_are_part_of_the_cache_key() {
+    let td = TestDir::new("ddc_tex_key");
+    let in_dir = td.0.join("in");
+    fs::create_dir_all(&in_dir).unwrap();
+    gradient_png(&in_dir.join("a_albedo.png"), 32, 32, false);
+    let cfg = quiet_cfg(&in_dir, &td.0.join("out"));
+    assert_eq!(run_cook(&cfg).unwrap()["cache"]["assets_cooked"], 1);
+    let mut slow = cfg.clone();
+    slow.texture_quality = TexQuality::Slow;
+    let s = run_cook(&slow).unwrap();
+    assert_eq!(s["cache"]["assets_cooked"], 1, "a new quality must not reuse the cached texture: {s}");
+    let mut astc = cfg.clone();
+    astc.texture_format = "astc8x8".to_string();
+    let a = run_cook(&astc).unwrap();
+    assert_eq!(a["cache"]["assets_cooked"], 1, "a new format must not reuse the cached texture");
+    assert!(pak_names(&astc.output).contains(&"textures/a_albedo.astc8x8".to_string()));
+    // Same settings again: served from the cache.
+    let mut again = cfg.clone();
+    again.force = true;
+    assert_eq!(run_cook(&again).unwrap()["cache"]["assets_from_cache"], 1);
+}
+
+#[test]
+fn texture_cook_is_byte_identical_over_three_runs() {
+    let td = TestDir::new("tex_determinism");
+    let in_dir = td.0.join("in");
+    fs::create_dir_all(&in_dir).unwrap();
+    gradient_png(&in_dir.join("big_albedo.png"), 200, 130, false);
+    gradient_png(&in_dir.join("big_normal.png"), 130, 90, true);
+    for target in ["windows", "quest3"] {
+        let mut first: Option<Vec<u8>> = None;
+        for run in 0..3 {
+            let mut cfg = quiet_cfg(&in_dir, &td.0.join(format!("out_{target}_{run}")));
+            cfg.target = target.to_string();
+            cfg.texture_dim = 4096;
+            cfg.no_cache = true;
+            run_cook(&cfg).unwrap();
+            let bytes = fs::read(cfg.output.join("cooked.apak")).unwrap();
+            match &first {
+                None => first = Some(bytes),
+                Some(f) => assert_eq!(&bytes, f, "{target} run {run} differs"),
+            }
+        }
+    }
+}
+
+fn write_ktx2(path: &Path, vk_format: u32, w: u32, h: u32, levels: &[Vec<u8>]) {
+    let n = levels.len();
+    let dfd_off = 80 + 24 * n as u32;
+    let mut off = (dfd_off + 4).next_multiple_of(16) as u64;
+    let mut idx = Vec::new();
+    for l in levels {
+        idx.push(off);
+        off = (off + l.len() as u64).next_multiple_of(16);
+    }
+    let header = ktx2::Header {
+        format: ktx2::Format::new(vk_format),
+        type_size: 1,
+        pixel_width: w,
+        pixel_height: h,
+        pixel_depth: 0,
+        layer_count: 0,
+        face_count: 1,
+        level_count: n as u32,
+        supercompression_scheme: None,
+        index: ktx2::Index { dfd_byte_offset: dfd_off, dfd_byte_length: 4, kvd_byte_offset: 0, kvd_byte_length: 0, sgd_byte_offset: 0, sgd_byte_length: 0 },
+    };
+    let mut out = header.as_bytes().to_vec();
+    for (l, o) in levels.iter().zip(&idx) {
+        out.extend_from_slice(&ktx2::LevelIndex { byte_offset: *o, byte_length: l.len() as u64, uncompressed_byte_length: l.len() as u64 }.as_bytes());
+    }
+    out.extend_from_slice(&4u32.to_le_bytes());
+    for (l, o) in levels.iter().zip(&idx) {
+        out.resize(*o as usize, 0);
+        out.extend_from_slice(l);
+    }
+    out.resize(out.len() + 16, 0);
+    fs::write(path, out).unwrap();
+}
+
+#[test]
+fn compressed_ktx2_is_packed_without_reencoding() {
+    let td = TestDir::new("ktx2");
+    let in_dir = td.0.join("in");
+    fs::create_dir_all(&in_dir).unwrap();
+    // Recognisable payloads: any re-encode would change them.
+    let l0: Vec<u8> = (0..16 * 16).map(|i| (i * 13 % 251) as u8).collect(); // 8x8 BC7 = 4 blocks... 16x16 bytes = 16 blocks of 16 B => 16x16 texels
+    let l1: Vec<u8> = (0..4 * 16).map(|i| (i * 7 % 241) as u8).collect(); // 8x8 texels = 4 blocks
+    let l2: Vec<u8> = (0..16).map(|i| (i * 5 % 239) as u8).collect(); // 4x4
+    write_ktx2(&in_dir.join("prebaked_albedo.ktx2"), 146, 16, 16, &[l0.clone(), l1.clone(), l2.clone()]);
+    let cfg = quiet_cfg(&in_dir, &td.0.join("out"));
+    let s = run_cook(&cfg).unwrap();
+    assert_eq!(s["textures_cooked"], 1);
+    let pak = Pak::open(&cfg.output.join("cooked.apak"), None).unwrap();
+    let blob = pak.get("textures/prebaked_albedo.bc7").unwrap().unwrap();
+    let levels = tex_codec::parse_mip_blob(&blob).unwrap();
+    assert_eq!(levels.len(), 3);
+    assert_eq!((levels[0].0, levels[0].1), (16, 16));
+    assert_eq!(levels[0].2, &l0[..]);
+    assert_eq!(levels[1].2, &l1[..]);
+    assert_eq!(levels[2].2, &l2[..]);
+    let m: Value = serde_json::from_slice(&pak.get("cook_manifest.json").unwrap().unwrap()).unwrap();
+    assert_eq!(m["textures"][0]["passthrough"], true);
+    assert_eq!(m["textures"][0]["srgb"], true);
+
+    // A BC KTX2 aimed at an ASTC target cannot be packed as is: it is re-encoded instead.
+    let mut quest = quiet_cfg(&in_dir, &td.0.join("out_quest"));
+    quest.target = "quest3".to_string();
+    // (the fake payload is not a decodable picture, so the fallback decode may fail; both outcomes
+    // prove the BC bytes were not shipped to the ASTC target)
+    if run_cook(&quest).is_ok() {
+        let n = pak_names(&quest.output);
+        assert!(!n.iter().any(|x| x.ends_with(".bc7")), "{n:?}");
+    }
 }

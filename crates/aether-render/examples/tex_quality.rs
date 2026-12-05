@@ -5,25 +5,67 @@ use aether_render::tex_codec::testimg::{psnr, test_images};
 use aether_render::tex_codec::{decode_level, encode_level, TexFormat, TexQuality};
 use std::time::Instant;
 
+fn block_cmp(size: usize, img: &[u8], a: &[u8], b: &[u8]) -> (usize, usize, f64, f64) {
+    let (mut worse, mut better, mut dw, mut db) = (0, 0, 0f64, 0f64);
+    for by in 0..size / 4 {
+        for bx in 0..size / 4 {
+            let (mut ea, mut eb) = (0i64, 0i64);
+            for y in 0..4 {
+                for x in 0..4 {
+                    let i = ((by * 4 + y) * size + bx * 4 + x) * 4;
+                    for c in 0..4 {
+                        let d1 = i64::from(img[i + c]) - i64::from(a[i + c]);
+                        let d2 = i64::from(img[i + c]) - i64::from(b[i + c]);
+                        ea += d1 * d1;
+                        eb += d2 * d2;
+                    }
+                }
+            }
+            if eb > ea {
+                worse += 1;
+                dw += (eb - ea) as f64;
+            } else if eb < ea {
+                better += 1;
+                db += (ea - eb) as f64;
+            }
+        }
+    }
+    (worse, better, dw, db)
+}
+
 fn main() {
+    if std::env::args().any(|a| a == "--cmp") {
+        let size = 256usize;
+        for (name, img) in &test_images(size) {
+            let old = decode_bc7_mode6(size as u32, size as u32, &compress_rgba_to_bc7_mode6(size as u32, size as u32, img));
+            for q in [TexQuality::Fast, TexQuality::Normal] {
+                let enc = encode_level(TexFormat::Bc7, q, size as u32, size as u32, img);
+                let dec = decode_level(TexFormat::Bc7, size as u32, size as u32, &enc);
+                println!("{name} {q:?}: worse/better blocks, SSE lost/gained = {:?}", block_cmp(size, img, &old, &dec));
+            }
+        }
+        return;
+    }
     let size = 512usize;
     let imgs = test_images(size);
     let mb = (size * size * 4) as f64 / 1e6;
-    println!("| image | mode6 PSNR | fast | normal | slow |");
+    println!("| image | mode6 PSNR (MB/s) | fast | normal | slow |");
     println!("|---|---|---|---|---|");
     let (mut t_old, mut t_fast, mut t_norm, mut t_slow) = (0.0, 0.0, 0.0, 0.0);
     for (name, img) in &imgs {
         let t = Instant::now();
         let old = compress_rgba_to_bc7_mode6(size as u32, size as u32, img);
-        t_old += t.elapsed().as_secs_f64();
+        let dt = t.elapsed().as_secs_f64();
+        t_old += dt;
         let p_old = psnr(img, &decode_bc7_mode6(size as u32, size as u32, &old), 4);
-        let mut row = format!("| {name} | {p_old:.2} |");
+        let mut row = format!("| {name} | {p_old:.2} ({:.0}) |", mb / dt);
         for (q, acc) in [(TexQuality::Fast, &mut t_fast), (TexQuality::Normal, &mut t_norm), (TexQuality::Slow, &mut t_slow)] {
             let t = Instant::now();
             let enc = encode_level(TexFormat::Bc7, q, size as u32, size as u32, img);
-            *acc += t.elapsed().as_secs_f64();
+            let dt = t.elapsed().as_secs_f64();
+            *acc += dt;
             let p = psnr(img, &decode_level(TexFormat::Bc7, size as u32, size as u32, &enc), 4);
-            row += &format!(" {p:.2} |");
+            row += &format!(" {p:.2} ({:.0}) |", mb / dt);
         }
         println!("{row}");
     }

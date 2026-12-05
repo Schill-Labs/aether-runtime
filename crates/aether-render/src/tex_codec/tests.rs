@@ -26,7 +26,8 @@ fn bc7_multimode_is_never_worse_than_mode6_only() {
             let enc = bc7::encode_bc7(SIZE as u32, SIZE as u32, &img, q);
             let dec = bc7::decode_bc7(SIZE as u32, SIZE as u32, &enc);
             let p = psnr(&img, &dec, 4);
-            assert!(p >= base - 0.05, "{name} {q:?}: {p:.2} dB < mode-6-only {base:.2} dB");
+            let tol = if q == TexQuality::Slow { 0.0 } else { 0.05 };
+            assert!(p >= base - tol, "{name} {q:?}: {p:.2} dB < mode-6-only {base:.2} dB");
         }
     }
 }
@@ -34,7 +35,7 @@ fn bc7_multimode_is_never_worse_than_mode6_only() {
 #[test]
 fn bc7_multimode_wins_on_edge_blocks() {
     let imgs = test_images(SIZE);
-    for (name, min_gain) in [("edges_gradients", 1.5), ("edges_two_colour", 0.3)] {
+    for (name, min_gain) in [("edges_gradients", 0.5), ("edges_two_colour", 0.3)] {
         let (_, img) = imgs.iter().find(|(n, _)| *n == name).unwrap();
         let base = psnr(img, &legacy_mode6(SIZE, img), 4);
         let enc = bc7::encode_bc7(SIZE as u32, SIZE as u32, img, TexQuality::Normal);

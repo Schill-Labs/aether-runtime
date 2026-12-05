@@ -480,6 +480,22 @@ fn quant_channel(v: f32, bits: u32, p: Option<u32>) -> (u8, i32) {
 }
 
 fn quant_endpoint(e: &[f32; 4], cfg: Cfg, p: u32) -> ([u8; 4], [i32; 4], f32) {
+    if cfg.cbits == 7 && cfg.abits == 7 && cfg.pmode == 1 {
+        // Mode 6: 7 bits plus the p-bit is a full 8-bit value, so the nearest value with the
+        // right parity is a rounded halving.
+        let mut st = [0u8; 4];
+        let mut full = [0i32; 4];
+        let mut err = 0.0f32;
+        for c in 0..4 {
+            let v = e[c].round().clamp(0.0, 255.0) as u32;
+            let s = ((v.saturating_sub(p) + 1) >> 1).min(127) as i32;
+            st[c] = s as u8;
+            full[c] = (s << 1) | p as i32;
+            let d = full[c] as f32 - e[c];
+            err += d * d;
+        }
+        return (st, full, err);
+    }
     let mut st = [0u8; 4];
     let mut full = [255i32; 4];
     let mut err = 0.0f32;
@@ -546,8 +562,56 @@ fn encode_subset(px: &[Px], cfg: Cfg, refine: u32, full_p: bool) -> SubsetFit {
     best
 }
 
+/// 16-level (mode 6) index assignment: project each texel on the palette line, then look at the
+/// guessed entry and its two neighbours.
+fn assign16(px: &[Px], q0: &[i32; 4], q1: &[i32; 4], bail: u32) -> (u32, [u8; 16]) {
+    let d = [q1[0] - q0[0], q1[1] - q0[1], q1[2] - q0[2], q1[3] - q0[3]];
+    let mut pal = [[0i32; 4]; 16];
+    for (k, entry) in pal.iter_mut().enumerate() {
+        let w = W4[k];
+        for c in 0..4 {
+            entry[c] = (q0[c] * 64 + 32 + w * d[c]) >> 6;
+        }
+    }
+    let al2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2] + d[3] * d[3];
+    let scale = if al2 == 0 { 0.0 } else { 15.0 / al2 as f32 };
+    // A short palette line rounds to few distinct integer entries, so the best entry can sit
+    // further from the projection guess: widen the window there.
+    let win = if al2 < 32 * 32 { 2 } else { 1 };
+    let mut idx = [0u8; 16];
+    let mut total = 0u32;
+    for (i, p) in px.iter().enumerate() {
+        let g = if al2 == 0 {
+            0
+        } else {
+            let dot = (p[0] - q0[0]) * d[0] + (p[1] - q0[1]) * d[1] + (p[2] - q0[2]) * d[2] + (p[3] - q0[3]) * d[3];
+            ((dot as f32 * scale + 0.5).floor() as i32).clamp(0, 15) as usize
+        };
+        let (klo, khi) = if al2 == 0 { (0, 0) } else { (g.saturating_sub(win), (g + win).min(15)) };
+        let mut be = u32::MAX;
+        let mut bk = 0u8;
+        for (k, pe) in pal.iter().enumerate().take(khi + 1).skip(klo) {
+            let (a, b, c, e) = (p[0] - pe[0], p[1] - pe[1], p[2] - pe[2], p[3] - pe[3]);
+            let err = (a * a + b * b + c * c + e * e) as u32;
+            if err < be {
+                be = err;
+                bk = k as u8;
+            }
+        }
+        idx[i] = bk;
+        total += be;
+        if total >= bail {
+            return (u32::MAX, idx);
+        }
+    }
+    (total, idx)
+}
+
 /// Pick the nearest palette entry for every texel. Returns the summed squared error and the indices.
 fn assign_indices(px: &[Px], q0: &[i32; 4], q1: &[i32; 4], cfg: Cfg, bail: u32) -> (u32, [u8; 16]) {
+    if cfg.ibits == 4 && cfg.nch == 4 {
+        return assign16(px, q0, q1, bail);
+    }
     let w = weights(cfg.ibits as u8);
     let n = w.len();
     let mut pal = [[0i32; 4]; 16];
@@ -634,27 +698,166 @@ fn fix_anchor(sf: &mut SubsetFit, anchor_pos: usize, n: usize, ibits: u8) {
 }
 
 struct Preset {
-    /// block SSE above which the extra modes are tried
+    /// block SSE above which the extra modes are considered
     thresh: u32,
+    /// partitions (best first) tried per partitioned mode
     parts: usize,
-    mode6_full_p: bool,
+    /// p-bit combinations mode 6 may evaluate (1..=4, best endpoint rounding first)
+    p_combos: usize,
+    /// blocks whose mode-6 error is at most this are near-lossless: evaluate every p-bit combo
+    exact_below: u32,
+    /// two-subset modes run only when their predicted error is below `gate` times the mode-6 error
+    gate: f32,
+    /// largest distance (in texels) between the block's own split and the nearest partition
+    max_dist: u16,
     part_full_p: bool,
     refine: u32,
+    lsq_passes: u32,
     rotations: bool,
+    mode5_opaque: bool,
+    mode7_opaque: bool,
 }
 
 fn preset(q: TexQuality) -> Preset {
     match q {
-        TexQuality::Fast => Preset { thresh: 16 * 12, parts: 1, mode6_full_p: false, part_full_p: false, refine: 1, rotations: false },
-        TexQuality::Normal => Preset { thresh: 16 * 6, parts: 3, mode6_full_p: true, part_full_p: false, refine: 2, rotations: false },
-        TexQuality::Slow => Preset { thresh: 0, parts: 10, mode6_full_p: true, part_full_p: true, refine: 3, rotations: true },
+        TexQuality::Fast => Preset { thresh: 16 * 64, parts: 1, p_combos: 4, exact_below: 16 * 3, gate: 0.6, max_dist: 1, part_full_p: false, refine: 1, lsq_passes: 2, rotations: false, mode5_opaque: false, mode7_opaque: false },
+        TexQuality::Normal => Preset { thresh: 16 * 24, parts: 2, p_combos: 4, exact_below: 16 * 6, gate: 0.7, max_dist: 2, part_full_p: false, refine: 2, lsq_passes: 2, rotations: false, mode5_opaque: false, mode7_opaque: false },
+        TexQuality::Slow => Preset { thresh: 0, parts: 10, p_combos: 4, exact_below: u32::MAX, gate: f32::INFINITY, max_dist: 16, part_full_p: true, refine: 3, lsq_passes: 2, rotations: true, mode5_opaque: true, mode7_opaque: true },
     }
+}
+
+/// Mode-6 endpoints: extreme texels along the bounding-box diagonal, then two least-squares passes.
+fn mode6_endpoints(px: &[Px; 16], passes: u32) -> ([f32; 4], [f32; 4]) {
+    let mut min_v = [255.0f32; 4];
+    let mut max_v = [0.0f32; 4];
+    for p in px {
+        for c in 0..4 {
+            let f = p[c] as f32;
+            min_v[c] = min_v[c].min(f);
+            max_v[c] = max_v[c].max(f);
+        }
+    }
+    let mut axis = [0.0f32; 4];
+    let mut axis_len2 = 0.0f32;
+    for c in 0..4 {
+        axis[c] = max_v[c] - min_v[c];
+        axis_len2 += axis[c] * axis[c];
+    }
+    let mut e0 = min_v;
+    let mut e1 = max_v;
+    if axis_len2 > 1.0 {
+        let (mut lo, mut hi) = (f32::INFINITY, f32::NEG_INFINITY);
+        let (mut lo_i, mut hi_i) = (0usize, 0usize);
+        for (i, p) in px.iter().enumerate() {
+            let proj = (p[0] as f32 - min_v[0]) * axis[0]
+                + (p[1] as f32 - min_v[1]) * axis[1]
+                + (p[2] as f32 - min_v[2]) * axis[2]
+                + (p[3] as f32 - min_v[3]) * axis[3];
+            if proj < lo {
+                lo = proj;
+                lo_i = i;
+            }
+            if proj > hi {
+                hi = proj;
+                hi_i = i;
+            }
+        }
+        for c in 0..4 {
+            e0[c] = px[lo_i][c] as f32;
+            e1[c] = px[hi_i][c] as f32;
+        }
+    }
+    for _ in 0..passes {
+        let dir = [e1[0] - e0[0], e1[1] - e0[1], e1[2] - e0[2], e1[3] - e0[3]];
+        let denom = dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2] + dir[3] * dir[3];
+        if denom < 1e-4 {
+            break;
+        }
+        let inv = 1.0 / denom;
+        let (mut a00, mut a01, mut a11) = (0.0f32, 0.0f32, 0.0f32);
+        let mut b0 = [0.0f32; 4];
+        let mut b1 = [0.0f32; 4];
+        for p in px {
+            let proj = ((p[0] as f32 - e0[0]) * dir[0] + (p[1] as f32 - e0[1]) * dir[1] + (p[2] as f32 - e0[2]) * dir[2] + (p[3] as f32 - e0[3]) * dir[3]) * inv;
+            let t = proj.clamp(0.0, 1.0);
+            let idx = ((t * 15.0 + 0.5) as usize).min(15);
+            let w1 = W4[idx] as f32 * (1.0 / 64.0);
+            let w0 = 1.0 - w1;
+            a00 += w0 * w0;
+            a01 += w0 * w1;
+            a11 += w1 * w1;
+            for c in 0..4 {
+                let v = p[c] as f32;
+                b0[c] += w0 * v;
+                b1[c] += w1 * v;
+            }
+        }
+        let det = a00 * a11 - a01 * a01;
+        if det.abs() > 1e-4 {
+            let id = 1.0 / det;
+            for c in 0..4 {
+                e0[c] = ((a11 * b0[c] - a01 * b1[c]) * id).clamp(0.0, 255.0);
+                e1[c] = ((a00 * b1[c] - a01 * b0[c]) * id).clamp(0.0, 255.0);
+            }
+        }
+    }
+    (e0, e1)
+}
+
+/// Error of coding `px` with the given indices under the endpoints `q0`/`q1` (no re-assignment).
+fn error_fixed16(px: &[Px; 16], idx: &[u8; 16], q0: &[i32; 4], q1: &[i32; 4], bail: u32) -> u32 {
+    let d = [q1[0] - q0[0], q1[1] - q0[1], q1[2] - q0[2], q1[3] - q0[3]];
+    let mut total = 0u32;
+    for (p, &k) in px.iter().zip(idx) {
+        let w = W4[k as usize];
+        let mut e = 0i32;
+        for c in 0..4 {
+            let v = (q0[c] * 64 + 32 + w * d[c]) >> 6;
+            let df = p[c] - v;
+            e += df * df;
+        }
+        total += e as u32;
+        if total >= bail {
+            return u32::MAX;
+        }
+    }
+    total
 }
 
 fn encode_mode6(px: &[Px; 16], pr: &Preset) -> Cand {
     let cfg = cfg_of(6);
-    let mut sf = encode_subset(px, cfg, pr.refine, pr.mode6_full_p);
-    fix_anchor(&mut sf, 0, 16, 4);
+    let (f0, f1) = mode6_endpoints(px, pr.lsq_passes);
+    // Endpoint rounding for both p-bit values; combos are tried best-rounding first.
+    let q0 = [quant_endpoint(&f0, cfg, 0), quant_endpoint(&f0, cfg, 1)];
+    let q1 = [quant_endpoint(&f1, cfg, 0), quant_endpoint(&f1, cfg, 1)];
+    let mut order = [(0.0f32, 0usize, 0usize); 4];
+    for p0 in 0..2 {
+        for p1 in 0..2 {
+            order[p0 * 2 + p1] = (q0[p0].2 + q1[p1].2, p0, p1);
+        }
+    }
+    order.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
+    let mut best = SubsetFit { err: u32::MAX, ep: [[0; 4]; 2], p: [0; 2], idx: [0; 16] };
+    for (n, &(_, p0, p1)) in order.iter().enumerate() {
+        if n >= pr.p_combos && best.err > pr.exact_below {
+            break;
+        }
+        // After the first full assignment, other p-bit combinations are screened with the
+        // indices held fixed (a 4x cheaper evaluation) and only re-assigned when they look
+        // no worse than the current best.
+        if n > 0 {
+            let fixed = error_fixed16(px, &best.idx, &q0[p0].1, &q1[p1].1, best.err.saturating_add(best.err / 4 + 4));
+            if fixed == u32::MAX {
+                continue;
+            }
+        }
+        let (err, idx) = assign_indices(px, &q0[p0].1, &q1[p1].1, cfg, best.err);
+        if err < best.err {
+            best = SubsetFit { err, ep: [q0[p0].0, q1[p1].0], p: [p0 as u8, p1 as u8], idx };
+        }
+    }
+    fix_anchor(&mut best, 0, 16, 4);
+    let sf = best;
     Cand { err: sf.err, mode: 6, part: 0, rot: 0, ep: [sf.ep[0], sf.ep[1], [0; 4], [0; 4], [0; 4], [0; 4]], p: [sf.p[0], sf.p[1], 0, 0, 0, 0], idx: sf.idx, idx2: [0; 16] }
 }
 
@@ -860,6 +1063,81 @@ fn ideal_mask(px: &[Px; 16], nch: usize) -> u16 {
     mask
 }
 
+/// Predicted error of coding the texels selected by `mask` as one subset with an `n_levels`
+/// palette: the scatter off the principal axis plus the along-axis rounding of the palette.
+fn predict_subset_err(px: &[Px; 16], mask: u16, want: u16, nch: usize, n_levels: f32) -> f32 {
+    let mut n = 0.0f32;
+    let mut mean = [0.0f32; 4];
+    for (i, p) in px.iter().enumerate() {
+        if (mask >> i) & 1 == want {
+            n += 1.0;
+            for c in 0..nch {
+                mean[c] += p[c] as f32;
+            }
+        }
+    }
+    if n < 2.0 {
+        return 0.0;
+    }
+    for m in &mut mean {
+        *m /= n;
+    }
+    let mut cov = [[0.0f32; 4]; 4];
+    let mut trace = 0.0f32;
+    for (i, p) in px.iter().enumerate() {
+        if (mask >> i) & 1 == want {
+            let mut d = [0.0f32; 4];
+            for c in 0..nch {
+                d[c] = p[c] as f32 - mean[c];
+                trace += d[c] * d[c];
+            }
+            for a in 0..nch {
+                for b in a..nch {
+                    cov[a][b] += d[a] * d[b];
+                }
+            }
+        }
+    }
+    for a in 0..nch {
+        for b in 0..a {
+            cov[a][b] = cov[b][a];
+        }
+    }
+    let mut v = [1.0f32; 4];
+    let mut lambda = 0.0f32;
+    for _ in 0..3 {
+        let mut nv = [0.0f32; 4];
+        for a in 0..nch {
+            for b in 0..nch {
+                nv[a] += cov[a][b] * v[b];
+            }
+        }
+        let len = nv.iter().map(|x| x * x).sum::<f32>().sqrt();
+        if len < 1e-6 {
+            return 0.0;
+        }
+        lambda = len / v.iter().map(|x| x * x).sum::<f32>().sqrt().max(1e-6);
+        for c in 0..nch {
+            v[c] = nv[c] / len;
+        }
+    }
+    let perp = (trace - lambda).max(0.0);
+    // Span along the axis, rounded by the palette.
+    let (mut tmin, mut tmax) = (f32::INFINITY, f32::NEG_INFINITY);
+    for (i, p) in px.iter().enumerate() {
+        if (mask >> i) & 1 == want {
+            let mut t = 0.0;
+            for c in 0..nch {
+                t += (p[c] as f32 - mean[c]) * v[c];
+            }
+            tmin = tmin.min(t);
+            tmax = tmax.max(t);
+        }
+    }
+    let step = (tmax - tmin) / (n_levels - 1.0);
+    perp + n * step * step * (1.0 / 12.0)
+}
+
 /// Encode one 4x4 block.
 pub fn encode_bc7_block(block: &[[u8; 4]; 16], quality: TexQuality) -> [u8; 16] {
     let pr = preset(quality);
@@ -886,9 +1164,11 @@ pub fn encode_bc7_block(block: &[[u8; 4]; 16], quality: TexQuality) -> [u8; 16] 
         return best.pack();
     }
     // Mode 5 (also covers rotated alpha for blocks whose alpha varies independently).
-    let c5 = encode_mode5(&px, 0, &pr);
-    if c5.err < best.err {
-        best = c5;
+    if !opaque || pr.mode5_opaque {
+        let c5 = encode_mode5(&px, 0, &pr);
+        if c5.err < best.err {
+            best = c5;
+        }
     }
     if !opaque && pr.rotations {
         for rot in 1..4 {
@@ -901,17 +1181,53 @@ pub fn encode_bc7_block(block: &[[u8; 4]; 16], quality: TexQuality) -> [u8; 16] 
     if best.err == 0 {
         return best.pack();
     }
-    // Pruned partition search for the 2-subset modes.
+    // Pruned partition search for the 2-subset modes: rank the 64 partitions by distance to the
+    // block's own 2-means split. A block that is not cleanly two-region (no partition within
+    // `max_dist` texels of its split) is noise or texture: the extra modes would not pay off.
     let nch = if opaque { 3 } else { 4 };
     let ideal = ideal_mask(&px, nch);
     let mut ranked = [0u16; 64];
+    let mut best_d = 16u16;
     for (p, r) in ranked.iter_mut().enumerate() {
         let x = (PART2_MASK[p] ^ ideal).count_ones() as u16;
         let d = x.min(16 - x);
+        best_d = best_d.min(d);
         *r = (d << 8) | p as u16;
     }
-    ranked.sort_unstable();
-    let modes: &[usize] = if opaque { &[1, 3, 7] } else { &[7] };
+    if best_d > pr.max_dist {
+        return best.pack();
+    }
+    if pr.parts <= 2 {
+        // Two smallest, no full sort.
+        let (mut m0, mut m1) = (u16::MAX, u16::MAX);
+        for &r in &ranked {
+            if r < m0 {
+                m1 = m0;
+                m0 = r;
+            } else if r < m1 {
+                m1 = r;
+            }
+        }
+        ranked[0] = m0;
+        ranked[1] = m1;
+    } else {
+        ranked.sort_unstable();
+    }
+    if pr.gate.is_finite() {
+        let top = PART2_MASK[(ranked[0] & 0xFF) as usize];
+        let levels = if opaque { 8.0 } else { 4.0 };
+        let predicted = predict_subset_err(&px, top, 0, nch, levels) + predict_subset_err(&px, top, 1, nch, levels);
+        if predicted > best.err as f32 * pr.gate {
+            return best.pack();
+        }
+    }
+    let modes: &[usize] = if !opaque {
+        &[7]
+    } else if pr.mode7_opaque {
+        &[1, 3, 7]
+    } else {
+        &[1, 3]
+    };
     for &r in ranked.iter().take(pr.parts) {
         let part = (r & 0xFF) as usize;
         for &mode in modes {
