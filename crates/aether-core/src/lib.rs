@@ -33,6 +33,7 @@ pub mod gameplay_systems;
 pub mod grasp_affordance;
 pub mod greybox;
 pub mod hair_groom;
+pub mod jiggle;
 pub mod human_ai;
 pub mod insights_profiler;
 pub mod large_world;
@@ -235,6 +236,10 @@ pub use control_rig::{
     MotionDatabaseEntry, MotionMatchQueryResult, MotionMatchingRig, RigEffector,
 };
 pub use hair_groom::{HairGroomConfig, HairGroomPreset, HairGroomSim, HairStrand};
+pub use jiggle::{
+    BoneWorld, JiggleCollider, JiggleConfig, JiggleDiagnostic, JiggleDocument, JigglePreset,
+    JiggleReport, JiggleSim, JiggleStep, StepStatus,
+};
 pub use metahuman::{
     CharacterArchetype, CharacterDna, FacialExpressionPreset, HumanoidBone, SynthesizedCharacter,
 };

@@ -438,3 +438,9 @@
 - Append-only wins_at/scorecard axis agent_quickpeek_latch; tip beats_all; LOSES_AT=[]
 - Not UE/Unity CQB panels; left Limitedpen #284 alone
 - Branch cursor/quickpeek-latch-938d
+
+## 2026-12-05 (skeletal jiggle)
+- New `aether-core` module `jiggle`: fixed-step spring bone chains (hair/tail/soft/accessory/cape/ear/strap), not VerletChain/HairGroom strands and not gap/chaos ragdolls
+- JSON schema `aether.jiggle.v1`, codes `AE-JIG-*`, demo `scenes/jiggle_demo.json`
+- Host wiring left: MCP/editor registration, anim-graph pose hook, debug draw, aether-diag mapping
+- Branch cursor/jiggle-physics-c635
