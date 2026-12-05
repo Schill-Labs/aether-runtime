@@ -17,6 +17,7 @@ pub mod asset_meta;
 pub mod audio;
 pub mod audio_device;
 pub mod building;
+pub mod chaos;
 pub mod chaos_physics;
 pub mod character_ai;
 pub mod cinematics;
