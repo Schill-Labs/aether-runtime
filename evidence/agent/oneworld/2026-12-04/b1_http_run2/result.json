@@ -4,11 +4,11 @@
   "brief_title": "Three Keys Room",
   "driver": "scripted_brief1",
   "transport": "http",
-  "git_commit": "0f44cee",
+  "git_commit": "0beb0af",
   "command": "python -m bench.b2p.runner --brief 01_three_keys_room --driver-name scripted_brief1 --transport http --driver-cmd \"python bench/b2p/drivers/scripted_brief1_driver.py\"",
   "passed": true,
   "human_interventions": 0,
-  "wall_clock_s": 0.9041,
+  "wall_clock_s": 0.951,
   "tool_calls": 23,
   "http_get_calls": 0,
   "refused_calls": 0,
@@ -17,10 +17,10 @@
   "driver_reported_tokens_verified": null,
   "scene_path": "evidence/agent/oneworld/2026-12-04/b1_http_run2/scene.aether",
   "scene_sha256": "8732a4e615edf23411d3964c408f2555a94a9f6ca01753b51a0047632013947f",
-  "world_hash": "baac09ef:e4a4385b7d8e5ad9",
+  "world_hash": "baac09ef:94a99965d80eb229",
   "spec_sha256": "7f2b4294af350c711ffa963034472ebb5d7562618caec8f49b8c30f7d00081e5",
   "integrity_hashes": {
-    "host_binary": "43e7acfb9228a8a0a8376bb18c4231928ffab99689764d7726c49258744e59f2",
+    "host_binary": "c181505ae254db6fc82214cceeee68337ae3bebb2b8ee5b8f010e1969a8a0e91",
     "checker_py": "554819d758cab2b39be27d2f606b94a48d8a2d3a21e2e4d115c4560314cf0074",
     "runner_py": "7c097b14862e37c83ba2aea8b7cbabd8be821f8c53af271b149c1d53e7f2039e",
     "proxy_py": "48a130b18ba092c9bb2c6b2119c27a8ff63bd95d597e703df34d5483c88e9c77",
@@ -50,7 +50,7 @@
         "runtime_entity_count": 8,
         "runtime_hydrated": true,
         "runtime_truncated": false,
-        "world_hash": "baac09ef:e4a4385b7d8e5ad9"
+        "world_hash": "baac09ef:94a99965d80eb229"
       }
     },
     "required_entities_and_counts": {
@@ -191,8 +191,8 @@
           "k": 0.0
         },
         "state_deltas": {
-          "k": 0.0,
-          "keys_collected": 0.0
+          "keys_collected": 0.0,
+          "k": 0.0
         }
       }
     },
@@ -201,22 +201,22 @@
       "reason": "ok",
       "details": {
         "runtime_hydrated": true,
-        "world_hash_before": "baac09ef:e4a4385b7d8e5ad9",
-        "world_hash_after": "9a907e7b:515f718d329b0305",
+        "world_hash_before": "baac09ef:94a99965d80eb229",
+        "world_hash_after": "deb9401d:6a110cb56288d5a1",
         "player_start_pos": [
           0.0,
           0.0,
           4.0
         ],
         "player_end_pos": [
+          -0.0,
           0.0,
-          0.0,
-          -5.5
+          -5.599999904632568
         ],
-        "player_moved_m": 9.5,
+        "player_moved_m": 9.6,
         "won_before": false,
         "won_after": true,
-        "goal_dist": 1.581,
+        "goal_dist": 1.487,
         "state_flags_before": {
           "door_open": 0.0,
           "keys_collected": 0.0,
@@ -229,13 +229,13 @@
           "lost": false,
           "door_open": true,
           "keys_collected": 3.0,
-          "gd": 1.5,
+          "gd": 1.400003433227539,
           "k": 0.0
         },
         "state_deltas": {
-          "k": 0.0,
           "keys_collected": 3.0,
-          "gd": 1.5
+          "gd": 1.4,
+          "k": 0.0
         }
       }
     },
@@ -250,8 +250,8 @@
         "height": 360,
         "instances": 5,
         "triangles": 144,
-        "mean_frame_ms": 2.341,
-        "p95_frame_ms": 3.783,
+        "mean_frame_ms": 2.387,
+        "p95_frame_ms": 3.729,
         "budget_ms": 16.67
       }
     },

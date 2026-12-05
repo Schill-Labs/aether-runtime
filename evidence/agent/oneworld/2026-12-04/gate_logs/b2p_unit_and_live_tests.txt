@@ -19,6 +19,6 @@ test_run_scripted_input_delegates_to_playtest_run_and_computes_deltas (test_play
 test_steps_to_playtest_timeline_uses_engine_fixed_dt (test_playtest_tools_backend.PlaytestToolsBackendTests.test_steps_to_playtest_timeline_uses_engine_fixed_dt) ... ok
 
 ----------------------------------------------------------------------
-Ran 17 tests in 81.732s
+Ran 17 tests in 66.634s
 
 OK

@@ -240,4 +240,4 @@ entity 8 "arch" {
     is_trigger = false
   }
 }
-# aether_runtime_v1 {"logic_graph":{"nodes":[{"id":1,"kind":"OnTick"},{"id":2,"kind":"Branch"},{"id":3,"kind":{"SetTransform":{"entity":1,"delta_pos":[0.0,0.0,0.0]}}}],"edges":[{"from":1,"to":2,"branch_match":null},{"from":2,"to":3,"branch_match":true}],"default_vars":{}},"greybox_brushes":[{"id":"room","shape":{"kind":"room_shell","width":12.0,"height":4.0,"depth":12.0,"wall_thickness":0.3,"doorways":[]},"position":[0.0,0.0,0.0],"rotation_deg":[0.0,0.0,0.0],"snap_grid":0.25,"uv_scale":1.0,"material":"greybox_grid"}],"player_speed":8.0,"ground_plane_y":0.0}
+# aether_runtime_v1 {"greybox_brushes":[{"id":"room","shape":{"kind":"room_shell","width":12.0,"height":4.0,"depth":12.0,"wall_thickness":0.3,"doorways":[]},"position":[0.0,0.0,0.0],"rotation_deg":[0.0,0.0,0.0],"snap_grid":0.25,"uv_scale":1.0,"material":"greybox_grid"}],"player_speed":8.0,"ground_plane_y":0.0}

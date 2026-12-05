@@ -2,8 +2,8 @@
 --- STDERR ---
     Checking aether-core v0.1.0 (<REPO>\crates\aether-core)
    Compiling aether-render v0.1.0 (<REPO>\crates\aether-render)
+   Compiling aether-host v0.1.0 (<REPO>\crates\aether-host)
     Checking aether-agent v0.1.0 (<REPO>\crates\aether-agent)
-    Checking aether-host v0.1.0 (<REPO>\crates\aether-host)
 warning: very complex type used. Consider factoring parts into `type` definitions
    --> crates\aether-host\src\agent_eyes.rs:901:10
     |
@@ -47,4 +47,4 @@ help: consider using an iterator and enumerate()
 warning: `aether-host` (lib) generated 4 warnings (run `cargo clippy --fix --lib -p aether-host -- ` to apply 2 suggestions)
     Checking aether-studio v0.1.0 (<REPO>\crates\aether-studio)
 warning: `aether-host` (lib test) generated 4 warnings (4 duplicates)
-    Finished `dev` profile [unoptimized] target(s) in 1m 28s
+    Finished `dev` profile [unoptimized] target(s) in 46.12s

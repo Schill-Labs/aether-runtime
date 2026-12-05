@@ -4,11 +4,11 @@
   "brief_title": "Three Keys Room",
   "driver": "null",
   "transport": "http",
-  "git_commit": "0f44cee",
+  "git_commit": "0beb0af",
   "command": "python -m bench.b2p.runner --brief 01_three_keys_room --driver-name null --transport http --driver-cmd \"python bench/b2p/drivers/null_driver.py\"",
   "passed": false,
   "human_interventions": 0,
-  "wall_clock_s": 0.0267,
+  "wall_clock_s": 0.0268,
   "tool_calls": 0,
   "http_get_calls": 0,
   "refused_calls": 0,
@@ -20,7 +20,7 @@
   "world_hash": "",
   "spec_sha256": "7f2b4294af350c711ffa963034472ebb5d7562618caec8f49b8c30f7d00081e5",
   "integrity_hashes": {
-    "host_binary": "43e7acfb9228a8a0a8376bb18c4231928ffab99689764d7726c49258744e59f2",
+    "host_binary": "c181505ae254db6fc82214cceeee68337ae3bebb2b8ee5b8f010e1969a8a0e91",
     "checker_py": "554819d758cab2b39be27d2f606b94a48d8a2d3a21e2e4d115c4560314cf0074",
     "runner_py": "7c097b14862e37c83ba2aea8b7cbabd8be821f8c53af271b149c1d53e7f2039e",
     "proxy_py": "48a130b18ba092c9bb2c6b2119c27a8ff63bd95d597e703df34d5483c88e9c77",
@@ -187,8 +187,8 @@
         "height": 360,
         "instances": 0,
         "triangles": 0,
-        "mean_frame_ms": 0.746,
-        "p95_frame_ms": 1.234,
+        "mean_frame_ms": 0.833,
+        "p95_frame_ms": 1.487,
         "budget_ms": 16.67
       }
     },

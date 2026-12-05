@@ -1,32 +1,31 @@
 
 running 21 tests
 test anim_sequencer::tests::sequencer_ticks_loops_and_records_keyframes ... ok
-test dock_layout::tests::all_presets_produce_non_overlapping_contained_rects_across_resolutions ... ok
-test config::tests::cli_parses_all_studio_flags_and_rejects_bad_values ... ok
-test pipeline_bridge::tests::parses_tool_manifest_and_harness_gate_json ... ok
-test ui_renderer::tests::ascii_atlas_covers_all_printable_glyphs ... ok
 test config::tests::cli_clamps_dimensions_in_smoke_and_supports_combined_headless_flags ... ok
-test pipeline_bridge::tests::builds_exact_pipeline_and_harness_cli_args ... ok
-test anim_sequencer::tests::sequencer_drags_playhead_and_keyframes_and_interpolates_pose ... ok
-test templates::tests::templates_parse_and_seed_hero_cube_and_ground ... ok
-test ui_renderer::tests::segoe_ui_atlas_has_antialiased_glyphs ... ok
-test terrain_tools::tests::terrain_brush_raises_and_flattens_heightfield ... ok
+test dock_layout::tests::all_presets_produce_non_overlapping_contained_rects_across_resolutions ... ok
 test dock_layout::tests::layout_state_json_round_trip_preserves_tree_and_floating_windows ... ok
+test pipeline_bridge::tests::builds_exact_pipeline_and_harness_cli_args ... ok
+test pipeline_bridge::tests::parses_tool_manifest_and_harness_gate_json ... ok
+test terrain_tools::tests::terrain_brush_raises_and_flattens_heightfield ... ok
+test templates::tests::templates_parse_and_seed_hero_cube_and_ground ... ok
 test pipeline_bridge::tests::discovers_pipeline_and_harness_from_env_or_sibling_dir ... ok
+test anim_sequencer::tests::sequencer_drags_playhead_and_keyframes_and_interpolates_pose ... ok
+test config::tests::cli_parses_all_studio_flags_and_rejects_bad_values ... ok
+test ui_renderer::tests::ascii_atlas_covers_all_printable_glyphs ... ok
+test ui_renderer::tests::segoe_ui_atlas_has_antialiased_glyphs ... ok
 test cinema_audio_panel::tests::cinema_audio_panel_exercises_all_six_subtabs ... ok
 test material_editor::tests::material_editor_compiles_wgsl_cleanly ... ok
-test vault_export_panel::tests::vault_export_panel_exercises_all_five_subtabs ... ok
-test world_vfx_panel::tests::world_vfx_panel_exercises_all_five_subsystems ... ok
 test terrain_tools::tests::terrain_viewport_raycast_sculpts_and_scatters_at_hit_point ... ok
 test material_editor::tests::material_editor_drags_nodes_rewires_pins_and_recompiles ... ok
 test physics_chars_panel::tests::physics_chars_panel_exercises_all_five_subtabs ... ok
+test world_vfx_panel::tests::world_vfx_panel_exercises_all_five_subsystems ... ok
+test vault_export_panel::tests::vault_export_panel_exercises_all_five_subtabs ... ok
 test ship_porter::tests::standalone_export_roundtrips_through_apak_reader ... ok
 
-test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.31s
+test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.28s
 
 
 --- STDERR ---
-    Blocking waiting for file lock on package cache
    Compiling aether-studio v0.1.0 (<REPO>\crates\aether-studio)
-    Finished `test` profile [unoptimized] target(s) in 9.84s
+    Finished `test` profile [unoptimized] target(s) in 5.26s
      Running unittests src\lib.rs (target\debug\deps\aether_studio-ec7fe7b5a9e2e6b1.exe)

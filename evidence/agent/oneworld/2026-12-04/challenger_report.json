@@ -14,6 +14,8 @@
     },
     "high_speed_large_dt_no_tunnel": {
       "passed": true,
+      "speed_mps": 120.0,
+      "single_tick_displacement_m": 2.0,
       "wall_pos": [
         -5.25,
         0.0,
@@ -36,7 +38,7 @@
       "door_open": false,
       "won": false,
       "pos": [
-        0.0,
+        -0.133,
         0.0,
         -4.05
       ]
@@ -55,7 +57,7 @@
       "win_keys_delta": 3.0,
       "capture_frame_ok": true,
       "query_screen_ok": true,
-      "query_screen_visible_count": 0
+      "query_screen_visible_count": 1
     }
   },
   "brief01_room_png": {

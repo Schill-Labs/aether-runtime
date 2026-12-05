@@ -4,11 +4,11 @@
   "brief_title": "Top-Down Wave Survival",
   "driver": "scripted_brief2",
   "transport": "http",
-  "git_commit": "0f44cee",
+  "git_commit": "0beb0af",
   "command": "python -m bench.b2p.runner --brief 02_wave_survival --driver-name scripted_brief2 --transport http --driver-cmd \"python bench/b2p/drivers/scripted_brief2_driver.py\"",
   "passed": false,
   "human_interventions": 0,
-  "wall_clock_s": 0.8659,
+  "wall_clock_s": 0.8407,
   "tool_calls": 19,
   "http_get_calls": 0,
   "refused_calls": 0,
@@ -16,11 +16,11 @@
   "driver_reported_tokens": null,
   "driver_reported_tokens_verified": null,
   "scene_path": "evidence/agent/oneworld/2026-12-04/b2_http/scene.aether",
-  "scene_sha256": "bad61114e7ac236a566deb28b3c370d70f73010d9f9d52b8206ef0d2f66098ba",
-  "world_hash": "3ad6bf0c:e75078ba1a746c0c",
+  "scene_sha256": "01e1425c56c4443f238a1deebc613c83b393ef15330285a18b89f6bbc2c6d93e",
+  "world_hash": "3ad6bf0c:b5c99b2a524cae25",
   "spec_sha256": "4596aa24bae4c853e35ec332695d0ea9f17564340c2754af31e402efda61b19f",
   "integrity_hashes": {
-    "host_binary": "43e7acfb9228a8a0a8376bb18c4231928ffab99689764d7726c49258744e59f2",
+    "host_binary": "c181505ae254db6fc82214cceeee68337ae3bebb2b8ee5b8f010e1969a8a0e91",
     "checker_py": "554819d758cab2b39be27d2f606b94a48d8a2d3a21e2e4d115c4560314cf0074",
     "runner_py": "7c097b14862e37c83ba2aea8b7cbabd8be821f8c53af271b149c1d53e7f2039e",
     "proxy_py": "48a130b18ba092c9bb2c6b2119c27a8ff63bd95d597e703df34d5483c88e9c77",
@@ -45,12 +45,12 @@
       "reason": "ok",
       "details": {
         "scene_exists": true,
-        "scene_sha256": "bad61114e7ac236a566deb28b3c370d70f73010d9f9d52b8206ef0d2f66098ba",
+        "scene_sha256": "01e1425c56c4443f238a1deebc613c83b393ef15330285a18b89f6bbc2c6d93e",
         "unified_entity_count": 9,
         "runtime_entity_count": 9,
         "runtime_hydrated": true,
         "runtime_truncated": false,
-        "world_hash": "3ad6bf0c:e75078ba1a746c0c"
+        "world_hash": "3ad6bf0c:b5c99b2a524cae25"
       }
     },
     "required_entities_and_counts": {
@@ -146,57 +146,37 @@
           "won": 0.0
         },
         "state_flags_after": {
-          "won": false,
-          "lost": false,
+          "lost": 0.0,
           "score": 0.0,
-          "player_health": 100.0,
-          "d0": 7.48799991607666,
-          "d1": 7.48799991607666,
-          "d2": 7.48799991607666,
-          "dmg": 0.48000001907348633,
-          "e0": 8.0,
-          "e1": 9.0,
-          "e2": 10.0,
-          "hp": 100.0,
-          "rem": 3.0,
-          "step_d": 0.012000000104308128,
-          "wave": 1.0
+          "wave": 1.0,
+          "won": 0.0
         },
         "state_deltas": {
-          "d1": 7.488,
-          "e0": 8.0,
-          "hp": 100.0,
           "wave": 0.0,
-          "e2": 10.0,
-          "player_health": 100.0,
-          "e1": 9.0,
-          "step_d": 0.012,
-          "rem": 3.0,
-          "dmg": 0.48,
-          "d2": 7.488,
+          "lost": 0.0,
           "score": 0.0,
-          "d0": 7.488
+          "won": 0.0
         }
       }
     },
     "scripted_playtest_reaches_win": {
       "passed": false,
-      "reason": "player_moved_m=3.0037 < required 4.0m",
+      "reason": "player_moved_m=3.0735 < required 4.0m",
       "details": {
         "runtime_hydrated": true,
-        "world_hash_before": "3ad6bf0c:e75078ba1a746c0c",
-        "world_hash_after": "57c42460:72059dd1e6a4996e",
+        "world_hash_before": "3ad6bf0c:b5c99b2a524cae25",
+        "world_hash_after": "3f7322a0:112904b7eba63d0e",
         "player_start_pos": [
           0.0,
           0.0,
           0.0
         ],
         "player_end_pos": [
-          -3.0,
+          -3.066999912261963,
           0.15000000596046448,
-          0.0
+          0.13300000131130219
         ],
-        "player_moved_m": 3.0037,
+        "player_moved_m": 3.0735,
         "won_before": false,
         "won_after": true,
         "goal_dist": null,
@@ -212,34 +192,34 @@
           "lost": false,
           "score": 300.0,
           "player_health": 100.0,
-          "d0": 1.9262880086898804,
-          "d1": 10.13709545135498,
-          "d2": 8.619017601013184,
-          "dmg": 0.46875,
+          "d0": 1.8721555471420288,
+          "d1": 10.151347160339355,
+          "d2": 8.590266227722168,
+          "dmg": 0.5,
           "e0": 10.0,
           "e1": 0.0,
           "e2": 0.0,
           "hp": 100.0,
           "rem": 0.0,
-          "step_d": 0.01171875,
+          "step_d": 0.01250000111758709,
           "target": 10.0,
           "wave": 1.0
         },
         "state_deltas": {
-          "d1": 10.1371,
-          "e0": 10.0,
-          "hp": 100.0,
           "wave": 0.0,
-          "e2": 0.0,
-          "player_health": 100.0,
-          "e1": 0.0,
-          "step_d": 0.0117,
-          "rem": 0.0,
-          "target": 10.0,
-          "dmg": 0.4688,
-          "d2": 8.619,
+          "d0": 1.8722,
+          "hp": 100.0,
           "score": 300.0,
-          "d0": 1.9263
+          "player_health": 100.0,
+          "e2": 0.0,
+          "rem": 0.0,
+          "e1": 0.0,
+          "step_d": 0.0125,
+          "d1": 10.1513,
+          "dmg": 0.5,
+          "d2": 8.5903,
+          "e0": 10.0,
+          "target": 10.0
         }
       }
     },
@@ -275,19 +255,19 @@
           "wave": 1.0
         },
         "state_deltas": {
-          "d1": 0.7625,
-          "e0": 8.0,
-          "hp": 0.0,
           "wave": 0.0,
-          "e2": 10.0,
+          "d0": 0.7625,
+          "hp": 0.0,
+          "score": 0.0,
           "player_health": 0.0,
+          "e2": 10.0,
+          "rem": 3.0,
           "e1": 9.0,
           "step_d": 0.0125,
-          "rem": 3.0,
+          "d1": 0.7625,
           "dmg": 0.5,
           "d2": 0.7625,
-          "score": 0.0,
-          "d0": 0.7625
+          "e0": 8.0
         }
       }
     },
@@ -302,8 +282,8 @@
         "height": 360,
         "instances": 9,
         "triangles": 108,
-        "mean_frame_ms": 2.909,
-        "p95_frame_ms": 3.837,
+        "mean_frame_ms": 2.338,
+        "p95_frame_ms": 3.787,
         "budget_ms": 16.67
       }
     },
