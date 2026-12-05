@@ -5,9 +5,7 @@ use crate::history::{Change, ChangeSet, History, HistoryEntry, SceneMeta, Side};
 use crate::math::{local_for_world, position, snap, world_matrix};
 use crate::pick::ViewCamera;
 use crate::tx::{Images, Tx};
-use aether_core::world_doc::{
-    EntityId, SceneSnapshot, Transform, UnifiedEntity, UnifiedScene,
-};
+use aether_core::world_doc::{EntityId, SceneSnapshot, Transform, UnifiedEntity, UnifiedScene};
 use glam::{Mat4, Quat, Vec3};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -44,7 +42,10 @@ pub enum Space {
 pub enum TransformOp {
     /// Metres, along the axes of the chosen space.
     Translate(Vec3),
-    Rotate { axis: Vec3, degrees: f32 },
+    Rotate {
+        axis: Vec3,
+        degrees: f32,
+    },
     Scale(Vec3),
 }
 
@@ -65,7 +66,11 @@ pub(crate) struct TransformStart {
 }
 
 impl TransformStart {
-    pub(crate) fn capture(scene: &UnifiedScene, ids: &[EntityId], pivot_of: Option<EntityId>) -> Self {
+    pub(crate) fn capture(
+        scene: &UnifiedScene,
+        ids: &[EntityId],
+        pivot_of: Option<EntityId>,
+    ) -> Self {
         let ids = commands::topmost(scene, ids);
         let items: Vec<Start> = ids
             .iter()
@@ -374,7 +379,11 @@ impl EditorSession {
         if set.is_empty() {
             return false;
         }
-        update_mirror(self.mirror.as_deref_mut().expect("mirror"), &set, Side::After);
+        update_mirror(
+            self.mirror.as_deref_mut().expect("mirror"),
+            &set,
+            Side::After,
+        );
         let before = self.selection.clone();
         self.prune_selection(scene);
         self.record(label.to_string(), set, before);
@@ -506,7 +515,12 @@ impl EditorSession {
     }
 
     /// Start an interactive transform of `ids` (the viewport gizmo).
-    pub fn begin_drag(&mut self, scene: &UnifiedScene, ids: &[EntityId], label: &str) -> Result<(), String> {
+    pub fn begin_drag(
+        &mut self,
+        scene: &UnifiedScene,
+        ids: &[EntityId],
+        label: &str,
+    ) -> Result<(), String> {
         if self.drag.is_some() {
             return Err("a drag is already in progress".into());
         }

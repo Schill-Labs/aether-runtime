@@ -26,7 +26,7 @@ use glam::{EulerRot, Mat4, Quat, Vec3};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -284,6 +284,13 @@ pub struct UnifiedBridge {
     material_hashes: BTreeMap<MaterialId, (u64, u64)>,
     scene_generation: u64,
     pub asset_registry: AssetRegistry,
+
+    /// The editor's command, selection and undo state for `scene`.
+    pub editor: aether_editor::EditorSession,
+    /// The open project's content library.
+    pub content: crate::content::ContentLibrary,
+    /// The file the scene was opened from or last saved to.
+    pub scene_path: Option<PathBuf>,
 }
 
 pub type UnifiedSession = UnifiedBridge;
@@ -329,6 +336,9 @@ impl UnifiedBridge {
             material_hashes: BTreeMap::new(),
             scene_generation: 1,
             asset_registry: AssetRegistry::new(),
+            editor: aether_editor::EditorSession::new(),
+            content: Default::default(),
+            scene_path: None,
         };
         bridge.seed_primitive_meshes();
         bridge
@@ -2645,6 +2655,38 @@ impl UnifiedBridge {
         self.scene = scene;
         self.root_entity_id = root_entity_id;
         self.selected_entity = Some(root_entity_id);
+        self.editor.reset();
+        self.scene_path = None;
+    }
+
+    /// Open the content library that belongs to the scene at `path` (if any) and load every asset
+    /// the current scene refers to. Returns what could not be loaded and why.
+    pub fn load_scene_content(&mut self, path: &Path) -> Vec<(String, String)> {
+        let mut library = std::mem::take(&mut self.content);
+        let mut failed = Vec::new();
+        let absolute = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+        if let Some(root) = crate::content::ContentLibrary::find_root(&absolute) {
+            if library.root() != Some(root.as_path()) {
+                if let Err(e) = library.open(&root) {
+                    failed.push((root.display().to_string(), e));
+                }
+            }
+        }
+        failed.extend(library.rehydrate(self));
+        self.content = library;
+        failed
+    }
+
+    /// Reload everything the current scene refers to from the open project.
+    pub fn content_reload(&mut self) -> Vec<(String, String)> {
+        let mut library = std::mem::take(&mut self.content);
+        let failed = library.rehydrate(self);
+        self.content = library;
+        failed
+    }
+
+    pub fn has_mesh_asset(&self, key: &str) -> bool {
+        self.mesh_cache.contains_key(key)
     }
 
     pub fn save_aether_file(&self, path: &Path) -> Result<Value, String> {
@@ -2919,9 +2961,16 @@ impl UnifiedBridge {
                 id
             });
         self.selected_entity = Some(self.root_entity_id);
+        self.editor.reset();
+        self.scene_path = std::path::absolute(path).ok();
+        let missing = self.load_scene_content(path);
         Ok(json!({
             "ok": true,
             "format": "aether_scene_v1",
+            "missing_assets": missing
+                .iter()
+                .map(|(id, why)| json!({"id": id, "error": why}))
+                .collect::<Vec<_>>(),
             "scene_name": self.scene.name,
             "path": path.display().to_string(),
             "entities": self.scene.len(),

@@ -17,10 +17,7 @@ pub fn world_matrix(scene: &UnifiedScene, id: EntityId) -> Mat4 {
         }
         cur = e.parent;
     }
-    chain
-        .iter()
-        .rev()
-        .fold(Mat4::IDENTITY, |acc, m| acc * *m)
+    chain.iter().rev().fold(Mat4::IDENTITY, |acc, m| acc * *m)
 }
 
 pub fn parent_world(scene: &UnifiedScene, id: EntityId) -> Mat4 {
@@ -80,7 +77,10 @@ pub fn snap(v: f32, step: f32) -> f32 {
 /// empties) get a small box so they can still be picked.
 pub fn world_aabb(entity: &UnifiedEntity, world: Mat4) -> (Vec3, Vec3) {
     let (lo, hi) = match &entity.mesh {
-        Some(m) => (Vec3::from_array(m.bounds_min), Vec3::from_array(m.bounds_max)),
+        Some(m) => (
+            Vec3::from_array(m.bounds_min),
+            Vec3::from_array(m.bounds_max),
+        ),
         None => (Vec3::splat(-0.2), Vec3::splat(0.2)),
     };
     let mut min = Vec3::splat(f32::INFINITY);

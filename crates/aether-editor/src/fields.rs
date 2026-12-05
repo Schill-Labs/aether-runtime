@@ -14,15 +14,29 @@ use serde_json::{json, Value};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum FieldKind {
-    Float { min: f64, max: f64 },
-    Int { min: i64, max: i64 },
+    Float {
+        min: f64,
+        max: f64,
+    },
+    Int {
+        min: i64,
+        max: i64,
+    },
     Bool,
     Text,
     OptionalText,
     Enum(&'static [&'static str]),
     /// Fixed-length array of numbers.
-    Vector { len: usize, min: f64, max: f64 },
-    OptionalVector { len: usize, min: f64, max: f64 },
+    Vector {
+        len: usize,
+        min: f64,
+        max: f64,
+    },
+    OptionalVector {
+        len: usize,
+        min: f64,
+        max: f64,
+    },
     StringList,
     /// Structured value validated by decoding into the component type.
     Json,
@@ -91,7 +105,12 @@ pub const ENTITY_FIELDS: &[FieldSpec] = &[
     f!("visible", "Visible", "", Bool),
     f!("tags", "Tags", "", StringList),
     f!("transform.translation", "Location", "m", vecn(3, -BIG, BIG)),
-    f!("transform.rotation_deg", "Rotation", "deg", vecn(3, -BIG, BIG)),
+    f!(
+        "transform.rotation_deg",
+        "Rotation",
+        "deg",
+        vecn(3, -BIG, BIG)
+    ),
     f!("transform.scale", "Scale", "x", vecn(3, 0.0001, 10000.0)),
     f!("mesh.asset_path", "Mesh", "", Text),
     f!("mesh.asset_id", "Mesh asset id", "", OptionalText),
@@ -102,23 +121,53 @@ pub const ENTITY_FIELDS: &[FieldSpec] = &[
     f!("mesh.bounds_min", "Bounds min", "m", vecn(3, -BIG, BIG)),
     f!("mesh.bounds_max", "Bounds max", "m", vecn(3, -BIG, BIG)),
     f!("light.kind", "Light type", "", Enum(LIGHT_KINDS)),
-    f!("light.color", "Light colour", "linear RGB", vecn(3, 0.0, 100.0)),
+    f!(
+        "light.color",
+        "Light colour",
+        "linear RGB",
+        vecn(3, 0.0, 100.0)
+    ),
     f!("light.intensity", "Intensity", "engine", num(0.0, BIG)),
-    f!("light.radius", "Attenuation radius", "m", num(0.01, 100000.0)),
+    f!(
+        "light.radius",
+        "Attenuation radius",
+        "m",
+        num(0.01, 100000.0)
+    ),
     f!("light.inner_cone_deg", "Inner cone", "deg", num(0.0, 89.9)),
     f!("light.outer_cone_deg", "Outer cone", "deg", num(0.1, 90.0)),
     f!("light.cast_shadows", "Light shadows", "", Bool),
-    f!("light.temperature_kelvin", "Temperature", "K", num(1000.0, 40000.0)),
-    f!("light.area_extent", "Area size", "m", vecn(2, 0.001, 1000.0)),
+    f!(
+        "light.temperature_kelvin",
+        "Temperature",
+        "K",
+        num(1000.0, 40000.0)
+    ),
+    f!(
+        "light.area_extent",
+        "Area size",
+        "m",
+        vecn(2, 0.001, 1000.0)
+    ),
     f!("camera.fov_deg", "Vertical FOV", "deg", num(1.0, 170.0)),
     f!("camera.znear", "Near plane", "m", num(0.001, 1000.0)),
     f!("camera.zfar", "Far plane", "m", num(0.01, 1.0e7)),
     f!("camera.aperture", "Aperture", "f-number", num(0.0, 64.0)),
-    f!("camera.focus_distance", "Focus distance", "m", num(0.01, BIG)),
+    f!(
+        "camera.focus_distance",
+        "Focus distance",
+        "m",
+        num(0.01, BIG)
+    ),
     f!("camera.exposure", "Exposure", "x", num(0.0, 64.0)),
     f!("camera.is_primary", "Primary", "", Bool),
     f!("skeleton_pose.skeleton_asset", "Skeleton", "", Text),
-    f!("skeleton_pose.asset_id", "Skeleton asset id", "", OptionalText),
+    f!(
+        "skeleton_pose.asset_id",
+        "Skeleton asset id",
+        "",
+        OptionalText
+    ),
     f!("skeleton_pose.active_clip", "Clip", "", OptionalText),
     f!("skeleton_pose.clip_time", "Clip time", "s", num(0.0, BIG)),
     f!("skeleton_pose.bone_matrices", "Bone palette", "", ReadOnly),
@@ -126,24 +175,69 @@ pub const ENTITY_FIELDS: &[FieldSpec] = &[
     f!("decal.radius", "Decal radius", "m", num(0.001, 10000.0)),
     f!("decal.normal", "Decal normal", "", vecn(3, -1.0, 1.0)),
     f!("decal.opacity", "Opacity", "", num(0.0, 1.0)),
-    f!("decal.color", "Decal colour", "linear RGB", vecn(3, 0.0, 1.0)),
+    f!(
+        "decal.color",
+        "Decal colour",
+        "linear RGB",
+        vecn(3, 0.0, 1.0)
+    ),
     f!("decal.emissive", "Emissive", "engine", num(0.0, 1000.0)),
     f!("decal.texture_path", "Texture", "", OptionalText),
     f!("decal.asset_id", "Texture asset id", "", OptionalText),
-    f!("water_volume.half_extents", "Half size", "m", vecn(3, 0.001, BIG)),
-    f!("water_volume.wave_scale", "Wave scale", "x", num(0.0, 100.0)),
-    f!("water_volume.wave_speed", "Wave speed", "x", num(0.0, 100.0)),
-    f!("water_volume.absorption", "Absorption", "1/m", num(0.0, 100.0)),
+    f!(
+        "water_volume.half_extents",
+        "Half size",
+        "m",
+        vecn(3, 0.001, BIG)
+    ),
+    f!(
+        "water_volume.wave_scale",
+        "Wave scale",
+        "x",
+        num(0.0, 100.0)
+    ),
+    f!(
+        "water_volume.wave_speed",
+        "Wave speed",
+        "x",
+        num(0.0, 100.0)
+    ),
+    f!(
+        "water_volume.absorption",
+        "Absorption",
+        "1/m",
+        num(0.0, 100.0)
+    ),
     f!("water_volume.ior", "Refraction index", "", num(1.0, 3.0)),
-    f!("water_volume.caustic_strength", "Caustics", "", num(0.0, 100.0)),
-    f!("water_volume.fluid_density", "Density", "kg/m3", num(0.0, 30000.0)),
+    f!(
+        "water_volume.caustic_strength",
+        "Caustics",
+        "",
+        num(0.0, 100.0)
+    ),
+    f!(
+        "water_volume.fluid_density",
+        "Density",
+        "kg/m3",
+        num(0.0, 30000.0)
+    ),
     f!("prefab_instance.prefab_name", "Prefab", "", ReadOnly),
     f!("prefab_instance.instance_index", "Instance", "", ReadOnly),
     f!("prefab_instance.overrides", "Overrides", "", ReadOnly),
     f!("physics.body_type", "Body type", "", Enum(BODY_TYPES)),
     f!("physics.collider_shape", "Collider", "", Enum(COLLIDERS)),
-    f!("physics.half_extents", "Collider half size", "m", vecn(3, 0.001, 100000.0)),
-    f!("physics.radius", "Collider radius", "m", num(0.001, 100000.0)),
+    f!(
+        "physics.half_extents",
+        "Collider half size",
+        "m",
+        vecn(3, 0.001, 100000.0)
+    ),
+    f!(
+        "physics.radius",
+        "Collider radius",
+        "m",
+        num(0.001, 100000.0)
+    ),
     f!("physics.mass", "Mass", "kg", num(0.0, 1.0e9)),
     f!("physics.restitution", "Restitution", "", num(0.0, 1.0)),
     f!("physics.friction", "Friction", "", num(0.0, 10.0)),
@@ -152,7 +246,16 @@ pub const ENTITY_FIELDS: &[FieldSpec] = &[
     f!("nav.height", "Agent height", "m", num(0.01, 100.0)),
     f!("nav.max_speed", "Max speed", "m/s", num(0.0, 1000.0)),
     f!("nav.carves_navmesh", "Carves navmesh", "", Bool),
-    f!("nav.target", "Target", "m", FieldKind::OptionalVector { len: 3, min: -BIG, max: BIG }),
+    f!(
+        "nav.target",
+        "Target",
+        "m",
+        FieldKind::OptionalVector {
+            len: 3,
+            min: -BIG,
+            max: BIG
+        }
+    ),
     f!("audio.clip_or_preset", "Clip", "", Text),
     f!("audio.volume", "Volume", "gain", num(0.0, 16.0)),
     f!("audio.pitch", "Pitch", "x", num(0.01, 16.0)),
@@ -166,10 +269,20 @@ pub const ENTITY_FIELDS: &[FieldSpec] = &[
     f!("script.enabled", "Enabled", "", Bool),
     f!("script.vars", "Variables", "", Json),
     f!("network.replicated", "Replicated", "", Bool),
-    f!("network.owner_peer", "Owner peer", "", int(0, u32::MAX as i64)),
+    f!(
+        "network.owner_peer",
+        "Owner peer",
+        "",
+        int(0, u32::MAX as i64)
+    ),
     f!("network.sync_transform", "Sync transform", "", Bool),
     f!("network.sync_rate_hz", "Send rate", "Hz", int(1, 240)),
-    f!("network.interpolation_ms", "Interpolation", "ms", num(0.0, 2000.0)),
+    f!(
+        "network.interpolation_ms",
+        "Interpolation",
+        "ms",
+        num(0.0, 2000.0)
+    ),
 ];
 
 pub const MATERIAL_FIELDS: &[FieldSpec] = &[
@@ -177,25 +290,50 @@ pub const MATERIAL_FIELDS: &[FieldSpec] = &[
     f!("name", "Material name", "", Text),
     f!("preset", "Preset", "", Text),
     f!("shader_model", "Shading model", "", Enum(SHADERS)),
-    f!("base_color", "Base colour", "linear RGBA", vecn(4, 0.0, 1.0)),
+    f!(
+        "base_color",
+        "Base colour",
+        "linear RGBA",
+        vecn(4, 0.0, 1.0)
+    ),
     f!("metallic", "Metallic", "", num(0.0, 1.0)),
     f!("roughness", "Roughness", "", num(0.0, 1.0)),
     f!("emissive", "Emissive", "engine", vecn(3, 0.0, 1000.0)),
     f!("ior", "Refraction index", "", num(1.0, 3.0)),
-    f!("sss_color", "Subsurface colour", "linear RGB", vecn(3, 0.0, 1.0)),
+    f!(
+        "sss_color",
+        "Subsurface colour",
+        "linear RGB",
+        vecn(3, 0.0, 1.0)
+    ),
     f!("sss_strength", "Subsurface", "", num(0.0, 1.0)),
     f!("sss_wrap", "Subsurface wrap", "", num(0.0, 1.0)),
     f!("clearcoat", "Clear coat", "", num(0.0, 1.0)),
     f!("clearcoat_roughness", "Coat roughness", "", num(0.0, 1.0)),
     f!("hair_strength", "Hair strength", "", num(0.0, 1.0)),
-    f!("hair_primary_shift", "Hair primary shift", "", num(-1.0, 1.0)),
-    f!("hair_secondary_shift", "Hair secondary shift", "", num(-1.0, 1.0)),
+    f!(
+        "hair_primary_shift",
+        "Hair primary shift",
+        "",
+        num(-1.0, 1.0)
+    ),
+    f!(
+        "hair_secondary_shift",
+        "Hair secondary shift",
+        "",
+        num(-1.0, 1.0)
+    ),
     f!("hair_scatter", "Hair scatter", "", num(0.0, 1.0)),
     f!("sheen_strength", "Sheen", "", num(0.0, 1.0)),
     f!("water_strength", "Water", "", num(0.0, 1.0)),
     f!("water_wave_scale", "Wave scale", "x", num(0.0, 100.0)),
     f!("water_wave_speed", "Wave speed", "x", num(0.0, 100.0)),
-    f!("water_absorption", "Water absorption", "1/m", num(0.0, 100.0)),
+    f!(
+        "water_absorption",
+        "Water absorption",
+        "1/m",
+        num(0.0, 100.0)
+    ),
     f!("detail_bump", "Normal strength", "x", num(0.0, 8.0)),
     f!("alpha_cutoff", "Alpha cutoff", "", num(0.0, 1.0)),
     f!("double_sided", "Two sided", "", Bool),
@@ -214,11 +352,21 @@ pub const WEATHER_FIELDS: &[FieldSpec] = &[
     f!("cloud_coverage", "Cloud coverage", "", num(0.0, 1.0)),
     f!("cloud_density", "Cloud density", "", num(0.0, 1.0)),
     f!("fog_density", "Fog density", "1/m", num(0.0, 10.0)),
-    f!("fog_height_falloff", "Fog height falloff", "1/m", num(0.0, 10.0)),
+    f!(
+        "fog_height_falloff",
+        "Fog height falloff",
+        "1/m",
+        num(0.0, 10.0)
+    ),
     f!("fog_color", "Fog colour", "linear RGB", vecn(3, 0.0, 10.0)),
     f!("rain_intensity", "Rain", "", num(0.0, 1.0)),
     f!("snow_intensity", "Snow", "", num(0.0, 1.0)),
-    f!("wind_direction_xz", "Wind direction", "", vecn(2, -1.0, 1.0)),
+    f!(
+        "wind_direction_xz",
+        "Wind direction",
+        "",
+        vecn(2, -1.0, 1.0)
+    ),
     f!("wind_speed", "Wind speed", "m/s", num(0.0, 150.0)),
     f!("gust_strength", "Gusts", "", num(0.0, 10.0)),
     f!("surface_wetness", "Wetness", "", num(0.0, 1.0)),
@@ -326,7 +474,10 @@ pub fn validate(spec: &FieldSpec, v: &Value) -> Result<(), String> {
                 .as_array()
                 .is_some_and(|a| a.iter().all(|s| s.as_str().is_some_and(|s| !s.is_empty())))
             {
-                return Err(format!("{}: expected a list of non-empty strings", spec.path));
+                return Err(format!(
+                    "{}: expected a list of non-empty strings",
+                    spec.path
+                ));
             }
         }
         FieldKind::Json => {}
@@ -335,7 +486,11 @@ pub fn validate(spec: &FieldSpec, v: &Value) -> Result<(), String> {
     Ok(())
 }
 
-fn patch<T: Serialize + DeserializeOwned>(target: &mut T, key: &str, v: &Value) -> Result<(), String> {
+fn patch<T: Serialize + DeserializeOwned>(
+    target: &mut T,
+    key: &str,
+    v: &Value,
+) -> Result<(), String> {
     let mut json = serde_json::to_value(&*target).map_err(|e| e.to_string())?;
     json.as_object_mut()
         .ok_or_else(|| "component is not an object".to_string())?
@@ -403,7 +558,12 @@ pub fn get_material(scene: &UnifiedScene, id: MaterialId, field: &str) -> Result
     Ok(v.get(field).cloned().unwrap_or_else(|| json!({})))
 }
 
-pub fn set_material(tx: &mut Tx<'_>, id: MaterialId, field: &str, value: &Value) -> Result<(), String> {
+pub fn set_material(
+    tx: &mut Tx<'_>,
+    id: MaterialId,
+    field: &str,
+    value: &Value,
+) -> Result<(), String> {
     let spec = find_spec(MATERIAL_FIELDS, field)?;
     validate(spec, value)?;
     let m: &mut MaterialGraphDef = tx.material(id)?;
@@ -487,8 +647,7 @@ pub fn set(tx: &mut Tx<'_>, id: EntityId, path: &str, value: &Value) -> Result<(
             e.transform.rotation = quat_from_euler_deg(d).to_array();
         }
         "transform.scale" => {
-            e.transform.scale =
-                serde_json::from_value(value.clone()).map_err(|e| e.to_string())?;
+            e.transform.scale = serde_json::from_value(value.clone()).map_err(|e| e.to_string())?;
         }
         _ => {
             let (component, key) = path.split_once('.').unwrap_or((path, ""));
@@ -533,7 +692,10 @@ pub fn add_component(tx: &mut Tx<'_>, id: EntityId, component: &str) -> Result<(
     }
     let e = tx.entity(id)?;
     if has_component(e, component) {
-        return Err(format!("entity {} already has a {component} component", id.0));
+        return Err(format!(
+            "entity {} already has a {component} component",
+            id.0
+        ));
     }
     match component {
         "mesh" => e.mesh = Some(MeshRef::default()),

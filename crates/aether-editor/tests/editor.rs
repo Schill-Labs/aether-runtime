@@ -140,7 +140,12 @@ fn fully_populated() -> (UnifiedScene, EditorSession, EntityId) {
     let id = spawn(&mut s, &mut scene, "cube", [1.0, 2.0, 3.0]);
     for c in fields::COMPONENTS {
         if *c != "mesh" {
-            run(&mut s, &mut scene, "add_component", json!({"ids": [id], "component": c}));
+            run(
+                &mut s,
+                &mut scene,
+                "add_component",
+                json!({"ids": [id], "component": c}),
+            );
         }
     }
     let eid = EntityId(id);
@@ -150,7 +155,12 @@ fn fully_populated() -> (UnifiedScene, EditorSession, EntityId) {
         }
         let current = fields::get(&scene, eid, spec.path).unwrap();
         let value = other_value(spec, &current);
-        run(&mut s, &mut scene, "set", json!({"ids": [id], "field": spec.path, "value": value}));
+        run(
+            &mut s,
+            &mut scene,
+            "set",
+            json!({"ids": [id], "field": spec.path, "value": value}),
+        );
     }
     let material = scene.get(eid).unwrap().material.unwrap();
     for spec in fields::MATERIAL_FIELDS {
@@ -169,12 +179,32 @@ fn fully_populated() -> (UnifiedScene, EditorSession, EntityId) {
     for spec in fields::WEATHER_FIELDS {
         let current = serde_json::to_value(&scene.weather).unwrap()[spec.path].clone();
         let value = other_value(spec, &current);
-        run(&mut s, &mut scene, "weather_set", json!({"field": spec.path, "value": value}));
+        run(
+            &mut s,
+            &mut scene,
+            "weather_set",
+            json!({"field": spec.path, "value": value}),
+        );
     }
     let child = spawn(&mut s, &mut scene, "sphere", [0.0, 1.0, 0.0]);
-    run(&mut s, &mut scene, "set_parent", json!({"ids": [child], "parent": id}));
-    run(&mut s, &mut scene, "prefab_create", json!({"ids": [id], "name": "rig one"}));
-    run(&mut s, &mut scene, "camera_from_view", json!({"name": "shot"}));
+    run(
+        &mut s,
+        &mut scene,
+        "set_parent",
+        json!({"ids": [child], "parent": id}),
+    );
+    run(
+        &mut s,
+        &mut scene,
+        "prefab_create",
+        json!({"ids": [id], "name": "rig one"}),
+    );
+    run(
+        &mut s,
+        &mut scene,
+        "camera_from_view",
+        json!({"name": "shot"}),
+    );
     {
         let e = scene.get_mut(eid).unwrap();
         let pose = e.skeleton_pose.as_mut().unwrap();
@@ -203,12 +233,22 @@ fn every_serialised_component_key_has_a_field_spec() {
         }
     }
     let material = &scene.materials[&scene.get(id).unwrap().material.unwrap()];
-    for key in serde_json::to_value(material).unwrap().as_object().unwrap().keys() {
+    for key in serde_json::to_value(material)
+        .unwrap()
+        .as_object()
+        .unwrap()
+        .keys()
+    {
         if !fields::MATERIAL_FIELDS.iter().any(|f| f.path == key) {
             missing.push(format!("material.{key}"));
         }
     }
-    for key in serde_json::to_value(&scene.weather).unwrap().as_object().unwrap().keys() {
+    for key in serde_json::to_value(&scene.weather)
+        .unwrap()
+        .as_object()
+        .unwrap()
+        .keys()
+    {
         if !fields::WEATHER_FIELDS.iter().any(|f| f.path == key) {
             missing.push(format!("weather.{key}"));
         }
@@ -222,8 +262,16 @@ fn save_and_reload_keeps_every_field() {
     let (scene, _, _) = fully_populated();
     let text = scene.to_aether_text();
     let loaded = UnifiedScene::from_aether_text(&text).unwrap_or_else(|e| panic!("{e}\n{text}"));
-    assert_close(&state(&scene), &state(&loaded), "reload changed the document");
-    assert_eq!(text, loaded.to_aether_text(), "second save differs from the first");
+    assert_close(
+        &state(&scene),
+        &state(&loaded),
+        "reload changed the document",
+    );
+    assert_eq!(
+        text,
+        loaded.to_aether_text(),
+        "second save differs from the first"
+    );
 }
 
 /// Catches: an edit command without a working undo or redo, and a new command added without
@@ -241,7 +289,11 @@ fn every_edit_command_undoes_and_redoes_exactly() {
         let out = run(s, scene, name, args);
         let after = state(scene);
         assert_ne!(before, after, "{name} changed nothing");
-        assert_eq!(s.history.undo_len(), depth + 1, "{name} is not exactly one undo entry");
+        assert_eq!(
+            s.history.undo_len(),
+            depth + 1,
+            "{name} is not exactly one undo entry"
+        );
         assert!(s.undo(scene), "{name}: nothing to undo");
         assert_close(&before, &state(scene), &format!("undo of {name}"));
         assert_eq!(s.selection, selection, "undo of {name} lost the selection");
@@ -253,17 +305,72 @@ fn every_edit_command_undoes_and_redoes_exactly() {
     let c = step(&mut s, &mut scene, "spawn", json!({"kind": "point_light"}))["id"]
         .as_u64()
         .unwrap();
-    step(&mut s, &mut scene, "rename", json!({"id": a, "name": "Anchor"}));
-    step(&mut s, &mut scene, "set_visible", json!({"ids": [b], "visible": false}));
-    step(&mut s, &mut scene, "set", json!({"ids": [c], "field": "light.intensity", "value": 42.0}));
-    step(&mut s, &mut scene, "add_component", json!({"ids": [a], "component": "physics"}));
-    step(&mut s, &mut scene, "remove_component", json!({"ids": [a], "component": "physics"}));
-    step(&mut s, &mut scene, "translate", json!({"ids": [a, b], "delta": [1.0, 0.0, 2.0]}));
-    step(&mut s, &mut scene, "rotate", json!({"ids": [a, b], "axis": "y", "degrees": 45.0}));
-    step(&mut s, &mut scene, "scale", json!({"ids": [a], "factor": [2.0, 1.0, 1.0]}));
-    step(&mut s, &mut scene, "align_to_grid", json!({"ids": [b], "step": 1.0}));
-    step(&mut s, &mut scene, "arrange_grid", json!({"ids": [a, b, c], "columns": 2, "spacing": 3.0}));
-    let copies = step(&mut s, &mut scene, "duplicate", json!({"ids": [a], "count": 3}));
+    step(
+        &mut s,
+        &mut scene,
+        "rename",
+        json!({"id": a, "name": "Anchor"}),
+    );
+    step(
+        &mut s,
+        &mut scene,
+        "set_visible",
+        json!({"ids": [b], "visible": false}),
+    );
+    step(
+        &mut s,
+        &mut scene,
+        "set",
+        json!({"ids": [c], "field": "light.intensity", "value": 42.0}),
+    );
+    step(
+        &mut s,
+        &mut scene,
+        "add_component",
+        json!({"ids": [a], "component": "physics"}),
+    );
+    step(
+        &mut s,
+        &mut scene,
+        "remove_component",
+        json!({"ids": [a], "component": "physics"}),
+    );
+    step(
+        &mut s,
+        &mut scene,
+        "translate",
+        json!({"ids": [a, b], "delta": [1.0, 0.0, 2.0]}),
+    );
+    step(
+        &mut s,
+        &mut scene,
+        "rotate",
+        json!({"ids": [a, b], "axis": "y", "degrees": 45.0}),
+    );
+    step(
+        &mut s,
+        &mut scene,
+        "scale",
+        json!({"ids": [a], "factor": [2.0, 1.0, 1.0]}),
+    );
+    step(
+        &mut s,
+        &mut scene,
+        "align_to_grid",
+        json!({"ids": [b], "step": 1.0}),
+    );
+    step(
+        &mut s,
+        &mut scene,
+        "arrange_grid",
+        json!({"ids": [a, b, c], "columns": 2, "spacing": 3.0}),
+    );
+    let copies = step(
+        &mut s,
+        &mut scene,
+        "duplicate",
+        json!({"ids": [a], "count": 3}),
+    );
     let first_copy = copies["ids"][0].as_u64().unwrap();
     step(&mut s, &mut scene, "delete", json!({"ids": [first_copy]}));
     let second = copies["ids"][1].as_u64().unwrap();
@@ -272,29 +379,87 @@ fn every_edit_command_undoes_and_redoes_exactly() {
     let group = step(&mut s, &mut scene, "group", json!({"ids": [a, b]}))["id"]
         .as_u64()
         .unwrap();
-    step(&mut s, &mut scene, "set_parent", json!({"ids": [c], "parent": group}));
+    step(
+        &mut s,
+        &mut scene,
+        "set_parent",
+        json!({"ids": [c], "parent": group}),
+    );
     step(&mut s, &mut scene, "ungroup", json!({"ids": [group]}));
-    step(&mut s, &mut scene, "scatter", json!({"ids": [a], "count": 20, "radius": 10.0, "seed": 7}));
-    let m = step(&mut s, &mut scene, "material_create", json!({"name": "Red", "base_color": [1.0, 0.0, 0.0, 1.0]}))
-        ["material"]
+    step(
+        &mut s,
+        &mut scene,
+        "scatter",
+        json!({"ids": [a], "count": 20, "radius": 10.0, "seed": 7}),
+    );
+    let m = step(
+        &mut s,
+        &mut scene,
+        "material_create",
+        json!({"name": "Red", "base_color": [1.0, 0.0, 0.0, 1.0]}),
+    )["material"]
         .as_u64()
         .unwrap();
-    step(&mut s, &mut scene, "material_set", json!({"material": m, "field": "roughness", "value": 0.1}));
-    step(&mut s, &mut scene, "material_assign", json!({"ids": [a], "material": m}));
-    let spare = step(&mut s, &mut scene, "material_create", json!({"name": "Spare"}))["material"]
+    step(
+        &mut s,
+        &mut scene,
+        "material_set",
+        json!({"material": m, "field": "roughness", "value": 0.1}),
+    );
+    step(
+        &mut s,
+        &mut scene,
+        "material_assign",
+        json!({"ids": [a], "material": m}),
+    );
+    let spare = step(
+        &mut s,
+        &mut scene,
+        "material_create",
+        json!({"name": "Spare"}),
+    )["material"]
         .as_u64()
         .unwrap();
-    step(&mut s, &mut scene, "material_delete", json!({"material": spare}));
-    step(&mut s, &mut scene, "prefab_create", json!({"ids": [a], "name": "Block"}));
-    let inst = step(&mut s, &mut scene, "prefab_spawn", json!({"name": "Block", "position": [5.0, 0.0, 0.0]}))
-        ["ids"][0]
+    step(
+        &mut s,
+        &mut scene,
+        "material_delete",
+        json!({"material": spare}),
+    );
+    step(
+        &mut s,
+        &mut scene,
+        "prefab_create",
+        json!({"ids": [a], "name": "Block"}),
+    );
+    let inst = step(
+        &mut s,
+        &mut scene,
+        "prefab_spawn",
+        json!({"name": "Block", "position": [5.0, 0.0, 0.0]}),
+    )["ids"][0]
         .as_u64()
         .unwrap();
-    step(&mut s, &mut scene, "set", json!({"ids": [inst], "field": "material.metallic", "value": 0.9}));
+    step(
+        &mut s,
+        &mut scene,
+        "set",
+        json!({"ids": [inst], "field": "material.metallic", "value": 0.9}),
+    );
     step(&mut s, &mut scene, "prefab_revert", json!({"ids": [inst]}));
-    step(&mut s, &mut scene, "set", json!({"ids": [inst], "field": "material.metallic", "value": 0.8}));
+    step(
+        &mut s,
+        &mut scene,
+        "set",
+        json!({"ids": [inst], "field": "material.metallic", "value": 0.8}),
+    );
     step(&mut s, &mut scene, "prefab_apply", json!({"id": inst}));
-    step(&mut s, &mut scene, "weather_set", json!({"field": "time_of_day_hour", "value": 18.5}));
+    step(
+        &mut s,
+        &mut scene,
+        "weather_set",
+        json!({"field": "time_of_day_hour", "value": 18.5}),
+    );
     step(&mut s, &mut scene, "camera_from_view", json!({}));
     let cam2 = step(&mut s, &mut scene, "spawn", json!({"kind": "camera"}))["id"]
         .as_u64()
@@ -314,12 +479,19 @@ fn every_edit_command_undoes_and_redoes_exactly() {
         .filter(|c| c.kind == CommandKind::Edit && !covered.contains(c.name))
         .map(|c| c.name)
         .collect();
-    assert!(missing.is_empty(), "edit commands without undo coverage: {missing:?}");
+    assert!(
+        missing.is_empty(),
+        "edit commands without undo coverage: {missing:?}"
+    );
 
     let end = state(&scene);
     let depth = s.history.undo_len();
     run(&mut s, &mut scene, "undo", json!({"count": depth}));
-    assert_eq!(scene.entities.len(), 1, "undoing everything leaves only the root");
+    assert_eq!(
+        scene.entities.len(),
+        1,
+        "undoing everything leaves only the root"
+    );
     run(&mut s, &mut scene, "redo", json!({"count": depth}));
     assert_close(&end, &state(&scene), "redo of the whole history");
 }
@@ -332,11 +504,23 @@ fn a_failed_command_changes_nothing() {
     let before = state(&scene);
     let depth = s.history.undo_len();
     let bad = [
-        ("set", json!({"ids": [a], "field": "material.roughness", "value": 3.0})),
-        ("set", json!({"ids": [a], "field": "transform.scale", "value": [0.0, 1.0, 1.0]})),
-        ("set", json!({"ids": [a], "field": "light.intensity", "value": 1.0})),
+        (
+            "set",
+            json!({"ids": [a], "field": "material.roughness", "value": 3.0}),
+        ),
+        (
+            "set",
+            json!({"ids": [a], "field": "transform.scale", "value": [0.0, 1.0, 1.0]}),
+        ),
+        (
+            "set",
+            json!({"ids": [a], "field": "light.intensity", "value": 1.0}),
+        ),
         ("translate", json!({"ids": [a], "delta": [1.0, 0.0]})),
-        ("translate", json!({"ids": [a], "delta": [1.0, 0.0, 0.0], "speed": 2})),
+        (
+            "translate",
+            json!({"ids": [a], "delta": [1.0, 0.0, 0.0], "speed": 2}),
+        ),
         ("delete", json!({"ids": [999_999]})),
         ("delete", json!({"ids": [1]})),
         (
@@ -348,9 +532,16 @@ fn a_failed_command_changes_nothing() {
         ),
     ];
     for (name, args) in bad {
-        assert!(s.execute(&mut scene, name, &args).is_err(), "{name} {args} was accepted");
+        assert!(
+            s.execute(&mut scene, name, &args).is_err(),
+            "{name} {args} was accepted"
+        );
         assert_close(&before, &state(&scene), &format!("failed {name}"));
-        assert_eq!(s.history.undo_len(), depth, "failed {name} left an undo entry");
+        assert_eq!(
+            s.history.undo_len(),
+            depth,
+            "failed {name} left an undo entry"
+        );
         assert_eq!(s.selection, vec![EntityId(a)]);
     }
 }
@@ -371,16 +562,41 @@ fn hierarchy_transforms_keep_world_positions() {
         .unwrap();
     assert!(world(&scene, a).distance(Vec3::new(4.0, 0.5, 0.0)) < 1e-4);
     assert!(world(&scene, g).distance(Vec3::new(5.0, 0.5, 0.0)) < 1e-4);
-    run(&mut s, &mut scene, "rotate", json!({"ids": [g], "axis": "y", "degrees": 90.0}));
-    assert!(world(&scene, a).distance(Vec3::new(5.0, 0.5, 1.0)) < 1e-3, "{}", world(&scene, a));
-    run(&mut s, &mut scene, "translate", json!({"ids": [g, a], "delta": [0.0, 1.0, 0.0]}));
-    assert!((world(&scene, a).y - 1.5).abs() < 1e-4, "child moved twice: {}", world(&scene, a));
+    run(
+        &mut s,
+        &mut scene,
+        "rotate",
+        json!({"ids": [g], "axis": "y", "degrees": 90.0}),
+    );
+    assert!(
+        world(&scene, a).distance(Vec3::new(5.0, 0.5, 1.0)) < 1e-3,
+        "{}",
+        world(&scene, a)
+    );
+    run(
+        &mut s,
+        &mut scene,
+        "translate",
+        json!({"ids": [g, a], "delta": [0.0, 1.0, 0.0]}),
+    );
+    assert!(
+        (world(&scene, a).y - 1.5).abs() < 1e-4,
+        "child moved twice: {}",
+        world(&scene, a)
+    );
     let before = world(&scene, b);
-    run(&mut s, &mut scene, "set_parent", json!({"ids": [b], "parent": null}));
+    run(
+        &mut s,
+        &mut scene,
+        "set_parent",
+        json!({"ids": [b], "parent": null}),
+    );
     assert!(world(&scene, b).distance(before) < 1e-3);
-    assert!(s
-        .execute(&mut scene, "set_parent", &json!({"ids": [g], "parent": a}))
-        .is_err(), "a cycle was accepted");
+    assert!(
+        s.execute(&mut scene, "set_parent", &json!({"ids": [g], "parent": a}))
+            .is_err(),
+        "a cycle was accepted"
+    );
 }
 
 /// Catches: gizmo drags that accumulate per mouse event, ignore snapping, cannot be cancelled or
@@ -389,23 +605,40 @@ fn hierarchy_transforms_keep_world_positions() {
 fn a_drag_is_one_undo_entry_measured_from_its_start() {
     let (mut scene, mut s) = new_scene();
     let a = spawn(&mut s, &mut scene, "cube", [0.0, 0.5, 0.0]);
-    run(&mut s, &mut scene, "snap_set", json!({"enabled": true, "translate_m": 0.5}));
+    run(
+        &mut s,
+        &mut scene,
+        "snap_set",
+        json!({"enabled": true, "translate_m": 0.5}),
+    );
     let depth = s.history.undo_len();
     let start = state(&scene);
     s.begin_drag(&scene, &[EntityId(a)], "Move").unwrap();
     for i in 1..=40 {
         let d = Vec3::new(i as f32 * 0.06, 0.0, 0.0);
-        s.update_drag(&mut scene, TransformOp::Translate(d), Space::World).unwrap();
+        s.update_drag(&mut scene, TransformOp::Translate(d), Space::World)
+            .unwrap();
     }
-    assert!((world(&scene, a).x - 2.5).abs() < 1e-5, "{}", world(&scene, a));
-    assert!(s.execute(&mut scene, "delete", &json!({"ids": [a]})).is_err());
+    assert!(
+        (world(&scene, a).x - 2.5).abs() < 1e-5,
+        "{}",
+        world(&scene, a)
+    );
+    assert!(s
+        .execute(&mut scene, "delete", &json!({"ids": [a]}))
+        .is_err());
     assert!(s.end_drag(&mut scene));
     assert_eq!(s.history.undo_len(), depth + 1);
     s.undo(&mut scene);
     assert_close(&start, &state(&scene), "undo of a drag");
 
     s.begin_drag(&scene, &[EntityId(a)], "Move").unwrap();
-    s.update_drag(&mut scene, TransformOp::Translate(Vec3::X * 3.0), Space::World).unwrap();
+    s.update_drag(
+        &mut scene,
+        TransformOp::Translate(Vec3::X * 3.0),
+        Space::World,
+    )
+    .unwrap();
     assert!(s.cancel_drag(&mut scene));
     assert_close(&start, &state(&scene), "cancelled drag");
 }
@@ -431,12 +664,27 @@ fn picking_and_box_selection_follow_the_view() {
     let left = spawn(&mut s, &mut scene, "cube", [-3.0, 0.0, 0.0]);
     let mid = spawn(&mut s, &mut scene, "cube", [0.0, 0.0, 0.0]);
     let right = spawn(&mut s, &mut scene, "cube", [3.0, 0.0, 0.0]);
-    run(&mut s, &mut scene, "view_set", json!({"eye": [0.0, 0.0, 12.0], "target": [0.0, 0.0, 0.0], "width": 800.0, "height": 600.0}));
+    run(
+        &mut s,
+        &mut scene,
+        "view_set",
+        json!({"eye": [0.0, 0.0, 12.0], "target": [0.0, 0.0, 0.0], "width": 800.0, "height": 600.0}),
+    );
     run(&mut s, &mut scene, "pick", json!({"x": 400.0, "y": 300.0}));
     assert_eq!(s.selection, vec![EntityId(mid)]);
-    run(&mut s, &mut scene, "select_box", json!({"x0": 0.0, "y0": 0.0, "x1": 420.0, "y1": 600.0}));
+    run(
+        &mut s,
+        &mut scene,
+        "select_box",
+        json!({"x0": 0.0, "y0": 0.0, "x1": 420.0, "y1": 600.0}),
+    );
     assert_eq!(s.selection, vec![EntityId(left), EntityId(mid)]);
-    run(&mut s, &mut scene, "select_box", json!({"x0": 500.0, "y0": 0.0, "x1": 800.0, "y1": 600.0, "mode": "add"}));
+    run(
+        &mut s,
+        &mut scene,
+        "select_box",
+        json!({"x0": 500.0, "y0": 0.0, "x1": 800.0, "y1": 600.0, "mode": "add"}),
+    );
     assert!(s.selection.contains(&EntityId(right)));
     run(&mut s, &mut scene, "pick", json!({"x": 5.0, "y": 5.0}));
     assert!(s.selection.is_empty(), "clicking empty space deselects");
@@ -448,7 +696,12 @@ fn picking_and_box_selection_follow_the_view() {
 fn prefab_overrides_survive_apply_and_do_not_leak() {
     let (mut scene, mut s) = new_scene();
     let a = spawn(&mut s, &mut scene, "cube", [0.0, 0.5, 0.0]);
-    run(&mut s, &mut scene, "prefab_create", json!({"ids": [a], "name": "Crate"}));
+    run(
+        &mut s,
+        &mut scene,
+        "prefab_create",
+        json!({"ids": [a], "name": "Crate"}),
+    );
     let inst = |s: &mut EditorSession, scene: &mut UnifiedScene| {
         run(s, scene, "prefab_spawn", json!({"name": "Crate"}))["ids"][0]
             .as_u64()
@@ -456,17 +709,39 @@ fn prefab_overrides_survive_apply_and_do_not_leak() {
     };
     let b = inst(&mut s, &mut scene);
     let c = inst(&mut s, &mut scene);
-    run(&mut s, &mut scene, "set", json!({"ids": [b], "field": "material.roughness", "value": 0.05}));
+    run(
+        &mut s,
+        &mut scene,
+        "set",
+        json!({"ids": [b], "field": "material.roughness", "value": 0.05}),
+    );
     let rough = |scene: &UnifiedScene, id: u64| {
         scene.materials[&scene.get(EntityId(id)).unwrap().material.unwrap()].roughness
     };
     assert!((rough(&scene, b) - 0.05).abs() < 1e-6);
-    assert!((rough(&scene, a) - 0.5).abs() < 1e-6, "override leaked to the source");
-    assert!((rough(&scene, c) - 0.5).abs() < 1e-6, "override leaked to another instance");
-    run(&mut s, &mut scene, "add_component", json!({"ids": [a], "component": "light"}));
+    assert!(
+        (rough(&scene, a) - 0.5).abs() < 1e-6,
+        "override leaked to the source"
+    );
+    assert!(
+        (rough(&scene, c) - 0.5).abs() < 1e-6,
+        "override leaked to another instance"
+    );
+    run(
+        &mut s,
+        &mut scene,
+        "add_component",
+        json!({"ids": [a], "component": "light"}),
+    );
     run(&mut s, &mut scene, "prefab_apply", json!({"id": a}));
-    assert!(scene.get(EntityId(c)).unwrap().light.is_some(), "apply did not update instances");
-    assert!((rough(&scene, b) - 0.05).abs() < 1e-6, "apply overwrote an override");
+    assert!(
+        scene.get(EntityId(c)).unwrap().light.is_some(),
+        "apply did not update instances"
+    );
+    assert!(
+        (rough(&scene, b) - 0.05).abs() < 1e-6,
+        "apply overwrote an override"
+    );
 }
 
 /// Catches: scatter that is not reproducible from its seed.
@@ -475,7 +750,12 @@ fn scatter_is_deterministic_and_respects_spacing() {
     let place = |seed: u64| {
         let (mut scene, mut s) = new_scene();
         let a = spawn(&mut s, &mut scene, "spire", [0.0, 1.6, 0.0]);
-        let out = run(&mut s, &mut scene, "scatter", json!({"ids": [a], "count": 60, "radius": 20.0, "seed": seed, "min_spacing": 1.5}));
+        let out = run(
+            &mut s,
+            &mut scene,
+            "scatter",
+            json!({"ids": [a], "count": 60, "radius": 20.0, "seed": seed, "min_spacing": 1.5}),
+        );
         let group = EntityId(out["group"].as_u64().unwrap());
         let ids = scene.get(group).unwrap().children.clone();
         assert_eq!(ids.len() as u64, out["placed"].as_u64().unwrap());
@@ -483,7 +763,10 @@ fn scatter_is_deterministic_and_respects_spacing() {
         for (i, p) in points.iter().enumerate() {
             assert!(p.x.hypot(p.z) <= 20.01);
             for q in &points[i + 1..] {
-                assert!((p.x - q.x).hypot(p.z - q.z) >= 1.49, "closer than min_spacing");
+                assert!(
+                    (p.x - q.x).hypot(p.z - q.z) >= 1.49,
+                    "closer than min_spacing"
+                );
             }
         }
         points

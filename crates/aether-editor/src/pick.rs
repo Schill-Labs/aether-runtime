@@ -88,7 +88,12 @@ fn pickable(scene: &UnifiedScene, id: EntityId) -> bool {
 }
 
 /// Nearest visible entity under the pixel.
-pub fn pick_point(scene: &UnifiedScene, cam: &ViewCamera, x: f32, y: f32) -> Option<(EntityId, f32)> {
+pub fn pick_point(
+    scene: &UnifiedScene,
+    cam: &ViewCamera,
+    x: f32,
+    y: f32,
+) -> Option<(EntityId, f32)> {
     let (o, d) = cam.ray(x, y);
     scene
         .entities

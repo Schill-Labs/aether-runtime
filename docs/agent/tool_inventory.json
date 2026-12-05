@@ -5317,5 +5317,477 @@
     "handler": "app.rs:1370 call_validated -> unified_redo_cmd (10782)",
     "note": "redo with scene/aux restore",
     "surface": "aether-host"
+  },
+  {
+    "tool": "ed_spawn",
+    "class": "real",
+    "module": "crates/aether-editor/src/commands.rs",
+    "handler": "crates/aether-host/src/app.rs editor_command -> editor_commands::execute",
+    "note": "editor command on the shared document and undo history; behaviour tested in crates/aether-editor/tests/editor.rs",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "ed_delete",
+    "class": "real",
+    "module": "crates/aether-editor/src/commands.rs",
+    "handler": "crates/aether-host/src/app.rs editor_command -> editor_commands::execute",
+    "note": "editor command on the shared document and undo history; behaviour tested in crates/aether-editor/tests/editor.rs",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "ed_duplicate",
+    "class": "real",
+    "module": "crates/aether-editor/src/commands.rs",
+    "handler": "crates/aether-host/src/app.rs editor_command -> editor_commands::execute",
+    "note": "editor command on the shared document and undo history; behaviour tested in crates/aether-editor/tests/editor.rs",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "ed_copy",
+    "class": "real",
+    "module": "crates/aether-editor/src/commands.rs",
+    "handler": "crates/aether-host/src/app.rs editor_command -> editor_commands::execute",
+    "note": "editor command on the shared document and undo history; behaviour tested in crates/aether-editor/tests/editor.rs",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "ed_cut",
+    "class": "real",
+    "module": "crates/aether-editor/src/commands.rs",
+    "handler": "crates/aether-host/src/app.rs editor_command -> editor_commands::execute",
+    "note": "editor command on the shared document and undo history; behaviour tested in crates/aether-editor/tests/editor.rs",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "ed_paste",
+    "class": "real",
+    "module": "crates/aether-editor/src/commands.rs",
+    "handler": "crates/aether-host/src/app.rs editor_command -> editor_commands::execute",
+    "note": "editor command on the shared document and undo history; behaviour tested in crates/aether-editor/tests/editor.rs",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "ed_group",
+    "class": "real",
+    "module": "crates/aether-editor/src/commands.rs",
+    "handler": "crates/aether-host/src/app.rs editor_command -> editor_commands::execute",
+    "note": "editor command on the shared document and undo history; behaviour tested in crates/aether-editor/tests/editor.rs",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "ed_ungroup",
+    "class": "real",
+    "module": "crates/aether-editor/src/commands.rs",
+    "handler": "crates/aether-host/src/app.rs editor_command -> editor_commands::execute",
+    "note": "editor command on the shared document and undo history; behaviour tested in crates/aether-editor/tests/editor.rs",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "ed_set_parent",
+    "class": "real",
+    "module": "crates/aether-editor/src/commands.rs",
+    "handler": "crates/aether-host/src/app.rs editor_command -> editor_commands::execute",
+    "note": "editor command on the shared document and undo history; behaviour tested in crates/aether-editor/tests/editor.rs",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "ed_rename",
+    "class": "real",
+    "module": "crates/aether-editor/src/commands.rs",
+    "handler": "crates/aether-host/src/app.rs editor_command -> editor_commands::execute",
+    "note": "editor command on the shared document and undo history; behaviour tested in crates/aether-editor/tests/editor.rs",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "ed_set_visible",
+    "class": "real",
+    "module": "crates/aether-editor/src/commands.rs",
+    "handler": "crates/aether-host/src/app.rs editor_command -> editor_commands::execute",
+    "note": "editor command on the shared document and undo history; behaviour tested in crates/aether-editor/tests/editor.rs",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "ed_set",
+    "class": "real",
+    "module": "crates/aether-editor/src/commands.rs",
+    "handler": "crates/aether-host/src/app.rs editor_command -> editor_commands::execute",
+    "note": "editor command on the shared document and undo history; behaviour tested in crates/aether-editor/tests/editor.rs",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "ed_add_component",
+    "class": "real",
+    "module": "crates/aether-editor/src/commands.rs",
+    "handler": "crates/aether-host/src/app.rs editor_command -> editor_commands::execute",
+    "note": "editor command on the shared document and undo history; behaviour tested in crates/aether-editor/tests/editor.rs",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "ed_remove_component",
+    "class": "real",
+    "module": "crates/aether-editor/src/commands.rs",
+    "handler": "crates/aether-host/src/app.rs editor_command -> editor_commands::execute",
+    "note": "editor command on the shared document and undo history; behaviour tested in crates/aether-editor/tests/editor.rs",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "ed_translate",
+    "class": "real",
+    "module": "crates/aether-editor/src/commands.rs",
+    "handler": "crates/aether-host/src/app.rs editor_command -> editor_commands::execute",
+    "note": "editor command on the shared document and undo history; behaviour tested in crates/aether-editor/tests/editor.rs",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "ed_rotate",
+    "class": "real",
+    "module": "crates/aether-editor/src/commands.rs",
+    "handler": "crates/aether-host/src/app.rs editor_command -> editor_commands::execute",
+    "note": "editor command on the shared document and undo history; behaviour tested in crates/aether-editor/tests/editor.rs",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "ed_scale",
+    "class": "real",
+    "module": "crates/aether-editor/src/commands.rs",
+    "handler": "crates/aether-host/src/app.rs editor_command -> editor_commands::execute",
+    "note": "editor command on the shared document and undo history; behaviour tested in crates/aether-editor/tests/editor.rs",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "ed_align_to_grid",
+    "class": "real",
+    "module": "crates/aether-editor/src/commands.rs",
+    "handler": "crates/aether-host/src/app.rs editor_command -> editor_commands::execute",
+    "note": "editor command on the shared document and undo history; behaviour tested in crates/aether-editor/tests/editor.rs",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "ed_arrange_grid",
+    "class": "real",
+    "module": "crates/aether-editor/src/commands.rs",
+    "handler": "crates/aether-host/src/app.rs editor_command -> editor_commands::execute",
+    "note": "editor command on the shared document and undo history; behaviour tested in crates/aether-editor/tests/editor.rs",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "ed_scatter",
+    "class": "real",
+    "module": "crates/aether-editor/src/commands.rs",
+    "handler": "crates/aether-host/src/app.rs editor_command -> editor_commands::execute",
+    "note": "editor command on the shared document and undo history; behaviour tested in crates/aether-editor/tests/editor.rs",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "ed_material_create",
+    "class": "real",
+    "module": "crates/aether-editor/src/commands.rs",
+    "handler": "crates/aether-host/src/app.rs editor_command -> editor_commands::execute",
+    "note": "editor command on the shared document and undo history; behaviour tested in crates/aether-editor/tests/editor.rs",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "ed_material_assign",
+    "class": "real",
+    "module": "crates/aether-editor/src/commands.rs",
+    "handler": "crates/aether-host/src/app.rs editor_command -> editor_commands::execute",
+    "note": "editor command on the shared document and undo history; behaviour tested in crates/aether-editor/tests/editor.rs",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "ed_material_set",
+    "class": "real",
+    "module": "crates/aether-editor/src/commands.rs",
+    "handler": "crates/aether-host/src/app.rs editor_command -> editor_commands::execute",
+    "note": "editor command on the shared document and undo history; behaviour tested in crates/aether-editor/tests/editor.rs",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "ed_material_delete",
+    "class": "real",
+    "module": "crates/aether-editor/src/commands.rs",
+    "handler": "crates/aether-host/src/app.rs editor_command -> editor_commands::execute",
+    "note": "editor command on the shared document and undo history; behaviour tested in crates/aether-editor/tests/editor.rs",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "ed_prefab_create",
+    "class": "real",
+    "module": "crates/aether-editor/src/commands.rs",
+    "handler": "crates/aether-host/src/app.rs editor_command -> editor_commands::execute",
+    "note": "editor command on the shared document and undo history; behaviour tested in crates/aether-editor/tests/editor.rs",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "ed_prefab_spawn",
+    "class": "real",
+    "module": "crates/aether-editor/src/commands.rs",
+    "handler": "crates/aether-host/src/app.rs editor_command -> editor_commands::execute",
+    "note": "editor command on the shared document and undo history; behaviour tested in crates/aether-editor/tests/editor.rs",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "ed_prefab_revert",
+    "class": "real",
+    "module": "crates/aether-editor/src/commands.rs",
+    "handler": "crates/aether-host/src/app.rs editor_command -> editor_commands::execute",
+    "note": "editor command on the shared document and undo history; behaviour tested in crates/aether-editor/tests/editor.rs",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "ed_prefab_apply",
+    "class": "real",
+    "module": "crates/aether-editor/src/commands.rs",
+    "handler": "crates/aether-host/src/app.rs editor_command -> editor_commands::execute",
+    "note": "editor command on the shared document and undo history; behaviour tested in crates/aether-editor/tests/editor.rs",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "ed_weather_set",
+    "class": "real",
+    "module": "crates/aether-editor/src/commands.rs",
+    "handler": "crates/aether-host/src/app.rs editor_command -> editor_commands::execute",
+    "note": "editor command on the shared document and undo history; behaviour tested in crates/aether-editor/tests/editor.rs",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "ed_camera_from_view",
+    "class": "real",
+    "module": "crates/aether-editor/src/commands.rs",
+    "handler": "crates/aether-host/src/app.rs editor_command -> editor_commands::execute",
+    "note": "editor command on the shared document and undo history; behaviour tested in crates/aether-editor/tests/editor.rs",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "ed_camera_activate",
+    "class": "real",
+    "module": "crates/aether-editor/src/commands.rs",
+    "handler": "crates/aether-host/src/app.rs editor_command -> editor_commands::execute",
+    "note": "editor command on the shared document and undo history; behaviour tested in crates/aether-editor/tests/editor.rs",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "ed_select",
+    "class": "real",
+    "module": "crates/aether-editor/src/commands.rs",
+    "handler": "crates/aether-host/src/app.rs editor_command -> editor_commands::execute",
+    "note": "editor command on the shared document and undo history; behaviour tested in crates/aether-editor/tests/editor.rs",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "ed_select_all",
+    "class": "real",
+    "module": "crates/aether-editor/src/commands.rs",
+    "handler": "crates/aether-host/src/app.rs editor_command -> editor_commands::execute",
+    "note": "editor command on the shared document and undo history; behaviour tested in crates/aether-editor/tests/editor.rs",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "ed_select_none",
+    "class": "real",
+    "module": "crates/aether-editor/src/commands.rs",
+    "handler": "crates/aether-host/src/app.rs editor_command -> editor_commands::execute",
+    "note": "editor command on the shared document and undo history; behaviour tested in crates/aether-editor/tests/editor.rs",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "ed_select_children",
+    "class": "real",
+    "module": "crates/aether-editor/src/commands.rs",
+    "handler": "crates/aether-host/src/app.rs editor_command -> editor_commands::execute",
+    "note": "editor command on the shared document and undo history; behaviour tested in crates/aether-editor/tests/editor.rs",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "ed_pick",
+    "class": "real",
+    "module": "crates/aether-editor/src/commands.rs",
+    "handler": "crates/aether-host/src/app.rs editor_command -> editor_commands::execute",
+    "note": "editor command on the shared document and undo history; behaviour tested in crates/aether-editor/tests/editor.rs",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "ed_select_box",
+    "class": "real",
+    "module": "crates/aether-editor/src/commands.rs",
+    "handler": "crates/aether-host/src/app.rs editor_command -> editor_commands::execute",
+    "note": "editor command on the shared document and undo history; behaviour tested in crates/aether-editor/tests/editor.rs",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "ed_snap_set",
+    "class": "real",
+    "module": "crates/aether-editor/src/commands.rs",
+    "handler": "crates/aether-host/src/app.rs editor_command -> editor_commands::execute",
+    "note": "editor command on the shared document and undo history; behaviour tested in crates/aether-editor/tests/editor.rs",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "ed_view_set",
+    "class": "real",
+    "module": "crates/aether-editor/src/commands.rs",
+    "handler": "crates/aether-host/src/app.rs editor_command -> editor_commands::execute",
+    "note": "editor command on the shared document and undo history; behaviour tested in crates/aether-editor/tests/editor.rs",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "ed_view_focus",
+    "class": "real",
+    "module": "crates/aether-editor/src/commands.rs",
+    "handler": "crates/aether-host/src/app.rs editor_command -> editor_commands::execute",
+    "note": "editor command on the shared document and undo history; behaviour tested in crates/aether-editor/tests/editor.rs",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "ed_view_from_camera",
+    "class": "real",
+    "module": "crates/aether-editor/src/commands.rs",
+    "handler": "crates/aether-host/src/app.rs editor_command -> editor_commands::execute",
+    "note": "editor command on the shared document and undo history; behaviour tested in crates/aether-editor/tests/editor.rs",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "ed_undo",
+    "class": "real",
+    "module": "crates/aether-editor/src/commands.rs",
+    "handler": "crates/aether-host/src/app.rs editor_command -> editor_commands::execute",
+    "note": "editor command on the shared document and undo history; behaviour tested in crates/aether-editor/tests/editor.rs",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "ed_redo",
+    "class": "real",
+    "module": "crates/aether-editor/src/commands.rs",
+    "handler": "crates/aether-host/src/app.rs editor_command -> editor_commands::execute",
+    "note": "editor command on the shared document and undo history; behaviour tested in crates/aether-editor/tests/editor.rs",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "ed_history",
+    "class": "real",
+    "module": "crates/aether-editor/src/commands.rs",
+    "handler": "crates/aether-host/src/app.rs editor_command -> editor_commands::execute",
+    "note": "editor command on the shared document and undo history; behaviour tested in crates/aether-editor/tests/editor.rs",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "ed_get",
+    "class": "real",
+    "module": "crates/aether-editor/src/commands.rs",
+    "handler": "crates/aether-host/src/app.rs editor_command -> editor_commands::execute",
+    "note": "editor command on the shared document and undo history; behaviour tested in crates/aether-editor/tests/editor.rs",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "ed_find",
+    "class": "real",
+    "module": "crates/aether-editor/src/commands.rs",
+    "handler": "crates/aether-host/src/app.rs editor_command -> editor_commands::execute",
+    "note": "editor command on the shared document and undo history; behaviour tested in crates/aether-editor/tests/editor.rs",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "ed_scene_info",
+    "class": "real",
+    "module": "crates/aether-editor/src/commands.rs",
+    "handler": "crates/aether-host/src/app.rs editor_command -> editor_commands::execute",
+    "note": "editor command on the shared document and undo history; behaviour tested in crates/aether-editor/tests/editor.rs",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "ed_batch",
+    "class": "real",
+    "module": "crates/aether-editor/src/commands.rs",
+    "handler": "crates/aether-host/src/app.rs editor_command -> editor_commands::execute",
+    "note": "editor command on the shared document and undo history; behaviour tested in crates/aether-editor/tests/editor.rs",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "ed_scene_new",
+    "class": "real",
+    "module": "crates/aether-host/src/editor_commands.rs",
+    "handler": "crates/aether-host/src/app.rs editor_command -> editor_commands::execute",
+    "note": "editor command on the shared document and undo history; behaviour tested in crates/aether-host/tests/editor_tools.rs",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "ed_scene_open",
+    "class": "real",
+    "module": "crates/aether-host/src/editor_commands.rs",
+    "handler": "crates/aether-host/src/app.rs editor_command -> editor_commands::execute",
+    "note": "editor command on the shared document and undo history; behaviour tested in crates/aether-host/tests/editor_tools.rs",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "ed_scene_save",
+    "class": "real",
+    "module": "crates/aether-host/src/editor_commands.rs",
+    "handler": "crates/aether-host/src/app.rs editor_command -> editor_commands::execute",
+    "note": "editor command on the shared document and undo history; behaviour tested in crates/aether-host/tests/editor_tools.rs",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "ed_project_open",
+    "class": "real",
+    "module": "crates/aether-host/src/editor_commands.rs",
+    "handler": "crates/aether-host/src/app.rs editor_command -> editor_commands::execute",
+    "note": "editor command on the shared document and undo history; behaviour tested in crates/aether-host/tests/editor_tools.rs",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "ed_asset_import",
+    "class": "real",
+    "module": "crates/aether-host/src/editor_commands.rs",
+    "handler": "crates/aether-host/src/app.rs editor_command -> editor_commands::execute",
+    "note": "editor command on the shared document and undo history; behaviour tested in crates/aether-host/tests/editor_tools.rs",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "ed_asset_search",
+    "class": "real",
+    "module": "crates/aether-host/src/editor_commands.rs",
+    "handler": "crates/aether-host/src/app.rs editor_command -> editor_commands::execute",
+    "note": "editor command on the shared document and undo history; behaviour tested in crates/aether-host/tests/editor_tools.rs",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "ed_asset_reimport",
+    "class": "real",
+    "module": "crates/aether-host/src/editor_commands.rs",
+    "handler": "crates/aether-host/src/app.rs editor_command -> editor_commands::execute",
+    "note": "editor command on the shared document and undo history; behaviour tested in crates/aether-host/tests/editor_tools.rs",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "ed_asset_place",
+    "class": "real",
+    "module": "crates/aether-host/src/editor_commands.rs",
+    "handler": "crates/aether-host/src/app.rs editor_command -> editor_commands::execute",
+    "note": "editor command on the shared document and undo history; behaviour tested in crates/aether-host/tests/editor_tools.rs",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "ed_asset_texture",
+    "class": "real",
+    "module": "crates/aether-host/src/editor_commands.rs",
+    "handler": "crates/aether-host/src/app.rs editor_command -> editor_commands::execute",
+    "note": "editor command on the shared document and undo history; behaviour tested in crates/aether-host/tests/editor_tools.rs",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "ed_asset_environment",
+    "class": "real",
+    "module": "crates/aether-host/src/editor_commands.rs",
+    "handler": "crates/aether-host/src/app.rs editor_command -> editor_commands::execute",
+    "note": "editor command on the shared document and undo history; behaviour tested in crates/aether-host/tests/editor_tools.rs",
+    "surface": "aether-host"
+  },
+  {
+    "tool": "ed_commands",
+    "class": "real",
+    "module": "crates/aether-host/src/editor_commands.rs",
+    "handler": "crates/aether-host/src/app.rs editor_command -> editor_commands::execute",
+    "note": "editor command on the shared document and undo history; behaviour tested in crates/aether-host/tests/editor_tools.rs",
+    "surface": "aether-host"
   }
 ]

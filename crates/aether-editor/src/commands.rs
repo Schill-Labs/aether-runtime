@@ -384,8 +384,9 @@ struct Args<'a>(&'a Map<String, Value>);
 
 fn check_kind(name: &str, kind: ParamKind, v: &Value) -> Result<(), String> {
     let nums = |n: usize| {
-        v.as_array()
-            .is_some_and(|a| a.len() == n && a.iter().all(|x| x.as_f64().is_some_and(f64::is_finite)))
+        v.as_array().is_some_and(|a| {
+            a.len() == n && a.iter().all(|x| x.as_f64().is_some_and(f64::is_finite))
+        })
     };
     let ok = match kind {
         Id => v.as_u64().is_some(),
@@ -495,7 +496,12 @@ fn exists(scene: &UnifiedScene, id: EntityId) -> Result<EntityId, String> {
 }
 
 /// Explicit `ids` or the selection; unknown ids are errors; the root is never an edit target.
-fn targets(session: &EditorSession, scene: &UnifiedScene, a: &Args<'_>, key: &str) -> Result<Vec<EntityId>, String> {
+fn targets(
+    session: &EditorSession,
+    scene: &UnifiedScene,
+    a: &Args<'_>,
+    key: &str,
+) -> Result<Vec<EntityId>, String> {
     let explicit = a.ids(key);
     let from_selection = explicit.is_none();
     let ids = explicit.unwrap_or_else(|| session.selection.clone());
@@ -518,7 +524,11 @@ fn targets(session: &EditorSession, scene: &UnifiedScene, a: &Args<'_>, key: &st
     Ok(out)
 }
 
-fn one_target(session: &EditorSession, scene: &UnifiedScene, a: &Args<'_>) -> Result<EntityId, String> {
+fn one_target(
+    session: &EditorSession,
+    scene: &UnifiedScene,
+    a: &Args<'_>,
+) -> Result<EntityId, String> {
     let id = a
         .id("id")
         .or_else(|| session.primary())
@@ -699,10 +709,19 @@ fn spec_of(e: &UnifiedEntity, parent_index: Option<usize>) -> PrefabEntitySpec {
 
 /// Components a [`PrefabEntitySpec`] cannot hold.
 fn unstorable(e: &UnifiedEntity) -> Vec<&'static str> {
-    ["camera", "skeleton_pose", "decal", "water_volume", "nav", "audio", "script", "network"]
-        .into_iter()
-        .filter(|c| fields::has_component(e, c))
-        .collect()
+    [
+        "camera",
+        "skeleton_pose",
+        "decal",
+        "water_volume",
+        "nav",
+        "audio",
+        "script",
+        "network",
+    ]
+    .into_iter()
+    .filter(|c| fields::has_component(e, c))
+    .collect()
 }
 
 fn restore_from_spec(e: &mut UnifiedEntity, s: &PrefabEntitySpec, field: &str) {
@@ -833,7 +852,11 @@ fn spawn(tx: &mut Tx<'_>, session: &mut EditorSession, a: &Args<'_>) -> Result<V
         default_pos = p;
     }
     if session.snap.enabled {
-        default_pos = Vec3::from_array(default_pos.to_array().map(|v| snap(v, session.snap.translate_m)));
+        default_pos = Vec3::from_array(
+            default_pos
+                .to_array()
+                .map(|v| snap(v, session.snap.translate_m)),
+        );
     }
     let material = mesh_half.map(|_| {
         tx.add_material(MaterialGraphDef {
@@ -904,7 +927,10 @@ fn scatter(tx: &mut Tx<'_>, session: &mut EditorSession, a: &Args<'_>) -> Result
     if !(radius > 0.0 && radius <= 100_000.0) {
         return Err("radius must be greater than 0".into());
     }
-    let (lo, hi) = (a.f32("scale_min").unwrap_or(1.0), a.f32("scale_max").unwrap_or(1.0));
+    let (lo, hi) = (
+        a.f32("scale_min").unwrap_or(1.0),
+        a.f32("scale_max").unwrap_or(1.0),
+    );
     if !(lo > 0.0 && hi >= lo && hi <= 1000.0) {
         return Err("need 0 < scale_min <= scale_max <= 1000".into());
     }
@@ -939,12 +965,18 @@ fn scatter(tx: &mut Tx<'_>, session: &mut EditorSession, a: &Args<'_>) -> Result
         let theta = random() * std::f32::consts::TAU;
         let pos = center + Vec3::new(r * theta.cos(), 0.0, r * theta.sin());
         let s = lo + (hi - lo) * random();
-        let angle = if yaw { random() * std::f32::consts::TAU } else { 0.0 };
+        let angle = if yaw {
+            random() * std::f32::consts::TAU
+        } else {
+            0.0
+        };
         let which = (random() * clips.len() as f32) as usize % clips.len();
         if spacing > 0.0 && placed.iter().any(|p| p.distance(pos) < spacing) {
             continue;
         }
-        let made = instantiate(tx, &clips[which], Vec3::ZERO, &mut namer, &|_, _| Some(group))?;
+        let made = instantiate(tx, &clips[which], Vec3::ZERO, &mut namer, &|_, _| {
+            Some(group)
+        })?;
         for id in made {
             let src = clips[which].nodes[0].world;
             let (src_s, src_r, src_p) = src.to_scale_rotation_translation();
@@ -999,7 +1031,13 @@ fn run(
             let mut namer = Namer::new(tx.scene());
             let mut made = Vec::new();
             for k in 1..=count {
-                made.extend(instantiate(tx, &clip, offset * k as f32, &mut namer, &|_, e| e.parent)?);
+                made.extend(instantiate(
+                    tx,
+                    &clip,
+                    offset * k as f32,
+                    &mut namer,
+                    &|_, e| e.parent,
+                )?);
             }
             session.selection = made.clone();
             Ok(json!({ "ids": ids_json(&made) }))
@@ -1012,7 +1050,13 @@ fn run(
             };
             let result = parent.and_then(|parent| {
                 let mut namer = Namer::new(tx.scene());
-                instantiate(tx, &clip, a.vec3("offset").unwrap_or(Vec3::X), &mut namer, &|_, _| parent)
+                instantiate(
+                    tx,
+                    &clip,
+                    a.vec3("offset").unwrap_or(Vec3::X),
+                    &mut namer,
+                    &|_, _| parent,
+                )
             });
             session.clipboard = Some(clip);
             let made = result?;
@@ -1027,7 +1071,10 @@ fn run(
                 .sum::<Vec3>()
                 / ids.len() as f32;
             let first_parent = tx.scene().entities[&ids[0]].parent;
-            let parent = if ids.iter().all(|i| tx.scene().entities[i].parent == first_parent) {
+            let parent = if ids
+                .iter()
+                .all(|i| tx.scene().entities[i].parent == first_parent)
+            {
                 first_parent
             } else {
                 root_of(tx.scene())
@@ -1158,7 +1205,9 @@ fn run(
             if name == "arrange_grid" && columns < 1 {
                 return Err("columns must be at least 1".into());
             }
-            let origin = a.vec3("origin").unwrap_or_else(|| position(world_matrix(tx.scene(), ids[0])));
+            let origin = a
+                .vec3("origin")
+                .unwrap_or_else(|| position(world_matrix(tx.scene(), ids[0])));
             for (i, &id) in ids.iter().enumerate() {
                 let p = position(world_matrix(tx.scene(), id));
                 let target = if name == "align_to_grid" {
@@ -1221,13 +1270,20 @@ fn run(
             if !scene.materials.contains_key(&m) {
                 return Err(format!("material {} does not exist", m.0));
             }
-            let users = scene.entities.values().filter(|e| e.material == Some(m)).count();
+            let users = scene
+                .entities
+                .values()
+                .filter(|e| e.material == Some(m))
+                .count();
             let in_prefab = scene
                 .prefabs
                 .values()
                 .any(|p| p.entities.iter().any(|s| s.material == Some(m)));
             if users > 0 || in_prefab {
-                return Err(format!("material {} is used by {users} entities or a prefab", m.0));
+                return Err(format!(
+                    "material {} is used by {users} entities or a prefab",
+                    m.0
+                ));
             }
             tx.remove_material(m);
             Ok(json!({ "material": m.0 }))
@@ -1260,7 +1316,13 @@ fn run(
                 dropped.extend(unstorable(&e).into_iter().map(|c| format!("{i}:{c}")));
                 specs.push(s);
             }
-            tx.set_prefab(&prefab, Some(PrefabDef { name: prefab.clone(), entities: specs }));
+            tx.set_prefab(
+                &prefab,
+                Some(PrefabDef {
+                    name: prefab.clone(),
+                    entities: specs,
+                }),
+            );
             let index = next_instance(tx.scene(), &prefab);
             for (i, &id) in ids.iter().enumerate() {
                 tx.entity(id)?.prefab_instance = Some(PrefabInstance {
@@ -1336,7 +1398,12 @@ fn run(
                 let wanted: Vec<String> = match a.str("field") {
                     Some(f) if pi.overrides.contains_key(f) => vec![f.to_string()],
                     Some(f) => return Err(format!("'{f}' is not overridden")),
-                    None => pi.overrides.keys().filter(|k| *k != NODE_KEY).cloned().collect(),
+                    None => pi
+                        .overrides
+                        .keys()
+                        .filter(|k| *k != NODE_KEY)
+                        .cloned()
+                        .collect(),
                 };
                 let e = tx.entity(id)?;
                 for f in wanted {
@@ -1401,7 +1468,12 @@ fn run(
                 let over: BTreeSet<String> = e
                     .prefab_instance
                     .as_ref()
-                    .map(|p| p.overrides.keys().map(|k| k.split('.').next().unwrap_or(k).to_string()).collect())
+                    .map(|p| {
+                        p.overrides
+                            .keys()
+                            .map(|k| k.split('.').next().unwrap_or(k).to_string())
+                            .collect()
+                    })
                     .unwrap_or_default();
                 for field in ["tags", "mesh", "material", "light", "physics"] {
                     if !over.contains(field) {
@@ -1464,7 +1536,10 @@ fn run(
             Ok(json!({ "id": id.0 }))
         }
         "batch" => {
-            let list = a.get("commands").and_then(Value::as_array).ok_or("missing 'commands'")?;
+            let list = a
+                .get("commands")
+                .and_then(Value::as_array)
+                .ok_or("missing 'commands'")?;
             if list.len() > 100_000 {
                 return Err("batch is limited to 100000 commands".into());
             }
@@ -1473,9 +1548,12 @@ fn run(
                 let inner = item["name"]
                     .as_str()
                     .ok_or_else(|| format!("command {i} has no name"))?;
-                let spec = spec(inner).ok_or_else(|| format!("command {i}: unknown command '{inner}'"))?;
+                let spec =
+                    spec(inner).ok_or_else(|| format!("command {i}: unknown command '{inner}'"))?;
                 if inner == "batch" || spec.kind == History {
-                    return Err(format!("command {i}: '{inner}' is not allowed inside a batch"));
+                    return Err(format!(
+                        "command {i}: '{inner}' is not allowed inside a batch"
+                    ));
                 }
                 let args = item.get("args").cloned().unwrap_or_else(|| json!({}));
                 validate_args(spec, &args).map_err(|e| format!("command {i}: {e}"))?;
@@ -1495,7 +1573,11 @@ fn run(
     }
 }
 
-fn attach_keep_world(tx: &mut Tx<'_>, id: EntityId, parent: Option<EntityId>) -> Result<bool, String> {
+fn attach_keep_world(
+    tx: &mut Tx<'_>,
+    id: EntityId,
+    parent: Option<EntityId>,
+) -> Result<bool, String> {
     let world = world_matrix(tx.scene(), id);
     tx.attach(id, parent)?;
     let pw = parent.map_or(Mat4::IDENTITY, |p| world_matrix(tx.scene(), p));
@@ -1536,7 +1618,12 @@ fn run_session(
             apply_selection(session, &all, "add");
         }
         "pick" => {
-            let hit = pick::pick_point(scene, &session.view, a.f32("x").unwrap_or(0.0), a.f32("y").unwrap_or(0.0));
+            let hit = pick::pick_point(
+                scene,
+                &session.view,
+                a.f32("x").unwrap_or(0.0),
+                a.f32("y").unwrap_or(0.0),
+            );
             match hit {
                 Some((id, _)) => apply_selection(session, &[id], mode),
                 None if mode == "replace" => session.selection.clear(),
@@ -1690,9 +1777,12 @@ fn run_query(
             let mut total = 0usize;
             let mut found = Vec::new();
             for e in scene.entities.values() {
-                if needle.as_ref().is_some_and(|n| !e.name.to_lowercase().contains(n))
+                if needle
+                    .as_ref()
+                    .is_some_and(|n| !e.name.to_lowercase().contains(n))
                     || a.str("tag").is_some_and(|t| !e.tags.contains(t))
-                    || a.str("component").is_some_and(|c| !fields::has_component(e, c))
+                    || a.str("component")
+                        .is_some_and(|c| !fields::has_component(e, c))
                 {
                     continue;
                 }

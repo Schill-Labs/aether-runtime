@@ -1681,6 +1681,10 @@ impl NativeAgentSession {
             "native_save_slot" => self.save_slot_cmd(&args),
             "native_input_profile" => self.input_profile_cmd(&args),
             "native_ai_orchestrate_asset" => self.ai_orchestrate_asset_cmd(&args),
+            name if name.starts_with(crate::editor_commands::TOOL_PREFIX) => self.editor_command(
+                &name[crate::editor_commands::TOOL_PREFIX.len()..],
+                &args,
+            ),
             "boot_playable" => {
                 let implicit_tx = if self.unified.scene.active_tx_depth() == 0 {
                     let aux = self.capture_aux_snapshot();
@@ -2225,6 +2229,17 @@ impl NativeAgentSession {
             return Ok(());
         }
         self.force_sync_unified_scene()
+    }
+
+    /// Run one editor command (the `ed_<name>` tools) and refresh what depends on the scene.
+    pub fn editor_command(&mut self, name: &str, args: &Value) -> Result<Value, String> {
+        let out = crate::editor_commands::execute(&mut self.unified, &mut self.renderer, name, args)?;
+        if crate::editor_commands::changes_scene(name) {
+            self.unified.sync_editor_from_unified(&mut self.editor);
+            self.unified.sync_runtime_from_unified(&mut self.runtime);
+            self.force_sync_unified_scene()?;
+        }
+        Ok(out)
     }
 
     fn force_sync_unified_scene(&mut self) -> Result<(), String> {

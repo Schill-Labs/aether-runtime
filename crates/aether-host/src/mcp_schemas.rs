@@ -2957,6 +2957,17 @@ impl McpDispatcher {
             strict_schema_for::<EmptyArgs>(true),
         );
 
+        // Every editor command, as `ed_<name>`, with a schema derived from the command registry.
+        for spec in crate::editor_commands::all() {
+            let name: &'static str = Box::leak(
+                format!("{}{}", crate::editor_commands::TOOL_PREFIX, spec.name).into_boxed_str(),
+            );
+            let schema: RootSchema =
+                serde_json::from_value(crate::editor_commands::args_schema(spec))
+                    .expect("editor command schema");
+            push(name, &format!("Editor: {}", spec.doc), schema);
+        }
+
         // 5. All remaining unique `ToolRuntime` tools from `aether_agent::NATIVE_DONE`
         for &tool_name in NATIVE_DONE {
             push(
