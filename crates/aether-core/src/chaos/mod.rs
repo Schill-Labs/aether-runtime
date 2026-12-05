@@ -10,6 +10,7 @@ pub mod pool;
 pub mod rigid;
 pub mod ragdoll;
 pub mod scene;
+pub mod solver;
 pub mod soft;
 pub mod worldcol;
 
