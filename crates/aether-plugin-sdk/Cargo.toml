@@ -1,0 +1,13 @@
+[package]
+name = "aether-plugin-sdk"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Safe Rust wrappers and the C header for writing Aether native plugins (no dependencies)"
+
+# Deliberately dependency-free: a plugin cdylib must not link the engine.
+[dependencies]
+
+[dev-dependencies]
+aether-core.workspace = true

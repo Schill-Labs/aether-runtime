@@ -8,7 +8,7 @@ mod player_systems;
 mod server;
 mod weather_hook; // WEATHER HOOK
 
-use aether_player::{cli, pak_loader, scene_runtime};
+use aether_player::{cli, pak_loader, plugin_host, scene_runtime};
 use aether_render::Renderer;
 use cli::{parse_env_args, usage_text, BackendChoice, CliAction, CliConfig};
 use pak_loader::{load_pak_from_path, LoadedPak};
@@ -273,6 +273,8 @@ fn run_offscreen_smoke(
     };
 
     let mut runtime = RuntimeState::from_loaded_pak(pak);
+    // Plugins: initialised in dependency order here, ticked every frame below, shut down on drop.
+    let mut plugins = plugin_host::PlayerPlugins::load(aether_core::plugin::PluginTarget::Client);
     let mut weather_hook = weather_hook::PlayerWeatherHook::new(
         1,
         weather_hook::opt_path(&cfg.weather_defs_path),
@@ -293,6 +295,7 @@ fn run_offscreen_smoke(
 
     for _ in 0..frames {
         runtime.step(1.0 / 60.0);
+        plugins.tick(1.0 / 60.0, &mut runtime.scene);
         if !scene_chars.is_empty() {
             scene_chars.step_accumulated(&runtime.scene, 1.0 / 60.0);
             let mut snapshot = runtime.build_render_snapshot();
@@ -525,6 +528,8 @@ fn run_interactive(cfg: &CliConfig, pak: Option<&LoadedPak>) -> Result<(), Strin
     surface_renderer.renderer_mut().apply_upscaler_override(cfg.upscaler);
 
     let mut runtime = RuntimeState::from_loaded_pak(pak);
+    // Plugins: initialised in dependency order here, ticked every frame below, shut down on drop.
+    let mut plugins = plugin_host::PlayerPlugins::load(aether_core::plugin::PluginTarget::Client);
     let mut weather_hook = weather_hook::PlayerWeatherHook::new(
         1,
         weather_hook::opt_path(&cfg.weather_defs_path),
@@ -802,6 +807,7 @@ fn run_interactive(cfg: &CliConfig, pak: Option<&LoadedPak>) -> Result<(), Strin
             }
             let _ = runtime.step_with_input(frame_dt, &sim_input);
         }
+        plugins.tick(frame_dt, &mut runtime.scene);
 
         if let Some(hook) = net_hook.as_mut() {
             let (mx, mz, rpcs) = if let Some(role) = cfg.auto_script.as_deref() {

@@ -939,8 +939,32 @@ struct NativeMeshletStreamingStatsArgs {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct NativePluginsReloadArgs {
+    /// Folder holding plugin folders (`<dir>/<id>/aether-plugin.json`); default `plugins`.
     dir: Option<String>,
+    /// A single loose native library to add (needs `allow_unsigned` in the project settings).
     dll_path: Option<String>,
+    /// Hot-reload only this plugin id (state is preserved); default: every plugin whose binary changed.
+    id: Option<String>,
+    /// Project folder holding `aether-plugins.json` (enable/disable, grants, trust store) and the lockfile.
+    project_dir: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct NativePluginsToggleArgs {
+    /// Plugin id from `native_plugins_list`.
+    id: String,
+    /// Project folder whose `aether-plugins.json` records the choice.
+    project_dir: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct NativePluginCallArgs {
+    /// Tool name from `tools` in `native_plugins_list`.
+    tool: String,
+    /// JSON arguments passed to the tool.
+    args: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -2644,13 +2668,28 @@ impl McpDispatcher {
         );
         push(
             "native_plugins_list",
-            "List loaded native C-ABI v1 dynamic plugins, reload counts, and live status strings.",
+            "List plugins (static, native) with version, tier, state, granted capabilities, signature, tick and reload stats, plus the tools plugins registered.",
             strict_schema_for::<EmptyArgs>(false),
         );
         push(
             "native_plugins_reload",
-            "Scan a directory or load a native .dll/.so plugin and hot-reload any modified plugins via shadow copy.",
+            "Discover plugin folders and native .dll/.so/.dylib libraries, activate them in dependency order, and hot-reload (state preserved) one plugin by id or every plugin whose binary changed.",
             strict_schema_for::<NativePluginsReloadArgs>(false),
+        );
+        push(
+            "native_plugins_enable",
+            "Enable a plugin for the project (persisted in aether-plugins.json) and activate it and its dependencies.",
+            strict_schema_for::<NativePluginsToggleArgs>(false),
+        );
+        push(
+            "native_plugins_disable",
+            "Disable a plugin for the project (persisted) and stop it together with every plugin that depends on it.",
+            strict_schema_for::<NativePluginsToggleArgs>(false),
+        );
+        push(
+            "native_plugin_call",
+            "Run an agent tool that a plugin registered, with JSON arguments; the plugin may read and write the scene within its granted capabilities.",
+            strict_schema_for::<NativePluginCallArgs>(false),
         );
         push(
             "native_anim_editor",

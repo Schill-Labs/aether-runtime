@@ -1,10 +1,18 @@
 # AetherEngine Cross-Platform Export, Multiplayer & Plugin SDK v1
 
-## 1. Stable Plugin ABI v1 (`aether_core::plugin_abi`)
-- **ABI Version**: `AETHER_PLUGIN_ABI_VERSION = 1`
-- **C-ABI Structs**: `#[repr(C)] AetherPluginDescriptor` and `#[repr(C)] AetherHostApiV1` for native `.dll`/`.so`/`.dylib` and WASM plugins.
-- **Rust Trait & Lifecycle**: Implement `aether_core::AetherPlugin` (`info`, `on_load`, `on_tick`, `on_unload`) and register via `PluginRegistry::register`. Incompatible ABI versions are rejected deterministically.
-- **Capability Flags (`plugin_caps`)**: `SCENE_READ`, `SCENE_WRITE`, `RENDER_PASS`, `EDITOR_PANEL`, `MCP_TOOL`, `AUDIO_DSP`.
+## 1. Plugin System (`aether_core::plugin`, `aether-plugin-sdk`)
+There is no WASM plugin tier. Earlier text claimed WASM plugins; the workspace has no WASM runtime, so none exist. The sandboxed tier is a reserved slot (work package X2).
+- **Manifest** (`aether-plugin.json`): id, semver version, engine range, dependencies with version constraints (optional ones allowed), capabilities, per-target and per-OS gating (editor, client, dedicated server), entry points.
+- **Three tiers, one registry** (`PluginRegistry`): static Rust plugins (implement `AetherPlugin`), native C-ABI plugins (`.dll`/`.so`/`.dylib`, ABI v2, legacy v1 still loads), and a sandbox slot that reports "not available" until X2.
+- **Native ABI**: append-only `AetherHostV2` / `AetherPluginV2` tables carrying `struct_size` and `abi_version`; entry symbol `aether_plugin_entry`. The C header is generated: `crates/aether-plugin-sdk/include/aether_plugin.h`. Rust authors use `aether-plugin-sdk` (`Plugin` trait, `export_plugin!`).
+- **Host API**: log, register tick systems (pre_update/update/post_update), register agent/MCP tools, read and write the scene through handles, register asset importers. Systems run through a scheduling shim until the engine scheduler (WP1) takes over registration.
+- **Capabilities**: `world.read`, `world.write`, `systems.register`, `tools.register`, `assets.import`, `editor.ui`, `render.pass`, `audio.dsp`, `net.http:<host>`. Effective permissions are the declared set intersected with what the project grants; refused calls are counted and return an error code.
+- **Lifecycle**: resolved in dependency order (backtracking semver resolver, clear errors, `aether-plugins.lock`), initialised and ticked by both the editor and `aether-player`, shut down in reverse. A faulting plugin is disabled together with its dependents; the rest keep running.
+- **Hot reload**: native plugins are loaded from a shadow copy; `save_state`/`load_state` carry state across the swap, a failed reload rolls back, and the measured time is reported.
+- **Signing**: Ed25519 (the verifier shared with the license system). Packages carry a detached signature over the manifest and file digests. Unsigned plugins load only when the project setting `allow_unsigned` is on.
+- **Project settings**: `aether-plugins.json` stores enable/disable per project. Shipped players open it read-only.
+- **Studio and agents**: the Plugins panel (Ship panel, `Plugins` button) lists, enables, disables and reloads. MCP tools: `native_plugins_list`, `native_plugins_reload`, `native_plugins_enable`, `native_plugins_disable`, `native_plugin_call`.
+- **Samples**: `examples/plugins/sample-native` (native), `aether_core::plugin::stats::StatsPlugin` (static, read-only scene stats).
 
 ## 2. Multiplayer Dedicated Server & Client Workflow
 - Attach `NetworkReplicationComponent` (`replicated`, `owner_peer`, `sync_transform`, `sync_rate_hz`, `interpolation_ms`) to any `UnifiedEntity` in `.aether` scenes or via Studio's **Ship → Toggle Replicate** button.

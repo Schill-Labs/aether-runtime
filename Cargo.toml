@@ -11,6 +11,7 @@ members = [
   "crates/aether-host",
   "crates/aether-player",
   "crates/aether-studio",
+  "crates/aether-plugin-sdk",
   "crates/aether-pak",
   "crates/aether-crash",
   "crates/aether-server",

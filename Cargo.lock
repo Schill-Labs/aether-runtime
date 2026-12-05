@@ -192,6 +192,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "aether-plugin-sdk"
+version = "0.1.0"
+dependencies = [
+ "aether-core",
+]
+
+[[package]]
 name = "aether-render"
 version = "0.1.0"
 dependencies = [

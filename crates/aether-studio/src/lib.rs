@@ -24,6 +24,7 @@ pub mod outliner;
 pub mod physics_chars_panel;
 pub mod pie;
 pub mod pipeline_bridge;
+pub mod plugins_panel;
 pub mod ship_porter;
 pub mod shipped_view;
 pub mod sound_editor;

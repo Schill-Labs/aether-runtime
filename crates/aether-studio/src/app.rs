@@ -1082,6 +1082,7 @@ impl StudioApp {
         input: UiInputState,
         dt_sec: f32,
     ) -> StudioLayout {
+        self.host.tick_plugins(dt_sec);
         let layout = self.layout_for(width, height);
         let (effective_input, gamepad) = self.input_bridge.effective_ui_input(&input);
         self.record_panel_edits();

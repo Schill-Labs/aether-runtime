@@ -1,0 +1,15 @@
+[package]
+name = "sample-native-plugin"
+version = "1.0.0"
+edition = "2021"
+publish = false
+description = "Sample Aether native plugin: a tick system, an agent tool, an importer, hot-reloadable state"
+
+# Standalone on purpose: not a member of the engine workspace.
+[workspace]
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+aether-plugin-sdk = { path = "../../../crates/aether-plugin-sdk" }
