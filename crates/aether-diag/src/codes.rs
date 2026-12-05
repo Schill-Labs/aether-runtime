@@ -27,7 +27,7 @@ pub struct CodeInfo {
 }
 
 impl CodeInfo {
-    /// `IMP`, `VAL`, `COOK`, `GEN`, or `REF`.
+    /// Registered diagnostic area.
     pub fn area(self) -> &'static str {
         match self.code.split('-').nth(1) {
             Some("IMP") => "IMP",
@@ -35,6 +35,7 @@ impl CodeInfo {
             Some("COOK") => "COOK",
             Some("GEN") => "GEN",
             Some("REF") => "REF",
+            Some("VG") => "VG",
             _ => "UNK",
         }
     }
@@ -253,7 +254,16 @@ codes! {
     (REF_UNKNOWN, "AE-REF-0009", Severity::Error, "The asset id or path is not in the graph.", Some("check_path"), false, false),
 }
 
-/// Every registered code: the shared table, presets, binary FBX, game-ready, then the asset graph.
+// Virtual geometry.
+codes! {
+    VG_CODES;
+    (VG_MESH, "AE-VG-0001", Severity::Error, "The virtual geometry mesh is invalid.", None, false, false),
+    (VG_BUILD, "AE-VG-0002", Severity::Error, "The virtual geometry build exceeds its format or settings limits.", None, false, false),
+    (VG_PAGE, "AE-VG-0003", Severity::Error, "The virtual geometry streaming page is invalid.", None, false, false),
+    (VG_VIEW, "AE-VG-0004", Severity::Error, "The virtual geometry view or raster target is invalid.", None, false, false),
+}
+
+/// Every registered code in catalog order.
 pub fn iter_codes() -> impl Iterator<Item = &'static CodeInfo> {
     CODES
         .iter()
@@ -261,6 +271,7 @@ pub fn iter_codes() -> impl Iterator<Item = &'static CodeInfo> {
         .chain(FBX_BINARY_CODES.iter())
         .chain(GAMEREADY_CODES.iter())
         .chain(REF_CODES.iter())
+        .chain(VG_CODES.iter())
 }
 
 /// Look up `code`.

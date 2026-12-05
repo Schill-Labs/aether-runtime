@@ -275,6 +275,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "aether-vgeo"
+version = "0.1.0"
+dependencies = [
+ "aether-diag",
+ "glam 0.33.12",
+]
+
+[[package]]
 name = "aho-corasick"
 version = "1.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"

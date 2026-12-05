@@ -1,0 +1,11 @@
+[package]
+name = "aether-vgeo"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Offline virtual geometry construction and portable cluster traversal for Aether"
+
+[dependencies]
+aether-diag = { path = "../aether-diag" }
+glam.workspace = true

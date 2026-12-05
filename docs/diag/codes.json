@@ -799,6 +799,46 @@
       "reserved": false,
       "severity": "error",
       "summary": "The asset id or path is not in the graph."
+    },
+    {
+      "area": "VG",
+      "code": "AE-VG-0001",
+      "docs": "docs/diag/codes.json#AE-VG-0001",
+      "fix_auto": false,
+      "fix_kind": null,
+      "reserved": false,
+      "severity": "error",
+      "summary": "The virtual geometry mesh is invalid."
+    },
+    {
+      "area": "VG",
+      "code": "AE-VG-0002",
+      "docs": "docs/diag/codes.json#AE-VG-0002",
+      "fix_auto": false,
+      "fix_kind": null,
+      "reserved": false,
+      "severity": "error",
+      "summary": "The virtual geometry build exceeds its format or settings limits."
+    },
+    {
+      "area": "VG",
+      "code": "AE-VG-0003",
+      "docs": "docs/diag/codes.json#AE-VG-0003",
+      "fix_auto": false,
+      "fix_kind": null,
+      "reserved": false,
+      "severity": "error",
+      "summary": "The virtual geometry streaming page is invalid."
+    },
+    {
+      "area": "VG",
+      "code": "AE-VG-0004",
+      "docs": "docs/diag/codes.json#AE-VG-0004",
+      "fix_auto": false,
+      "fix_kind": null,
+      "reserved": false,
+      "severity": "error",
+      "summary": "The virtual geometry view or raster target is invalid."
     }
   ],
   "schema": "aether.diag.catalog.v1"
