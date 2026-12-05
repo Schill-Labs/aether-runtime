@@ -107,6 +107,16 @@ pub fn collect_anim_assets(scene: &UnifiedScene, root: &std::path::Path) -> Resu
         Err(format!("animation asset '{n}' not found under {}", root.display()))
     };
     let mut out = BTreeMap::new();
+    // jiggle documents referenced by name are cooked next to the animation assets
+    for ent in scene.entities.values() {
+        let Some(j) = ent.jiggle.as_ref().filter(|j| j.enabled && j.document.is_none()) else { continue };
+        let Some(name) = &j.asset else { continue };
+        let bytes = read(name)?;
+        let text = std::str::from_utf8(&bytes).map_err(|e| format!("jiggle asset '{name}': {e}"))?;
+        crate::jiggle::JiggleConfig::from_json(text)
+            .map_err(|r| format!("entity '{}' jiggle asset '{name}': {}", ent.name, r.diagnostics.first().map_or(String::new(), |d| format!("{} {}", d.code, d.message))))?;
+        out.insert(entry(name), bytes);
+    }
     for ent in scene.entities.values() {
         let Some(sa) = ent.smart_anim.as_ref().filter(|s| s.enabled) else { continue };
         let Some(model) = &sa.anim_model else { continue };

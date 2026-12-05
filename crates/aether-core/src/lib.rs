@@ -50,6 +50,7 @@ pub mod grasp_affordance;
 pub mod greybox;
 pub mod hair_groom;
 pub mod jiggle;
+pub mod jiggle_demo_rig;
 pub mod jiggle_runtime;
 pub mod human_ai;
 pub mod insights_profiler;

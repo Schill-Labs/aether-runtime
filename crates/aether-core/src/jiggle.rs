@@ -957,7 +957,7 @@ pub enum JiggleDebugPrim {
     Plane { point: Vec3, normal: Vec3 },
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 struct Particle {
     pos: Vec3,
     prev: Vec3,
@@ -973,6 +973,7 @@ struct Particle {
     distance_slack: f32,
 }
 
+#[derive(Clone, Debug)]
 struct ChainRt {
     bones: Vec<usize>,
     first: usize,
@@ -980,19 +981,20 @@ struct ChainRt {
     lod_distance: f32,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 enum ColKind {
     Sphere { center: Vec3, radius: f32 },
     Capsule { a: Vec3, b: Vec3, radius: f32 },
     Plane { point: Vec3, normal: Vec3 },
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 struct Col {
     bone: usize,
     kind: ColKind,
 }
 
+#[derive(Clone, Debug)]
 struct LinkRt {
     a: usize,
     b: usize,
@@ -1004,6 +1006,7 @@ struct LinkRt {
     count: usize,
 }
 
+#[derive(Clone, Debug)]
 pub struct JiggleSim {
     cfg: JiggleConfig,
     chains: Vec<ChainRt>,
@@ -1112,6 +1115,11 @@ impl JiggleSim {
     pub fn reset(&mut self) {
         self.ready = false;
         self.accum = 0.0;
+    }
+
+    /// Seconds of simulated time the chains have advanced.
+    pub fn elapsed(&self) -> f32 {
+        self.time
     }
 
     /// True once the first step has captured the rest lengths.
@@ -1444,12 +1452,15 @@ impl JiggleSim {
                     let p = &mut self.particles[first + k];
                     let mut vel = p.pos - p.prev;
                     vel *= (-p.damping * h).exp();
-                    vel += gravity * p.gravity_scale * h;
+                    // `vel` is the displacement per substep, so accelerations scale with h*h and
+                    // the wind (a velocity in m/s) with h
+                    vel += gravity * p.gravity_scale * (h * h);
                     let wind_follow = 1.0 - (-p.drag * h).exp();
-                    vel = vel.lerp(wind_i, wind_follow.clamp(0.0, 1.0));
+                    vel = vel.lerp(wind_i * h, wind_follow.clamp(0.0, 1.0));
                     let sp = vel.length();
-                    if sp > MAX_PARTICLE_SPEED {
-                        vel *= MAX_PARTICLE_SPEED / sp;
+                    let max_step = MAX_PARTICLE_SPEED * h;
+                    if sp > max_step {
+                        vel *= max_step / sp;
                     }
                     p.prev = p.pos;
                     p.pos += vel;

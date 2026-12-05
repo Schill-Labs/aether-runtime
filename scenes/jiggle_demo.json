@@ -3,7 +3,7 @@
   "fixed_dt": 0.016666668,
   "substeps": 4,
   "gravity": [0.0, -9.81, 0.0],
-  "wind": [2.0, 0.0, 0.35],
+  "wind": [6.0, 0.0, 1.0],
   "wind_variation": 0.25,
   "teleport_distance": 1.5,
   "max_speed": 24.0,

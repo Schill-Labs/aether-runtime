@@ -2425,6 +2425,14 @@ impl SmartAnimController {
     /// `action_rpg_hero`, `open_world_survival`, `quadruped_creature`, `mech_biped`,
     /// `fps_arms_weapon`, `synthetic_coliseum_rig`).
     pub fn from_preset(preset: &str) -> Self {
+        if preset.eq_ignore_ascii_case(crate::jiggle_demo_rig::PRESET) {
+            return Self::build_internal(
+                preset,
+                RigArchetype::Humanoid,
+                crate::jiggle_demo_rig::ponytail_skeleton(),
+                Vec::new(),
+            );
+        }
         if preset.eq_ignore_ascii_case("synthetic_coliseum_rig") {
             if let Some(rig_path) = find_synthetic_coliseum_rig_json() {
                 if let Ok(rig) = load_synthetic_baked_rig(&rig_path) {

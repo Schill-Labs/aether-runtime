@@ -60,6 +60,13 @@ pub struct PlayerWeatherHook {
 }
 
 impl PlayerWeatherHook {
+    /// Weather wind (m/s) at `pos`, or `None` when the weather reports calm air so characters keep
+    /// the wind authored in their jiggle document.
+    pub fn wind_at(&self, pos: Vec3) -> Option<Vec3> {
+        let local = self.sim.weather_at(pos);
+        (local.wind_speed_mps > 1.0e-3 && local.wind_vector.is_finite()).then_some(local.wind_vector)
+    }
+
     pub fn new(
         seed: u64,
         defs_path: Option<&Path>,

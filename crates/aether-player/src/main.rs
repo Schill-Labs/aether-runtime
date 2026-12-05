@@ -297,6 +297,8 @@ fn run_offscreen_smoke(
         runtime.step(1.0 / 60.0);
         plugins.tick(1.0 / 60.0, &mut runtime.scene);
         if !scene_chars.is_empty() {
+            let cam = Vec3::from_array(runtime.current_camera().eye);
+            scene_chars.set_jiggle_world(cam, &|p| weather_hook.wind_at(p));
             scene_chars.step_accumulated(&runtime.scene, 1.0 / 60.0);
             let mut snapshot = runtime.build_render_snapshot();
             scene_chars.augment_snapshot(&mut snapshot);
@@ -892,6 +894,8 @@ fn run_interactive(cfg: &CliConfig, pak: Option<&LoadedPak>) -> Result<(), Strin
         } else {
             // [ag/ui hook: render & ui (interpolated at runtime.render_alpha)]
             if let Some(sc) = scene_chars.as_mut().filter(|s| !s.is_empty()) {
+                let cam = Vec3::from_array(runtime.current_camera().eye);
+                sc.set_jiggle_world(cam, &|p| weather_hook.wind_at(p));
                 sc.step_accumulated(&runtime.scene, frame_dt);
                 let mut snapshot = runtime.build_render_snapshot();
                 sc.augment_snapshot(&mut snapshot);

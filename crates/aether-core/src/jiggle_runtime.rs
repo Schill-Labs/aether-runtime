@@ -180,6 +180,7 @@ impl JiggleActor {
 }
 
 /// One character's jiggle simulation plus the scratch buffers that connect it to a pose.
+#[derive(Clone, Debug)]
 pub struct JiggleRig {
     sim: JiggleSim,
     parents: Vec<Option<usize>>,
@@ -526,6 +527,308 @@ pub fn scene_jiggle_diagnostics(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use crate::animation::Joint;
+
+    const BONES: usize = 6;
+    const SEG: f32 = 0.1;
+
+    fn test_skeleton() -> Skeleton {
+        let joints = (0..BONES)
+            .map(|i| Joint {
+                name: format!("b{i}"),
+                parent: if i == 0 { None } else { Some(i - 1) },
+                rest_translation: if i == 0 {
+                    Vec3::new(0.0, 1.5, 0.0)
+                } else {
+                    Vec3::new(0.0, -SEG, 0.0)
+                },
+                rest_rotation: Quat::IDENTITY,
+                rest_scale: Vec3::ONE,
+            })
+            .collect();
+        let mut s = Skeleton {
+            joints,
+            inverse_bind_matrices: Vec::new(),
+        };
+        let w = s.compute_world_matrices(&s.rest_poses());
+        s.inverse_bind_matrices = w.iter().map(Mat4::inverse).collect();
+        s
+    }
+
+    fn test_doc(extra: &str) -> String {
+        format!(
+            r#"{{"schema":"aether.jiggle.v1","wind":[0,0,0],"chains":[{{"name":"tail","bones":[0,1,2,3,4,5],"lod_distance":20.0,
+            "stiffness":0.08,"damping":1.5,"drag":1.0,"inertia":0.95,"angle_limit_deg":85.0}}]{extra}}}"#
+        )
+    }
+
+    fn make_rig(doc: &str) -> JiggleRig {
+        let comp = JiggleComponent {
+            document: Some(doc.to_string()),
+            ..JiggleComponent::default()
+        };
+        JiggleRig::from_component(&comp, &test_skeleton(), &|_| None).expect("rig builds")
+    }
+
+    /// World position of the last joint after the rig rewrote the pose (what skinning shows).
+    fn fk_tip(skel: &Skeleton, poses: &[JointPose]) -> Vec3 {
+        let w = skel.compute_world_matrices(poses);
+        w[BONES - 1].w_axis.truncate()
+    }
+
+    fn pose_at(skel: &Skeleton, root_x: f32) -> Vec<JointPose> {
+        let mut p = skel.rest_poses();
+        p[0].translation.x = root_x;
+        p
+    }
+
+    /// Root slides 0.6 m in 20 frames, then holds. Returns (tip x - root x) per frame.
+    fn run_move_and_stop(rig: &mut JiggleRig, frames: usize) -> Vec<f32> {
+        let skel = test_skeleton();
+        let mut out = Vec::new();
+        for f in 0..frames {
+            let root_x = (f as f32 / 20.0).min(1.0) * 0.6;
+            let mut poses = pose_at(&skel, root_x);
+            rig.apply_joint_poses(&mut poses, JiggleActor::IDENTITY, 1.0 / 60.0);
+            out.push(fk_tip(&skel, &poses).x - root_x);
+        }
+        out
+    }
+
+    #[test]
+    fn moving_then_stopping_shows_lag_overshoot_and_settle() {
+        let mut rig = make_rig(&test_doc(""));
+        let lag = run_move_and_stop(&mut rig, 420);
+        let moving = lag[10..20].iter().cloned().fold(f32::MAX, f32::min);
+        assert!(moving < -0.03, "tip must trail the moving root: {moving}");
+        let overshoot = lag[21..120].iter().cloned().fold(f32::MIN, f32::max);
+        assert!(overshoot > 0.01, "tip must swing past the root after it stops: {overshoot}");
+        let settled = lag[400..].iter().map(|v| v.abs()).fold(0.0f32, f32::max);
+        assert!(settled < 0.02, "tip must settle under the root: {settled}");
+        let tail_motion = (lag[419] - lag[400]).abs();
+        assert!(tail_motion < 0.004, "settled tip is at rest: {tail_motion}");
+    }
+
+    fn settled_tip_x(wind: Option<[f32; 3]>) -> f32 {
+        let skel = test_skeleton();
+        let mut rig = make_rig(&test_doc(""));
+        rig.env.wind = wind;
+        let mut x = 0.0;
+        for _ in 0..600 {
+            let mut poses = skel.rest_poses();
+            rig.apply_joint_poses(&mut poses, JiggleActor::IDENTITY, 1.0 / 60.0);
+            x = fk_tip(&skel, &poses).x;
+        }
+        x
+    }
+
+    #[test]
+    fn wind_changes_the_rest_direction() {
+        let calm = settled_tip_x(None);
+        let windy = settled_tip_x(Some([12.0, 0.0, 0.0]));
+        let reversed = settled_tip_x(Some([-12.0, 0.0, 0.0]));
+        assert!(calm.abs() < 0.01, "no wind: tip hangs straight, {calm}");
+        assert!(windy > calm + 0.03, "wind +X bends the tail +X: {windy} vs {calm}");
+        assert!(reversed < calm - 0.03, "wind -X bends it the other way: {reversed}");
+    }
+
+    #[test]
+    fn document_wind_applies_without_weather_and_weather_overrides_it() {
+        let skel = test_skeleton();
+        let doc = test_doc("").replace("\"wind\":[0,0,0]", "\"wind\":[12,0,0]");
+        let mut rig = make_rig(&doc);
+        let mut doc_tip = 0.0;
+        for _ in 0..600 {
+            let mut poses = skel.rest_poses();
+            rig.apply_joint_poses(&mut poses, JiggleActor::IDENTITY, 1.0 / 60.0);
+            doc_tip = fk_tip(&skel, &poses).x;
+        }
+        assert!(doc_tip > 0.03, "document wind bends the tail: {doc_tip}");
+        rig.env.wind = Some([-12.0, 0.0, 0.0]);
+        let mut weather_tip = 0.0;
+        for _ in 0..600 {
+            let mut poses = skel.rest_poses();
+            rig.apply_joint_poses(&mut poses, JiggleActor::IDENTITY, 1.0 / 60.0);
+            weather_tip = fk_tip(&skel, &poses).x;
+        }
+        assert!(weather_tip < -0.03, "weather wind replaces the document wind: {weather_tip}");
+    }
+
+    #[test]
+    fn lod_cut_off_stops_stepping_and_leaves_the_pose_alone() {
+        let skel = test_skeleton();
+        let mut rig = make_rig(&test_doc(""));
+        run_move_and_stop(&mut rig, 30);
+        let advanced = rig.steps_advanced();
+        assert!(advanced > 0);
+        rig.env.viewer_distance = 50.0;
+        for f in 0..30 {
+            let mut poses = pose_at(&skel, 0.6 + f as f32 * 0.001);
+            let before = poses.clone();
+            let status = rig.apply_joint_poses(&mut poses, JiggleActor::IDENTITY, 1.0 / 60.0);
+            assert_eq!(status, StepStatus::LodDisabled);
+            assert_eq!(poses, before, "culled rig must not touch the pose");
+        }
+        assert_eq!(rig.steps_advanced(), advanced, "no steps while culled");
+        // coming back into range resumes without a pop
+        rig.env.viewer_distance = 5.0;
+        let mut poses = pose_at(&skel, 0.63);
+        let status = rig.apply_joint_poses(&mut poses, JiggleActor::IDENTITY, 1.0 / 60.0);
+        assert_eq!(status, StepStatus::Advanced);
+        let tip = fk_tip(&skel, &poses);
+        assert!((tip.x - 0.63).abs() < 0.02, "resumed from the animated pose: {tip}");
+    }
+
+    #[test]
+    fn pause_time_scale_and_teleport() {
+        let skel = test_skeleton();
+        let mut rig = make_rig(&test_doc(""));
+        run_move_and_stop(&mut rig, 40);
+        let hash = rig.state_hash();
+        let mut poses = pose_at(&skel, 0.6);
+        // paused: dt 0 keeps the state and still returns a pose
+        assert_eq!(
+            rig.apply_joint_poses(&mut poses, JiggleActor::IDENTITY, 0.0),
+            StepStatus::IgnoredDt
+        );
+        assert_eq!(rig.state_hash(), hash);
+        // frozen by time scale
+        rig.set_time_scale(0.0);
+        assert_eq!(
+            rig.apply_joint_poses(&mut poses, JiggleActor::IDENTITY, 1.0 / 60.0),
+            StepStatus::IgnoredDt
+        );
+        assert_eq!(rig.state_hash(), hash);
+        rig.set_time_scale(1.0);
+        // slow motion advances less per frame than real time
+        let mut slow = rig.clone();
+        slow.set_time_scale(0.25);
+        let (real0, slow0) = (rig.sim().elapsed(), slow.sim().elapsed());
+        for _ in 0..8 {
+            let mut a = pose_at(&skel, 0.6);
+            let mut b = pose_at(&skel, 0.6);
+            rig.apply_joint_poses(&mut a, JiggleActor::IDENTITY, 1.0 / 60.0);
+            slow.apply_joint_poses(&mut b, JiggleActor::IDENTITY, 1.0 / 60.0);
+        }
+        let (t_real, t_slow) = (rig.sim().elapsed() - real0, slow.sim().elapsed() - slow0);
+        assert!(
+            t_slow < t_real * 0.5,
+            "quarter speed advances far less simulated time: {t_slow} vs {t_real}"
+        );
+        // teleport re-snaps to the animated pose
+        rig.teleport();
+        let mut poses = pose_at(&skel, 0.6);
+        assert_eq!(
+            rig.apply_joint_poses(&mut poses, JiggleActor::IDENTITY, 1.0 / 60.0),
+            StepStatus::Reset
+        );
+        let mut p2 = pose_at(&skel, 0.6);
+        rig.apply_joint_poses(&mut p2, JiggleActor::IDENTITY, 1.0 / 60.0);
+        assert!((fk_tip(&skel, &p2).x - 0.6).abs() < 0.02);
+        // a big jump of the actor teleports too
+        let mut p3 = pose_at(&skel, 0.6);
+        let s = rig.apply_joint_poses(
+            &mut p3,
+            JiggleActor::from_yaw(Vec3::new(40.0, 0.0, 0.0), 0.0),
+            1.0 / 60.0,
+        );
+        assert_eq!(s, StepStatus::Reset);
+    }
+
+    #[test]
+    fn identical_inputs_give_identical_bone_state_hashes() {
+        let hashes: Vec<u64> = (0..3)
+            .map(|_| {
+                let mut rig = make_rig(&test_doc(""));
+                rig.env.wind = Some([4.0, 0.0, 1.0]);
+                run_move_and_stop(&mut rig, 200);
+                rig.state_hash()
+            })
+            .collect();
+        assert_eq!(hashes[0], hashes[1]);
+        assert_eq!(hashes[1], hashes[2]);
+        assert_ne!(hashes[0], 0);
+    }
+
+    #[test]
+    fn steady_state_stepping_does_not_grow_buffers() {
+        let skel = test_skeleton();
+        let mut rig = make_rig(&test_doc(""));
+        let mut poses = skel.rest_poses();
+        rig.apply_joint_poses(&mut poses, JiggleActor::IDENTITY, 1.0 / 60.0);
+        let caps = (
+            rig.anim.capacity(),
+            rig.world.capacity(),
+            rig.needed.capacity(),
+            rig.rot_out.capacity(),
+        );
+        for f in 0..300 {
+            let mut p = pose_at(&skel, (f as f32 * 0.1).sin());
+            rig.apply_joint_poses(&mut p, JiggleActor::IDENTITY, 1.0 / 60.0);
+        }
+        assert_eq!(
+            caps,
+            (
+                rig.anim.capacity(),
+                rig.world.capacity(),
+                rig.needed.capacity(),
+                rig.rot_out.capacity()
+            )
+        );
+    }
+
+    #[test]
+    fn jiggle_component_roundtrips_through_scene_text_and_json() {
+        use crate::world_doc::UnifiedScene;
+        let mut scene = UnifiedScene::new("JiggleScene");
+        let id = scene.spawn("Pony");
+        let bare = scene.to_aether_text();
+        assert!(!bare.contains("jiggle {"));
+        let comp = JiggleComponent {
+            document: Some(test_doc("")),
+            asset: Some("pony.jiggle.json".into()),
+            time_scale: 0.5,
+            wind_scale: 2.0,
+            enabled: false,
+        };
+        let h0 = scene.deterministic_world_hash();
+        scene.get_mut(id).unwrap().jiggle = Some(comp.clone());
+        assert_ne!(scene.deterministic_world_hash(), h0);
+        let text = scene.to_aether_text();
+        assert!(text.contains("jiggle {"));
+        let parsed = UnifiedScene::from_aether_text(&text).expect("parse");
+        assert_eq!(parsed.get(id).unwrap().jiggle.as_ref(), Some(&comp));
+        assert_eq!(parsed.to_aether_text(), text);
+        assert_eq!(parsed.deterministic_world_hash(), scene.deterministic_world_hash());
+        let json = serde_json::to_string(&scene).unwrap();
+        let back: UnifiedScene = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.get(id).unwrap().jiggle.as_ref(), Some(&comp));
+        // an old scene without the block still loads
+        let legacy: UnifiedScene = serde_json::from_str(&serde_json::to_string(&UnifiedScene::new("x")).unwrap()).unwrap();
+        assert!(legacy.entities.values().all(|e| e.jiggle.is_none()));
+    }
+
+    #[test]
+    fn scene_diagnostics_name_the_failing_entity() {
+        use crate::world_doc::UnifiedScene;
+        let mut scene = UnifiedScene::new("Diag");
+        let good = scene.spawn("Good");
+        let bad = scene.spawn("Bad");
+        scene.get_mut(good).unwrap().jiggle = Some(JiggleComponent {
+            document: Some(test_doc("")),
+            ..JiggleComponent::default()
+        });
+        scene.get_mut(bad).unwrap().jiggle = Some(JiggleComponent {
+            document: Some(test_doc("").replace("[0,1,2,3,4,5]", "[0,1,2,3,4,9]")),
+            ..JiggleComponent::default()
+        });
+        let skel = test_skeleton();
+        let diags = scene_jiggle_diagnostics(&scene, &|_| Some(skel.clone()), &|_| None);
+        assert_eq!(diags.len(), 1);
+        assert_eq!(diags[0].0, bad);
+        assert!(diags[0].2.diagnostics.iter().any(|d| d.code == "AE-JIG-0015"));
+    }
 
     fn chain_skeleton(n: usize) -> Vec<Option<usize>> {
         (0..n).map(|i| if i == 0 { None } else { Some(i - 1) }).collect()

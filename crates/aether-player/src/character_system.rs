@@ -9,6 +9,8 @@ use aether_core::first_person_rig::{
 };
 use aether_core::anim_runtime::{AnimRuntime, AuthoredCharacter};
 use aether_core::grasp_affordance::builtin_held_item_affordance;
+use aether_core::jiggle::JiggleReport;
+use aether_core::jiggle_runtime::{JiggleEnv, JiggleRig};
 use aether_core::player_controller::{
     LadderVolume, PlayerControlInput, PlayerController, PlayerControllerConfig, PlayerStepOutput,
     SimplePlayerWorld, WorldBoxCollider,
@@ -1074,6 +1076,8 @@ struct SceneAnimatedCharacter {
     cached_morph_weights: [f32; MAX_ARKIT_MORPHS],
     bones_dirty: bool,
     registered_on_gpu: bool,
+    /// A jiggle rig is installed on this character (inside its controller or graph instance).
+    has_jiggle: bool,
 }
 
 /// Live GPU-skinned animation driver for all `UnifiedEntity` instances in a `UnifiedScene`
@@ -1084,6 +1088,18 @@ pub struct SceneAnimatedCharacterSystem {
     sim_accumulator_s: f32,
     sim_time_s: f64,
     sim_tick_count: u64,
+    /// Jiggle components that failed to load (parse, bone count, chain parentage). The character
+    /// still plays without secondary motion.
+    jiggle_diagnostics: Vec<(EntityId, String, JiggleReport)>,
+    /// Global simulation speed for the procedural characters and their jiggle (0 pauses).
+    time_scale: f32,
+}
+
+fn anim_entry_name(n: &str) -> String {
+    format!(
+        "anim/{}",
+        Path::new(n).file_name().and_then(|f| f.to_str()).unwrap_or(n)
+    )
 }
 
 impl SceneAnimatedCharacterSystem {
@@ -1100,6 +1116,11 @@ impl SceneAnimatedCharacterSystem {
     /// `anim/` entries of the pak (`assets`: entry name to bytes).
     pub fn from_scene_with_assets(scene: &UnifiedScene, assets: Option<&BTreeMap<String, Vec<u8>>>) -> Result<Self, String> {
         let mut characters = Vec::new();
+        let mut jiggle_diagnostics: Vec<(EntityId, String, JiggleReport)> = Vec::new();
+        let load_jiggle_asset = |n: &str| -> Option<String> {
+            let bytes = assets?.get(&anim_entry_name(n))?;
+            String::from_utf8(bytes.clone()).ok()
+        };
         let anim_rt = AnimRuntime::new();
         for ent in scene.entities.values() {
             let Some(sa) = ent.smart_anim.as_ref().filter(|sa| sa.enabled) else {
@@ -1125,6 +1146,13 @@ impl SceneAnimatedCharacterSystem {
                 let fwd = sanitize_quat(rot) * Vec3::Z;
                 let cur_transform = world_mat.to_cols_array_2d();
                 anim_rt.add_actor(ent.id, ch.graph.clone(), sa.root_motion);
+                let mut has_jiggle = false;
+                if let Some(j) = ent.jiggle.as_ref().filter(|j| j.enabled) {
+                    match JiggleRig::from_component(j, &ch.skeleton, &load_jiggle_asset) {
+                        Ok(rig) => has_jiggle = anim_rt.set_jiggle(ent.id, Some(rig)),
+                        Err(rep) => jiggle_diagnostics.push((ent.id, ent.name.clone(), rep)),
+                    }
+                }
                 let cached_bone_matrices = anim_rt.skin_matrices(ent.id).unwrap_or_default();
                 characters.push(SceneAnimatedCharacter {
                     entity_id: ent.id,
@@ -1142,10 +1170,11 @@ impl SceneAnimatedCharacterSystem {
                     cached_morph_weights: [0.0; MAX_ARKIT_MORPHS],
                     bones_dirty: true,
                     registered_on_gpu: false,
+                    has_jiggle,
                 });
                 continue;
             }
-            let ctrl = SmartAnimController::try_from_preset(&sa.preset).map_err(|e| {
+            let mut ctrl = SmartAnimController::try_from_preset(&sa.preset).map_err(|e| {
                 format!(
                     "scene entity {} ('{}') smart_anim preset '{}': {e}",
                     ent.id.0, ent.name, sa.preset
@@ -1164,6 +1193,13 @@ impl SceneAnimatedCharacterSystem {
                 RenderMeshHandle(SCENE_SKINNED_MESH_HANDLE_BASE + characters.len() as u32);
             let mesh_asset = skinned_mesh.to_render_mesh_asset(mesh_handle);
 
+            let mut has_jiggle = false;
+            if let Some(j) = ent.jiggle.as_ref().filter(|j| j.enabled) {
+                match JiggleRig::from_component(j, ctrl.skeleton(), &load_jiggle_asset) {
+                    Ok(rig) => has_jiggle = ctrl.set_jiggle(Some(rig)),
+                    Err(rep) => jiggle_diagnostics.push((ent.id, ent.name.clone(), rep)),
+                }
+            }
             let rest_poses = ctrl.skeleton().rest_poses();
             let cached_bone_matrices = ctrl.skeleton().compute_skin_matrices_gpu(&rest_poses);
 
@@ -1190,16 +1226,65 @@ impl SceneAnimatedCharacterSystem {
                 cached_morph_weights: [0.0; MAX_ARKIT_MORPHS],
                 bones_dirty: true,
                 registered_on_gpu: false,
+                has_jiggle,
             });
         }
 
+        for (id, name, report) in &jiggle_diagnostics {
+            for d in &report.diagnostics {
+                eprintln!(
+                    "jiggle: entity {} ('{name}') {} {}: {}",
+                    id.0,
+                    d.code,
+                    d.span.as_deref().unwrap_or("-"),
+                    d.message
+                );
+            }
+        }
         Ok(Self {
             characters,
             anim_rt,
             sim_accumulator_s: 0.0,
             sim_time_s: 0.0,
             sim_tick_count: 0,
+            jiggle_diagnostics,
+            time_scale: 1.0,
         })
+    }
+
+    /// Jiggle components that could not be installed, with their structured diagnostics.
+    #[allow(dead_code)]
+    pub fn jiggle_diagnostics(&self) -> &[(EntityId, String, JiggleReport)] {
+        &self.jiggle_diagnostics
+    }
+
+    /// Global time dilation for the characters (1 = real time, 0 = paused).
+    #[allow(dead_code)]
+    pub fn set_time_scale(&mut self, scale: f32) {
+        self.time_scale = sanitize_f32(scale, 1.0).clamp(0.0, 16.0);
+    }
+
+    /// Feed every jiggle rig its world inputs for this frame: the weather wind at the character
+    /// (`wind_at` returns `None` when no weather applies, so the document's wind is used) and the
+    /// distance to the camera for the chains' LOD cut-off. Call once per rendered frame.
+    pub fn set_jiggle_world(&mut self, camera_pos: Vec3, wind_at: &dyn Fn(Vec3) -> Option<Vec3>) {
+        for ch in &mut self.characters {
+            if !ch.has_jiggle {
+                continue;
+            }
+            let env = JiggleEnv {
+                wind: wind_at(ch.prev_pos).map(|w| w.to_array()),
+                viewer_distance: ch.prev_pos.distance(camera_pos),
+            };
+            match ch.ctrl.as_mut() {
+                Some(ctrl) => {
+                    if let Some(rig) = ctrl.jiggle_mut() {
+                        rig.env = env;
+                    }
+                }
+                None => self.anim_rt.set_jiggle_env(ch.entity_id, env),
+            }
+        }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -1318,7 +1403,7 @@ impl SceneAnimatedCharacterSystem {
     }
 
     pub fn step_accumulated(&mut self, scene: &UnifiedScene, frame_dt: f32) -> u32 {
-        let clamped_dt = sanitize_f32(frame_dt, 0.0).clamp(0.0, 0.1);
+        let clamped_dt = sanitize_f32(frame_dt, 0.0).clamp(0.0, 0.1) * self.time_scale;
         self.sim_accumulator_s += clamped_dt;
         let mut ticks = 0u32;
         while self.sim_accumulator_s >= FIXED_SIM_DT_S {
