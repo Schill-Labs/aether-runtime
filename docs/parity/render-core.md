@@ -18,23 +18,25 @@ Measured on one dev machine (NVIDIA GPU, Vulkan, contended by other builds and a
 | id | status | evidence |
 |---|---|---|
 | rnd.scalability.presets | real (no settings UI or saved config) | `scalability.rs` (`low\|medium\|high\|ultra\|auto`, tests `explicit_levels_map_to_graphics_presets`, `rt_is_never_requested_without_ray_query`, `auto_follows_gpu_class`). Player `--quality` opens the surface and offscreen renderer with ray queries when the level needs them and the GPU has them, then applies the preset (also after window-resize reopen). Editor `--quality` resolves identically in `StudioConfig::parse_args`. |
-| rnd.post.auto_exposure (player) | real | auto exposure is part of the High and Ultra presets, now applied by the player. |
-| rnd.post.vendor_upscalers (player) | partial | the presets set the upscaler config (`Auto`); not verified that a vendor SDK engages in the player, and there is no Vulkan path. |
-| scene light extraction | already present | `scene_runtime.rs:526` builds sun, point and spot lights and the player applies the snapshot each frame; unchanged. Emissive-triangle extraction is not done. |
+| rnd.post.auto_exposure (player) | real, Balanced and up | Verified by a GPU test (`auto_exposure_*` in the TAA offscreen renderer): bright and dark scenes converge to a luma gap of 16 versus 76 with it off. The Balanced preset now enables it (EV100 -2 to 6); the Performance preset has none. Adaptation uses a fixed dt of 1/60 s, not wall time. |
+| rnd.post.vendor_upscalers (player) | partial | Player has `--upscaler off\|auto\|fsr\|dlss\|xess\|taa` and `--upscale-quality` (`UpscalerOverride`, applied after the preset; CLI parse test). Not verified that a vendor SDK engages on real hardware; there is no Vulkan vendor path. |
+| scene light extraction (player) | real, verified | `scene_runtime.rs` test `scene_lights_are_extracted_into_the_render_snapshot` checks sun, point and spot reach the snapshot. Editor path carries `directional_light`, `point_lights` and per-entity `cast_shadows`. Emissive-triangle extraction is not done. |
 
 ## Default image (package C)
 
-Default tone map is now ACES-fitted filmic (was Reinhard) and the default sky ambient is dimmer (`DEFAULT_SKY_ZENITH`/`DEFAULT_SKY_GROUND`). Example: `cargo run -p aether-render --example default_look -- out.png`. Luma standard deviation on the test scene rose from 22.4 to 33.7 (mean 90.5 to 83.3). Without shadows the scene is still flat: the floor reads as a uniform tinted plane. AgX was not made the default.
+Default tone map is now ACES-fitted filmic (was Reinhard) and the default sky ambient is dimmer (`DEFAULT_SKY_ZENITH`/`DEFAULT_SKY_GROUND`). Example: `cargo run -p aether-render --example default_look -- out.png`. Luma standard deviation on the test scene rose from 22.4 to 33.7 (mean 90.5 to 83.3). Shadows (package D) now ground the objects. AgX was not made the default.
 
 ## Raster shadows (package D)
 
 | id | status | evidence |
 |---|---|---|
-| rnd.shadow.csm / vsm_directional | **partial: CPU core only** | `shadow_maps.rs`: cascade splits, sphere-fitted cascades with stable texel snapping, cascade selection with blending. Tests: `camera_rotation_does_not_change_cascade_size`, `camera_translation_moves_the_shadow_map_in_whole_texels`, `every_frustum_point_lands_inside_its_cascade`, `cascade_selection_blends_only_near_the_far_edge`. No GPU depth pass, no sampling in the PBR, bindless or visbuffer shaders, so there are still **no shadows on non-RT paths**. |
-| rnd.shadow.vsm_local | **partial: CPU core only** | `ShadowAtlas` (tile budget, LRU eviction, per-tile signatures so static tiles are not re-rendered). Tests `atlas_*`. No GPU atlas. |
-| PCF/PCSS, contact shadows, shadow pass timing | not done | |
+| rnd.shadow.csm / vsm_directional | real on the PBR and bindless (editor snapshot) paths | `shadow_gpu.rs`: 1 to 4 sphere-fitted cascades with texel snapping, Depth32Float array, blend band, normal-offset and slope bias, comparison sampler, PCF (8 or 16 rotated Poisson taps) or PCSS. Cascades re-render only when their signature changes. Raster shadows run only when ray queries are off. 8 GPU tests in `tests/shadow_maps_gpu.rs` (lit/shadowed luma, per-cascade correctness, static scene re-renders nothing, snapshot path, contact, disable). |
+| rnd.shadow.vsm_local | real (spot and point) | Atlas of tiles (point = 6 faces, spot = 1), budget with LRU, per-tile signature caching, scissored clear. Sampled in the PBR and bindless shaders. |
+| contact shadows | real | camera-depth copy plus a 14-step screen-space march toward the sun in the PBR shader; test shows an effect with a coarse cascade. |
+| shadow pass timing | real | `shadow_maps` mark in `PassProfiler`; `examples/shadow_bench.rs`. At 2560x1440, 436 casters, moving camera (worst case): ultra 0.207 ms, high 0.142 ms, medium 0.116 ms, low 0.021 ms GPU; static camera about 0.001 ms. |
+| not covered | not done | casters for micromesh, open world, VR custom view-proj and skinned meshes; local-light shadows in the hardware-bindless shader (sun cascades are sampled there); visbuffer receiver path. |
 
-Plan for the GPU part: put the shadow resources into the environment bind group (group 2, bindings 6 to 8) so PBR, bindless and visbuffer all see them, and replace the non-RT `sun_visibility` stub in `ray_shadows.rs`.
+Visual check: `examples/default_look.rs` (`--matte-ground`, `--no-shadows`) shows the cubes grounded by contact and cast shadows; the before/after PNGs were inspected by eye.
 
 ## Per-pass GPU timing (package E)
 
