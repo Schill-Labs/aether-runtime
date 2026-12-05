@@ -75,6 +75,8 @@ These apply to every agent, every milestone, every commit.
 
 Engines get good by shipping games. Aether is proved on real games, built in Aether, each compared with Unreal on the same content.
 
+**Owner direction, 2026-12-04 (later):** engine and editor first, the game after. The showcase game is used as a source of requirements and benchmarks; streams ship general engine systems with neutral examples, and the editor (Aether Studio) has its own streams. **Networking is ETAS only:** ETAS (`crates/aether-core/src/etas_net.rs`) is the one protocol; authentication, encryption, game-state replication, prediction, interest management and late join are built inside it, and no second protocol ships.
+
 **Owner direction, 2026-12-04:** the engine and editor must do everything Unreal can do and more, and be faster at all of it. Every Unreal capability is a row on the Parity Scoreboard (section 5). A row is won only with two measured proofs on the same content and hardware: Aether does it, and Aether does it faster (frame time, load time, build time, iteration time or task time, whichever the row is about). A row with no measurement is "unknown", never "ahead".
 
 **First showcase: an open-world co-op survival and base-building shooter** (the owner's first AAA title; its design is private and stays out of this repository). It sets the first build order because it needs almost every system at once:
@@ -124,7 +126,7 @@ Status: **Ahead** / **Parity** (both need evidence) / **Behind** / **Missing** /
 | Animation (AnimGraph, Control Rig, motion matching) | Behind | Procedural stack and Mixamo import in progress; first result judged "terrible" by the owner | Slice character indistinguishable in a blind side-by-side with the same clips in UE |
 | Navigation and AI | Unknown | Navmesh via rerecast and polyanya; behaviour trees present | 50 agents fighting in the slice without stalls or pathing failures |
 | Audio (MetaSounds) | Behind | Device playback is real; the graph is not streamed live in play | Full slice soundscape, spatialised, no dropouts |
-| Networking (Iris, replication) | Behind | Full JSON snapshots, no prediction or reconciliation, no fixed tick; README client and server use different protocols | 8 players at 150 ms and 5% loss, smooth; 100-client soak on one server; matched against the UE Coliseum build |
+| Networking (Iris, replication) | Behind | ETAS v11 is the protocol (owner decision, 2026-12-04); today the dedicated server speaks ETAS but the client uses a separate `netcode` path and binds to loopback only; game state is not replicated | 8 players at 150 ms and 5% loss, smooth; 100-client soak on one server; matched against the UE Coliseum build |
 | Scripting (Blueprint, Verse) | Unknown | Logic graph, transpiler and fuel-guarded VM | The whole slice's game rules written in it, with a debugger |
 | Game UI (UMG) | Unknown | "Game UI" tab exists | Slice HUD and menus built in it |
 
@@ -161,7 +163,7 @@ Each phase ends with the slice rebuilt, re-measured, and the scoreboard updated.
 4. Remove the constant-based scorecard and the stub `*_latch` / `*_seal` / `*_card` tools. Replace with a scoreboard generated only from files in `evidence/`.
 5. Make GPU tests fail instead of skipping on MIKETEST.
 6. Repository hygiene: close the stale draft pull requests, prune dead branches, clear the build cache (145 GB with 20 GB free), align the version numbers.
-7. Fix the README multiplayer quick start so the client and server speak the same protocol.
+7. One network protocol, ETAS (owner decision, 2026-12-04): client, listen server and dedicated server all speak ETAS; `netcode` and `net_transport` survive only as layers that run on ETAS; the README quick start shows it.
 8. Pillar B baseline: inventory every agent tool as real or stub (`docs/agent/TOOL_INVENTORY.md`), remove the stubs, then run the first three Brief to Playable briefs with a real model and record the result, failures included.
 9. Pillar A baseline: a reference-compare capture (real-time frame, path-traced reference, FLIP and SSIM) that runs on any scene from one command, used for every image claim from here on.
 
