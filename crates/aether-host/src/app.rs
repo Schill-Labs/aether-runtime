@@ -8617,21 +8617,21 @@ fn default_human_camp() -> aether_core::HumanAutonomySystem {
     let mut sys = aether_core::HumanAutonomySystem::new();
     sys.add_agent(aether_core::HumanAgent::new(
         1,
-        "Elena",
+        "Avery",
         0,
         Vec3::new(-1.5, 0.0, 0.5),
         0.4,
     ));
     sys.add_agent(aether_core::HumanAgent::new(
         2,
-        "Marcus",
+        "Jordan",
         0,
         Vec3::new(1.5, 0.0, -0.5),
         -0.6,
     ));
     sys.add_agent(aether_core::HumanAgent::new(
         3,
-        "Maya",
+        "Riley",
         0,
         Vec3::new(-0.5, 0.0, -2.0),
         0.0,
