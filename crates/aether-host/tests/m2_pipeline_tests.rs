@@ -271,7 +271,7 @@ fn aether_cook_cli_accepts_provenance_rejects_file_output_and_cooks_apak() {
     let summary: Value = serde_json::from_slice(&ok.stdout).expect("json stdout");
     assert_eq!(summary["ok"], true);
     assert!(summary["apak_entries"].as_u64().unwrap() >= 2);
-    let apak_bytes = fs::read(out_dir.join("cooked.apak")).expect("read cooked.apak");
-    let reader = aether_render::ApakReader::open(&apak_bytes).expect("open apak");
-    reader.verify_all().expect("verify apak checksums");
+    let pak = aether_pak::Pak::open(&out_dir.join("cooked.apak"), None).expect("open apak v3");
+    pak.verify_all().expect("verify apak checksums");
+    assert_eq!(summary["apak_version"], 3);
 }
