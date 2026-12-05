@@ -19,17 +19,21 @@ still compiles; vehicles were deliberately not extended.
 | Fields | Radial (impulse or acceleration), directional wind with value noise, vortex, attractor, kill, strain; shapes global/sphere/box/capsule; falloffs; per-class masks | done |
 | Scene document | `<scene>.chaos.json` sidecar (destructibles, cloths, softs, fields) | done |
 | Agent tool | `native_chaos_scene` (aether-host): fracture, set_material, apply_damage, add_field, step, stats | done (own sandbox world) |
+| Rigid solver | `chaos/solver`: SoA 6-DOF bodies with generational handles; box, sphere and plane shapes; dynamic AABB tree broadphase with a persistent pair cache; box-box SAT with clipping to 4-point manifolds, sphere-sphere, sphere-box, shape-plane; persistent manifolds with feature ids; TGS-soft substepping with warm starting, patch friction (2 tangent rows + twist), rolling resistance on single-point contacts, restitution with a velocity threshold, deterministic constraint order; union-find islands, per-island and partial (rubble) sleeping, wake propagation; state hash | done (debris and `ChaosScene` run on it; `chaos/debris.rs` adds destruction metadata and mirrors host planes/boxes/spheres; other host shapes and destructible hulls feed contacts through a `ContactSource`) |
 
 ## What is not done (read this before relying on it)
 
-- **Rigid contacts are a debris-grade solver, not a general one.** Bodies are oriented-box proxies
-  with corner-in-box contacts and position-level friction. A perfectly aligned **10-high stack does
-  not stand** (the `stack10` benchmark scenario reports the collapse honestly: top height
-  0.25 m against an ideal 4.75 m). Short stacks and piles settle and sleep; tall stacks need a real
-  manifold/warm-started solver.
-- `ParryPhysicsWorld` itself is unchanged: it is still position-only, with no rotation or inertia.
-  The package P1 rewrite (a real rigid core, retiring `physics.rs`, switching studio PIE) was **not**
-  started. Chaos debris uses its own `RigidPool`.
+- **The rigid solver is not yet the engine's general rigid core.** It drives chaos debris only.
+  `ParryPhysicsWorld` is unchanged (position-only, no rotation or inertia); retiring `physics.rs`
+  and switching studio PIE onto `chaos::solver::RigidWorld` is not done.
+- Solver shapes are box, sphere and plane only (debris chunks use their bounding box as the proxy).
+  No capsule, convex hull, GJK/EPA, CCD, scene queries (raycast/sweep/overlap) or general joints.
+- Single-threaded. A rayon narrowphase was tried and measured slower on the shared benchmark PC;
+  a graph-coloured parallel solve is not written.
+- Mass destruction misses the frame budget (see the numbers below): `wall10k` and `building2k`
+  are well over target, `debris1k` p99 is over target on the busy machine.
+- Partial (rubble) sleeping is a heuristic: an island of 32+ bodies in which at most 1 in 50 is
+  still moving sleeps its quiet members. Large piles still sometimes stay awake for many seconds.
 - No `ChaosScene::step` wiring into `sim.rs` or the player runtime yet, and the editor scene is not
   mirrored by the agent tool sandbox.
 - Ragdolls collide with the world one way only (no push-back on dynamic world bodies).
@@ -43,33 +47,53 @@ still compiles; vehicles were deliberately not extended.
 ## Measured numbers
 
 Command (release build, single thread, fixed dt = 1/60 s, 600 steps, wall-clock per step including the
-world step), on a shared, busy developer PC (numbers carry noise):
+world step; percentiles are nearest-rank via `aether_core::bench_support::FrameStats`):
 
 ```
-cargo build --release -p aether-core --example chaos_benchmark
-target/release/examples/chaos_benchmark.exe            # all scenarios
-target/release/examples/chaos_benchmark.exe --scenario debris1k --assert-p99-ms 16
+cargo run --release -p aether-core --example chaos_benchmark            # all scenarios
+cargo run --release -p aether-core --example chaos_benchmark -- --scenario wall10k --trace
 ```
 
-| Scenario | p50 ms | p99 ms | max ms | Notes |
+The benchmark prints the system CPU load sampled before the run. **Both columns were measured on a
+shared developer PC that other agents kept busy** (the "after" runs report 100 % CPU load before
+the run; several concurrent cargo builds), so p99 values carry large noise and are pessimistic.
+"Before" is the old box-proxy solver (`chaos/rigid.rs`, removed); "after" is `chaos/solver`
+(debris config: 4 substeps, 60 Hz soft contacts, 1 relax pass).
+
+| Scenario | Before p50 / p99 ms | After p50 / p99 ms | Target p99 | Notes (after) |
 | --- | --- | --- | --- | --- |
-| wall10k (10,042 bricks, cut at 3 m) | 151 | 275 | 383 | ~8,000 bodies peak; far over a 16 ms frame budget |
-| building2k (2,000 slices) | 25.2 | 30.7 | 37.0 | 1,900 bodies peak |
-| cloth100 (100x100 cloth, sphere, wind) | 7.6 | 10.1 | 11.4 | 10,000 particles; the scenario's own quality metrics (max_stretch 2.6, min gap to sphere 12.1 m, wind-driven) show the cloth is blown far off rather than draped, so only the timing is meaningful; draping is covered by the unit tests |
-| stack10 | 0.027 | 0.076 | 0.088 | stack collapses (see above) |
-| debris1k (1,000 boxes) | 6.2 | 13.4 | 19.3 | 322 asleep at the end of 10 s |
+| stack10 (10 cubes) | 0.027 / 0.076, **collapses** | 0.015 / 0.059 | - | stands: top 4.743 m (ideal 4.750), drift 1.5 mm, sleeps |
+| debris1k (1,000 boxes) | 6.2 / 13.4 (322 asleep at 10 s) | 1.17 / 9.9 | < 4 | all 1,000 asleep at 10 s; p50 is 5x lower, p99 misses the target on the loaded machine |
+| building2k (2,000 slices) | 25.2 / 30.7 | 11.2 / 28.8 | < 8 | collapse p99 28.4; 1,563 of 1,900 still awake at 10 s |
+| wall10k (10,042 bricks) | 151 / 275 | 64.1 / 199 | < 16 settled, < 33 collapse | collapse p99 309 (261 steps), settled p99 173; ~8,100 bodies; all asleep at the end |
+| cloth100 | 7.6 / 10.1 | 7.6 / 21.3 | - | cloth code unchanged; p99 difference is machine load |
 
-Verdict: cloth100 and debris1k fit a 16 ms frame; building2k and wall10k do not. A frame-budget
-claim for mass destruction is **not** supported by these numbers. Tests: 42 chaos unit tests pass;
-clippy (`-D warnings`) is clean for aether-core and aether-host.
+Notes:
+
+- The wall10k cut was widened to the full 24 m wall width (`0..=30` discs instead of `0..30`). The old
+  cut left an uncut 0.1 m strip at the +x edge; the old solver still collapsed the wall because its
+  jittering debris kept breaking bonds, the new solver lets the cut bricks rest, so the upper wall
+  stood. With the full cut both solvers face the same collapse.
+- Per-phase solver means (wall10k, after): broadphase 2.4 ms, narrowphase 14.5 ms, plane/external
+  contacts 4.0 ms, constraint solve 45.2 ms, islands 1.2 ms. The constraint solve dominates; the next
+  steps are a graph-coloured parallel solve and cheaper box-box manifolds for resting contacts.
+- **Verdict: the frame-budget targets are not met** for debris1k p99, building2k and wall10k.
+  Stability targets are met (stacks, pyramid, pile sleep; see the solver tests).
+
+Solver acceptance tests (`cargo test -p aether-core chaos::solver`, each run 3 times with an
+identical state hash): 10-box stack stands 10 s with the top within 1 cm; 30-box stack stands;
+210-box pyramid moves < 5 cm and sleeps; box on a 30 degree incline holds with mu 0.7 and slides
+~4.7 m in 2 s with mu 0.3; spinning asymmetric body keeps bounded energy; 1,000-body pile settles
+with >= 98 % asleep; a restless body does not keep a 100-body pile awake and a new touch wakes it.
 
 ## Gaps versus Unreal Chaos
 
 - Geometry collection authoring is box-clipping Voronoi only (no mesh-authored internal faces,
   no per-cluster damage thresholds UI, no convex decomposition of arbitrary meshes beyond the convex
   source option).
-- Rigid solver: no warm starting, islands, joints between arbitrary bodies, CCD or contact
-  manifolds; Unreal's PBD rigid solver with collision constraint rule graph is far ahead.
+- Rigid solver: warm-started manifolds and islands now exist, but no joints between arbitrary
+  bodies, no CCD, no convex hulls/capsules, no scene queries and no parallel solve; Unreal's Chaos
+  rigid solver remains far ahead on features and on multi-core throughput.
 - Cloth: no GPU cloth, no painted max-distance maps, no mesh LOD blending.
 - Soft bodies: no FEM materials beyond XPBD compliance, no cutting.
 - Ragdolls: physical animation is joint-space motors only (no per-bone profile editor).
