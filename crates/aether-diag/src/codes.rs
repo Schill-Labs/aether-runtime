@@ -57,7 +57,7 @@ impl fmt::Display for UnknownCode {
 impl std::error::Error for UnknownCode {}
 
 macro_rules! codes {
-    ($(($name:ident, $code:literal, $sev:expr, $summary:literal, $fix:expr, $auto:literal, $reserved:literal),)+) => {
+    ($slice:ident; $(($name:ident, $code:literal, $sev:expr, $summary:literal, $fix:expr, $auto:literal, $reserved:literal),)+) => {
         $(
             #[doc = $summary]
             pub const $name: CodeInfo = CodeInfo {
@@ -70,12 +70,13 @@ macro_rules! codes {
                 reserved: $reserved,
             };
         )+
-        /// Every code the pipeline may emit, in catalog order.
-        pub const CODES: &[CodeInfo] = &[$($name),+];
+        #[doc = "Codes registered in this block."]
+        pub const $slice: &[CodeInfo] = &[$($name),+];
     };
 }
 
 codes! {
+    BASE_CODES;
     (DRM, "AE-IMP-0001", Severity::Error, "Refused a DRM or editor-native package. Export glTF, FBX, OBJ, or images from the official editor.", Some("export_legal"), false, false),
     (MISSING_PATH, "AE-IMP-0002", Severity::Error, "The import path or pack directory does not exist.", Some("check_path"), false, false),
     (UNKNOWN_EXT, "AE-IMP-0003", Severity::Error, "The file extension is not a legal import. Convert it to glTF or another supported export.", Some("convert_to_gltf"), false, false),
@@ -109,12 +110,55 @@ codes! {
     (PLY, "AE-IMP-0604", Severity::Error, "The PLY file could not be parsed.", Some("reexport_mesh"), false, false),
     (LEVEL, "AE-IMP-0605", Severity::Error, "The map, LDtk, or Tiled file could not be parsed.", Some("reexport_level"), false, false),
     (OTHER, "AE-IMP-0900", Severity::Error, "The importer failed with a message that has no finer code yet.", Some("inspect_message"), false, false),
-    (VAL_TRI_BUDGET, "AE-VAL-0201", Severity::Error, "Reserved for C2: a mesh exceeds its triangle budget.", None, false, true),
+    (VAL_TRI_BUDGET, "AE-VAL-0201", Severity::Error, "A mesh exceeds its triangle budget.", Some("decimate_to_budget"), true, false),
     (COOK_FAILED, "AE-COOK-0001", Severity::Error, "Reserved for cook failures until the cook path adopts aether-diag.", None, false, true),
     (GEN_DEGENERATE, "AE-GEN-0201", Severity::Error, "Reserved for C5: game-ready topology found degenerate triangles.", None, false, true),
     (GEN_UV2, "AE-GEN-0410", Severity::Error, "Reserved for C5: lightmap UV quality is below the ship threshold.", None, false, true),
-    (REF_MISSING, "AE-REF-0001", Severity::Error, "Reserved for C2: an asset reference does not resolve.", None, false, true),
+    (REF_MISSING, "AE-REF-0001", Severity::Error, "An asset reference does not resolve.", Some("restore_reference"), false, false),
 }
+
+// C2 aether-validate. Keep AE-VAL-* and AE-REF-0001 here so C4 can add AE-IMP-03xx in BASE_CODES.
+codes! {
+    VALIDATE_CODES;
+    (VAL_PARSE, "AE-VAL-0001", Severity::Error, "An asset could not be parsed for validation.", Some("inspect_message"), false, false),
+    (VAL_NAMING, "AE-VAL-0101", Severity::Error, "An asset name does not match the project pattern.", Some("rename_asset"), false, false),
+    (VAL_TEX_BUDGET, "AE-VAL-0202", Severity::Error, "A texture exceeds its maximum dimension.", Some("resize_texture"), true, false),
+    (VAL_MAT_BUDGET, "AE-VAL-0203", Severity::Error, "A mesh uses more materials than its budget.", Some("merge_materials"), false, false),
+    (VAL_ALBEDO_DARK, "AE-VAL-0301", Severity::Warning, "Albedo is darker than the sRGB range.", Some("adjust_albedo_levels"), true, false),
+    (VAL_ALBEDO_BRIGHT, "AE-VAL-0302", Severity::Warning, "Albedo is brighter than the sRGB range.", Some("adjust_albedo_levels"), true, false),
+    (VAL_METAL, "AE-VAL-0303", Severity::Warning, "Metalness is not near 0 or 1.", Some("snap_metalness"), true, false),
+    (VAL_ROUGHNESS, "AE-VAL-0304", Severity::Warning, "Roughness is flat.", Some("vary_roughness"), false, false),
+    (VAL_BAKED, "AE-VAL-0305", Severity::Warning, "Albedo luminance tracks the surface normal, which usually means baked lighting.", Some("delight_albedo"), false, false),
+    (VAL_MANIFOLD, "AE-VAL-0401", Severity::Warning, "A mesh has non-manifold edges.", Some("close_mesh"), false, false),
+    (VAL_DEGENERATE, "AE-VAL-0402", Severity::Error, "A mesh has degenerate triangles.", Some("drop_degenerate_tris"), true, false),
+    (VAL_SCALE, "AE-VAL-0403", Severity::Error, "A mesh extent is outside the project scale range.", Some("rescale_to_meters"), true, false),
+    (VAL_UP_AXIS, "AE-VAL-0404", Severity::Warning, "A mesh's dominant axis is not the project up axis.", Some("rotate_up_axis"), true, false),
+    (VAL_LODS, "AE-VAL-0405", Severity::Warning, "A mesh has fewer LOD levels than the budget.", Some("generate_lods"), true, false),
+    (VAL_UNUSED, "AE-VAL-0501", Severity::Warning, "A texture or material is not referenced.", Some("review_unused"), false, false),
+}
+
+const CODE_COUNT: usize = BASE_CODES.len() + VALIDATE_CODES.len();
+
+const fn concat_codes() -> [CodeInfo; CODE_COUNT] {
+    let mut out = [BASE_CODES[0]; CODE_COUNT];
+    let mut i = 0;
+    while i < BASE_CODES.len() {
+        out[i] = BASE_CODES[i];
+        i += 1;
+    }
+    let mut j = 0;
+    while j < VALIDATE_CODES.len() {
+        out[i] = VALIDATE_CODES[j];
+        i += 1;
+        j += 1;
+    }
+    out
+}
+
+const CODE_TABLE: [CodeInfo; CODE_COUNT] = concat_codes();
+
+/// Every code the pipeline may emit, in catalog order.
+pub const CODES: &[CodeInfo] = &CODE_TABLE;
 
 /// Catalog document id written to `docs/diag/codes.json`.
 pub const CATALOG_SCHEMA: &str = "aether.diag.catalog.v1";

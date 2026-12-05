@@ -334,11 +334,11 @@
       "area": "VAL",
       "code": "AE-VAL-0201",
       "docs": "docs/diag/codes.json#AE-VAL-0201",
-      "fix_auto": false,
-      "fix_kind": null,
-      "reserved": true,
+      "fix_auto": true,
+      "fix_kind": "decimate_to_budget",
+      "reserved": false,
       "severity": "error",
-      "summary": "Reserved for C2: a mesh exceeds its triangle budget."
+      "summary": "A mesh exceeds its triangle budget."
     },
     {
       "area": "COOK",
@@ -375,10 +375,160 @@
       "code": "AE-REF-0001",
       "docs": "docs/diag/codes.json#AE-REF-0001",
       "fix_auto": false,
-      "fix_kind": null,
-      "reserved": true,
+      "fix_kind": "restore_reference",
+      "reserved": false,
       "severity": "error",
-      "summary": "Reserved for C2: an asset reference does not resolve."
+      "summary": "An asset reference does not resolve."
+    },
+    {
+      "area": "VAL",
+      "code": "AE-VAL-0001",
+      "docs": "docs/diag/codes.json#AE-VAL-0001",
+      "fix_auto": false,
+      "fix_kind": "inspect_message",
+      "reserved": false,
+      "severity": "error",
+      "summary": "An asset could not be parsed for validation."
+    },
+    {
+      "area": "VAL",
+      "code": "AE-VAL-0101",
+      "docs": "docs/diag/codes.json#AE-VAL-0101",
+      "fix_auto": false,
+      "fix_kind": "rename_asset",
+      "reserved": false,
+      "severity": "error",
+      "summary": "An asset name does not match the project pattern."
+    },
+    {
+      "area": "VAL",
+      "code": "AE-VAL-0202",
+      "docs": "docs/diag/codes.json#AE-VAL-0202",
+      "fix_auto": true,
+      "fix_kind": "resize_texture",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A texture exceeds its maximum dimension."
+    },
+    {
+      "area": "VAL",
+      "code": "AE-VAL-0203",
+      "docs": "docs/diag/codes.json#AE-VAL-0203",
+      "fix_auto": false,
+      "fix_kind": "merge_materials",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A mesh uses more materials than its budget."
+    },
+    {
+      "area": "VAL",
+      "code": "AE-VAL-0301",
+      "docs": "docs/diag/codes.json#AE-VAL-0301",
+      "fix_auto": true,
+      "fix_kind": "adjust_albedo_levels",
+      "reserved": false,
+      "severity": "warning",
+      "summary": "Albedo is darker than the sRGB range."
+    },
+    {
+      "area": "VAL",
+      "code": "AE-VAL-0302",
+      "docs": "docs/diag/codes.json#AE-VAL-0302",
+      "fix_auto": true,
+      "fix_kind": "adjust_albedo_levels",
+      "reserved": false,
+      "severity": "warning",
+      "summary": "Albedo is brighter than the sRGB range."
+    },
+    {
+      "area": "VAL",
+      "code": "AE-VAL-0303",
+      "docs": "docs/diag/codes.json#AE-VAL-0303",
+      "fix_auto": true,
+      "fix_kind": "snap_metalness",
+      "reserved": false,
+      "severity": "warning",
+      "summary": "Metalness is not near 0 or 1."
+    },
+    {
+      "area": "VAL",
+      "code": "AE-VAL-0304",
+      "docs": "docs/diag/codes.json#AE-VAL-0304",
+      "fix_auto": false,
+      "fix_kind": "vary_roughness",
+      "reserved": false,
+      "severity": "warning",
+      "summary": "Roughness is flat."
+    },
+    {
+      "area": "VAL",
+      "code": "AE-VAL-0305",
+      "docs": "docs/diag/codes.json#AE-VAL-0305",
+      "fix_auto": false,
+      "fix_kind": "delight_albedo",
+      "reserved": false,
+      "severity": "warning",
+      "summary": "Albedo luminance tracks the surface normal, which usually means baked lighting."
+    },
+    {
+      "area": "VAL",
+      "code": "AE-VAL-0401",
+      "docs": "docs/diag/codes.json#AE-VAL-0401",
+      "fix_auto": false,
+      "fix_kind": "close_mesh",
+      "reserved": false,
+      "severity": "warning",
+      "summary": "A mesh has non-manifold edges."
+    },
+    {
+      "area": "VAL",
+      "code": "AE-VAL-0402",
+      "docs": "docs/diag/codes.json#AE-VAL-0402",
+      "fix_auto": true,
+      "fix_kind": "drop_degenerate_tris",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A mesh has degenerate triangles."
+    },
+    {
+      "area": "VAL",
+      "code": "AE-VAL-0403",
+      "docs": "docs/diag/codes.json#AE-VAL-0403",
+      "fix_auto": true,
+      "fix_kind": "rescale_to_meters",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A mesh extent is outside the project scale range."
+    },
+    {
+      "area": "VAL",
+      "code": "AE-VAL-0404",
+      "docs": "docs/diag/codes.json#AE-VAL-0404",
+      "fix_auto": true,
+      "fix_kind": "rotate_up_axis",
+      "reserved": false,
+      "severity": "warning",
+      "summary": "A mesh's dominant axis is not the project up axis."
+    },
+    {
+      "area": "VAL",
+      "code": "AE-VAL-0405",
+      "docs": "docs/diag/codes.json#AE-VAL-0405",
+      "fix_auto": true,
+      "fix_kind": "generate_lods",
+      "reserved": false,
+      "severity": "warning",
+      "summary": "A mesh has fewer LOD levels than the budget."
+    },
+    {
+      "area": "VAL",
+      "code": "AE-VAL-0501",
+      "docs": "docs/diag/codes.json#AE-VAL-0501",
+      "fix_auto": false,
+      "fix_kind": "review_unused",
+      "reserved": false,
+      "severity": "warning",
+      "summary": "A texture or material is not referenced."
     }
   ],
   "schema": "aether.diag.catalog.v1"
