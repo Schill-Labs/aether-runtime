@@ -1,5 +1,6 @@
 //! Grid A*, flow field, polygonal navmesh, LaneBake, path followers — ports of TS `engine/nav`.
 
+pub mod avoidance;
 mod bake;
 mod flow;
 mod follower;
@@ -7,6 +8,7 @@ mod grid;
 mod mesh;
 pub mod recast3d;
 pub mod rerecast_polyanya;
+pub mod sectors;
 
 pub use bake::{
     lane_bake, path_stretch, simulate_follow, BakeObstacle, DirtyAabb, LaneBakeOpts,
