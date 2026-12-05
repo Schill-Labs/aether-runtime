@@ -58,6 +58,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "aether-assetgraph"
+version = "0.1.0"
+dependencies = [
+ "aether-core",
+ "aether-diag",
+ "aether-validate",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "aether-assetkit"
 version = "0.1.0"
 dependencies = [
