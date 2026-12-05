@@ -331,6 +331,7 @@ impl ViewportManager {
     pub fn new(backend_pref: BackendPreference) -> Self {
         let backends = backend_pref.to_wgpu_backends();
         let instance = wgpu::Instance::new(preferred_instance_descriptor(backends));
+        aether_render::startup::mark("instance_created");
         Self {
             instance,
             backends,
@@ -384,6 +385,7 @@ impl ViewportManager {
             None,
             drop_queue,
         )?;
+        aether_render::startup::mark("window_created");
         let client_size = window.client_size();
         let w = client_size.0.max(1);
         let h = client_size.1.max(1);
@@ -481,6 +483,7 @@ impl ViewportManager {
             },
         ))
         .ok();
+        aether_render::startup::mark("adapter_ready");
 
         self.shipped_look = !cfg.preview_preset;
         let rt_shadows = !self.shipped_look && cfg.ray_traced_shadows;

@@ -132,7 +132,7 @@ pub enum CliAction {
 }
 
 pub fn usage_text() -> &'static str {
-    "Usage: aether-player [--pak <path.apak> | --scene <path.aether> | --open-world <dir>] [--world-benchmark <evidence_dir>] [--weather-defs <path.json>] [--weather-capture-dir <dir>] [--key-hex <64-hex> | --key-env <VAR>] [--dedicated-server <addr> | --host <addr> | --connect <addr>] [--session-key-hex <64-hex>] [--server-pub-hex <64-hex> | --insecure-friends-coop] [--allow-client-world-rpcs] [--freeze-at-tick <N>] [--player-name <name>] [--smoke-frames <N>] [--auto-exit-frames <N>] [--auto-script <host|p1|p2>] [--report-json <path>] [--ui-demo] [--prove-ui <dir>] [--benchmark-skinned <N>] [--character-showcase <dir>] [--choreography <json>] [--capture-dir <dir>] [--character-mode] [--dx12 | --vulkan] [--width <W>] [--height <H>] [--help]"
+    "Usage: aether-player [--pak <path.apak> | --scene <path.aether> | --open-world <dir>] [--world-benchmark <evidence_dir>] [--weather-defs <path.json>] [--weather-capture-dir <dir>] [--key-hex <64-hex> | --key-env <VAR>] [--dedicated-server <addr> | --host <addr> | --connect <addr>] [--session-key-hex <64-hex>] [--server-pub-hex <64-hex> | --insecure-friends-coop] [--allow-client-world-rpcs] [--freeze-at-tick <N>] [--player-name <name>] [--smoke-frames <N>] [--auto-exit-frames <N>] [--auto-script <host|p1|p2>] [--report-json <path>] [--ui-demo] [--prove-ui <dir>] [--benchmark-skinned <N>] [--character-showcase <dir>] [--choreography <json>] [--capture-dir <dir>] [--character-mode] [--dx12 | --vulkan] [--width <W>] [--height <H>] [--startup-timing] [--help]"
 }
 
 pub fn parse_key_hex(hex_str: &str) -> Result<TitleKey, String> {
@@ -223,6 +223,7 @@ where
     while let Some(arg) = iter.next() {
         match arg.as_str() {
             "--help" | "-h" => return Ok(CliAction::Help),
+            "--startup-timing" => aether_render::startup::enable(),
             "--pak" => {
                 let val = iter
                     .next()

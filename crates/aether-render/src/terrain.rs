@@ -5,6 +5,7 @@
 //! wind-swaying foliage field supporting 65,536+ grass/shrub/tree instances.
 //! Zero GPU cost when terrain & foliage are inactive.
 
+use crate::pso::PsoDeviceExt;
 use crate::temporal::{HDR_FORMAT, MOTION_FORMAT};
 use bytemuck::{bytes_of, cast_slice, Pod, Zeroable};
 use glam::Mat4;
@@ -620,7 +621,7 @@ impl TerrainGpu {
             }));
         }
 
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let pipeline = device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
             label: Some("aether-terrain-pipe"),
             layout: Some(&pl),
             vertex: wgpu::VertexState {
@@ -817,7 +818,7 @@ impl FoliageGpu {
             }));
         }
 
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let pipeline = device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
             label: Some("aether-foliage-pipe"),
             layout: Some(&pl),
             vertex: wgpu::VertexState {

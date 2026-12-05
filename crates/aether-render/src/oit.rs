@@ -5,6 +5,7 @@
 //! geometry pass without CPU triangle sorting, then composites cleanly onto the HDR
 //! or sRGB scene target before TAA / Post. Zero GPU cost when no transparent draws are active.
 
+use crate::pso::PsoDeviceExt;
 use crate::temporal::HDR_FORMAT;
 use bytemuck::{bytes_of, cast_slice, Pod, Zeroable};
 use glam::Mat4;
@@ -198,7 +199,7 @@ impl OitGlassPass {
             },
         };
 
-        let accum_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let accum_pipeline = device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
             label: Some("aether-oit-accum-pipe"),
             layout: Some(&accum_pl),
             vertex: wgpu::VertexState {
@@ -277,7 +278,7 @@ impl OitGlassPass {
             immediate_size: 0,
         });
         let make_comp = |label: &str, format: wgpu::TextureFormat| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&comp_pl),
                 vertex: wgpu::VertexState {

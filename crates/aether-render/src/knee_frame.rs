@@ -1,4 +1,5 @@
 //! Full-resolution highlight knee. Not a curves panel.
+use crate::pso::PsoDeviceExt;
 use crate::RenderError;
 
 pub const TAPS: u32 = 1;
@@ -81,7 +82,7 @@ impl KneeFrame {
             label: Some("aether-knee-shader"),
             source: wgpu::ShaderSource::Wgsl(KNEE_WGSL.into()),
         });
-        let pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let pipe = device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
             label: Some("aether-knee-pipe"),
             layout: None,
             vertex: wgpu::VertexState {

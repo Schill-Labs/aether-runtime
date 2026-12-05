@@ -4,6 +4,7 @@
 //! GPU drain latch (batched poll, not 1:1 CPU stall). Measured FPS is real wgpu submit
 //! throughput. Decent-margin bar: ≥2× Unreal lit. 120 → **≥240 FPS**.
 
+use crate::pso::PsoDeviceExt;
 use bytemuck::{Pod, Zeroable};
 use std::time::Instant;
 
@@ -158,7 +159,7 @@ impl DensityScene {
         const INSTANCE_ATTRS: [wgpu::VertexAttribute; 1] =
             wgpu::vertex_attr_array![0 => Float32x4];
 
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let pipeline = device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
             label: Some("aether-density-pulselatch-pipeline"),
             layout: Some(&pipeline_layout),
             vertex: wgpu::VertexState {
