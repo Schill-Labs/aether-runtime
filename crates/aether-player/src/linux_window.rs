@@ -186,7 +186,8 @@ impl X11Window {
         }
     }
 
-    fn create_surface<'a>(&'a self, instance: &wgpu::Instance) -> Result<wgpu::Surface<'a>, String> {
+    fn create_surface(&self, instance: &wgpu::Instance) -> Result<wgpu::Surface<'static>, String> {
+        // Handles are owned ids, so the surface does not borrow `self` (pump can run while it is live).
         let display = XlibDisplayHandle::new(Some(self.display), self.screen);
         let window = XlibWindowHandle::new(self.window);
         // SAFETY: the display and window outlive the surface (the surface renderer is dropped

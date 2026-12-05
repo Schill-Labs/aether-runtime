@@ -419,6 +419,7 @@ pub fn run_client_connect_session(
 
 /// Deterministic scripted actions for automated two-windowed-players verification
 /// under strict server authority (`allow_client_world_rpcs == false`).
+#[cfg_attr(not(windows), allow(dead_code))]
 pub fn scripted_frame_actions(role: &str, frame_idx: u32) -> (f32, f32, Vec<ClientRpc>) {
     let mut rpcs = Vec::new();
     match role {
