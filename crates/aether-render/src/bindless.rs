@@ -305,6 +305,7 @@ pub(crate) struct BindlessDrawItem {
     pub indices: Range<u32>,
     pub instance_slot: u32,
     pub material_slot: u32,
+    pub material_handle: u32,
     pub base_color_slot: u32,
     pub alpha_cutoff: f32,
     pub visible: bool,
@@ -490,7 +491,7 @@ pub(crate) struct BindlessSceneGpu {
     entity_generations: HashMap<RenderEntityId, u64>,
     entity_prev_models: HashMap<RenderEntityId, [[f32; 4]; 4]>,
     entity_gpu_prev_models: HashMap<RenderEntityId, [[f32; 4]; 4]>,
-    pending_motion_settle: Vec<RenderEntityId>,
+    pending_motion_settle: HashSet<RenderEntityId>,
     // WEATHER HOOK: per-object [wetness, corrosion, frost, dirt] + O(1) slot lookup + roof cache key.
     entity_weathering: HashMap<RenderEntityId, [f32; 4]>,
     entity_draw_slots: HashMap<RenderEntityId, Vec<u32>>,
@@ -710,7 +711,7 @@ impl BindlessSceneGpu {
             entity_generations: HashMap::new(),
             entity_prev_models: HashMap::new(),
             entity_gpu_prev_models: HashMap::new(),
-            pending_motion_settle: Vec::new(),
+            pending_motion_settle: HashSet::new(),
             entity_weathering: HashMap::new(),
             entity_draw_slots: HashMap::new(),
             draws_generation: 0,
@@ -1526,6 +1527,7 @@ impl BindlessSceneGpu {
                     .map_or((0, 0..0), |m| (m.base_vertex, m.indices.clone()));
                 let draw_changed = self.draws.get(slot_idx).is_none_or(|d| {
                     d.material_slot != mat_slot
+                        || d.material_handle != ent.material.0
                         || d.base_color_slot != mat_base_color_slot
                         || (d.alpha_cutoff - mat_alpha_cutoff).abs() > 1e-6
                         || d.visible != effective_visible
@@ -1533,6 +1535,7 @@ impl BindlessSceneGpu {
                         || d.alpha_blend != mat_alpha_blend
                         || d.base_vertex != expected_bv
                         || d.indices != expected_indices
+                        || bytes_of(&d.transform) != bytes_of(&ent.transform)
                         || updated_materials > 0
                 });
                 let prev_recorded = self.entity_prev_models.get(&ent.id).copied();
@@ -1613,12 +1616,14 @@ impl BindlessSceneGpu {
                         d.emission = [0.0; 3];
                     }
                     d.material_slot = mat_slot;
+                    d.material_handle = ent.material.0;
                     d.base_color_slot = mat_base_color_slot;
                     d.alpha_cutoff = mat_alpha_cutoff;
                     d.visible = effective_visible;
                     d.double_sided = mat_double_sided;
                     d.alpha_blend = mat_alpha_blend;
                 }
+                self.pending_motion_settle.remove(&ent.id);
                 self.entity_generations.insert(ent.id, ent.generation);
                 self.entity_prev_models.insert(ent.id, ent.transform);
                 self.entity_gpu_prev_models.insert(ent.id, prev_model);
@@ -1743,6 +1748,7 @@ impl BindlessSceneGpu {
                     indices,
                     instance_slot: slot,
                     material_slot: mat_slot,
+                    material_handle: ent.material.0,
                     base_color_slot: mat_base_color_slot,
                     alpha_cutoff: mat_alpha_cutoff,
                     visible: effective_visible,
@@ -1794,6 +1800,7 @@ impl BindlessSceneGpu {
                         indices: m_range.indices,
                         instance_slot: slot,
                         material_slot: mat_slot,
+                        material_handle: 0,
                         base_color_slot: 0,
                         alpha_cutoff: 0.0,
                         visible: true,
@@ -1886,8 +1893,7 @@ impl BindlessSceneGpu {
         if !self.hardware_bindless {
             let (mat_base, mat_emissive, mat_metallic, mat_roughness) = self
                 .material_slots
-                .values()
-                .find(|m| m.slot == mat_slot)
+                .get(&draw.material_handle)
                 .map_or(([1.0; 3], [0.0; 3], 0.0, 0.5), |m| {
                     (
                         m.base_color_factor,
@@ -1919,6 +1925,10 @@ impl BindlessSceneGpu {
 
     /// Update a single entity's world transform and visibility in place in O(1) without
     /// rebuilding static geometry or scanning the scene snapshot.
+    ///
+    /// Multiple calls for the same entity before the next frame submit preserve the
+    /// last-rendered model matrix as `prev_model` so TAA motion vectors reflect the full
+    /// inter-frame delta rather than being clobbered by intermediate updates.
     pub fn update_entity_transform(
         &mut self,
         queue: &wgpu::Queue,
@@ -1933,6 +1943,8 @@ impl BindlessSceneGpu {
         let Some(draw) = self.draws.get(slot_idx) else {
             return false;
         };
+        // `entity_prev_models` always stores the last-rendered model matrix (updated only
+        // on full sync or inside `settle_motion_history` after frame submit).
         let (prev_model, history_valid) =
             if let Some(&prev) = self.entity_prev_models.get(&entity_id) {
                 (prev, 1u32)
@@ -1949,10 +1961,14 @@ impl BindlessSceneGpu {
             draw_mut.transform = transform;
             draw_mut.visible = effective_visible;
         }
-        self.entity_prev_models.insert(entity_id, transform);
+        // Invalidate cached snapshot generation for this entity so a subsequent
+        // `sync_filtered` with an older generation never skips updating this slot.
+        self.entity_generations.remove(&entity_id);
         self.entity_gpu_prev_models.insert(entity_id, prev_model);
         if bytes_of(&prev_model) != bytes_of(&transform) {
-            self.pending_motion_settle.push(entity_id);
+            self.pending_motion_settle.insert(entity_id);
+        } else {
+            self.pending_motion_settle.remove(&entity_id);
         }
         true
     }
@@ -1972,6 +1988,7 @@ impl BindlessSceneGpu {
                 continue;
             };
             let cur = draw.transform;
+            self.entity_prev_models.insert(entity_id, cur);
             if self
                 .entity_gpu_prev_models
                 .get(&entity_id)
@@ -1982,6 +1999,12 @@ impl BindlessSceneGpu {
             self.write_entity_slot_gpu(queue, draw, entity_id, cur, cur, 1);
             self.entity_gpu_prev_models.insert(entity_id, cur);
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn debug_entity_transform(&self, entity_id: RenderEntityId) -> Option<[[f32; 4]; 4]> {
+        let &slot_idx = self.entity_slot_map.get(&entity_id)?;
+        self.draws.get(slot_idx).map(|d| d.transform)
     }
 
     #[cfg(test)]

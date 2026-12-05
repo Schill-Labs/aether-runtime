@@ -2505,6 +2505,10 @@ impl Renderer {
                 }
             }
 
+            if views.should_render {
+                self.settle_frame_motion_history();
+            }
+
             // Restore monocular state and return cached GPU resources
             self.custom_view_proj = saved_custom_vp;
             self.prev_view_proj_post = saved_prev_vp_post;
@@ -5554,14 +5558,11 @@ impl Renderer {
         }
         let was_visible = ent.visible;
         let mesh_handle = ent.mesh;
-        let old_transform = ent.transform;
-        // Carry the previous transform for the upcoming frame (consumed by MaterialGraph
-        // motion vectors), then cleared immediately after frame submission in draw_timed_ex.
-        ent.prev_transform = if bytes_of(&old_transform) != bytes_of(&transform) {
-            Some(old_transform)
-        } else {
-            None
-        };
+        // Preserve the pre-frame transform baseline across multiple pre-frame updates
+        // (and visibility toggles) so MaterialGraph motion vectors reflect the full
+        // inter-frame delta until `settle_frame_motion_history` clears it after submit.
+        let baseline = ent.prev_transform.unwrap_or(ent.transform);
+        ent.prev_transform = (bytes_of(&baseline) != bytes_of(&transform)).then_some(baseline);
         ent.transform = transform;
         ent.visible = visible;
         ent.generation = ent.generation.saturating_add(1);
@@ -5704,7 +5705,7 @@ impl Renderer {
         let new_temporal = gpu
             .temporal
             .as_ref()
-            .map(|_| TemporalGpu::new(&gpu.device, render_extent));
+            .map(|old| old.resized(&gpu.device, render_extent));
         let post_motion_view = new_temporal
             .as_ref()
             .map_or(&gpu.post._dummy_motion_view, |t| &t.motion_view);
@@ -5753,15 +5754,9 @@ impl Renderer {
             eye_t.previous_view_proj = None;
             eye_t.prev_view_proj_post = None;
             eye_t.models.clear();
-            if let (Some(taa), Some(ref temp)) = (&mut eye_t.taa, &new_temporal) {
-                taa.rebind_inputs(
-                    &gpu.device,
-                    &temp.color_view,
-                    &depth_view,
-                    &temp.motion_view,
-                    &scene_aux_view,
-                );
-            }
+            // Clear per-eye TAA so render_openxr_stereo_frame recreates history textures
+            // at the new output extent rather than binding stale-sized history attachments.
+            eye_t.taa = None;
         }
         if let Some(mm) = &mut gpu.micromesh {
             mm.resize_hiz(&gpu.device, target_w, target_h, &depth_view);
@@ -5988,8 +5983,22 @@ impl Renderer {
         stats
     }
 
+    fn settle_frame_motion_history(&mut self) {
+        if let Some(gpu) = self.gpu.as_mut() {
+            if let Some(bindless) = gpu.bindless.as_mut() {
+                bindless.settle_motion_history(&gpu.queue);
+            }
+        }
+        if let Some(snap) = self.last_snapshot.as_mut() {
+            for ent in &mut snap.entities {
+                ent.prev_transform = None;
+            }
+        }
+    }
+
     fn upload_and_draw(&mut self, output_view: Option<&wgpu::TextureView>, draw_post: bool) {
         self.draw_timed(output_view, draw_post, None);
+        self.settle_frame_motion_history();
     }
 
     fn draw_timed(
@@ -8324,14 +8333,6 @@ impl Renderer {
             encoder.write_timestamp(q.set, q.base + 5);
         }
         gpu.queue.submit(Some(encoder.finish()));
-        if let Some(bindless) = gpu.bindless.as_mut() {
-            bindless.settle_motion_history(&gpu.queue);
-        }
-        if let Some(snap) = self.last_snapshot.as_mut() {
-            for ent in &mut snap.entities {
-                ent.prev_transform = None;
-            }
-        }
         self.prev_weather_state = Some(self.weather_state);
     }
 
@@ -21216,5 +21217,135 @@ mod tests {
             "expected bright green overlay pixel, got {:?}",
             &px[mid..mid + 4]
         );
+
+        // Also verify LoadOp::Load preserves the rendered 3D clear color beneath a no-op overlay pass.
+        r.set_clear(ClearColor {
+            r: 0.9,
+            g: 0.1,
+            b: 0.1,
+            a: 1.0,
+        });
+        r.frame_with_overlay(|device, queue, view, _format, _, _| {
+            let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("test-overlay-load"),
+            });
+            {
+                let _pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("test-overlay-load-pass"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Load,
+                            store: wgpu::StoreOp::Store,
+                        },
+                        depth_slice: None,
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    ..Default::default()
+                });
+            }
+            queue.submit(Some(enc.finish()));
+            Ok(())
+        })
+        .expect("frame_with_overlay LoadOp::Load must succeed");
+        let px_load = pollster::block_on(r.capture_rgba()).expect("capture load overlay");
+        assert!(
+            px_load[mid] > 180 && px_load[mid + 1] < 120,
+            "LoadOp::Load overlay must preserve underlying red 3D frame, got {:?}",
+            &px_load[mid..mid + 4]
+        );
+    }
+
+    #[test]
+    fn multi_call_update_entity_transform_preserves_pre_frame_baseline_and_sync_reconciles() {
+        let t0 = glam::Mat4::from_translation(glam::Vec3::new(0.0, 0.0, 0.0)).to_cols_array_2d();
+        let t1 = glam::Mat4::from_translation(glam::Vec3::new(1.5, 0.0, 0.0)).to_cols_array_2d();
+        let t2 = glam::Mat4::from_translation(glam::Vec3::new(3.0, 0.0, 0.0)).to_cols_array_2d();
+
+        let Ok(mut r) = pollster::block_on(Renderer::try_wgpu(64, 64, false))
+            .or_else(|_| pollster::block_on(Renderer::try_wgpu(64, 64, true)))
+        else {
+            if std::env::var("AETHER_REQUIRE_GPU").ok().as_deref() == Some("1") {
+                panic!("AETHER_REQUIRE_GPU=1 set, but no GPU adapter available");
+            }
+            return;
+        };
+        let snap = make_unit_cube_snapshot(1, 0.0);
+        r.try_sync_scene_snapshot(&snap).expect("initial sync");
+
+        // Move T0 -> T1, then T1 -> T2, then toggle visibility at T2 before any frame submit:
+        // both CPU prev_transform and GPU prev_model must still preserve T0.
+        assert!(r.update_entity_transform(42, t1, true));
+        assert!(r.update_entity_transform(42, t2, true));
+        assert!(r.update_entity_transform(42, t2, false));
+        assert_eq!(
+            r.last_snapshot.as_ref().unwrap().entities[0].prev_transform,
+            Some(t0)
+        );
+        assert_eq!(
+            r.gpu
+                .as_ref()
+                .and_then(|g| g.bindless.as_ref())
+                .and_then(|b| b.debug_entity_gpu_prev_model(42)),
+            Some(t0)
+        );
+
+        // Moving back to T0 before frame submit clears pending motion.
+        assert!(r.update_entity_transform(42, t0, true));
+        assert_eq!(
+            r.last_snapshot.as_ref().unwrap().entities[0].prev_transform,
+            None
+        );
+
+        // Move to T1, then call try_sync_scene_snapshot with the original T0 (same generation = 1)
+        // before frame(): sync_filtered must NOT skip entity 42 and must restore GPU transform to T0.
+        assert!(r.update_entity_transform(42, t1, true));
+        r.try_sync_scene_snapshot(&snap).expect("reconciling sync");
+        assert_eq!(
+            r.gpu
+                .as_ref()
+                .and_then(|g| g.bindless.as_ref())
+                .and_then(|b| b.debug_entity_transform(42)),
+            Some(t0),
+            "try_sync_scene_snapshot must reconcile transform even when generation matches"
+        );
+    }
+
+    #[test]
+    fn resize_preserves_temporal_object_ids_and_taa_with_render_scale() {
+        let Some(mut r) = open_test_renderer_for_backend(wgpu::Backends::VULKAN, 160, 120, true)
+        else {
+            if std::env::var("AETHER_REQUIRE_GPU").ok().as_deref() == Some("1") {
+                panic!("AETHER_REQUIRE_GPU=1 set, but no Vulkan GPU adapter available");
+            }
+            return;
+        };
+        r.set_temporal_aa(true).expect("enable TAA");
+        r.set_render_scale(0.75).expect("set render_scale");
+        r.set_temporal_scene(
+            Camera::default(),
+            &[TemporalInstance {
+                id: 777,
+                mesh: MeshInstance::metal_cube([0.0, 0.0, 0.0], 1.0, [0.8, 0.6, 0.3]),
+            }],
+        )
+        .expect("set temporal scene");
+        assert!(r.frame());
+
+        r.resize(200, 140);
+        assert_eq!(r.backend(), RenderBackend::Wgpu);
+        assert_eq!((r.width, r.height), (200, 140));
+        let ids = r
+            .gpu
+            .as_ref()
+            .and_then(|g| g.temporal.as_ref())
+            .map(|t| t.object_ids().to_vec());
+        assert_eq!(ids, Some(vec![777]), "resize must preserve TemporalGpu::object_ids");
+        assert!(r.frame(), "post-resize TAA frame must render cleanly");
+        let px = pollster::block_on(r.capture_rgba()).expect("capture resized TAA");
+        assert_eq!(px.len(), 200 * 140 * 4);
     }
 }

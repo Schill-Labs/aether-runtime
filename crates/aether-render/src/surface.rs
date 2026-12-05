@@ -317,12 +317,18 @@ impl<'window> SurfaceRenderer<'window> {
         if self.config.width == width && self.config.height == height {
             return Ok(());
         }
+        let (old_width, old_height) = (self.config.width, self.config.height);
         self.config.width = width;
         self.config.height = height;
+        if let Err(err) = self.configure() {
+            self.config.width = old_width;
+            self.config.height = old_height;
+            return Err(err);
+        }
         self.renderer.resize(width, height);
         self.has_temporal_color = false;
         self.reset_temporal_history();
-        self.configure()
+        Ok(())
     }
 
     /// Set the caller-supplied frame delta time in seconds for foliage wind,
