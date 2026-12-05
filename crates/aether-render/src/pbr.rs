@@ -1373,7 +1373,7 @@ fn shade_core(
     // Dynamic local point & spot lights (up to 128, Cook-Torrance GGX + spot cone + ReSTIR-style RT shadow budget).
     let light_count = min(point_lights.count_flags.x, 128u);
     let shadow_caster_count = point_lights.count_flags.y;
-    let use_reservoir = shadow_caster_count > 4u;
+    let use_reservoir = shadow_caster_count > local_shadow_ray_budget();
     let px_hash = fract(52.9829189 * fract(dot(in.clip.xy + vec2f(frame.rt_params.z * 5.588, frame.rt_params.z * 7.123), vec2f(0.06711056, 0.00583715))));
     var shadow_rays_traced = 0u;
     for (var li = 0u; li < light_count; li += 1u) {
@@ -1417,7 +1417,7 @@ fn shade_core(
             * atten
             * max(NoL_p, 0.05);
         if (mask_word & bit) != 0u && max_pl_luma >= 0.0025 {
-            let trace_this = !use_reservoir || (shadow_rays_traced < 4u && fract(px_hash + f32(li) * 0.6180339) < (4.0 / f32(shadow_caster_count)));
+            let trace_this = !use_reservoir || (shadow_rays_traced < local_shadow_ray_budget() && fract(px_hash + f32(li) * 0.6180339) < (4.0 / f32(shadow_caster_count)));
             if trace_this {
                 var shadow_dir = l_p;
                 var shadow_dist = dist;
@@ -1433,7 +1433,7 @@ fn shade_core(
                     shadow_dist = max(length(to_jittered), 0.02);
                     shadow_dir = to_jittered / shadow_dist;
                 }
-                vis_p = point_visibility(in.world_pos + 0.01 * geometric, shadow_dir, shadow_dist);
+                vis_p = local_shadow_visibility(li, in.world_pos, geometric, shadow_dir, shadow_dist);
                 shadow_rays_traced += 1u;
                 if vis_p <= 0.0 && sss_str <= 0.001 {
                     continue;

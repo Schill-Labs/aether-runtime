@@ -2818,6 +2818,12 @@ fn run_capture_png_inner(mut config: StudioConfig) -> Result<PathBuf, String> {
             if let Some(m) = r.pipeline_metrics() {
                 println!("{}", m.to_json());
             }
+            if let Some((device, _)) = r.device_queue() {
+                let _ = device.poll(wgpu::PollType::wait_indefinitely());
+            }
+            if let Some(t) = r.pass_timings() {
+                println!("{}", t.to_json());
+            }
         }
         pollster::block_on(r.capture_rgba()).map_err(|e| format!("capture_rgba failed: {e}"))?
     };

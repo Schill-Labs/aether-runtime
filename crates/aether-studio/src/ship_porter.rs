@@ -4,7 +4,7 @@
 use crate::pipeline_bridge::{
     HarnessAction, PipelineAction, PipelineBridgeState, VramProfile,
 };
-use crate::templates::{apply_template, GameTemplate};
+use crate::templates::GameTemplate;
 use crate::ui::{PanelId, Rect, UiBuilder};
 use aether_core::world_doc::{EntityId, NetworkReplicationComponent};
 use aether_host::HostCore;
@@ -368,6 +368,8 @@ fn sibling_player_exe() -> Result<PathBuf, String> {
 }
 
 pub struct ShipPorterPanel {
+    /// A template the user picked; the app asks about unsaved work before loading it.
+    pub pending_template: Option<GameTemplate>,
     pub active_template: GameTemplate,
     pub export_dir: PathBuf,
     pub game_name: String,
@@ -385,6 +387,7 @@ impl Default for ShipPorterPanel {
     fn default() -> Self {
         Self {
             active_template: GameTemplate::PhotorealShowcase,
+            pending_template: None,
             export_dir: std::env::temp_dir().join("AetherStandaloneExport"),
             game_name: "MyAetherGame".to_string(),
             encrypt_pak: true,
@@ -467,10 +470,8 @@ impl ShipPorterPanel {
                 tmpl.label(),
                 self.active_template == tmpl,
             ) {
-                apply_template(host, tmpl);
+                self.pending_template = Some(tmpl);
                 self.active_template = tmpl;
-                self.status = format!("Loaded template: {}", tmpl.label());
-                scene_changed = true;
             }
             tx += bw + 4.0;
         }

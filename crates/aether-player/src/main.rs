@@ -9,7 +9,7 @@ mod server;
 mod weather_hook; // WEATHER HOOK
 
 use aether_player::{cli, pak_loader, scene_runtime};
-use aether_render::{preferred_instance_descriptor, Renderer};
+use aether_render::Renderer;
 use cli::{parse_env_args, usage_text, BackendChoice, CliAction, CliConfig};
 use pak_loader::{load_pak_from_path, LoadedPak};
 use scene_runtime::RuntimeState;
@@ -243,31 +243,29 @@ fn run_offscreen_smoke(
     frames: u32,
 ) -> Result<(String, u32, usize), String> {
     let backends = selected_backends(cfg.backend);
-    let instance = wgpu::Instance::new(preferred_instance_descriptor(backends));
-    let adapter_opt = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-        power_preference: wgpu::PowerPreference::HighPerformance,
-        force_fallback_adapter: false,
-        compatible_surface: None,
-        apply_limit_buckets: false,
-    }))
-    .ok();
+    let adapter_opt = aether_render::shared_adapter(backends);
 
     let mut renderer = if let Some(adapter) = adapter_opt {
-        match pollster::block_on(Renderer::open_offscreen_taa_on_adapter(
+        let quality = cfg.quality.resolve_for_adapter(&adapter);
+        let opened = match pollster::block_on(Renderer::open_offscreen_taa_on_adapter(
             cfg.width,
             cfg.height,
             &adapter,
-            false,
+            quality.ray_traced,
         )) {
             Ok(r) => r,
             Err(_) => pollster::block_on(Renderer::open_offscreen_on_adapter(
                 cfg.width,
                 cfg.height,
                 &adapter,
-                false,
+                quality.ray_traced,
             ))
             .unwrap_or_else(|_| Renderer::stub(cfg.width, cfg.height)),
-        }
+        };
+        let mut opened = opened;
+        opened.apply_scalability(quality);
+        opened.apply_upscaler_override(cfg.upscaler);
+        opened
     } else if cfg.backend == BackendChoice::Auto {
         Renderer::stub(cfg.width, cfg.height)
     } else {
@@ -503,7 +501,16 @@ fn run_interactive(cfg: &CliConfig, pak: Option<&LoadedPak>) -> Result<(), Strin
     aether_render::startup::mark("window_created");
     win32_input::register_raw_input_devices(window.0);
     let backends = selected_backends(cfg.backend);
-    let instance = wgpu::Instance::new(preferred_instance_descriptor(backends));
+    let instance = aether_render::shared_instance(backends);
+    // Scalability: resolve the requested quality against the detected GPU, open the device with
+    // ray queries when the level needs them, and apply the matching graphics preset.
+    let quality = cfg.quality.resolve_for_backends(backends);
+    println!(
+        "aether-player quality: {} -> {} (ray tracing: {})",
+        quality.level.as_str(),
+        quality.graphics.as_str(),
+        quality.ray_traced
+    );
     let mut cur_size = window.client_size();
     let surface = window.create_surface(&instance)?;
     let mut surface_renderer = pollster::block_on(SurfaceRenderer::open_pbr_taa(
@@ -511,9 +518,11 @@ fn run_interactive(cfg: &CliConfig, pak: Option<&LoadedPak>) -> Result<(), Strin
         surface,
         cur_size.0,
         cur_size.1,
-        false,
+        quality.ray_traced,
     ))
     .map_err(|e| format!("SurfaceRenderer initialization failed: {e}"))?;
+    surface_renderer.renderer_mut().apply_scalability(quality);
+    surface_renderer.renderer_mut().apply_upscaler_override(cfg.upscaler);
 
     let mut runtime = RuntimeState::from_loaded_pak(pak);
     let mut weather_hook = weather_hook::PlayerWeatherHook::new(
@@ -641,9 +650,11 @@ fn run_interactive(cfg: &CliConfig, pak: Option<&LoadedPak>) -> Result<(), Strin
                 next_surface,
                 cur_size.0,
                 cur_size.1,
-                false,
+                quality.ray_traced,
             ))
             .map_err(|e| format!("SurfaceRenderer resize failed: {e}"))?;
+            surface_renderer.renderer_mut().apply_scalability(quality);
+            surface_renderer.renderer_mut().apply_upscaler_override(cfg.upscaler);
             runtime.clear_registered_mat_graphs();
             runtime.upload_static_resources(surface_renderer.renderer_mut(), pak);
             if let Some(cs) = char_sys.as_mut() {
@@ -992,6 +1003,24 @@ mod tests {
     }
 
     #[test]
+    fn quality_and_upscaler_flags_parse_and_reject_garbage() {
+        let CliAction::Run(c) = parse_cli(&["--ui-demo", "--quality", "high", "--upscaler", "fsr", "--upscale-quality", "balanced"], &[])
+            .expect("flags parse")
+        else {
+            panic!("expected Run");
+        };
+        assert_eq!(c.quality, aether_render::ScalabilityPreset::High);
+        assert_eq!(c.upscaler.mode, Some(aether_render::UpscalerMode::AmdFsr));
+        assert_eq!(c.upscaler.quality, Some(aether_render::UpscaleQuality::Balanced));
+        let CliAction::Run(c) = parse_cli(&["--ui-demo"], &[]).expect("defaults") else {
+            panic!("expected Run");
+        };
+        assert_eq!(c.upscaler, aether_render::UpscalerOverride::default());
+        assert!(parse_cli(&["--upscaler", "magic"], &[]).is_err());
+        assert!(parse_cli(&["--upscale-quality"], &[]).is_err());
+    }
+
+    #[test]
     fn weather_cli_flags_and_weather_lab_scene_load_cleanly() {
         let parsed = parse_cli(
             &[
@@ -1314,6 +1343,8 @@ mod tests {
             world_benchmark_dir: None,
             assert_p99_ms: None,
             assert_hitches: None,
+            quality: aether_render::ScalabilityPreset::Auto,
+            upscaler: aether_render::UpscalerOverride::default(),
         };
         let (_backend, frames, _keys) =
             run_offscreen_smoke(&cfg, Some(&loaded), 2).expect("offscreen smoke frames");

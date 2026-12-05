@@ -52,6 +52,10 @@ mod particles;
 pub mod path_tracer;
 mod pbr;
 pub mod pso;
+mod scalability;
+pub mod shadow_maps;
+mod shadow_gpu;
+pub use scalability::{ScalabilityChoice, ScalabilityPreset, UpscalerOverride};
 pub mod pbr_materials;
 pub mod picking;
 pub mod platform;
@@ -131,7 +135,7 @@ pub use substrate::{
 pub use water::{
     water_shader_wgsl, GpuWaterUniforms, GpuWaterWaveBand, WaterRenderConfig, MAX_GPU_WATER_BANDS,
 };
-pub use gpu_timing::GpuFrameTime;
+pub use gpu_timing::{GpuFrameTime, PassTiming, PassTimings};
 pub use knee_frame::KneeFrame;
 pub use meshlet::{
     build_meshlet_dag, displace_mesh_micro, generate_displaced_icosphere, MeshletCullStats,
@@ -202,7 +206,7 @@ use pbr::{
 use post::{DecalGpu, FogVolumeGpu, PostUniformsV2, PostVolumesGpu, POST_WGSL_LEAN, POST_WGSL_V2};
 use ray_shadows::{
     oct_encode_normal, traced_sun_visibility_source, BounceTriangle, RayShadowReplaceDesc,
-    RayShadows, SUN_VISIBILITY,
+    RayShadows,
 };
 use restir::RestirScreenPass;
 use std::sync::Arc;
@@ -415,6 +419,8 @@ struct PbrGpu {
     instance_capacity: u32,
     indexed: Option<IndexedGeometry>,
     ray_shadows: Option<RayShadows>,
+    /// Raster shadow maps (cascades, local-light atlas, contact shadows); `None` when RT shadows are active.
+    shadows: Option<shadow_gpu::ShadowGpu>,
     depth_tex: wgpu::Texture,
     depth_view: wgpu::TextureView,
     depth_epoch: u64,
@@ -460,6 +466,8 @@ struct VrEyeTarget {
 struct GpuState {
     /// Unregisters the device from the PSO cache/metrics registry (and saves the cache) on drop.
     _pso_guard: pso::DeviceGuard,
+    /// Per-section GPU timestamps for the frame (None without timestamp support).
+    pass_prof: Option<gpu_timing::PassProfiler>,
     device: wgpu::Device,
     queue: wgpu::Queue,
     output_format: wgpu::TextureFormat,
@@ -687,7 +695,7 @@ impl Renderer {
             upscaler_cfg: UpscalerConfig::default(),
             graphics_preset: GraphicsPreset::Balanced,
             debug_view_mode: DebugViewMode::Lit,
-            tone_map: ToneMap::Reinhard,
+            tone_map: ToneMap::AcesFilmic,
             exposure: 1.0,
             rcas_sharpness: 0.0,
             rt_denoise: 0.0,
@@ -750,6 +758,51 @@ impl Renderer {
     pub fn new(width: u32, height: u32) -> Self {
         Self::stub(width, height)
     }
+}
+
+/// Default (no atmosphere) sky ambient. A clear sky delivers roughly a fifth to a tenth of the
+/// sun's illuminance, so with the default 2.5 sun this keeps the shaded side visibly darker than
+/// the lit side instead of a flat bright fill.
+const DEFAULT_SKY_ZENITH: [f32; 3] = [0.20, 0.31, 0.55];
+const DEFAULT_SKY_GROUND: [f32; 3] = [0.10, 0.08, 0.06];
+
+type SharedGpu = (wgpu::Backends, wgpu::Instance, Option<wgpu::Adapter>);
+static SHARED_GPU: std::sync::Mutex<Vec<SharedGpu>> = std::sync::Mutex::new(Vec::new());
+
+/// Process-wide `wgpu::Instance` for `backends`, created once. Creating an instance loads the
+/// Vulkan/DX12 loaders and DXC (hundreds of ms); the host session and the viewport both used to
+/// pay that separately at startup.
+pub fn shared_instance(backends: wgpu::Backends) -> wgpu::Instance {
+    let mut shared = SHARED_GPU.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, instance, _)) = shared.iter().find(|(b, _, _)| *b == backends) {
+        return instance.clone();
+    }
+    let instance = wgpu::Instance::new(preferred_instance_descriptor(backends));
+    shared.push((backends, instance.clone(), None));
+    instance
+}
+
+/// High-performance, surface-less adapter of [`shared_instance`], requested once and cached.
+pub fn shared_adapter(backends: wgpu::Backends) -> Option<wgpu::Adapter> {
+    let instance = shared_instance(backends);
+    {
+        let shared = SHARED_GPU.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((_, _, Some(adapter))) = shared.iter().find(|(b, _, _)| *b == backends) {
+            return Some(adapter.clone());
+        }
+    }
+    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+        power_preference: wgpu::PowerPreference::HighPerformance,
+        force_fallback_adapter: false,
+        compatible_surface: None,
+        apply_limit_buckets: false,
+    }))
+    .ok()?;
+    let mut shared = SHARED_GPU.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(slot) = shared.iter_mut().find(|(b, _, _)| *b == backends) {
+        slot.2 = Some(adapter.clone());
+    }
+    Some(adapter)
 }
 
 /// Build a `wgpu::InstanceDescriptor` for `backends`, automatically discovering
@@ -1119,7 +1172,7 @@ impl Renderer {
                 traced_sun_visibility_source(true)
             )
         } else {
-            format!("{PBR_WGSL}{SUN_VISIBILITY}")
+            shadow_gpu::raster_pbr_source()
         };
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("aether-pbr-ibl"),
@@ -1215,8 +1268,13 @@ impl Renderer {
         );
         let environment = EnvironmentGpu::new(&device, &queue);
         let mut bindings = vec![Some(&bind_layout), Some(&material.layout), Some(&environment.layout)];
+        let shadows = ray_shadows
+            .is_none()
+            .then(|| shadow_gpu::ShadowGpu::new(&device, shadow_maps::ShadowSettings::default()));
         if let Some(ray_shadows) = &ray_shadows {
             bindings.push(Some(&ray_shadows.layout));
+        } else if let Some(shadows) = &shadows {
+            bindings.push(Some(&shadows.layout));
         }
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("aether-pbr-pl"),
@@ -1754,7 +1812,7 @@ impl Renderer {
             upscaler_cfg: UpscalerConfig::default(),
             graphics_preset: GraphicsPreset::Balanced,
             debug_view_mode: DebugViewMode::Lit,
-            tone_map: ToneMap::Reinhard,
+            tone_map: ToneMap::AcesFilmic,
             exposure: 1.0,
             rcas_sharpness: 0.0,
             rt_denoise: 0.0,
@@ -1810,6 +1868,7 @@ impl Renderer {
             meshlet_streamer: meshlet::MeshletPageStreamer::default(),
             gpu: Some(GpuState {
                 _pso_guard: pso::DeviceGuard(device.clone()),
+                pass_prof: gpu_timing::PassProfiler::new(&device, &queue),
                 device,
                 queue,
                 output_format,
@@ -1851,6 +1910,7 @@ impl Renderer {
                     instance_capacity,
                     indexed: None,
                     ray_shadows,
+                    shadows,
                     depth_tex,
                     depth_view,
                     depth_epoch: 0,
@@ -3955,6 +4015,11 @@ impl Renderer {
                     chromatic_dispersion: 0.0,
                     film_grain: 0.0,
                     vignette_strength: 0.10,
+                    auto_exposure: true,
+                    min_ev100: -2.0,
+                    max_ev100: 6.0,
+                    adapt_speed_up: 3.0,
+                    adapt_speed_down: 1.5,
                     ..Default::default()
                 });
                 self.set_upscaler_config(UpscalerConfig {
@@ -5111,7 +5176,7 @@ impl Renderer {
                     self.light.intensity,
                 )
             } else {
-                ([0.35, 0.55, 0.95], [0.18, 0.14, 0.10])
+                (DEFAULT_SKY_ZENITH, DEFAULT_SKY_GROUND)
             };
             ReferenceEnv::SkyGradient {
                 sky,
@@ -5500,6 +5565,24 @@ impl Renderer {
         self.gpu.as_ref().and_then(|gpu| pso::metrics(&gpu.device))
     }
 
+    /// Block until the GPU has finished all submitted work (benchmarks, tests, clean shutdown).
+    pub fn wait_gpu_idle(&self) {
+        if let Some(gpu) = self.gpu.as_ref() {
+            let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+        }
+    }
+
+    /// Per-section GPU times of the most recent completed frame (read back without stalling, so it
+    /// trails the current frame by up to two). `None` before the first readback or without
+    /// timestamp support.
+    pub fn pass_timings(&mut self) -> Option<PassTimings> {
+        let gpu = self.gpu.as_mut()?;
+        let device = gpu.device.clone();
+        let prof = gpu.pass_prof.as_mut()?;
+        prof.collect(&device);
+        prof.latest().cloned()
+    }
+
     /// Save the driver pipeline cache to disk now (also happens at first frame and on drop).
     pub fn flush_pipeline_cache(&self) {
         if let Some(gpu) = self.gpu.as_ref() {
@@ -5614,7 +5697,7 @@ impl Renderer {
                     self.light.intensity,
                 )
             } else {
-                ([0.35, 0.55, 0.95], [0.18, 0.14, 0.10])
+                (DEFAULT_SKY_ZENITH, DEFAULT_SKY_GROUND)
             };
         let uniforms = FrameUniforms {
             view_proj: vp.to_cols_array_2d(),
@@ -5869,6 +5952,9 @@ impl Renderer {
         if let Some(q) = queries {
             encoder.write_timestamp(q.set, q.base);
         }
+        if let Some(p) = gpu.pass_prof.as_mut() {
+            p.begin_frame(&gpu.device, &mut encoder);
+        }
         {
             aether_core::profile_scope!("render.atmosphere", "render");
             gpu.atmosphere.prepare_and_dispatch(
@@ -6099,6 +6185,53 @@ impl Renderer {
             && gpu.pbr.indexed.as_ref().is_some_and(|indexed| {
                 count >= 8 || indexed.draws.iter().take(count as usize).any(|d| d.alpha_masked)
             });
+        gpu_timing::mark(&mut gpu.pass_prof, &mut encoder, "visbuffer_micromesh");
+        if let Some(shadows) = gpu.pbr.shadows.as_mut() {
+            aether_core::profile_scope!("render.shadow_maps", "render");
+            #[allow(deprecated)]
+            let shadow_view = glam::Mat4::look_at_rh(
+                glam::Vec3::from_array(self.camera.eye),
+                glam::Vec3::from_array(self.camera.target),
+                glam::Vec3::from_array(self.camera.up),
+            );
+            let material_graphs = &self.indexed_draw_material_graphs;
+            shadows.encode(
+                &gpu.device,
+                &gpu.queue,
+                &mut encoder,
+                &shadow_gpu::ShadowFrameInput {
+                    eye,
+                    view: shadow_view,
+                    fov_y: self.camera.fovy_deg.to_radians(),
+                    aspect,
+                    znear: self.camera.znear,
+                    zfar: self.camera.zfar,
+                    sun_dir: dir,
+                    sun_on: self.light.intensity > 0.0,
+                    lights: &combined_point_lights,
+                    instances: if self.snapshot_active { &[] } else { &self.instances },
+                    view_proj: vp,
+                    render_size: (self.render_width, self.render_height),
+                    casters_supported: !use_micromesh
+                        && gpu.open_world.is_none()
+                        && self.custom_view_proj.is_none(),
+                    vertex_buf: &gpu.pbr.vertex_buf,
+                    vertex_count: gpu.pbr.vertex_count,
+                    instance_buf: &gpu.pbr.instance_buf,
+                    indexed: gpu.pbr.indexed.as_ref(),
+                    indexed_skip: &|i| material_graphs.contains_key(&i),
+                    snapshot: gpu.bindless.as_ref().filter(|_| self.snapshot_active).map(|b| {
+                        let (vertex_buf, index_buf, draws) = b.shadow_caster_geometry();
+                        shadow_gpu::SnapshotCasters {
+                            vertex_buf,
+                            index_buf,
+                            draws,
+                        }
+                    }),
+                },
+            );
+            gpu_timing::mark(&mut gpu.pass_prof, &mut encoder, "shadow_maps");
+        }
         if use_prepass {
             aether_core::profile_scope!("render.depth_prepass", "render");
             if let Some(indexed) = &gpu.pbr.indexed {
@@ -6193,6 +6326,7 @@ impl Renderer {
             }
         }
 
+        gpu_timing::mark(&mut gpu.pass_prof, &mut encoder, "depth_prepass");
         // Pass 1: PBR + EnvRadiance IBL → scene color/aux/depth (+ optional exact albedo MRT for ReSTIR / Half-Res GI / PathTracer / RTAO / Albedo diagnostic)
         let use_half_gi_mrt = use_half_res_gi || use_path_tracer || use_rtao || use_rt_reflections;
         let use_restir_albedo = ((self.restir_gi_enabled
@@ -6366,6 +6500,8 @@ impl Renderer {
                     pass.set_bind_group(0, &gpu.pbr.bind_group, &[]);
                     if let Some(shadows) = &gpu.pbr.ray_shadows {
                         pass.set_bind_group(3, &shadows.bind_group, &[]);
+                    } else if let Some(shadows) = &gpu.pbr.shadows {
+                        pass.set_bind_group(3, &shadows.bind_group, &[]);
                     }
                     pass.set_bind_group(2, &gpu.pbr.environment.group, &[]);
                     pass.set_bind_group(1, &gpu.pbr.material.white, &[]);
@@ -6487,6 +6623,8 @@ impl Renderer {
             pass.set_bind_group(0, &gpu.pbr.bind_group, &[]);
             if let Some(shadows) = &gpu.pbr.ray_shadows {
                 pass.set_bind_group(3, &shadows.bind_group, &[]);
+            } else if let Some(shadows) = &gpu.pbr.shadows {
+                pass.set_bind_group(3, &shadows.bind_group, &[]);
             }
             pass.set_bind_group(2, &gpu.pbr.environment.group, &[]);
             pass.set_bind_group(1, &gpu.pbr.material.white, &[]);
@@ -6497,7 +6635,7 @@ impl Renderer {
                             &mut pass,
                             &gpu.pbr.bind_group,
                             &gpu.pbr.environment.group,
-                            gpu.pbr.ray_shadows.as_ref().map(|s| &s.bind_group),
+                            gpu.pbr.ray_shadows.as_ref().map(|s| &s.bind_group).or(gpu.pbr.shadows.as_ref().map(|s| &s.bind_group)),
                             use_restir_albedo,
                         );
                     } else {
@@ -6515,6 +6653,8 @@ impl Renderer {
                     pass.set_pipeline(pipe_main);
                     pass.set_bind_group(0, &gpu.pbr.bind_group, &[]);
                     if let Some(shadows) = &gpu.pbr.ray_shadows {
+                        pass.set_bind_group(3, &shadows.bind_group, &[]);
+                    } else if let Some(shadows) = &gpu.pbr.shadows {
                         pass.set_bind_group(3, &shadows.bind_group, &[]);
                     }
                     pass.set_bind_group(2, &gpu.pbr.environment.group, &[]);
@@ -6733,6 +6873,7 @@ impl Renderer {
             }
         }
 
+        gpu_timing::mark(&mut gpu.pass_prof, &mut encoder, "pbr_main");
         if use_restir_albedo && !gpu.pbr.particles.is_empty() {
             let load_target = |view| {
                 Some(wgpu::RenderPassColorAttachment {
@@ -6776,6 +6917,7 @@ impl Renderer {
             gpu.pbr.particles.draw(&mut pass, &gpu.pbr.bind_group);
         }
 
+        gpu_timing::mark(&mut gpu.pass_prof, &mut encoder, "particles");
         // Shared shadow pass hook (draws open-world terrain/forest/landmarks through
         // `draw_into_external_shadow_pass`; teamwork CSM integrates into this single pass hook).
         if let Some(ow) = &gpu.open_world {
@@ -6796,6 +6938,7 @@ impl Renderer {
             });
             ow.draw_into_external_shadow_pass(&mut shadow_pass, None);
         }
+        gpu_timing::mark(&mut gpu.pass_prof, &mut encoder, "shadow_hook");
         if gpu.terrain.is_some() || gpu.foliage.is_some() || gpu.open_world.is_some() {
             self.phase2_time_s += 1.0 / 60.0;
             let load_target = |view| {
@@ -6866,6 +7009,7 @@ impl Renderer {
             }
         }
 
+        gpu_timing::mark(&mut gpu.pass_prof, &mut encoder, "terrain_foliage_world");
         // Pass 2 Hi-Z Disocclusion Re-test & Rasterization (when forward MicroMesh is active).
         if use_micromesh && !use_visbuffer {
             if let Some(mm) = &mut gpu.micromesh {
@@ -6931,6 +7075,8 @@ impl Renderer {
                     pass.set_pipeline(pipe_main);
                     pass.set_bind_group(0, &gpu.pbr.bind_group, &[]);
                     if let Some(shadows) = &gpu.pbr.ray_shadows {
+                        pass.set_bind_group(3, &shadows.bind_group, &[]);
+                    } else if let Some(shadows) = &gpu.pbr.shadows {
                         pass.set_bind_group(3, &shadows.bind_group, &[]);
                     }
                     pass.set_bind_group(2, &gpu.pbr.environment.group, &[]);
@@ -7004,6 +7150,7 @@ impl Renderer {
             }
         }
 
+        gpu_timing::mark(&mut gpu.pass_prof, &mut encoder, "micromesh_hiz");
         // Pass 1B: Compiled MaterialGraph Pipelines (non-Water shading models)
         let mut graph_entity_draws: Vec<mat_graph::MatGraphEntityDraw> = Vec::new();
         let mut water_entity_draws: Vec<mat_graph::MatGraphEntityDraw> = Vec::new();
@@ -7114,6 +7261,7 @@ impl Renderer {
             );
         }
 
+        gpu_timing::mark(&mut gpu.pass_prof, &mut encoder, "material_graphs");
         // Pass 1C: World-Space OBB Deferred Decals (`DeferredDecalPass`, 0.00 ms when empty)
         if !self.world_decals.is_empty() {
             if let Some(decal_pass) = &mut gpu.decal_pass {
@@ -7167,6 +7315,7 @@ impl Renderer {
             }
         }
 
+        gpu_timing::mark(&mut gpu.pass_prof, &mut encoder, "decals");
         // Pass 1D: Volumetric Water Refraction, Beer-Lambert Depth Absorption & Dual-Layer Caustics
         if !self.water_volumes.is_empty()
             || !water_entity_draws.is_empty()
@@ -7223,6 +7372,7 @@ impl Renderer {
             }
         }
 
+        gpu_timing::mark(&mut gpu.pass_prof, &mut encoder, "water");
         // Integrated Screen-Space ReSTIR DI/GI (up to 4,096 dynamic lights + 4-cascade World Radiance Cache
         // + optional HW RT visibility rays), composited directly into HDR/sRGB targets before TAA & Post.
         if self.restir_gi_enabled && !self.dynamic_lights.is_empty() {
@@ -7249,6 +7399,7 @@ impl Renderer {
             }
         }
 
+        gpu_timing::mark(&mut gpu.pass_prof, &mut encoder, "restir");
         // Order-Independent Transparency (WBOIT) + Snell Chromatic Glass Refraction (0.00 ms when empty).
         if !self.transparent_draws.is_empty() {
             if let Some(oit) = &gpu.oit {
@@ -7271,6 +7422,7 @@ impl Renderer {
             }
         }
 
+        gpu_timing::mark(&mut gpu.pass_prof, &mut encoder, "oit");
         // GPU-Simulated Niagara-Class Compute Particles (up to 262,144 particles, 0.00 ms when None).
         if let Some(gp) = &mut gpu.gpu_particles {
             let hdr_target = gpu.temporal.as_ref().map(|t| &t.color_view);
@@ -7289,6 +7441,7 @@ impl Renderer {
             );
         }
 
+        gpu_timing::mark(&mut gpu.pass_prof, &mut encoder, "gpu_particles");
         // Pass 2A: Progressive Multi-Bounce Hardware Path Tracer OR Half-Res Infinite-Bounce RT-GI
         if use_path_tracer {
             aether_core::profile_scope!("render.gi_path_tracer", "render");
@@ -7333,6 +7486,7 @@ impl Renderer {
             }
         }
 
+        gpu_timing::mark(&mut gpu.pass_prof, &mut encoder, "gi_or_path_tracer");
         // Pass 2A.5: Hardware Ray-Traced Glossy Specular Reflections + 3-Pass SVGF + Contact Micro-Shadows
         if use_rt_reflections {
             if let (Some(rt_refl), Some(shadows), Some(temporal), Some((_, albedo_view))) = (
@@ -7360,6 +7514,7 @@ impl Renderer {
             }
         }
 
+        gpu_timing::mark(&mut gpu.pass_prof, &mut encoder, "rt_reflections");
         // Pass 2B: Hardware-Ray-Traced Micro-Contact AO & Multi-Bounce Colored Crevice Shadowing
         if use_rtao {
             if let (Some(ao), Some(shadows), Some(temporal)) = (
@@ -7379,6 +7534,7 @@ impl Renderer {
             }
         }
 
+        gpu_timing::mark(&mut gpu.pass_prof, &mut encoder, "rtao");
         // Pass 2C: Hardware-Ray-Traced Volumetric God-Rays & Shadowed Atmospheric Scattering
         if use_vol_rt {
             if let (Some(vrt), Some(shadows), Some(temporal)) = (
@@ -7400,6 +7556,7 @@ impl Renderer {
             }
         }
 
+        gpu_timing::mark(&mut gpu.pass_prof, &mut encoder, "volumetric_rt");
         // Composite Bruneton Physical Sky + Sun Disk + Volumetric Clouds into linear HDR BEFORE TAA/CinemaPost
         // whenever both Atmosphere and CinemaPost are active so sky, clouds, bloom, auto-exposure & AgX combine!
         if use_cinema_post && self.atmosphere_config.enabled {
@@ -7413,6 +7570,7 @@ impl Renderer {
             }
         }
 
+        gpu_timing::mark(&mut gpu.pass_prof, &mut encoder, "sky_composite");
         // WEATHER HOOK (after RT-GI, path tracer, RT reflections, RTAO, volumetric RT, and HDR sky):
         // cached roof-occlusion depth map, plus HDR-path froxel fog and weather overlays.
         // On the non-cinema POST_WGSL path, froxel fog runs *after* POST_WGSL onto `output_view`
@@ -7619,6 +7777,7 @@ impl Renderer {
             }
         }
 
+        gpu_timing::mark(&mut gpu.pass_prof, &mut encoder, "weather_and_upscale");
         if self.taa_enabled && !use_path_tracer && !native_upscaler_dispatched {
             if let Some(taa) = &mut gpu.taa {
                 taa.resolve(
@@ -7638,6 +7797,7 @@ impl Renderer {
             }
         }
 
+        gpu_timing::mark(&mut gpu.pass_prof, &mut encoder, "taa");
         // Provider composition owns the final image when requested by the surface.
         if draw_post && use_cinema_post {
             if let (Some(cinema), Some(temporal)) = (&mut gpu.cinema_post, &gpu.temporal) {
@@ -7724,6 +7884,7 @@ impl Renderer {
             pass.draw(0..3, 0..1);
         }
 
+        gpu_timing::mark(&mut gpu.pass_prof, &mut encoder, "cinema_post");
         if draw_post {
             // WEATHER HOOK: on the non-cinema POST_WGSL path, apply froxel volumetric fog *after*
             // POST_WGSL (so cloud shadows apply before fog and geometry + sky share one fog pass).
@@ -7822,7 +7983,13 @@ impl Renderer {
         if let Some(q) = queries {
             encoder.write_timestamp(q.set, q.base + 5);
         }
+        if let Some(p) = gpu.pass_prof.as_mut() {
+            p.end_frame(&mut encoder, "post_and_overlays");
+        }
         gpu.queue.submit(Some(encoder.finish()));
+        if let Some(p) = gpu.pass_prof.as_mut() {
+            p.after_submit();
+        }
         self.prev_weather_state = Some(self.weather_state);
     }
 
@@ -8107,7 +8274,10 @@ impl Renderer {
                 &gpu.pbr.frame_bgl,
                 &gpu.pbr.material,
                 &gpu.pbr.environment,
-                gpu.pbr.ray_shadows.as_ref(),
+                bindless::ShadowLayouts {
+                    ray: gpu.pbr.ray_shadows.as_ref(),
+                    raster: gpu.pbr.shadows.as_ref().map(|s| &s.layout),
+                },
                 temporal,
                 false,
             )
@@ -10698,7 +10868,7 @@ mod tests {
                 .is_err());
 
             // Full PBR shader rebuilds PbrGpu pipelines cleanly
-            let full_pbr_src = format!("{PBR_WGSL}{SUN_VISIBILITY}");
+            let full_pbr_src = shadow_gpu::raster_pbr_source();
             let full_res = gpu_r
                 .reload_wgsl_shader(std::path::Path::new("shaders/pbr.wgsl"), &full_pbr_src)
                 .expect("rebuild full PBR pipeline");
@@ -10739,7 +10909,7 @@ mod tests {
         assert_eq!(r.ray_traced_skylight_samples(), 0);
         assert_eq!(r.ray_traced_reflection_samples(), 0);
         assert!(!r.ray_traced_gi());
-        assert_eq!(r.tone_map(), ToneMap::Reinhard);
+        assert_eq!(r.tone_map(), ToneMap::AcesFilmic);
         assert_eq!(r.exposure(), 1.0);
         assert!(r.set_ray_traced_skylight(false).is_ok());
         assert!(r.set_ray_traced_skylight(true).is_err());
@@ -10749,8 +10919,8 @@ mod tests {
         assert!(r.set_ray_traced_reflections(9).is_err());
         assert!(r.set_ray_traced_gi(false).is_ok());
         assert!(r.set_ray_traced_gi(true).is_err());
-        r.set_tone_map(ToneMap::AcesFilmic);
-        assert_eq!(r.tone_map(), ToneMap::AcesFilmic);
+        r.set_tone_map(ToneMap::AgX);
+        assert_eq!(r.tone_map(), ToneMap::AgX);
         assert!(r.set_exposure(0.0).is_err());
         assert!(r.set_exposure(-1.0).is_err());
         assert!(r.set_exposure(f32::NAN).is_err());
@@ -10820,6 +10990,37 @@ mod tests {
             m.after_first_frame.count, 0,
             "{label}: pipelines were created after the first frame (hitches): {m:?}"
         );
+    }
+
+    #[test]
+    fn frame_reports_per_pass_gpu_timings() {
+        let mut r = pollster::block_on(Renderer::open(128, 128, false));
+        if r.backend() == RenderBackend::Stub || !r.supports_gpu_timestamps() {
+            return;
+        }
+        r.set_instances(&neon_grid(64));
+        r.set_camera(Camera {
+            eye: [10.0, 8.0, 12.0],
+            target: [0.0, 0.5, 0.0],
+            ..Camera::default()
+        });
+        for _ in 0..6 {
+            r.frame();
+        }
+        let (device, _) = r.device_queue().expect("gpu");
+        device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .expect("poll");
+        let t = r.pass_timings().expect("a completed frame must have been read back");
+        assert!(t.total_ms.is_finite() && t.total_ms > 0.0, "{t:?}");
+        let sum: f64 = t.passes.iter().map(|p| p.ms).sum();
+        assert!((sum - t.total_ms).abs() < 1e-6 * t.total_ms.max(1.0), "sections must add up: {t:?}");
+        for name in ["pbr_main", "post_and_overlays"] {
+            let ms = t.get(name).unwrap_or_else(|| panic!("missing section {name}: {t:?}"));
+            assert!(ms.is_finite() && ms >= 0.0);
+        }
+        assert!(t.passes.len() >= 5, "expected a timing per frame section: {t:?}");
+        assert!(!t.to_json().contains('\n'));
     }
 
     #[test]
@@ -12897,7 +13098,10 @@ mod tests {
                 &gpu.pbr.frame_bgl,
                 &gpu.pbr.material,
                 &gpu.pbr.environment,
-                gpu.pbr.ray_shadows.as_ref(),
+                bindless::ShadowLayouts {
+                    ray: gpu.pbr.ray_shadows.as_ref(),
+                    raster: gpu.pbr.shadows.as_ref().map(|s| &s.layout),
+                },
                 gpu.temporal.is_some(),
                 true,
             );
@@ -14167,7 +14371,10 @@ mod tests {
                 &gpu.pbr.frame_bgl,
                 &gpu.pbr.material,
                 &gpu.pbr.environment,
-                gpu.pbr.ray_shadows.as_ref(),
+                bindless::ShadowLayouts {
+                    ray: gpu.pbr.ray_shadows.as_ref(),
+                    raster: gpu.pbr.shadows.as_ref().map(|s| &s.layout),
+                },
                 temporal,
                 true,
             ));

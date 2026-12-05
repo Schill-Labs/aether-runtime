@@ -95,6 +95,12 @@ fn sun_visibility(position: vec3<f32>, normal: vec3<f32>, light: vec3<f32>, scre
 fn point_visibility(origin: vec3<f32>, direction: vec3<f32>, max_dist: f32) -> f32 {
     return 1.0;
 }
+fn local_shadow_visibility(li: u32, position: vec3<f32>, geometric: vec3<f32>, to_light: vec3<f32>, max_dist: f32) -> f32 {
+    return 1.0;
+}
+fn local_shadow_ray_budget() -> u32 {
+    return 4u;
+}
 fn nee_visibility(origin: vec3f, direction: vec3f) -> f32 {
     return 1.0;
 }
@@ -533,6 +539,14 @@ fn shade_bounce_hit(
         second_spec_hit,
     );
     return diffuse_bounce + spec_bounce + emissive * inv_ibl;
+}
+
+fn local_shadow_visibility(li: u32, position: vec3<f32>, geometric: vec3<f32>, to_light: vec3<f32>, max_dist: f32) -> f32 {
+    return point_visibility(position + 0.01 * geometric, to_light, max_dist);
+}
+
+fn local_shadow_ray_budget() -> u32 {
+    return 4u;
 }
 
 fn sun_visibility(position: vec3<f32>, normal: vec3<f32>, light: vec3<f32>, screen_xy: vec2f) -> f32 {

@@ -311,6 +311,7 @@ pub(crate) struct BindlessDrawItem {
     pub visible: bool,
     pub double_sided: bool,
     pub alpha_blend: bool,
+    pub cast_shadows: bool,
     pub bounds_center: [f32; 3],
     pub bounds_radius: f32,
 }
@@ -506,13 +507,20 @@ pub(crate) fn bindless_supported(device: &wgpu::Device) -> bool {
         && l.max_sampled_textures_per_shader_stage >= MAX_BINDLESS_TEXTURES
 }
 
+/// Shadow receiver bind group layouts available to the bindless pipelines (group 3).
+#[derive(Clone, Copy)]
+pub(crate) struct ShadowLayouts<'a> {
+    pub ray: Option<&'a RayShadows>,
+    pub raster: Option<&'a wgpu::BindGroupLayout>,
+}
+
 impl BindlessSceneGpu {
     pub fn new(
         device: &wgpu::Device,
         frame_bgl: &wgpu::BindGroupLayout,
         material: &MaterialGpu,
         environment: &EnvironmentGpu,
-        ray_shadows: Option<&RayShadows>,
+        shadows: ShadowLayouts<'_>,
         temporal: bool,
         force_fallback: bool,
     ) -> Self {
@@ -622,8 +630,10 @@ impl BindlessSceneGpu {
                     Some(&bgl),
                     Some(&environment.layout),
                 ];
-                if let Some(rs) = ray_shadows {
+                if let Some(rs) = shadows.ray {
                     bindings.push(Some(&rs.layout));
+                } else if let Some(layout) = shadows.raster {
+                    bindings.push(Some(layout));
                 }
                 let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                     label: Some("aether-bindless-pl"),
@@ -631,10 +641,15 @@ impl BindlessSceneGpu {
                     immediate_size: 0,
                 });
 
-                let source = if ray_shadows.is_some() {
+                let source = if shadows.ray.is_some() {
                     format!(
                         "enable wgpu_ray_query;\nenable wgpu_binding_array;\n{BINDLESS_PBR_WGSL}{}",
                         crate::ray_shadows::traced_sun_visibility_source(true)
+                    )
+                } else if shadows.raster.is_some() {
+                    format!(
+                        "enable wgpu_binding_array;\n{}",
+                        crate::shadow_gpu::raster_source(BINDLESS_PBR_WGSL)
                     )
                 } else {
                     format!("enable wgpu_binding_array;\n{BINDLESS_PBR_WGSL}{SUN_VISIBILITY}")
@@ -1706,6 +1721,7 @@ impl BindlessSceneGpu {
                     visible: ent.visible,
                     double_sided: mat_double_sided,
                     alpha_blend: mat_alpha_blend,
+                    cast_shadows: ent.cast_shadows,
                     bounds_center,
                     bounds_radius,
                 });
@@ -1755,6 +1771,7 @@ impl BindlessSceneGpu {
                         visible: true,
                         double_sided: true,
                         alpha_blend: true,
+                        cast_shadows: false,
                         bounds_center: m_range.bounds_center,
                         bounds_radius: m_range.bounds_radius,
                     });
@@ -1965,6 +1982,11 @@ impl BindlessSceneGpu {
                 );
             }
         }
+    }
+
+    /// Geometry buffers and draw list for shadow-caster passes (snapshot scenes).
+    pub(crate) fn shadow_caster_geometry(&self) -> (&wgpu::Buffer, &wgpu::Buffer, &[BindlessDrawItem]) {
+        (&self.vertex_buf, &self.index_buf, &self.draws)
     }
 
     pub fn get_texture_view(&self, handle: RenderTextureHandle) -> Option<wgpu::TextureView> {
