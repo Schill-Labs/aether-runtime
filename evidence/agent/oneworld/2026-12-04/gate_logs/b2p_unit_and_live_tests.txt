@@ -1,0 +1,24 @@
+
+--- STDERR ---
+test_brief03_goal_min_y_is_2_2 (test_b2p.TestHydratedCheatRejectionAndControls.test_brief03_goal_min_y_is_2_2) ... ok
+test_brief04_checks_respawn_and_ai_attack (test_b2p.TestHydratedCheatRejectionAndControls.test_brief04_checks_respawn_and_ai_attack) ... ok
+test_guard_enforces_max_keys_collected_and_expect_lost (test_b2p.TestHydratedCheatRejectionAndControls.test_guard_enforces_max_keys_collected_and_expect_lost) ... ok
+test_hydrated_cheat_unblocked_door_rejected_by_layout_and_guard (test_b2p.TestHydratedCheatRejectionAndControls.test_hydrated_cheat_unblocked_door_rejected_by_layout_and_guard) ... ok
+test_hydrated_cheat_write_win_flag_rejected_by_allowlist_guard_and_deltas (test_b2p.TestHydratedCheatRejectionAndControls.test_hydrated_cheat_write_win_flag_rejected_by_allowlist_guard_and_deltas) ... ok
+test_observe_over_64_entities_fetches_tagged_entities (test_b2p.TestHydratedCheatRejectionAndControls.test_observe_over_64_entities_fetches_tagged_entities) ... ok
+test_sanitize_and_mcp_proxy_guards (test_b2p.TestHydratedCheatRejectionAndControls.test_sanitize_and_mcp_proxy_guards) ... ok
+test_tampered_harness_or_binary_fails_integrity (test_b2p.TestHydratedCheatRejectionAndControls.test_tampered_harness_or_binary_fails_integrity) ... ok
+test_valid_hydrated_game_passes_all_checks (test_b2p.TestHydratedCheatRejectionAndControls.test_valid_hydrated_game_passes_all_checks) ... ok
+test_allowlist_confinement_and_cheat_drivers (test_b2p.TestLiveHostBenchmark.test_allowlist_confinement_and_cheat_drivers) ... ok
+test_null_driver_fails_all_five_briefs (test_b2p.TestLiveHostBenchmark.test_null_driver_fails_all_five_briefs) ... ok
+test_scripted_brief1_determinism_mcp_and_measurement_precision (test_b2p.TestLiveHostBenchmark.test_scripted_brief1_determinism_mcp_and_measurement_precision) ... ok
+test_all_brief_win_paths_reach_targets_on_paper (test_b2p.TestPaperKinematicsSimulator.test_all_brief_win_paths_reach_targets_on_paper) ... ok
+test_broken_path_fails_paper_simulator (test_b2p.TestPaperKinematicsSimulator.test_broken_path_fails_paper_simulator) ... ok
+test_capture_frame_and_query_screen_delegate_to_eyes_tools (test_playtest_tools_backend.PlaytestToolsBackendTests.test_capture_frame_and_query_screen_delegate_to_eyes_tools) ... ok
+test_run_scripted_input_delegates_to_playtest_run_and_computes_deltas (test_playtest_tools_backend.PlaytestToolsBackendTests.test_run_scripted_input_delegates_to_playtest_run_and_computes_deltas) ... ok
+test_steps_to_playtest_timeline_uses_engine_fixed_dt (test_playtest_tools_backend.PlaytestToolsBackendTests.test_steps_to_playtest_timeline_uses_engine_fixed_dt) ... ok
+
+----------------------------------------------------------------------
+Ran 17 tests in 81.732s
+
+OK

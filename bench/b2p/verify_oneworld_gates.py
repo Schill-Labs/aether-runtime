@@ -47,7 +47,7 @@ def _extract_summary_line(output: str) -> str:
 def run_gates(out_dir: Path) -> dict[str, Any]:
     root = repo_root()
     out_abs = out_dir.resolve()
-    logs_dir = out_abs / "logs"
+    logs_dir = out_abs / "gate_logs"
     logs_dir.mkdir(parents=True, exist_ok=True)
 
     try:
@@ -172,7 +172,7 @@ def run_gates(out_dir: Path) -> dict[str, Any]:
         dur_s = round(time.perf_counter() - t0, 3)
         combined = proc.stdout + ("\n--- STDERR ---\n" + proc.stderr if proc.stderr else "")
         sanitized_log = _sanitize_log(combined, root)
-        log_file = logs_dir / f"{name}.log"
+        log_file = logs_dir / f"{name}.txt"
         log_file.write_text(sanitized_log, encoding="utf-8")
 
         passed = proc.returncode == 0
@@ -185,7 +185,7 @@ def run_gates(out_dir: Path) -> dict[str, Any]:
             "exit_code": proc.returncode,
             "passed": passed,
             "duration_s": dur_s,
-            "log": f"{out_rel}/logs/{name}.log",
+            "log": f"{out_rel}/gate_logs/{name}.txt",
             "summary_line": _extract_summary_line(sanitized_log),
             "note": note,
         }

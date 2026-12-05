@@ -8,7 +8,7 @@
       "exit_code": 0,
       "passed": true,
       "duration_s": 60.572,
-      "log": "evidence/agent/oneworld/2026-12-04/logs/clippy_core_agent_render_player_deny_warnings.log",
+      "log": "evidence/agent/oneworld/2026-12-04/gate_logs/clippy_core_agent_render_player_deny_warnings.txt",
       "summary_line": "Finished `dev` profile [unoptimized] target(s) in 59.66s",
       "note": "Confirms 0 clippy warnings across core (incl. playtest.rs), agent, render, and player."
     },
@@ -17,7 +17,7 @@
       "exit_code": 0,
       "passed": true,
       "duration_s": 89.977,
-      "log": "evidence/agent/oneworld/2026-12-04/logs/clippy_host_studio.log",
+      "log": "evidence/agent/oneworld/2026-12-04/gate_logs/clippy_host_studio.txt",
       "summary_line": "Finished `dev` profile [unoptimized] target(s) in 1m 28s",
       "note": "Confirms 0 clippy warnings in edited host/studio files; 4 pre-existing warnings remain in untouched agent_eyes.rs."
     },
@@ -26,7 +26,7 @@
       "exit_code": 0,
       "passed": true,
       "duration_s": 129.609,
-      "log": "evidence/agent/oneworld/2026-12-04/logs/test_core_agent_host_lib.log",
+      "log": "evidence/agent/oneworld/2026-12-04/gate_logs/test_core_agent_host_lib.txt",
       "summary_line": "Finished `test` profile [unoptimized] target(s) in 1m 32s",
       "note": "Core, agent, and host library test suites (including 6 oneworld_* integration tests)."
     },
@@ -35,7 +35,7 @@
       "exit_code": 0,
       "passed": true,
       "duration_s": 56.552,
-      "log": "evidence/agent/oneworld/2026-12-04/logs/test_agent_eyes_and_proof.log",
+      "log": "evidence/agent/oneworld/2026-12-04/gate_logs/test_agent_eyes_and_proof.txt",
       "summary_line": "Finished `test` profile [unoptimized] target(s) in 48.32s",
       "note": "End-to-end GPU eyes and playtest/replay integration suite."
     },
@@ -44,7 +44,7 @@
       "exit_code": 0,
       "passed": true,
       "duration_s": 70.213,
-      "log": "evidence/agent/oneworld/2026-12-04/logs/test_aether_player.log",
+      "log": "evidence/agent/oneworld/2026-12-04/gate_logs/test_aether_player.txt",
       "summary_line": "Finished `test` profile [unoptimized] target(s) in 1m 06s",
       "note": "Standalone player test suite."
     },
@@ -53,7 +53,7 @@
       "exit_code": 0,
       "passed": true,
       "duration_s": 15.313,
-      "log": "evidence/agent/oneworld/2026-12-04/logs/test_aether_studio_lib.log",
+      "log": "evidence/agent/oneworld/2026-12-04/gate_logs/test_aether_studio_lib.txt",
       "summary_line": "Finished `test` profile [unoptimized] target(s) in 9.84s",
       "note": "Studio library test suite."
     },
@@ -62,7 +62,7 @@
       "exit_code": 0,
       "passed": true,
       "duration_s": 2.348,
-      "log": "evidence/agent/oneworld/2026-12-04/logs/saas_self_check.log",
+      "log": "evidence/agent/oneworld/2026-12-04/gate_logs/saas_self_check.txt",
       "summary_line": "saas self-check: ok",
       "note": "SaaS self-check gate."
     },
@@ -71,7 +71,7 @@
       "exit_code": 0,
       "passed": true,
       "duration_s": 82.507,
-      "log": "evidence/agent/oneworld/2026-12-04/logs/b2p_unit_and_live_tests.log",
+      "log": "evidence/agent/oneworld/2026-12-04/gate_logs/b2p_unit_and_live_tests.txt",
       "summary_line": "Ran 17 tests in 81.732s",
       "note": "Brief-to-Playable harness, PlaytestToolsBackend, and live host tests."
     }
