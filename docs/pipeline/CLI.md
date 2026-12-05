@@ -181,4 +181,4 @@ Runs the gate in [GAMEREADY.md](GAMEREADY.md). `--class` defaults to `prop` and 
 
 OBJ is read directly. Other extensions go through `import_asset`. Diagnostics describe the mesh as it arrived, so a centimetre mesh still reports `AE-GEN-0101` after a successful `--apply`. Exit 1 in that case. `stats` on the report carries `budget`, `lod_triangles`, `hulls`, `extent_m`, `humanoid_coverage`, `uv2_quality`, `uv2_shipped`, and `hash`.
 
-`--apply` rewrites an OBJ in place (other formats get `<stem>.gameready.obj`), writes `<file>.collision.json`, and writes `<file>.uv2.json` only when lightmap UVs cleared the threshold.
+`--apply` rewrites an OBJ in place (other formats get `<stem>_Gameready.obj` (a name the default naming rule accepts)), writes `<file>.collision.json`, and writes `<file>.uv2.json` only when lightmap UVs cleared the threshold.

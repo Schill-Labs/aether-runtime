@@ -291,7 +291,7 @@ fn asset_cli(
         } else {
             codes::TOOL_ARGS
         };
-        return Err(Diagnostic::new(&info, message).with_asset(assetkit::rel_json(path)));
+        return Err(Diagnostic::new(&info, message).with_asset(rel_of(root, path)));
     }
     Ok(doc)
 }

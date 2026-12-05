@@ -183,11 +183,21 @@ fn generate_gameready_validate_cook_place_without_a_manual_step() {
         json!({ "input": "assets", "output": "cooked", "target": "windows" }),
     )
     .expect("recook");
-    assert_eq!(
-        again["cache"]["assets_cooked"], 0,
-        "unchanged assets must come from the cache: {again}"
-    );
+    assert_eq!(again["warm_skip"], true, "nothing changed, so the pak is not rewritten: {again}");
     assert_eq!(again["apak_id"], cooked["apak_id"]);
+
+    // One new asset recooks incrementally: the old ones come from the derived-data cache.
+    fs::write(project.path().join("assets").join("SM_Second.obj"), CUBE_OBJ).unwrap();
+    let one = call(
+        &mut session,
+        "asset_cook",
+        json!({ "input": "assets", "output": "cooked", "target": "windows" }),
+    )
+    .expect("incremental cook");
+    assert_eq!(one["verified"]["ok"], true, "{one}");
+    assert_eq!(one["cache"]["assets_cooked"], 1, "only the new asset cooks: {one}");
+    assert!(one["cache"]["assets_from_cache"].as_u64().unwrap_or(0) >= 1, "{one}");
+    assert_ne!(one["apak_id"], cooked["apak_id"]);
 
     // 5. place: the asset enters the scene.
     let placed = call(
@@ -196,7 +206,9 @@ fn generate_gameready_validate_cook_place_without_a_manual_step() {
         json!({ "path": glb.display().to_string(), "keep_camera": true }),
     )
     .expect("place");
-    assert_eq!(placed["ok"], true, "{placed}");
+    assert_eq!(placed["imported"]["ok"], true, "{placed}");
+    assert_eq!(placed["imported"]["triangles"], 12, "{placed}");
+    assert!(placed["asset_id"].is_string(), "{placed}");
 }
 
 #[test]

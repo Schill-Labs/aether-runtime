@@ -277,7 +277,7 @@ fn write_apply(path: &Path, asset: &GameAsset) -> Result<(), String> {
         path.to_path_buf()
     } else {
         let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("mesh");
-        path.with_file_name(format!("{stem}.gameready.obj"))
+        path.with_file_name(format!("{stem}_Gameready.obj"))
     };
     fs::write(&obj_path, write_obj(asset))
         .map_err(|err| format!("write {}: {err}", obj_path.display()))?;
