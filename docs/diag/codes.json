@@ -247,8 +247,18 @@
       "fix_auto": true,
       "fix_kind": "set_texture_dim_pot",
       "reserved": false,
+      "severity": "warning",
+      "summary": "The BC texture target is not a power of two. Cook still encodes it, padding each side up to a multiple of 4."
+    },
+    {
+      "area": "IMP",
+      "code": "AE-IMP-0404",
+      "docs": "docs/diag/codes.json#AE-IMP-0404",
+      "fix_auto": false,
+      "fix_kind": "set_texture_dim_pot",
+      "reserved": false,
       "severity": "error",
-      "summary": "The BC texture target dimension is not a power of two."
+      "summary": "The BC texture target overflows cook's 4-pixel pad or the padded RGBA byte count."
     },
     {
       "area": "IMP",
