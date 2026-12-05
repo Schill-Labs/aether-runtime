@@ -11,9 +11,10 @@
 //!   aaa_production_benchmark --backend dx12|vulkan [--out-dir <DIR>]
 
 use aether_core::{
-    BallisticCollider, BallisticSim, BuildPieceKind, BuildTier, HitRegTimeline, PlayerSnapshot,
-    ProjectileSpec, ResourceKind, ResourceNode, SurfaceMaterial, SurvivalWorld, TacticalSquadAi,
-    WeatherPreset, WeatherSystem, WildlifeAgent, WildlifeSpecies, WindField3D,
+    BallisticCollider, BallisticSim, BuildingWorld, ContainerKind, CornerSide, EdgeSide,
+    HitRegTimeline, PlaceRequest, PlayerSnapshot, ProjectileSpec, ResourceKind, ResourceNode,
+    SurfaceMaterial, SurvivalWorld, TacticalSquadAi, WeatherPreset, WeatherSystem, WildlifeAgent,
+    WildlifeSpecies, WindField3D,
 };
 use aether_render::{
     preferred_instance_descriptor, Camera, CinematicPostConfig, FoliageField, GpuParticleConfig,
@@ -194,23 +195,69 @@ fn bench_survival_cpu() -> serde_json::Value {
     weather.set_target_preset(WeatherPreset::Blizzard, 30.0);
 
     let mut world = SurvivalWorld::default();
-    // Build a 128-piece multi-story wood/stone fortress (8x4 foundations + walls + pillars + roof).
+    let defs = aether_core::DefRegistry::sample_neutral_pack();
+    let mut building = BuildingWorld::new();
+    let mut inventories = aether_core::InventoryStore::new();
+    inventories
+        .create_container("bench_stash", ContainerKind::Crate, [0.0; 3], 256, None, false)
+        .expect("bench_stash container");
+    inventories
+        .insert_items("bench_stash", "plank", 1000, &defs)
+        .expect("insert planks");
+    inventories
+        .insert_items("bench_stash", "stone_block", 1000, &defs)
+        .expect("insert stone_blocks");
+    inventories
+        .insert_items("bench_stash", "iron_bar", 500, &defs)
+        .expect("insert iron_bars");
+    inventories
+        .insert_items("bench_stash", "sealant", 500, &defs)
+        .expect("insert sealants");
+    let actors = vec!["bench_stash".to_string()];
+    // Build a 96-piece lattice structure (8x4 foundations + 32 walls/pillars + 32 roofs).
+    let mut placed_pieces = 0usize;
     for gx in 0..8 {
         for gz in 0..4 {
-            let _ = world.building.place_piece([gx, 0, gz], BuildPieceKind::Foundation, BuildTier::Stone, 0);
-        }
-    }
-    for gx in 0..8 {
-        for gz in 0..4 {
-            if gx == 0 || gx == 7 || gz == 0 || gz == 3 {
-                let _ = world.building.place_piece([gx, 1, gz], BuildPieceKind::Wall, BuildTier::Wood, 0);
-            } else {
-                let _ = world.building.place_piece([gx, 1, gz], BuildPieceKind::Pillar, BuildTier::Wood, 0);
+            if building
+                .place(
+                    &PlaceRequest::snapped_foundation("foundation_t3", [gx, 0, gz]),
+                    &mut inventories,
+                    &actors,
+                    &defs,
+                )
+                .is_ok()
+            {
+                placed_pieces += 1;
             }
-            let _ = world.building.place_piece([gx, 2, gz], BuildPieceKind::Roof, BuildTier::Wood, 0);
-            let _ = world.building.place_piece([gx, 3, gz], BuildPieceKind::Wall, BuildTier::Stone, 0);
         }
     }
+    for gx in 0..8 {
+        for gz in 0..4 {
+            let vert_req = if gx == 0 || gx == 7 || gz == 0 || gz == 3 {
+                PlaceRequest::snapped_edge("full_wall_t1", [gx, 1, gz], EdgeSide::North, 0)
+            } else {
+                PlaceRequest::snapped_corner("pillar_t1", [gx, 1, gz], CornerSide::NorthWest)
+            };
+            if building
+                .place(&vert_req, &mut inventories, &actors, &defs)
+                .is_ok()
+            {
+                placed_pieces += 1;
+            }
+            if building
+                .place(
+                    &PlaceRequest::snapped_face("sloped_roof_t1", [gx, 1, gz], 0),
+                    &mut inventories,
+                    &actors,
+                    &defs,
+                )
+                .is_ok()
+            {
+                placed_pieces += 1;
+            }
+        }
+    }
+    assert_eq!(placed_pieces, 96, "expected 96 lattice pieces placed");
     // Populate 64 wildlife + 1,024 resource nodes.
     world.wildlife.clear();
     for i in 0..64 {
@@ -242,21 +289,25 @@ fn bench_survival_cpu() -> serde_json::Value {
         let t0 = Instant::now();
         let ppos = Vec3::new(6.0 + (tick as f32) * 0.05, 0.0, 4.0);
         weather.step(0.5, ppos);
-        world.step(0.5, ppos, tick % 4 == 0, &weather);
+        let shelter = building.shelter_closure_at(ppos.to_array(), &defs);
+        world.step(0.5, ppos, tick % 4 == 0, &weather, shelter.closure_ratio);
+        inventories.tick(0.5, weather.current.temperature_c, &defs);
+        building.tick(0.5, &mut inventories, &defs).expect("tick building");
         if tick == 30 {
-            world.building.recompute_stability_and_collapse();
+            building.recompute_stability_only(&defs);
         }
         tick_ms.push(t0.elapsed().as_secs_f64() * 1000.0);
     }
 
-    let delta = world.export_chunk_delta([0, 0]);
+    let delta = world.export_chunk_delta([0, 0], &building);
     let delta_bytes = delta.to_bytes();
     let decoded = aether_core::ChunkDelta::from_bytes(&delta_bytes).expect("chunk delta roundtrip");
     assert_eq!(decoded.pieces.len(), delta.pieces.len());
     assert_eq!(decoded.resources.len(), delta.resources.len());
 
     json!({
-        "building_pieces": world.building.pieces.len(),
+        "placed_pieces": placed_pieces,
+        "building_pieces": building.pieces.len(),
         "wildlife_agents": world.wildlife.len(),
         "resource_nodes": world.resources.len(),
         "chunk_delta_bytes": delta_bytes.len(),

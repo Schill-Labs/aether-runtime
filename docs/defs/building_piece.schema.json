@@ -1,0 +1,188 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "ItemStackSpec": {
+      "additionalProperties": false,
+      "description": "Stable reference to a quantity of an item by string id.",
+      "properties": {
+        "count": {
+          "default": 1,
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "item_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "item_id"
+      ],
+      "type": "object"
+    },
+    "LatticeSocketKind": {
+      "description": "Socket class for a building piece in the lattice builder.",
+      "enum": [
+        "foundation",
+        "edge",
+        "face",
+        "corner",
+        "opening",
+        "opening_face",
+        "free"
+      ],
+      "type": "string"
+    }
+  },
+  "properties": {
+    "attaches_to_family": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "balance_tag": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "box_extents_m": {
+      "default": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "items": {
+        "format": "float",
+        "type": "number"
+      },
+      "maxItems": 3,
+      "minItems": 3,
+      "type": "array"
+    },
+    "cost_multiple": {
+      "default": 0.0,
+      "format": "float",
+      "type": "number"
+    },
+    "display_name": {
+      "type": "string"
+    },
+    "extra_inputs": {
+      "default": [],
+      "items": {
+        "$ref": "#/definitions/ItemStackSpec"
+      },
+      "type": "array"
+    },
+    "footprint_cells": {
+      "default": [
+        1,
+        1
+      ],
+      "items": {
+        "format": "uint8",
+        "minimum": 0.0,
+        "type": "integer"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": "array"
+    },
+    "id": {
+      "type": "string"
+    },
+    "is_foundation": {
+      "default": false,
+      "type": "boolean"
+    },
+    "is_horizontal_span": {
+      "default": false,
+      "type": "boolean"
+    },
+    "is_openable": {
+      "default": false,
+      "type": "boolean"
+    },
+    "is_structural_vertical": {
+      "default": false,
+      "type": "boolean"
+    },
+    "max_hp_override": {
+      "format": "float",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "max_slope_deg": {
+      "default": 22.0,
+      "format": "float",
+      "type": "number"
+    },
+    "mesh": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "piece_family": {
+      "type": "string"
+    },
+    "seals_shelter": {
+      "default": false,
+      "type": "boolean"
+    },
+    "socket": {
+      "$ref": "#/definitions/LatticeSocketKind"
+    },
+    "stilt_reach_m": {
+      "default": 0.0,
+      "format": "float",
+      "type": "number"
+    },
+    "tags": {
+      "default": [],
+      "description": "Genre-neutral piece behavior/visual tags (e.g. `\"sloped_roof\"`, `\"sheds_precipitation\"`, `\"vent\"`).",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "tier_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "tunable_fields": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "unlock_level": {
+      "default": 0,
+      "format": "uint32",
+      "minimum": 0.0,
+      "type": "integer"
+    },
+    "upgrade_to_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "display_name",
+    "id",
+    "piece_family",
+    "socket"
+  ],
+  "title": "BuildingPieceDefinition",
+  "type": "object"
+}

@@ -16,11 +16,13 @@ pub mod animation;
 pub mod asset_meta;
 pub mod audio;
 pub mod audio_device;
+pub mod building;
 pub mod chaos_physics;
 pub mod character_ai;
 pub mod cinematics;
 pub mod control_rig;
 pub mod creature_ai;
+pub mod defs;
 pub mod etas_net;
 pub mod etas_session;
 pub mod first_person_rig;
@@ -34,6 +36,7 @@ pub mod hair_groom;
 pub mod human_ai;
 pub mod insights_profiler;
 pub mod large_world;
+pub mod inventory;
 pub mod metahuman;
 pub mod metasounds;
 pub mod mixamo;
@@ -108,6 +111,12 @@ pub use audio_device::{
     enumerate_output_devices, AudioBackendKind, AudioDeviceConfig, AudioEndpointInfo,
     AudioOutputDevice, AudioRenderStats,
 };
+pub use building::{
+    canonicalize_corner, canonicalize_edge, BuildCluster, BuildingError, BuildingPieceInstance,
+    BuildingTickReport, BuildingWorld, CornerSide, DamageOutcome, DebrisEvent, EdgeAxis, EdgeSide,
+    GhostPreviewResult, PieceState, PlaceRequest, PlacedStationInstance, PlacementReason,
+    ShelterReport, SocketKey, StabilityInfo, TerrainSample, WeatherDamageReport,
+};
 pub use character_ai::{
     extract_root_motion, lock_feet_to_ground, AiPerception, AnimStateMachine, AnimTransition,
     BehaviorTree, Blackboard, BtNode, BtStatus, Consideration, LayerMask, MorphTarget,
@@ -122,6 +131,13 @@ pub use first_person_rig::{
 pub use player_controller::{
     LadderVolume, PlayerControlInput, PlayerController, PlayerControllerConfig, PlayerStance,
     PlayerStepOutput, PlayerWorldQuery, SimplePlayerWorld, WorldBoxCollider,
+};
+pub use defs::{
+    BuildingPieceDefinition, BuildingTierDefinition, DefCounts, DefFile, DefKind, DefRegistry,
+    DefReloadOutcome, DefSummary, DefValidationError, ExplainRecord, ItemCategory, ItemDefinition,
+    ItemStackSpec, LatticeSocketKind, LootEntry, LootTableDefinition, ModifierOp, RecipeDefinition,
+    RecordSource, SkillDefinition, SkillEffect, StationDefinition, TunableDefinition, TunableValue,
+    DEF_SCHEMA_VERSION,
 };
 pub use greybox::{
     build_greybox_mesh, export_greybox_glb, merge_greybox_meshes, register_greybox_in_parry,
@@ -194,10 +210,10 @@ pub use shooter::{
     TacticalSandbox, TacticalSquadAi, WeaponAttachments, WeaponInstance, WeaponSpec,
 };
 pub use survival::{
-    ActiveCraft, BuildPiece, BuildPieceKind, BuildTier, BuildingGrid, ChunkDelta, ClothingLoadout,
-    CraftingQueue, CraftingRecipe, HeatSource, InventoryGrid, ItemDef, ItemInstance, ResourceKind,
-    ResourceNode, SurvivalWorld, ThermalCondition, VitalStats, WeatherSnapshot, WildlifeAgent,
-    WildlifeSpecies, WildlifeState,
+    ActiveCraft, ChunkDelta, ClothingLoadout, CraftingQueue, CraftingRecipe, HeatSource,
+    InventoryGrid, ItemDef, ItemInstance, ResourceKind, ResourceNode, SurvivalWorld,
+    ThermalCondition, VitalRules, VitalStats, WeatherSnapshot, WildlifeAgent, WildlifeSpecies,
+    WildlifeState,
 };
 pub use vr::{
     compute_atw_reprojection, compute_stereo_eyes, compute_teleport_arc,
@@ -245,6 +261,10 @@ pub use gameplay_systems::{
 pub use insights_profiler::{
     FrameInsightRecord, GpuPassTiming, InsightsProfiler, InsightsSummary, ProfilerScopeSample,
     VramCategoryBudget, MAX_INSIGHT_FRAMES,
+};
+pub use inventory::{
+    ContainerKind, CraftOutcome, InventoryComponent, InventoryError, InventoryStore, ItemStack,
+    QueuedCraft, StationCraftQueue,
 };
 pub use metasounds::{
     BiquadMode, MetaSoundBuffer, MetaSoundEdge, MetaSoundGraph, MetaSoundNode, MetaSoundNodeKind,

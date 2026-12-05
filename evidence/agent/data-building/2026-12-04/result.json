@@ -1,0 +1,80 @@
+{
+  "date": "2026-12-04",
+  "pack": "sample_neutral_pack",
+  "proof": {
+    "neutral_pack_counts": {
+      "building_pieces": 37,
+      "building_tiers": 4,
+      "files": 1,
+      "items": 10,
+      "loot_tables": 1,
+      "recipes": 3,
+      "skills": 1,
+      "stations": 3,
+      "tunables": 15
+    },
+    "neutral_pack_total_records": 74,
+    "capture_frame": {
+      "path": "evidence/agent/data-building/2026-12-04/cabin_t1.png",
+      "width": 1280,
+      "height": 720,
+      "png_bytes": 208133,
+      "sha256": "c81762e4f4b8cd4b81bd79ad1eff6c1f12027139c67499a3bd8c141ddaf3199b",
+      "gpu": true,
+      "camera_used": {
+        "eye": [
+          2.299999952316284,
+          2.0999999046325684,
+          7.199999809265137
+        ],
+        "fovy_deg": 48,
+        "label": "custom",
+        "target": [
+          2.299999952316284,
+          1.399999976158142,
+          1.25
+        ],
+        "up": [
+          0,
+          1,
+          0
+        ],
+        "zfar": 400,
+        "znear": 0.10000000149011612
+      }
+    },
+    "shelter_closure_ratio": 0.8999999761581421,
+    "survival_shelter_factor": 0.8999999761581421,
+    "storm_dynamics": {
+      "roof_hp_after_storm": 63,
+      "repaired_roof_hp": 120,
+      "destroyed_support_id": 6,
+      "awning1_stability_pct_before": 100,
+      "awning1_stability_pct_after": 50,
+      "awning2_entered_creaking": true,
+      "legacy_damage_preserved_creak_state": true,
+      "awning2_collapsed_after_step": true
+    },
+    "live_tunable_change": {
+      "id": "building.creak_warning_s",
+      "before": 3.5,
+      "after": 6.25,
+      "source": "live_override"
+    },
+    "inventory_after_process_1": {
+      "fastener": 6,
+      "glass_sheet": 4,
+      "iron_bar": 10,
+      "plank": 64,
+      "sealant": 3,
+      "stone_block": 8
+    },
+    "world_hash_process_1": "86c48fb7:64ae8844ff6fee8b:812864ec4cb92dfa6711412ffa73cd6f1e15a123131ceff3f7d091da46328575",
+    "world_hash_process_2_slot": "86c48fb7:64ae8844ff6fee8b:812864ec4cb92dfa6711412ffa73cd6f1e15a123131ceff3f7d091da46328575",
+    "world_hash_process_3_aether": "86c48fb7:64ae8844ff6fee8b:812864ec4cb92dfa6711412ffa73cd6f1e15a123131ceff3f7d091da46328575",
+    "fresh_process_slot_hash_match": true,
+    "fresh_process_aether_hash_match": true
+  },
+  "challenger_passed": true,
+  "challenger_count": 11
+}

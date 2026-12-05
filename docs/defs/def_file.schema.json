@@ -1,0 +1,1031 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "BuildingPieceDefinition": {
+      "additionalProperties": false,
+      "properties": {
+        "attaches_to_family": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "balance_tag": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "box_extents_m": {
+          "default": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "cost_multiple": {
+          "default": 0.0,
+          "format": "float",
+          "type": "number"
+        },
+        "display_name": {
+          "type": "string"
+        },
+        "extra_inputs": {
+          "default": [],
+          "items": {
+            "$ref": "#/definitions/ItemStackSpec"
+          },
+          "type": "array"
+        },
+        "footprint_cells": {
+          "default": [
+            1,
+            1
+          ],
+          "items": {
+            "format": "uint8",
+            "minimum": 0.0,
+            "type": "integer"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "id": {
+          "type": "string"
+        },
+        "is_foundation": {
+          "default": false,
+          "type": "boolean"
+        },
+        "is_horizontal_span": {
+          "default": false,
+          "type": "boolean"
+        },
+        "is_openable": {
+          "default": false,
+          "type": "boolean"
+        },
+        "is_structural_vertical": {
+          "default": false,
+          "type": "boolean"
+        },
+        "max_hp_override": {
+          "format": "float",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "max_slope_deg": {
+          "default": 22.0,
+          "format": "float",
+          "type": "number"
+        },
+        "mesh": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "piece_family": {
+          "type": "string"
+        },
+        "seals_shelter": {
+          "default": false,
+          "type": "boolean"
+        },
+        "socket": {
+          "$ref": "#/definitions/LatticeSocketKind"
+        },
+        "stilt_reach_m": {
+          "default": 0.0,
+          "format": "float",
+          "type": "number"
+        },
+        "tags": {
+          "default": [],
+          "description": "Genre-neutral piece behavior/visual tags (e.g. `\"sloped_roof\"`, `\"sheds_precipitation\"`, `\"vent\"`).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "tier_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tunable_fields": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "unlock_level": {
+          "default": 0,
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "upgrade_to_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "display_name",
+        "id",
+        "piece_family",
+        "socket"
+      ],
+      "type": "object"
+    },
+    "BuildingTierDefinition": {
+      "additionalProperties": false,
+      "properties": {
+        "balance_tag": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "build_time_s": {
+          "default": 0.0,
+          "format": "float",
+          "type": "number"
+        },
+        "cantilever_cells": {
+          "format": "uint8",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "color_rgba": {
+          "default": [
+            0.6499999761581421,
+            0.6499999761581421,
+            0.6499999761581421,
+            1.0
+          ],
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "type": "array"
+        },
+        "display_name": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "insulation": {
+          "default": 0.0,
+          "format": "float",
+          "type": "number"
+        },
+        "intensity_hazard_thresholds": {
+          "additionalProperties": {
+            "format": "float",
+            "type": "number"
+          },
+          "default": {},
+          "description": "Map of intensity-based hazard ID -> resistance threshold (e.g. `{\"wind\": 43.0}`).",
+          "type": "object"
+        },
+        "max_storeys": {
+          "format": "uint8",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "required_station_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sky_hazard_hp_per_s": {
+          "additionalProperties": {
+            "format": "float",
+            "type": "number"
+          },
+          "default": {},
+          "description": "Map of sky-exposed hazard ID -> HP damage per second (e.g. `{\"corrosive\": 2.5}`).",
+          "type": "object"
+        },
+        "sound_attenuation_db": {
+          "default": 0.0,
+          "format": "float",
+          "type": "number"
+        },
+        "tags": {
+          "default": [],
+          "description": "Genre-neutral tier capability/material tags (e.g. `\"flammable\"`, `\"blast_resistant\"`).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "tier_index": {
+          "format": "uint8",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "tunable_fields": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "unlock_level": {
+          "default": 0,
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "wall_cost": {
+          "default": [],
+          "items": {
+            "$ref": "#/definitions/ItemStackSpec"
+          },
+          "type": "array"
+        },
+        "wall_max_hp": {
+          "format": "float",
+          "type": "number"
+        }
+      },
+      "required": [
+        "cantilever_cells",
+        "display_name",
+        "id",
+        "max_storeys",
+        "tier_index",
+        "wall_max_hp"
+      ],
+      "type": "object"
+    },
+    "ItemCategory": {
+      "enum": [
+        "resource",
+        "refined",
+        "weapon",
+        "ammo",
+        "attachment",
+        "armor",
+        "gear",
+        "tool",
+        "throwable",
+        "medical",
+        "food",
+        "placeable",
+        "vehicle",
+        "quest",
+        "currency"
+      ],
+      "type": "string"
+    },
+    "ItemDefinition": {
+      "additionalProperties": false,
+      "properties": {
+        "balance_tag": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "barter_value": {
+          "default": 0,
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "category": {
+          "$ref": "#/definitions/ItemCategory"
+        },
+        "display_name": {
+          "type": "string"
+        },
+        "durability_max": {
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "equip_slot": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "icon": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "max_stack": {
+          "default": 1,
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "mesh": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "raw_material": {
+          "default": false,
+          "type": "boolean"
+        },
+        "spoil_rate_per_s": {
+          "default": 0.0,
+          "format": "float",
+          "type": "number"
+        },
+        "stats": {
+          "additionalProperties": {
+            "format": "double",
+            "type": "number"
+          },
+          "default": {},
+          "type": "object"
+        },
+        "tags": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "tier": {
+          "default": 0,
+          "format": "uint8",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "tunable_fields": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "weight_kg": {
+          "default": 0.0,
+          "format": "float",
+          "type": "number"
+        }
+      },
+      "required": [
+        "category",
+        "display_name",
+        "id"
+      ],
+      "type": "object"
+    },
+    "ItemStackSpec": {
+      "additionalProperties": false,
+      "description": "Stable reference to a quantity of an item by string id.",
+      "properties": {
+        "count": {
+          "default": 1,
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "item_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "item_id"
+      ],
+      "type": "object"
+    },
+    "LatticeSocketKind": {
+      "description": "Socket class for a building piece in the lattice builder.",
+      "enum": [
+        "foundation",
+        "edge",
+        "face",
+        "corner",
+        "opening",
+        "opening_face",
+        "free"
+      ],
+      "type": "string"
+    },
+    "LootEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "chance": {
+          "format": "float",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "item_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "max_count": {
+          "default": 1,
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "min_count": {
+          "default": 1,
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "sub_table_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "weight": {
+          "default": 1.0,
+          "format": "float",
+          "type": "number"
+        }
+      },
+      "type": "object"
+    },
+    "LootTableDefinition": {
+      "additionalProperties": false,
+      "properties": {
+        "balance_tag": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "display_name": {
+          "type": "string"
+        },
+        "entries": {
+          "default": [],
+          "items": {
+            "$ref": "#/definitions/LootEntry"
+          },
+          "type": "array"
+        },
+        "guaranteed_max": {
+          "default": 0,
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "guaranteed_min": {
+          "default": 0,
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "id": {
+          "type": "string"
+        },
+        "no_respawn_near_base_m": {
+          "default": 0.0,
+          "format": "float",
+          "type": "number"
+        },
+        "no_respawn_near_player_m": {
+          "default": 0.0,
+          "format": "float",
+          "type": "number"
+        },
+        "respawn_days": {
+          "default": 0.0,
+          "format": "float",
+          "type": "number"
+        }
+      },
+      "required": [
+        "display_name",
+        "id"
+      ],
+      "type": "object"
+    },
+    "ModifierOp": {
+      "enum": [
+        "add",
+        "multiply",
+        "set"
+      ],
+      "type": "string"
+    },
+    "RecipeDefinition": {
+      "additionalProperties": false,
+      "properties": {
+        "balance_tag": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "blueprint_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "craft_time_s": {
+          "default": 0.0,
+          "format": "float",
+          "type": "number"
+        },
+        "dismantle_return_ratio": {
+          "default": 0.6000000238418579,
+          "format": "float",
+          "type": "number"
+        },
+        "display_name": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "inputs": {
+          "default": [],
+          "items": {
+            "$ref": "#/definitions/ItemStackSpec"
+          },
+          "type": "array"
+        },
+        "output_count": {
+          "default": 1,
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "output_item_id": {
+          "type": "string"
+        },
+        "power_w_while_running": {
+          "default": 0.0,
+          "format": "float",
+          "type": "number"
+        },
+        "required_skill": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "required_standing_level": {
+          "format": "uint8",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "required_standing_tag": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "stations": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "tunable_fields": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "unlock_level": {
+          "default": 0,
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "xp_first_craft": {
+          "default": 0,
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "display_name",
+        "id",
+        "output_item_id"
+      ],
+      "type": "object"
+    },
+    "SkillDefinition": {
+      "additionalProperties": false,
+      "properties": {
+        "balance_tag": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cost_per_rank": {
+          "default": 1,
+          "format": "uint8",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "display_name": {
+          "type": "string"
+        },
+        "effects": {
+          "default": [],
+          "items": {
+            "$ref": "#/definitions/SkillEffect"
+          },
+          "type": "array"
+        },
+        "id": {
+          "type": "string"
+        },
+        "max_ranks": {
+          "default": 1,
+          "format": "uint8",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "points_in_tree_required": {
+          "default": 0,
+          "format": "uint8",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "required_level": {
+          "default": 1,
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "squad_wide": {
+          "default": false,
+          "type": "boolean"
+        },
+        "tier": {
+          "default": 1,
+          "format": "uint8",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "tree": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "display_name",
+        "id",
+        "tree"
+      ],
+      "type": "object"
+    },
+    "SkillEffect": {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "$ref": "#/definitions/ModifierOp"
+        },
+        "stat_key": {
+          "type": "string"
+        },
+        "values_per_rank": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "op",
+        "stat_key",
+        "values_per_rank"
+      ],
+      "type": "object"
+    },
+    "StationDefinition": {
+      "additionalProperties": false,
+      "properties": {
+        "balance_tag": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "box_extents_m": {
+          "default": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "color_rgba": {
+          "default": [
+            0.6499999761581421,
+            0.6499999761581421,
+            0.6499999761581421,
+            1.0
+          ],
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "type": "array"
+        },
+        "craft_from_storage_radius_m": {
+          "default": 18.0,
+          "format": "float",
+          "type": "number"
+        },
+        "display_name": {
+          "type": "string"
+        },
+        "footprint_cells": {
+          "default": [
+            1,
+            1
+          ],
+          "items": {
+            "format": "uint8",
+            "minimum": 0.0,
+            "type": "integer"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "heat_boost_c": {
+          "default": 0.0,
+          "format": "float",
+          "type": "number"
+        },
+        "heat_radius_m": {
+          "default": 0.0,
+          "format": "float",
+          "type": "number"
+        },
+        "id": {
+          "type": "string"
+        },
+        "item_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "min_floor_tier": {
+          "default": 0,
+          "format": "uint8",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "needs_shelter": {
+          "default": false,
+          "type": "boolean"
+        },
+        "outdoors_allowed": {
+          "default": false,
+          "type": "boolean"
+        },
+        "power_only_while_crafting": {
+          "default": false,
+          "type": "boolean"
+        },
+        "power_w": {
+          "default": 0.0,
+          "format": "float",
+          "type": "number"
+        },
+        "queue_slots": {
+          "default": 0,
+          "format": "uint8",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "repair_hp_per_s": {
+          "default": 0.0,
+          "format": "float",
+          "type": "number"
+        },
+        "repair_radius_m": {
+          "default": 0.0,
+          "format": "float",
+          "type": "number"
+        },
+        "requires_open_sky": {
+          "default": false,
+          "type": "boolean"
+        },
+        "requires_vent": {
+          "default": false,
+          "type": "boolean"
+        },
+        "storage_slots": {
+          "default": 0,
+          "format": "uint16",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "tunable_fields": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "upgrades_from": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "display_name",
+        "id"
+      ],
+      "type": "object"
+    },
+    "TunableDefinition": {
+      "additionalProperties": false,
+      "properties": {
+        "balance_tag": {
+          "default": "",
+          "type": "string"
+        },
+        "description": {
+          "default": "",
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "live_editable": {
+          "default": true,
+          "type": "boolean"
+        },
+        "max": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "min": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "unit": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "value": {
+          "$ref": "#/definitions/TunableValue"
+        }
+      },
+      "required": [
+        "id",
+        "value"
+      ],
+      "type": "object"
+    },
+    "TunableValue": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "format": "int64",
+          "type": "integer"
+        },
+        {
+          "format": "double",
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "description": "Top-level JSON file envelope loaded from a content-pack directory.",
+  "properties": {
+    "building_pieces": {
+      "default": [],
+      "items": {
+        "$ref": "#/definitions/BuildingPieceDefinition"
+      },
+      "type": "array"
+    },
+    "building_tiers": {
+      "default": [],
+      "items": {
+        "$ref": "#/definitions/BuildingTierDefinition"
+      },
+      "type": "array"
+    },
+    "items": {
+      "default": [],
+      "items": {
+        "$ref": "#/definitions/ItemDefinition"
+      },
+      "type": "array"
+    },
+    "loot_tables": {
+      "default": [],
+      "items": {
+        "$ref": "#/definitions/LootTableDefinition"
+      },
+      "type": "array"
+    },
+    "recipes": {
+      "default": [],
+      "items": {
+        "$ref": "#/definitions/RecipeDefinition"
+      },
+      "type": "array"
+    },
+    "schema_version": {
+      "default": 1,
+      "format": "uint32",
+      "minimum": 0.0,
+      "type": "integer"
+    },
+    "skills": {
+      "default": [],
+      "items": {
+        "$ref": "#/definitions/SkillDefinition"
+      },
+      "type": "array"
+    },
+    "stations": {
+      "default": [],
+      "items": {
+        "$ref": "#/definitions/StationDefinition"
+      },
+      "type": "array"
+    },
+    "tunables": {
+      "default": [],
+      "items": {
+        "$ref": "#/definitions/TunableDefinition"
+      },
+      "type": "array"
+    }
+  },
+  "title": "DefFile",
+  "type": "object"
+}

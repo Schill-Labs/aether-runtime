@@ -1,0 +1,154 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "properties": {
+    "balance_tag": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "box_extents_m": {
+      "default": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "items": {
+        "format": "float",
+        "type": "number"
+      },
+      "maxItems": 3,
+      "minItems": 3,
+      "type": "array"
+    },
+    "color_rgba": {
+      "default": [
+        0.6499999761581421,
+        0.6499999761581421,
+        0.6499999761581421,
+        1.0
+      ],
+      "items": {
+        "format": "float",
+        "type": "number"
+      },
+      "maxItems": 4,
+      "minItems": 4,
+      "type": "array"
+    },
+    "craft_from_storage_radius_m": {
+      "default": 18.0,
+      "format": "float",
+      "type": "number"
+    },
+    "display_name": {
+      "type": "string"
+    },
+    "footprint_cells": {
+      "default": [
+        1,
+        1
+      ],
+      "items": {
+        "format": "uint8",
+        "minimum": 0.0,
+        "type": "integer"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": "array"
+    },
+    "heat_boost_c": {
+      "default": 0.0,
+      "format": "float",
+      "type": "number"
+    },
+    "heat_radius_m": {
+      "default": 0.0,
+      "format": "float",
+      "type": "number"
+    },
+    "id": {
+      "type": "string"
+    },
+    "item_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "min_floor_tier": {
+      "default": 0,
+      "format": "uint8",
+      "minimum": 0.0,
+      "type": "integer"
+    },
+    "needs_shelter": {
+      "default": false,
+      "type": "boolean"
+    },
+    "outdoors_allowed": {
+      "default": false,
+      "type": "boolean"
+    },
+    "power_only_while_crafting": {
+      "default": false,
+      "type": "boolean"
+    },
+    "power_w": {
+      "default": 0.0,
+      "format": "float",
+      "type": "number"
+    },
+    "queue_slots": {
+      "default": 0,
+      "format": "uint8",
+      "minimum": 0.0,
+      "type": "integer"
+    },
+    "repair_hp_per_s": {
+      "default": 0.0,
+      "format": "float",
+      "type": "number"
+    },
+    "repair_radius_m": {
+      "default": 0.0,
+      "format": "float",
+      "type": "number"
+    },
+    "requires_open_sky": {
+      "default": false,
+      "type": "boolean"
+    },
+    "requires_vent": {
+      "default": false,
+      "type": "boolean"
+    },
+    "storage_slots": {
+      "default": 0,
+      "format": "uint16",
+      "minimum": 0.0,
+      "type": "integer"
+    },
+    "tunable_fields": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "upgrades_from": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "display_name",
+    "id"
+  ],
+  "title": "StationDefinition",
+  "type": "object"
+}

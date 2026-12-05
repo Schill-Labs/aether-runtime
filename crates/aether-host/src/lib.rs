@@ -9,6 +9,7 @@ pub mod asset_import;
 pub mod asset_orchestrator;
 pub mod content;
 pub mod crash_capture;
+pub mod data_building_tools;
 pub mod editor;
 pub mod editor_commands;
 pub mod game_port;

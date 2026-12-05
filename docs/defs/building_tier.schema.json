@@ -1,0 +1,150 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "ItemStackSpec": {
+      "additionalProperties": false,
+      "description": "Stable reference to a quantity of an item by string id.",
+      "properties": {
+        "count": {
+          "default": 1,
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "item_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "item_id"
+      ],
+      "type": "object"
+    }
+  },
+  "properties": {
+    "balance_tag": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "build_time_s": {
+      "default": 0.0,
+      "format": "float",
+      "type": "number"
+    },
+    "cantilever_cells": {
+      "format": "uint8",
+      "minimum": 0.0,
+      "type": "integer"
+    },
+    "color_rgba": {
+      "default": [
+        0.6499999761581421,
+        0.6499999761581421,
+        0.6499999761581421,
+        1.0
+      ],
+      "items": {
+        "format": "float",
+        "type": "number"
+      },
+      "maxItems": 4,
+      "minItems": 4,
+      "type": "array"
+    },
+    "display_name": {
+      "type": "string"
+    },
+    "id": {
+      "type": "string"
+    },
+    "insulation": {
+      "default": 0.0,
+      "format": "float",
+      "type": "number"
+    },
+    "intensity_hazard_thresholds": {
+      "additionalProperties": {
+        "format": "float",
+        "type": "number"
+      },
+      "default": {},
+      "description": "Map of intensity-based hazard ID -> resistance threshold (e.g. `{\"wind\": 43.0}`).",
+      "type": "object"
+    },
+    "max_storeys": {
+      "format": "uint8",
+      "minimum": 0.0,
+      "type": "integer"
+    },
+    "required_station_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "sky_hazard_hp_per_s": {
+      "additionalProperties": {
+        "format": "float",
+        "type": "number"
+      },
+      "default": {},
+      "description": "Map of sky-exposed hazard ID -> HP damage per second (e.g. `{\"corrosive\": 2.5}`).",
+      "type": "object"
+    },
+    "sound_attenuation_db": {
+      "default": 0.0,
+      "format": "float",
+      "type": "number"
+    },
+    "tags": {
+      "default": [],
+      "description": "Genre-neutral tier capability/material tags (e.g. `\"flammable\"`, `\"blast_resistant\"`).",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "tier_index": {
+      "format": "uint8",
+      "minimum": 0.0,
+      "type": "integer"
+    },
+    "tunable_fields": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "unlock_level": {
+      "default": 0,
+      "format": "uint32",
+      "minimum": 0.0,
+      "type": "integer"
+    },
+    "wall_cost": {
+      "default": [],
+      "items": {
+        "$ref": "#/definitions/ItemStackSpec"
+      },
+      "type": "array"
+    },
+    "wall_max_hp": {
+      "format": "float",
+      "type": "number"
+    }
+  },
+  "required": [
+    "cantilever_cells",
+    "display_name",
+    "id",
+    "max_storeys",
+    "tier_index",
+    "wall_max_hp"
+  ],
+  "title": "BuildingTierDefinition",
+  "type": "object"
+}

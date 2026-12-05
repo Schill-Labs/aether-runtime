@@ -2468,8 +2468,114 @@ impl McpDispatcher {
         );
         push(
             "native_survival_build",
-            "Place or damage 3D socket-snapped base-building pieces with structural stability.",
+            "Place or damage lattice base-building pieces with structural stability.",
             strict_schema_for::<NativeSurvivalBuildArgs>(false),
+        );
+        // Data-driven definitions, transactional inventory, and lattice building tools
+        push(
+            "defs_load",
+            "Load and watch a content-pack directory of JSON definitions.",
+            strict_schema_for::<crate::data_building_tools::DefsLoadArgs>(false),
+        );
+        push(
+            "defs_list",
+            "List loaded definition records, optionally filtered by kind, prefix, or tunability.",
+            strict_schema_for::<crate::data_building_tools::DefsListArgs>(false),
+        );
+        push(
+            "defs_get",
+            "Get a full definition record by kind and stable string ID.",
+            strict_schema_for::<crate::data_building_tools::DefsGetArgs>(false),
+        );
+        push(
+            "defs_validate",
+            "Validate a content-pack directory (or the currently loaded pack) with file/record/field errors.",
+            strict_schema_for::<crate::data_building_tools::DefsValidateArgs>(false),
+        );
+        push(
+            "defs_set_field",
+            "Live-edit one field on a loaded definition record (validated before commit).",
+            strict_schema_for::<crate::data_building_tools::DefsSetFieldArgs>(false),
+        );
+        push(
+            "defs_reload",
+            "Atomically hot-reload the watched content-pack directory (broken files rejected, old values kept).",
+            strict_schema_for::<crate::data_building_tools::DefsReloadArgs>(false),
+        );
+        push(
+            "defs_explain",
+            "Explain which file, record, and live override a live definition value came from.",
+            strict_schema_for::<crate::data_building_tools::DefsExplainArgs>(false),
+        );
+        push(
+            "inventory_create",
+            "Create a slot inventory container (player, crate, station, vehicle, drop bag).",
+            strict_schema_for::<crate::data_building_tools::InventoryCreateArgs>(false),
+        );
+        push(
+            "inventory_grant",
+            "Atomically grant items into a container by stable item_id.",
+            strict_schema_for::<crate::data_building_tools::InventoryGrantArgs>(false),
+        );
+        push(
+            "inventory_transfer",
+            "Atomically move, split, merge, transfer, drop, or pick up inventory items.",
+            strict_schema_for::<crate::data_building_tools::InventoryTransferArgs>(false),
+        );
+        push(
+            "inventory_inspect",
+            "Inspect one container or all containers, weights, and world item totals.",
+            strict_schema_for::<crate::data_building_tools::InventoryInspectArgs>(false),
+        );
+        push(
+            "craft_execute",
+            "Craft a recipe transactionally drawing inputs from containers within radius.",
+            strict_schema_for::<crate::data_building_tools::CraftExecuteArgs>(false),
+        );
+        push(
+            "build_preview",
+            "Preview placement of a lattice building piece and report valid or exact failure reasons.",
+            strict_schema_for::<crate::data_building_tools::BuildPlaceArgs>(false),
+        );
+        push(
+            "build_place",
+            "Place a lattice building piece or ghost, paying materials from inventories.",
+            strict_schema_for::<crate::data_building_tools::BuildPlaceArgs>(false),
+        );
+        push(
+            "build_upgrade",
+            "Upgrade a placed building piece in place to a higher tier with atomic material swap.",
+            strict_schema_for::<crate::data_building_tools::BuildUpgradeArgs>(false),
+        );
+        push(
+            "build_damage",
+            "Damage a building piece directly or simulate generic sky/intensity hazards.",
+            strict_schema_for::<crate::data_building_tools::BuildDamageArgs>(false),
+        );
+        push(
+            "build_repair",
+            "Repair a damaged building piece paying proportional materials from inventories.",
+            strict_schema_for::<crate::data_building_tools::BuildRepairArgs>(false),
+        );
+        push(
+            "build_remove",
+            "Demolish a placed building piece with 100% material refund and stability check.",
+            strict_schema_for::<crate::data_building_tools::BuildRemoveArgs>(false),
+        );
+        push(
+            "build_inspect_stability",
+            "Inspect structural stability, storeys, cantilever, creaking timers, and shelter closure.",
+            strict_schema_for::<crate::data_building_tools::BuildInspectStabilityArgs>(false),
+        );
+        push(
+            "build_place_station",
+            "Place a crafting/utility station (e.g. stove, workbench, repair core) checking placement rules.",
+            strict_schema_for::<crate::data_building_tools::BuildPlaceStationArgs>(false),
+        );
+        push(
+            "build_step",
+            "Advance building creaking collapse timers into physics debris and material piles.",
+            strict_schema_for::<crate::data_building_tools::BuildStepArgs>(false),
         );
         push(
             "native_human_ai_step",
