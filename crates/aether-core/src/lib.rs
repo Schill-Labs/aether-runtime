@@ -10,8 +10,20 @@
 //! Plus lean 64-byte aligned `InstanceSoa` fill for agent `burst_spawn` / scorecard.
 
 pub mod acoustics;
+pub mod anim_budget;
+pub mod anim_clip;
+pub mod anim_compress;
+pub mod anim_digital_human;
 pub mod anim_editor;
+pub mod anim_gltf;
+pub mod anim_graph;
 pub mod anim_graph_data;
+pub mod anim_graph_rt;
+pub mod anim_lipsync;
+pub mod anim_pose_search;
+pub mod anim_runtime;
+pub mod anim_retarget;
+pub mod anim_warp;
 pub mod animation;
 pub mod asset_meta;
 pub mod audio;
