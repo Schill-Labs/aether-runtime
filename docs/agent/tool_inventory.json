@@ -5783,6 +5783,14 @@
     "surface": "aether-host"
   },
   {
+    "tool": "ed_game_export",
+    "class": "real",
+    "module": "crates/aether-host/src/editor_commands.rs",
+    "handler": "crates/aether-host/src/app.rs editor_command -> editor_commands::execute",
+    "note": "editor command on the shared document and undo history; behaviour tested in crates/aether-host/tests/editor_tools.rs",
+    "surface": "aether-host"
+  },
+  {
     "tool": "ed_commands",
     "class": "real",
     "module": "crates/aether-host/src/editor_commands.rs",

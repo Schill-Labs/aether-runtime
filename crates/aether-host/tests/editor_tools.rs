@@ -156,6 +156,21 @@ fn editor_tools_build_save_and_reopen_a_level() {
     );
     let scene = project.join("level.aether");
     call(&mut s, "ed_scene_save", json!({"path": scene}));
+    // The exported package carries the imported geometry, not a stand-in.
+    let exported = call(&mut s, "ed_game_export", json!({"folder": dir.join("export")}));
+    assert_eq!(exported["missing_assets"], json!([]));
+    let bytes = fs::read(dir.join("export/game.apak")).unwrap();
+    let pak = aether_render::ApakReader::open(&bytes).unwrap();
+    let meshes: Value =
+        serde_json::from_slice(pak.get("meshes/scene_meshes.json").unwrap().unwrap()).unwrap();
+    let imported = meshes
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|m| m["name"].as_str().unwrap().starts_with("content:"))
+        .map(|m| m["vertices"].as_array().unwrap().len())
+        .sum::<usize>();
+    assert!(imported > 1000, "exported {imported} imported vertices");
     call(&mut s, "ed_scene_new", json!({}));
     assert_eq!(call(&mut s, "ed_scene_info", json!({}))["entities"], 1);
     drop(s);

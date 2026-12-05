@@ -3,10 +3,7 @@ use crate::ui::{PanelId, Rect, UiBuilder};
 use aether_core::world_doc::EntityId;
 use aether_host::asset_import::{import_asset, ImportOptions};
 use aether_host::HostCore;
-use aether_render::{
-    compile_material_graph, MaterialCompileTarget, MaterialEdge, MaterialGraph, MaterialNode,
-    MaterialNodeKind, MaterialShadingModel, PlatformTarget, PrecompiledShaderBundle, Renderer,
-};
+use aether_render::{PlatformTarget, Renderer};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::fs;
@@ -123,14 +120,14 @@ impl AssetBrowserState {
     }
 
     /// Cook a real `.apak` (encrypted when `title_key` is `Some`, unencrypted v1 otherwise) directly
-    /// from the live `UnifiedScene` via `EditorState::cook_scene_package` / `cook_unified_encrypted_package`.
+    /// from the live scene with its real meshes, textures and sky.
     pub fn cook_apak_package(
         &mut self,
         host: &mut HostCore,
         output_dir: &Path,
         title_key: Option<[u8; 32]>,
         platform_target: PlatformTarget,
-        texture_dim: u32,
+        _texture_dim: u32,
     ) -> Result<Value, String> {
         if title_key.is_some() && !host.license().can_use_feature("encrypted_apak") {
             let err = format!(
@@ -140,31 +137,16 @@ impl AssetBrowserState {
             self.last_status = err.clone();
             return Err(err);
         }
-        let mut scene_clone = host.unified().scene.clone();
-        scene_clone.propagate_transforms();
-
-        let bundle = compile_default_studio_shader_bundle();
-        let res = match title_key {
-            Some(ref key) => host
-                .session_mut()
-                .editor_mut()
-                .cook_unified_encrypted_package(
-                    output_dir,
-                    &scene_clone,
-                    bundle.as_ref(),
-                    key,
-                    platform_target,
-                    texture_dim,
-                )?,
-            None => host.session_mut().editor_mut().cook_scene_package(
-                output_dir,
-                &scene_clone,
-                bundle.as_ref(),
-                None,
-                platform_target,
-                texture_dim,
-            )?,
-        };
+        let assets = aether_host::shipped::collect(host.unified());
+        let mut res = host.session_mut().editor_mut().cook_shipped_scene(
+            output_dir,
+            &assets,
+            title_key.as_ref(),
+            platform_target,
+        )?;
+        if let Some(report) = res.as_object_mut() {
+            report.insert("missing_assets".to_string(), assets.missing.clone().into());
+        }
         self.last_status = match title_key {
             Some(ref key) => format!(
                 "Cooked encrypted .apak (key {:02x}{:02x}{:02x}{:02x}...) -> {}",
@@ -326,57 +308,4 @@ fn generate_csprng_title_key() -> [u8; 32] {
     key[12..24].copy_from_slice(&n1);
     key[24..32].copy_from_slice(&n2[..8]);
     key
-}
-
-fn compile_default_studio_shader_bundle() -> Option<PrecompiledShaderBundle> {
-    let graph = MaterialGraph {
-        name: "StandardPbr".to_string(),
-        shading_model: MaterialShadingModel::StandardPbr,
-        nodes: vec![
-            MaterialNode {
-                id: 1,
-                kind: MaterialNodeKind::ConstVec3([0.8, 0.8, 0.8]),
-            },
-            MaterialNode {
-                id: 2,
-                kind: MaterialNodeKind::MaterialOutput {
-                    shading_model: MaterialShadingModel::StandardPbr,
-                },
-            },
-        ],
-        edges: vec![MaterialEdge {
-            from_node: 1,
-            from_pin: "value".to_string(),
-            to_node: 2,
-            to_pin: "base_color".to_string(),
-        }],
-        double_sided: false,
-        alpha_blend: false,
-    };
-    let compiled = if aether_render::find_windows_dxc_exe().is_some() {
-        compile_material_graph(
-            &graph,
-            &[
-                MaterialCompileTarget::Wgsl,
-                MaterialCompileTarget::SpirV,
-                MaterialCompileTarget::Dxil,
-            ],
-        )
-        .or_else(|_| {
-            compile_material_graph(
-                &graph,
-                &[MaterialCompileTarget::Wgsl, MaterialCompileTarget::SpirV],
-            )
-        })
-        .ok()?
-    } else {
-        compile_material_graph(
-            &graph,
-            &[MaterialCompileTarget::Wgsl, MaterialCompileTarget::SpirV],
-        )
-        .ok()?
-    };
-    let mut bundle = PrecompiledShaderBundle::new();
-    bundle.add_compiled_material(&compiled).ok()?;
-    Some(bundle)
 }

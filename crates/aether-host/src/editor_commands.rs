@@ -148,6 +148,14 @@ pub const HOST_COMMANDS: &[CommandSpec] = &[
         &[opt("asset", ParamKind::Text, "Environment asset; omit to clear")],
     ),
     cmd(
+        "game_export",
+        "Export game package",
+        "File",
+        CommandKind::Session,
+        "Cook the scene with its meshes, textures and sky into game.apak, unencrypted, in a folder.",
+        &[req("folder", ParamKind::Text, "Output folder")],
+    ),
+    cmd(
         "commands",
         "List commands",
         "Query",
@@ -402,6 +410,28 @@ fn run_host(
             };
             content::set_environment(&mut bridge.editor, &mut bridge.scene, e.as_ref())?;
             Ok(json!({"environment": content::environment_of(&bridge.scene)}))
+        }
+        "game_export" => {
+            let folder = Path::new(text(args, "folder").ok_or("folder is required")?);
+            let assets = crate::shipped::collect(bridge);
+            crate::editor::EditorState::new().cook_shipped_scene(
+                folder,
+                &assets,
+                None,
+                aether_render::PlatformTarget::PcDx12Ultra,
+            )?;
+            let pak = folder.join("game.apak");
+            let bytes = std::fs::metadata(&pak)
+                .map_err(|e| format!("export wrote no package: {e}"))?
+                .len();
+            Ok(json!({
+                "package": pak,
+                "bytes": bytes,
+                "entities": assets.scene.len(),
+                "meshes": assets.meshes.len(),
+                "textures": assets.textures.len(),
+                "missing_assets": assets.missing,
+            }))
         }
         "commands" => Ok(json!({
             "commands": all()
