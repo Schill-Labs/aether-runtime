@@ -1,0 +1,508 @@
+{
+  "schema_version": 1,
+  "pack_id": "fantasy_combat_sample",
+  "ticks_per_second": 60,
+  "strict_tags": true,
+  "tags": [
+    { "tag": "State.Alive", "description": "Actor is alive and eligible to cast." },
+    { "tag": "State.Casting.Fire", "description": "Actor is winding up a fire spell." },
+    { "tag": "State.Channeling", "description": "Actor is channeling an ability." },
+    { "tag": "Status.Stunned", "description": "Prevents casting and cancels active casts." },
+    { "tag": "Status.Silenced", "description": "Blocks spell abilities." },
+    { "tag": "Status.Burning", "description": "Taking fire damage over time." },
+    { "tag": "Status.Poisoned", "description": "Afflicted by stacking poison." },
+    { "tag": "Status.Immune.Fire", "description": "Blocks fire-based effects." },
+    { "tag": "Buff.Regenerating", "description": "Active heal-over-time buff." },
+    { "tag": "Buff.ArcaneShield", "description": "Active protective arcane barrier." },
+    { "tag": "Buff.BattleShout", "description": "Active attack power aura." },
+    { "tag": "Combat.Damage.Fire", "description": "Fire damage school." },
+    { "tag": "Combat.Damage.Poison", "description": "Poison damage school." },
+    { "tag": "Combat.Damage.Physical", "description": "Physical damage school." },
+    { "tag": "Combat.Healing.Nature", "description": "Nature healing school." },
+    { "tag": "Effect.Debuff.Burn", "description": "Dispellable burn debuff." },
+    { "tag": "Effect.Debuff.Poison", "description": "Dispellable poison debuff." },
+    { "tag": "Effect.Debuff.Stun", "description": "Dispellable stun debuff." },
+    { "tag": "Effect.Buff.Shield", "description": "Arcane shield buff." },
+    { "tag": "Effect.Buff.HoT", "description": "Heal-over-time buff." },
+    { "tag": "Ability.Spell.Fireball", "description": "Fireball spell tag." },
+    { "tag": "Ability.Spell.Rejuvenation", "description": "Rejuvenation HoT tag." },
+    { "tag": "Ability.Spell.ArcaneShield", "description": "Arcane shield spell tag." },
+    { "tag": "Ability.Spell.Cleanse", "description": "Cleanse dispel spell tag." },
+    { "tag": "Ability.Melee.StunSlam", "description": "Melee stun strike tag." },
+    { "tag": "Ability.Melee.VenomStrike", "description": "Stacking poison strike tag." },
+    { "tag": "Cooldown.Fireball", "description": "Fireball cooldown tag." },
+    { "tag": "Cooldown.Rejuvenation", "description": "Rejuvenation cooldown tag." },
+    { "tag": "Cooldown.ArcaneShield", "description": "ArcaneShield cooldown tag." },
+    { "tag": "Cooldown.StunSlam", "description": "StunSlam cooldown tag." },
+    { "tag": "Montage.Fireball.Release", "description": "Animation release frame hook for Fireball." },
+    { "tag": "Cue.Spell.Fireball.Cast", "description": "Fireball windup VFX/SFX cue." },
+    { "tag": "Cue.Spell.Fireball.Impact", "description": "Fireball explosion VFX/SFX cue." },
+    { "tag": "Cue.Spell.Rejuvenation.Pulse", "description": "HoT pulse VFX/SFX cue." },
+    { "tag": "Cue.Spell.ArcaneShield.Activate", "description": "Shield bubble VFX/SFX cue." },
+    { "tag": "Cue.Status.PoisonBurst", "description": "Poison stack overflow burst cue." }
+  ],
+  "curves": [
+    {
+      "id": "curve.level_scale",
+      "interp": "linear",
+      "keys": [
+        { "x": 1.0, "y": 1.0 },
+        { "x": 5.0, "y": 1.6 },
+        { "x": 10.0, "y": 2.5 }
+      ]
+    },
+    {
+      "id": "curve.hot_scale",
+      "interp": "linear",
+      "keys": [
+        { "x": 1.0, "y": 1.0 },
+        { "x": 10.0, "y": 2.0 }
+      ]
+    }
+  ],
+  "attribute_sets": [
+    {
+      "id": "CombatSet",
+      "attributes": [
+        {
+          "id": "Combat.MaxHealth",
+          "base_value": 200.0,
+          "min_value": 1.0,
+          "max_value": 100000.0,
+          "clamp_base": true
+        },
+        {
+          "id": "Combat.Health",
+          "base_value": 200.0,
+          "min_value": 0.0,
+          "max_attribute": "Combat.MaxHealth",
+          "clamp_base": true
+        },
+        {
+          "id": "Combat.HealthPercent",
+          "base_value": 1.0,
+          "min_value": 0.0,
+          "max_value": 1.0,
+          "clamp_base": false,
+          "derived": {
+            "kind": "ratio",
+            "numerator": "Combat.Health",
+            "denominator": "Combat.MaxHealth",
+            "scale": 1.0,
+            "zero_fallback": 0.0
+          }
+        },
+        {
+          "id": "Combat.MaxMana",
+          "base_value": 100.0,
+          "min_value": 0.0,
+          "max_value": 10000.0,
+          "clamp_base": true
+        },
+        {
+          "id": "Combat.Mana",
+          "base_value": 100.0,
+          "min_value": 0.0,
+          "max_attribute": "Combat.MaxMana",
+          "clamp_base": true
+        },
+        {
+          "id": "Combat.Shield",
+          "base_value": 0.0,
+          "min_value": 0.0,
+          "max_value": 10000.0,
+          "clamp_base": true
+        },
+        {
+          "id": "Combat.AttackPower",
+          "base_value": 25.0,
+          "min_value": 0.0,
+          "clamp_base": true
+        },
+        {
+          "id": "Combat.SpellPower",
+          "base_value": 40.0,
+          "min_value": 0.0,
+          "clamp_base": true
+        },
+        {
+          "id": "Combat.Armor",
+          "base_value": 25.0,
+          "min_value": 0.0,
+          "clamp_base": true
+        },
+        {
+          "id": "Combat.CritChance",
+          "base_value": 0.2,
+          "min_value": 0.0,
+          "max_value": 1.0,
+          "clamp_base": true
+        },
+        {
+          "id": "Combat.CritMultiplier",
+          "base_value": 1.5,
+          "min_value": 1.0,
+          "max_value": 5.0,
+          "clamp_base": true
+        }
+      ]
+    }
+  ],
+  "effects": [
+    {
+      "id": "cost.fireball",
+      "duration": { "policy": "instant" },
+      "modifiers": [
+        {
+          "attribute": "Combat.Mana",
+          "op": "add",
+          "magnitude": { "kind": "scalable_float", "value": -25.0 }
+        }
+      ]
+    },
+    {
+      "id": "cd.fireball",
+      "duration": { "policy": "has_duration", "duration_ticks": 60 },
+      "granted_tags": ["Cooldown.Fireball"]
+    },
+    {
+      "id": "effect.fireball_impact",
+      "duration": { "policy": "instant" },
+      "asset_tags": ["Combat.Damage.Fire"],
+      "application_immunity_tags": ["Status.Immune.Fire"],
+      "cue_tags": ["Cue.Spell.Fireball.Impact"],
+      "executions": [
+        {
+          "id": "builtin.damage_mitigated",
+          "captures": [
+            { "attribute": "Combat.SpellPower", "source": "source", "snapshot": true },
+            { "attribute": "Combat.CritChance", "source": "source", "snapshot": true },
+            { "attribute": "Combat.CritMultiplier", "source": "source", "snapshot": true },
+            { "attribute": "Combat.Armor", "source": "target", "snapshot": false },
+            { "attribute": "Combat.Shield", "source": "target", "snapshot": false }
+          ],
+          "params": {
+            "base_damage": 35.0,
+            "spell_power_scale": 0.75,
+            "armor_k": 100.0,
+            "can_crit": 1.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "effect.ignite_dot",
+      "duration": { "policy": "has_duration", "duration_ticks": 60 },
+      "periodic": {
+        "period_ticks": 20,
+        "execute_on_application": false
+      },
+      "stacking": {
+        "kind": "aggregate_by_source",
+        "limit": 3,
+        "duration_refresh": { "policy": "refresh_on_application" },
+        "period_reset": "never_reset",
+        "expiration": "clear_entire_stack"
+      },
+      "asset_tags": ["Combat.Damage.Fire", "Effect.Debuff.Burn"],
+      "granted_tags": ["Status.Burning"],
+      "application_immunity_tags": ["Status.Immune.Fire"],
+      "executions": [
+        {
+          "id": "builtin.damage_mitigated",
+          "captures": [
+            { "attribute": "Combat.SpellPower", "source": "source", "snapshot": true },
+            { "attribute": "Combat.Shield", "source": "target", "snapshot": false }
+          ],
+          "params": {
+            "base_damage": 6.0,
+            "spell_power_scale": 0.1,
+            "ignore_armor": 1.0,
+            "scale_by_stacks": 1.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "effect.rejuvenation_hot",
+      "duration": { "policy": "has_duration", "duration_ticks": 60 },
+      "periodic": {
+        "period_ticks": 15,
+        "execute_on_application": true
+      },
+      "stacking": {
+        "kind": "aggregate_by_target",
+        "limit": 2,
+        "duration_refresh": {
+          "policy": "extend_by_duration",
+          "max_duration_ticks": 90
+        },
+        "period_reset": "never_reset",
+        "expiration": "remove_single_stack_and_refresh"
+      },
+      "asset_tags": ["Combat.Healing.Nature", "Effect.Buff.HoT"],
+      "granted_tags": ["Buff.Regenerating"],
+      "cue_tags": ["Cue.Spell.Rejuvenation.Pulse"],
+      "modifiers": [
+        {
+          "attribute": "Combat.Health",
+          "op": "add",
+          "magnitude": {
+            "kind": "scalable_float",
+            "value": 12.0,
+            "curve": "curve.hot_scale"
+          },
+          "scale_by_stacks": true
+        }
+      ]
+    },
+    {
+      "id": "effect.arcane_shield_grant",
+      "duration": { "policy": "instant" },
+      "cue_tags": ["Cue.Spell.ArcaneShield.Activate"],
+      "executions": [
+        {
+          "id": "builtin.shield_grant",
+          "captures": [
+            { "attribute": "Combat.SpellPower", "source": "source", "snapshot": true }
+          ],
+          "params": {
+            "base_shield": 40.0,
+            "spell_power_scale": 0.5
+          }
+        }
+      ]
+    },
+    {
+      "id": "effect.arcane_shield_buff",
+      "duration": { "policy": "has_duration", "duration_ticks": 120 },
+      "asset_tags": ["Effect.Buff.Shield"],
+      "granted_tags": ["Buff.ArcaneShield"],
+      "modifiers": [
+        {
+          "attribute": "Combat.Armor",
+          "op": "add",
+          "channel": 2,
+          "magnitude": { "kind": "scalable_float", "value": 25.0 }
+        }
+      ]
+    },
+    {
+      "id": "effect.poison_overflow_burst",
+      "duration": { "policy": "instant" },
+      "asset_tags": ["Combat.Damage.Poison"],
+      "cue_tags": ["Cue.Status.PoisonBurst"],
+      "executions": [
+        {
+          "id": "builtin.damage_mitigated",
+          "captures": [
+            { "attribute": "Combat.Shield", "source": "target", "snapshot": false }
+          ],
+          "params": {
+            "base_damage": 30.0,
+            "ignore_armor": 1.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "effect.crippling_poison",
+      "duration": { "policy": "has_duration", "duration_ticks": 50 },
+      "periodic": {
+        "period_ticks": 10,
+        "execute_on_application": false
+      },
+      "stacking": {
+        "kind": "aggregate_by_source",
+        "limit": 3,
+        "duration_refresh": { "policy": "refresh_on_application" },
+        "period_reset": "reset_on_application",
+        "expiration": "clear_entire_stack",
+        "overflow_effects": ["effect.poison_overflow_burst"],
+        "deny_overflow_application": false
+      },
+      "asset_tags": ["Combat.Damage.Poison", "Effect.Debuff.Poison"],
+      "granted_tags": ["Status.Poisoned"],
+      "modifiers": [
+        {
+          "attribute": "Combat.Health",
+          "op": "add",
+          "magnitude": { "kind": "scalable_float", "value": -4.0 },
+          "scale_by_stacks": true
+        }
+      ]
+    },
+    {
+      "id": "effect.stun",
+      "duration": { "policy": "has_duration", "duration_ticks": 30 },
+      "asset_tags": ["Effect.Debuff.Stun"],
+      "granted_tags": ["Status.Stunned"]
+    },
+    {
+      "id": "effect.cleanse_debuffs",
+      "duration": { "policy": "instant" },
+      "remove_effects_with_tags": ["Effect.Debuff"]
+    }
+  ],
+  "abilities": [
+    {
+      "id": "ability.fireball",
+      "instancing": "instanced_per_actor",
+      "input_binding": "Input.Skill1",
+      "cost_effect": "cost.fireball",
+      "cooldown": { "kind": "effect", "effect_id": "cd.fireball" },
+      "ability_tags": ["Ability.Spell.Fireball"],
+      "activation_owned_tags": ["State.Casting.Fire"],
+      "activation_required_tags": ["State.Alive"],
+      "activation_blocked_tags": ["Status.Stunned", "Status.Silenced"],
+      "cancel_on_tags": ["Status.Stunned", "Status.Silenced"],
+      "queue_window_ticks": 12,
+      "steps": [
+        { "step": "emit_cue", "cue_tag": "Cue.Spell.Fireball.Cast" },
+        {
+          "step": "wait_for_event",
+          "event_tag": "Montage.Fireball.Release",
+          "timeout_ticks": 30,
+          "cancel_on_timeout": true
+        },
+        { "step": "commit" },
+        {
+          "step": "apply_effects",
+          "target": "primary_target",
+          "effects": ["effect.fireball_impact", "effect.ignite_dot"]
+        }
+      ]
+    },
+    {
+      "id": "ability.rejuvenation",
+      "instancing": "non_instanced",
+      "input_binding": "Input.Skill2",
+      "attribute_costs": [
+        {
+          "attribute": "Combat.Mana",
+          "amount": { "kind": "scalable_float", "value": 20.0 }
+        }
+      ],
+      "cooldown": {
+        "kind": "simple",
+        "duration_ticks": 30,
+        "tags": ["Cooldown.Rejuvenation"]
+      },
+      "ability_tags": ["Ability.Spell.Rejuvenation"],
+      "activation_required_tags": ["State.Alive"],
+      "activation_blocked_tags": ["Status.Stunned", "Status.Silenced"],
+      "steps": [
+        {
+          "step": "apply_effects",
+          "target": "primary_target",
+          "effects": ["effect.rejuvenation_hot"]
+        }
+      ]
+    },
+    {
+      "id": "ability.arcane_shield",
+      "instancing": "non_instanced",
+      "input_binding": "Input.Skill3",
+      "attribute_costs": [
+        {
+          "attribute": "Combat.Mana",
+          "amount": { "kind": "scalable_float", "value": 25.0 }
+        }
+      ],
+      "cooldown": {
+        "kind": "simple",
+        "duration_ticks": 90,
+        "tags": ["Cooldown.ArcaneShield"]
+      },
+      "ability_tags": ["Ability.Spell.ArcaneShield"],
+      "activation_required_tags": ["State.Alive"],
+      "activation_blocked_tags": ["Status.Stunned"],
+      "steps": [
+        {
+          "step": "apply_effects",
+          "target": "self_actor",
+          "effects": ["effect.arcane_shield_grant", "effect.arcane_shield_buff"]
+        }
+      ]
+    },
+    {
+      "id": "ability.stun_slam",
+      "instancing": "instanced_per_actor",
+      "input_binding": "Input.Skill4",
+      "cooldown": {
+        "kind": "simple",
+        "duration_ticks": 45,
+        "tags": ["Cooldown.StunSlam"]
+      },
+      "ability_tags": ["Ability.Melee.StunSlam"],
+      "activation_required_tags": ["State.Alive"],
+      "activation_blocked_tags": ["Status.Stunned"],
+      "steps": [
+        { "step": "commit" },
+        { "step": "wait_ticks", "ticks": 3 },
+        {
+          "step": "apply_effects",
+          "target": "primary_target",
+          "effects": ["effect.stun"]
+        }
+      ]
+    },
+    {
+      "id": "ability.venom_strike",
+      "instancing": "non_instanced",
+      "input_binding": "Input.Primary",
+      "ability_tags": ["Ability.Melee.VenomStrike"],
+      "activation_required_tags": ["State.Alive"],
+      "activation_blocked_tags": ["Status.Stunned"],
+      "steps": [
+        {
+          "step": "apply_effects",
+          "target": "primary_target",
+          "effects": ["effect.crippling_poison"]
+        }
+      ]
+    },
+    {
+      "id": "ability.cleanse",
+      "instancing": "non_instanced",
+      "attribute_costs": [
+        {
+          "attribute": "Combat.Mana",
+          "amount": { "kind": "scalable_float", "value": 15.0 }
+        }
+      ],
+      "ability_tags": ["Ability.Spell.Cleanse"],
+      "activation_required_tags": ["State.Alive"],
+      "steps": [
+        {
+          "step": "apply_effects",
+          "target": "self_actor",
+          "effects": ["effect.cleanse_debuffs"]
+        }
+      ]
+    }
+  ],
+  "ability_sets": [
+    {
+      "id": "Archetype.FireMage",
+      "attribute_sets": ["CombatSet"],
+      "initial_tags": ["State.Alive"],
+      "abilities": [
+        { "ability_id": "ability.fireball", "level": 2 },
+        { "ability_id": "ability.arcane_shield", "level": 1 },
+        { "ability_id": "ability.cleanse", "level": 1 }
+      ]
+    },
+    {
+      "id": "Archetype.BattleKnight",
+      "attribute_sets": ["CombatSet"],
+      "initial_tags": ["State.Alive"],
+      "abilities": [
+        { "ability_id": "ability.stun_slam", "level": 1 },
+        { "ability_id": "ability.rejuvenation", "level": 1 },
+        { "ability_id": "ability.arcane_shield", "level": 1 },
+        { "ability_id": "ability.venom_strike", "level": 1 }
+      ]
+    }
+  ]
+}
