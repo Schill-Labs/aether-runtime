@@ -3,6 +3,7 @@
 //! and Niagara GPU VFX + Eulerian Smoke/Fire Fluid Solver.
 
 use crate::ui::{PanelId, Rect, UiBuilder};
+use crate::weather_panel::WeatherFrontPanel; // WEATHER HOOK
 use aether_core::pcg::{PcgContext, PcgEvalResult, PcgGraph};
 use aether_core::water::{BuoyancyBody, RiverSpline, SeaStatePreset, WaterWorld};
 use aether_core::world_doc::MeshRef;
@@ -24,15 +25,17 @@ pub enum WorldVfxSubTab {
     Partition,
     Substrate,
     Niagara,
+    Weather, // WEATHER HOOK
 }
 
 impl WorldVfxSubTab {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Water,
         Self::Pcg,
         Self::Partition,
         Self::Substrate,
         Self::Niagara,
+        Self::Weather,
     ];
 
     pub fn label(self) -> &'static str {
@@ -42,6 +45,7 @@ impl WorldVfxSubTab {
             Self::Partition => "Partition",
             Self::Substrate => "Substrate",
             Self::Niagara => "Niagara",
+            Self::Weather => "Weather",
         }
     }
 }
@@ -66,6 +70,7 @@ pub struct WorldVfxPanel {
     pub vfx_system: VfxSystem,
     pub fluid_solver: FluidGridSolver,
     pub last_fluid_stats: FluidSimStats,
+    pub weather: WeatherFrontPanel, // WEATHER HOOK
     pub status: String,
 }
 
@@ -103,7 +108,8 @@ impl Default for WorldVfxPanel {
             vfx_system: VfxSystem::campfire_and_embers(),
             fluid_solver: FluidGridSolver::default(),
             last_fluid_stats: FluidSimStats::default(),
-            status: "World & VFX ready (Water / PCG / Partition / Substrate / Niagara)".to_string(),
+            weather: WeatherFrontPanel::default(), // WEATHER HOOK
+            status: "World & VFX ready (Water / PCG / Partition / Substrate / Niagara / Weather)".to_string(),
         }
     }
 }
@@ -479,6 +485,19 @@ impl WorldVfxPanel {
                     {
                         self.step_fluid_plume(12);
                     }
+                }
+            }
+            WorldVfxSubTab::Weather => {
+                // WEATHER HOOK
+                let sub_bounds = Rect::new(
+                    bounds.x,
+                    content_y,
+                    bounds.w,
+                    (bounds.bottom() - content_y).max(24.0),
+                );
+                let cam_pos = self.weather.camera_pos();
+                if self.weather.render_panel(ui, sub_bounds, cam_pos) {
+                    self.status = self.weather.status.clone();
                 }
             }
         }

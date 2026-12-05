@@ -35,14 +35,29 @@ cargo run --release --bin aether-host -- --http 127.0.0.1:8088 --dx12 --ray-shad
 ```
 The control plane has no login on loopback. To expose it on a LAN, bind a non-loopback address and set `AETHER_HOST_TOKEN` (e.g. `$env:AETHER_HOST_TOKEN="<long random string>"` then `--http 0.0.0.0:8088`); clients must send `Authorization: Bearer <token>` on every route except `GET /health` and `GET /agent/tools.json`. If no token is set on a non-loopback bind, the host generates one and prints it once to stderr.
 
-#### Run Standalone Games & Local Binary UDP Multiplayer
-```powershell
-# Terminal 1 — Authoritative UDP Dedicated Server (ETAS v11, tickless)
-cargo run --release --bin aether-player -- --dedicated-server 127.0.0.1:7777
+#### Run Standalone Games & Encrypted Multiplayer (ETAS v12)
+All multiplayer modes (dedicated server, listen server, and windowed or headless clients) speak one unified encrypted protocol — **ETAS v12** (`aether_core::etas_net`: stateless cookie retry + dual-DH X25519 + HKDF-SHA256 + ChaCha20-Poly1305 AEAD, 60 Hz fixed tick, quantized deltas, `lz4_flex` late join, 4 ms judging window, and 200 ms lag compensation) over a pluggable `EtasTransport` trait (`UdpTransport` for LAN/WAN dedicated servers and matchmaking, `InMemoryTransport` for deterministic tests, with Steam/EOS relay backends plugging behind the same trait in a separate stream).
 
-# Terminal 2 & 3 — Connected Players (WASD + Space, live remote avatars & interpolation)
-cargo run --release --bin aether-player -- --connect 127.0.0.1:7777 --player-name Player1 --dx12
-cargo run --release --bin aether-player -- --connect 127.0.0.1:7777 --player-name Player2 --dx12
+- **Authentication modes (No Silent Trust)**:
+  - **Public Matchmaking / Dedicated Servers (pinned server identity — default)**: the server derives a static X25519 identity key pair and prints `--server-pub-hex <64-hex>` on startup; `--connect` requires `--server-pub-hex <64-hex>` to pin the server's identity (preventing MITM even if a peer knows the room key).
+  - **Friends Co-op (unpinned shared key — explicit opt-in)**: each session generates a fresh 32-byte random `AETHER_SESSION_KEY` (never reuse or commit static keys). Skipping `--server-pub-hex` is rejected unless `--insecure-friends-coop` is explicitly passed (which prints a warning to stderr).
+- **Server authority**: **ON by default** (`allow_client_world_rpcs = false`). Clients can only move their own pawn (input-budgeted), place up to their per-client object cap without overwriting existing IDs, destroy/damage their own objects, write custom components on their own entity, move/consume items in permitted containers, and fire from within 2.5 m of their authoritative pawn origin. Pass `--allow-client-world-rpcs` only for opt-in sandbox testing.
+- **Honest Current Replication Scope**: ETAS v12 currently replicates its own parallel `ReplicatedWorldState` structs (`actors`, `inventories`, `world_objects`, `world_flags`, `weather`, `vehicles`, `ai_entities`, `custom_components`). It is **not yet wired** into the engine's separate gameplay simulation modules (`survival.rs`, `narrative.rs`, `character_ai.rs`, `human_ai.rs`, `shooter.rs`), and the windowed `aether-player` currently visualizes replicated actors and world objects as simple primitive cubes/markers capped at **256** visible world objects.
+
+```powershell
+# Generate a fresh ephemeral 32-byte session key for this run (friends co-op / local test)
+$bytes = New-Object byte[] 32; $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create(); $rng.GetBytes($bytes); $rng.Dispose()
+$env:AETHER_SESSION_KEY = ([System.BitConverter]::ToString($bytes) -replace '-', '').ToLowerInvariant()
+
+# Terminal 1 — Authoritative Encrypted ETAS v12 Dedicated Server (also prints --server-pub-hex)
+cargo run --release --bin aether-player -- --dedicated-server 0.0.0.0:7777
+
+# Or host a playable Listen Server directly in a window (authority ON by default):
+# cargo run --release --bin aether-player -- --host 0.0.0.0:7777 --player-name Host --dx12
+
+# Terminal 2 & 3 — Connected Players (pinning the server's static X25519 public key)
+cargo run --release --bin aether-player -- --connect 127.0.0.1:7777 --server-pub-hex <SERVER_PUB_HEX> --player-name Player1 --dx12
+cargo run --release --bin aether-player -- --connect 127.0.0.1:7777 --server-pub-hex <SERVER_PUB_HEX> --player-name Player2 --dx12
 ```
 
 #### Compile & Hot-Reload a Native C-ABI v1 Plugin
@@ -82,7 +97,7 @@ powershell -ExecutionPolicy Bypass -File .\pipeline\build_windows_suite.ps1
 | **Pure-Rust Hardware Upscaling** | Runtime DLL-loading DX12 FFI written in Rust (no C++ build step; the optional `amd-fsr` / `nvidia-dlss` / frame-generation cargo features instead compile C++ shims against the vendor SDKs) for **NVIDIA DLSS 3.10** (`sl.interposer.dll` / `nvngx_dlss.dll`), **AMD FSR 3.1** (`amd_fidelityfx_loader_dx12.dll`), and **Intel XeSS 2.0** (`libxess.dll`), with built-in zero-DLL **Aether TSR + RCAS** fallback on every DX12 / Vulkan / Metal GPU |
 | **Virtualized Geometry** | 64 KB Meshlet Cluster DAG with continuous screen-space error LOD cut, GPU compute culling (`DrawIndexedIndirect`), and an `.apak` page format with strict-budget LRU residency tracking (`MeshletPageStreamer`; live disk streaming / GPU page upload is planned) |
 | **Native Desktop Studio** (`aether-studio`) | 5 Starter Game Templates (default **Photoreal Courtyard Showcase**), interactive **Material Graph** (`Mat` — draggable nodes, Bezier pin wiring, Naga WGSL compiler, shaded preview sphere), **Animation Sequencer** (`Anim` — playhead scrubbing, draggable keyframes, 52-FACS + IK), **Live Viewport Terrain Sculpt & Foliage Paint** (`Terr` — raycast brush cursor), **Ship / Porter / MP PIE / Plugin Hub** (`Ship`), and **CineCamera** (`Cine`) |
-| **Multiplayer & Physics** (`aether-core`, `aether-player`) | Authoritative UDP `DedicatedServer` + `NetSession` (`aether-core::netcode`: quantized delta snapshots, client prediction & reconciliation) and the ETAS v11 tickless sealed-UDP server behind `aether-player --dedicated-server`, `parry3d` + SoA physics, `rerecast` 3D navmesh, `cpal`/`symphonia` HRTF spatial audio |
+| **Multiplayer & Physics** (`aether-core`, `aether-player`) | Unified encrypted protocol **ETAS v12** (`aether_core::etas_net`: X25519 + HKDF-SHA256 + ChaCha20-Poly1305 AEAD over pluggable `EtasTransport`, 60 Hz fixed tick, listen & dedicated servers, quantized deltas, inventories/world objects/flags/weather/vehicles/AI replication, `lz4_flex` late join, 4 ms judging window, 200 ms lag compensation), `parry3d` + SoA physics, `rerecast` 3D navmesh, `cpal`/`symphonia` HRTF spatial audio |
 | **AI-Agent & MCP Native** (`aether-host`, `aether-agent`) | Full HTTP/stdio MCP tool surface (`/aether/call`, `/agent/tools.json`), deterministic `world_hash`, undo transactions, Unity/Unreal project porting, one-click encrypted `.apak` standalone export |
 | **Cross-Platform & Installers** | [`scripts/build-installer.ps1`](./scripts/build-installer.ps1) (MSIX + Inno Setup), [`scripts/export-cross-platform.ps1`](./scripts/export-cross-platform.ps1) (stages a per-target export folder for `windows-x64`, `linux-x64`, `macos-arm64`, `android`, `ios`, `wasm-webgpu`: `.apak`, launcher and manifest; only `windows-x64` copies a built `aether-player.exe`, other targets need a player build for that platform), [`docs/CROSS_PLATFORM_AND_PLUGIN_SDK.md`](./docs/CROSS_PLATFORM_AND_PLUGIN_SDK.md) |
 

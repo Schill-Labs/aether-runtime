@@ -1,0 +1,231 @@
+{
+  "schema": "aether.refcompare.challenger/1",
+  "date_utc": "2026-12-04T23:24:49Z",
+  "commit": "87dfca44ac48becf1add9a115df5ba4d205370e5",
+  "attack_count": 13,
+  "caught_count": 13,
+  "all_caught": true,
+  "attacks": [
+    {
+      "name": "wrong_exposure_1_5x_studio",
+      "kind": "live_gpu",
+      "artifact_dir": "evidence/realism/2026-12-04-challenger/wrong_exposure_1_5x",
+      "command": "aether-refcompare --scene public/scenes/photoreal_studio.json --width 1280 --height 720 --skip-reference --static-frames 0 --camera hero --rt-exposure-override 1.5",
+      "candidate_sha256": "ac30df0825213d3a284348ae6f2dcd96a323d0114cafeba4c6789477be5ccf95",
+      "vs_baseline_realtime": {
+        "reference": "evidence/realism/2026-12-04-photoreal_studio/realtime.png",
+        "flip_mean": 0.19005952775478363,
+        "flip_p95": 0.29118445664644244,
+        "ssim_luma": 0.951698369530163,
+        "ssim_rgb": 0.951629102230072,
+        "psnr_srgb_db": 24.556062481324375,
+        "linear_luma_ratio": 1.5800002162062428
+      },
+      "vs_baseline_reference": {
+        "reference": "evidence/realism/2026-12-04-photoreal_studio/reference.png",
+        "flip_mean": 0.3331151604652405,
+        "flip_p95": 0.6268266797065735,
+        "ssim_luma": 0.658826953527636,
+        "ssim_rgb": 0.6564143300056458,
+        "psnr_srgb_db": 16.393389293347855,
+        "linear_luma_ratio": 0.4118164524183739
+      },
+      "caught": true
+    },
+    {
+      "name": "wrong_exposure_0_5x_studio",
+      "kind": "live_gpu",
+      "artifact_dir": "evidence/realism/2026-12-04-challenger/wrong_exposure_0_5x",
+      "command": "aether-refcompare --scene public/scenes/photoreal_studio.json --width 1280 --height 720 --skip-reference --static-frames 0 --camera hero --rt-exposure-override 0.5",
+      "candidate_sha256": "63c5c3047995ff49617be59d4d4da97a263b0b76e16910d7b4ada937a0307f02",
+      "vs_baseline_realtime": {
+        "reference": "evidence/realism/2026-12-04-photoreal_studio/realtime.png",
+        "flip_mean": 0.2178223431110382,
+        "flip_p95": 0.3354977071285248,
+        "ssim_luma": 0.8555553206510729,
+        "ssim_rgb": 0.8550288081169128,
+        "psnr_srgb_db": 22.938954318708575,
+        "linear_luma_ratio": 0.5594379762923075
+      },
+      "vs_baseline_reference": {
+        "reference": "evidence/realism/2026-12-04-photoreal_studio/reference.png",
+        "flip_mean": 0.5253596901893616,
+        "flip_p95": 0.8516122698783875,
+        "ssim_luma": 0.5138983385821454,
+        "ssim_rgb": 0.514026939868927,
+        "psnr_srgb_db": 11.33378447798247,
+        "linear_luma_ratio": 0.14581375393605606
+      },
+      "caught": true
+    },
+    {
+      "name": "missing_rt_shadows_sponza",
+      "kind": "live_gpu",
+      "artifact_dir": "evidence/realism/2026-12-04-challenger/missing_shadows_sponza",
+      "command": "aether-refcompare --scene scripts/sponza-preview-scene.json --width 1280 --height 720 --skip-reference --static-frames 0 --camera hero --asset-dir target/sponza-source --disable-rt-shadows",
+      "candidate_sha256": "646b6e0a8452a8b15d01bb732f3775e603ec40112d9ca3c4976048f776d8dca3",
+      "vs_baseline_realtime": {
+        "reference": "evidence/realism/2026-12-04-sponza/realtime.png",
+        "flip_mean": 0.5254948139190674,
+        "flip_p95": 0.8963466316461564,
+        "ssim_luma": 0.5408675467377332,
+        "ssim_rgb": 0.4979085624217987,
+        "psnr_srgb_db": 12.996394063143931,
+        "linear_luma_ratio": 2.3509257062252575
+      },
+      "vs_baseline_reference": {
+        "reference": "evidence/realism/2026-12-04-sponza/reference.png",
+        "flip_mean": 0.5696919560432434,
+        "flip_p95": 0.9572147727012634,
+        "ssim_luma": 0.4076165237149033,
+        "ssim_rgb": 0.3781608045101166,
+        "psnr_srgb_db": 11.834761625431,
+        "linear_luma_ratio": 2.869820419687887
+      },
+      "caught": true
+    },
+    {
+      "name": "shifted_camera_0_15m_studio",
+      "kind": "live_gpu",
+      "artifact_dir": "evidence/realism/2026-12-04-challenger/shifted_camera_studio",
+      "command": "aether-refcompare --scene public/scenes/photoreal_studio.json --width 1280 --height 720 --skip-reference --static-frames 0 --camera hero --eye 2.55,2.16,4.07 --target 0.12,1.52,0.0 --fov 40",
+      "candidate_sha256": "4580a48104e0768e1ba92e43d7cfed17ee1e814499212178a576a8d95e4e20b4",
+      "vs_baseline_realtime": {
+        "reference": "evidence/realism/2026-12-04-photoreal_studio/realtime.png",
+        "flip_mean": 0.01942557655274868,
+        "flip_p95": 0.09350575730204573,
+        "ssim_luma": 0.9489242508035011,
+        "ssim_rgb": 0.947288453578949,
+        "psnr_srgb_db": 31.798438751042838,
+        "linear_luma_ratio": 0.9982891322737208
+      },
+      "vs_baseline_reference": {
+        "reference": "evidence/realism/2026-12-04-photoreal_studio/reference.png",
+        "flip_mean": 0.4271639585494995,
+        "flip_p95": 0.7343469798564909,
+        "ssim_luma": 0.6108076774432147,
+        "ssim_rgb": 0.6096811890602112,
+        "psnr_srgb_db": 13.756824199055913,
+        "linear_luma_ratio": 0.2601973624585357
+      },
+      "caught": true,
+      "note": "Smooth dark studio cyclorama occupies ~75% of pixels, so 0.15m shift produces FLIP mean 0.0194 while silhouette edges trigger FLIP p95=0.0935, SSIM=0.9489, PSNR=31.80 dB."
+    },
+    {
+      "name": "shifted_camera_0_15m_sponza",
+      "kind": "live_gpu",
+      "artifact_dir": "evidence/realism/2026-12-04-challenger/shifted_camera_sponza",
+      "command": "aether-refcompare --scene scripts/sponza-preview-scene.json --width 1280 --height 720 --skip-reference --static-frames 0 --camera hero --asset-dir target/sponza-source --eye -9.7,1.75,0.25 --target 6.0,3.3,0.1 --fov 55",
+      "candidate_sha256": "c24f763808e5f4460fb2f75759e26ff4264c10f61d55577332a6ea92cc338dc6",
+      "vs_baseline_realtime": {
+        "reference": "evidence/realism/2026-12-04-sponza/realtime.png",
+        "flip_mean": 0.28962835669517517,
+        "flip_p95": 0.8365606158971787,
+        "ssim_luma": 0.4410249694958283,
+        "ssim_rgb": 0.4617404639720917,
+        "psnr_srgb_db": 16.966906868389067,
+        "linear_luma_ratio": 0.9790441815214371
+      },
+      "vs_baseline_reference": {
+        "reference": "evidence/realism/2026-12-04-sponza/reference.png",
+        "flip_mean": 0.3475382626056671,
+        "flip_p95": 0.9101225852966308,
+        "ssim_luma": 0.3349174678143829,
+        "ssim_rgb": 0.35028669238090515,
+        "psnr_srgb_db": 15.836156101341125,
+        "linear_luma_ratio": 1.1951381434414503
+      },
+      "caught": true
+    },
+    {
+      "name": "horizontal_shift_2px_sponza",
+      "kind": "synthetic_image",
+      "reference": "evidence/realism/2026-12-04-sponza/reference.png",
+      "flip_mean": 0.13170601427555084,
+      "flip_p95": 0.44133728742599476,
+      "ssim_luma": 0.6104501905925873,
+      "ssim_rgb": 0.6303098201751709,
+      "psnr_srgb_db": 21.817106606529965,
+      "linear_luma_ratio": 1.0,
+      "caught": true
+    },
+    {
+      "name": "horizontal_shift_10px_sponza",
+      "kind": "synthetic_image",
+      "reference": "evidence/realism/2026-12-04-sponza/reference.png",
+      "flip_mean": 0.2740529477596283,
+      "flip_p95": 0.8428168237209319,
+      "ssim_luma": 0.4358856484189666,
+      "ssim_rgb": 0.45722436904907227,
+      "psnr_srgb_db": 16.7936430546303,
+      "linear_luma_ratio": 1.0,
+      "caught": true
+    },
+    {
+      "name": "channel_swap_rgb_to_bgr_sponza",
+      "kind": "synthetic_image",
+      "reference": "evidence/realism/2026-12-04-sponza/reference.png",
+      "flip_mean": 0.3017374873161316,
+      "flip_p95": 0.8001356244087213,
+      "ssim_luma": 0.9603536722475506,
+      "ssim_rgb": 0.5657712817192078,
+      "psnr_srgb_db": 14.270023904127827,
+      "linear_luma_ratio": 0.8163139501928346,
+      "caught": true
+    },
+    {
+      "name": "gaussian_blur_sigma3_sponza",
+      "kind": "synthetic_image",
+      "reference": "evidence/realism/2026-12-04-sponza/reference.png",
+      "flip_mean": 0.12609228491783142,
+      "flip_p95": 0.4055510178208343,
+      "ssim_luma": 0.6820707021369321,
+      "ssim_rgb": 0.6955555081367493,
+      "psnr_srgb_db": 24.573986197038288,
+      "linear_luma_ratio": 0.895362154531298,
+      "caught": true
+    },
+    {
+      "name": "constant_mean_gray_sponza",
+      "kind": "synthetic_image",
+      "reference": "evidence/realism/2026-12-04-sponza/reference.png",
+      "flip_mean": 0.4772573411464691,
+      "flip_p95": 0.962310203909874,
+      "ssim_luma": 0.3415721987750341,
+      "ssim_rgb": 0.28728291392326355,
+      "psnr_srgb_db": 14.256038367536362,
+      "linear_luma_ratio": 0.4119089222955082,
+      "caught": true
+    },
+    {
+      "name": "temporal_static_identical_baseline",
+      "kind": "temporal_injection",
+      "static_mean_abs_diff_8bit": 0.0,
+      "static_p99_abs_diff_8bit": 0.0,
+      "static_flicker_pct_gt1": 0.0,
+      "static_consecutive_psnr_db": 99.0,
+      "static_consecutive_flip_mean": 0.0,
+      "caught": true
+    },
+    {
+      "name": "temporal_flicker_pm6_u8",
+      "kind": "temporal_injection",
+      "static_mean_abs_diff_8bit": 11.768830656828703,
+      "static_p99_abs_diff_8bit": 12.0,
+      "static_flicker_pct_gt1": 100.0,
+      "static_consecutive_psnr_db": 26.681775842494872,
+      "static_consecutive_flip_mean": 0.19414547085762024,
+      "caught": true
+    },
+    {
+      "name": "temporal_crawl_1px_horizontal",
+      "kind": "temporal_injection",
+      "static_mean_abs_diff_8bit": 2.3218655960648147,
+      "static_p99_abs_diff_8bit": 38.0,
+      "static_flicker_pct_gt1": 31.783094618055554,
+      "static_consecutive_psnr_db": 30.28552058338153,
+      "static_consecutive_flip_mean": 0.020024459809064865,
+      "caught": true
+    }
+  ]
+}

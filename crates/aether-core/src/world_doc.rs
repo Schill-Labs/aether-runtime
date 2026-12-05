@@ -2,8 +2,9 @@
 //! deterministic `UndoStack`, `SceneGraph` interop, and lossless diffable `.aether` text codec.
 
 use crate::asset_meta::{AssetId, AssetRegistry};
+use crate::greybox::GreyboxBrush;
 use crate::narrative::NarrativeState;
-use crate::scene::{EntityNode, SceneGraph};
+use crate::scene::{EntityNode, LogicGraph, SceneGraph};
 use crate::weather::{WeatherPreset, WeatherSystem};
 use glam::{EulerRot, Mat4, Quat, Vec3};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -668,6 +669,52 @@ pub struct PrefabInstance {
     pub overrides: BTreeMap<String, String>,
 }
 
+/// Procedural smart animation component driving motion matching, warping, IK, and autonomy.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SmartAnimComponent {
+    pub enabled: bool,
+    pub preset: String,
+    pub archetype: String,
+    pub motion_matching: bool,
+    pub stride_warping: bool,
+    pub orientation_warping: bool,
+    pub foot_ik: bool,
+    pub foot_locking: bool,
+    pub pelvis_adjustment: bool,
+    pub environmental_awareness: bool,
+    pub living_autonomy: bool,
+    pub physics_reactions: bool,
+    pub responsiveness: f32,
+    pub max_pelvis_drop: f32,
+    pub gaze_target: Option<[f32; 3]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held_item: Option<String>,
+}
+
+impl Default for SmartAnimComponent {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            preset: "biped_shooter".to_string(),
+            archetype: "auto".to_string(),
+            motion_matching: true,
+            stride_warping: true,
+            orientation_warping: true,
+            foot_ik: true,
+            foot_locking: true,
+            pelvis_adjustment: true,
+            environmental_awareness: true,
+            living_autonomy: true,
+            physics_reactions: true,
+            responsiveness: 0.12,
+            max_pelvis_drop: 0.38,
+            gaze_target: None,
+            held_item: None,
+        }
+    }
+}
+
 /// Network replication component attached to entities synchronized over multiplayer sessions.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct NetworkReplicationComponent {
@@ -688,6 +735,170 @@ impl Default for NetworkReplicationComponent {
             interpolation_ms: 50.0,
         }
     }
+}
+
+/// Default horizontal player movement speed (m/s) persisted on [`UnifiedScene`].
+pub const DEFAULT_SCENE_PLAYER_SPEED: f32 = 8.0;
+
+fn default_player_speed() -> f32 {
+    DEFAULT_SCENE_PLAYER_SPEED
+}
+
+fn default_ground_plane_y() -> Option<f32> {
+    Some(0.0)
+}
+
+/// Persisted simulation runtime state for faithful mid-game `.aether` save/load.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PersistedSimState {
+    pub tick: u32,
+    pub elapsed: f32,
+    #[serde(default)]
+    pub accumulator: f32,
+    pub seed: u64,
+    pub rng_state: u64,
+    pub outcome: String,
+    #[serde(default)]
+    pub logic_begin_play_ran: bool,
+    #[serde(default)]
+    pub collected_pickups: BTreeSet<u64>,
+    #[serde(default)]
+    pub velocities: BTreeMap<u64, [f32; 3]>,
+}
+
+/// Persisted render camera framing override (`native_render_config { camera: ... }`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SceneCameraOverride {
+    pub eye: [f32; 3],
+    pub target: [f32; 3],
+    pub up: [f32; 3],
+    pub fovy_deg: f32,
+}
+
+/// Typed gameplay variable value persisted in [`UnifiedScene::game_vars`].
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum GameVarValue {
+    Bool(bool),
+    Number(f32),
+    Str(String),
+}
+
+impl GameVarValue {
+    pub fn as_f32(&self) -> f32 {
+        match self {
+            Self::Bool(b) => {
+                if *b {
+                    1.0
+                } else {
+                    0.0
+                }
+            }
+            Self::Number(n) => *n,
+            Self::Str(s) => s.parse::<f32>().unwrap_or(0.0),
+        }
+    }
+
+    pub fn as_bool(&self) -> bool {
+        match self {
+            Self::Bool(b) => *b,
+            Self::Number(n) => *n != 0.0,
+            Self::Str(s) => !s.is_empty() && !s.eq_ignore_ascii_case("false") && s != "0",
+        }
+    }
+
+    pub fn to_json(&self) -> serde_json::Value {
+        match self {
+            Self::Bool(b) => serde_json::Value::Bool(*b),
+            Self::Number(n) => serde_json::json!(*n),
+            Self::Str(s) => serde_json::Value::String(s.clone()),
+        }
+    }
+
+    pub fn from_json(v: &serde_json::Value) -> Option<Self> {
+        if let Some(b) = v.as_bool() {
+            Some(Self::Bool(b))
+        } else if let Some(n) = v.as_f64() {
+            let f = n as f32;
+            if f.is_finite() {
+                Some(Self::Number(f))
+            } else {
+                None
+            }
+        } else {
+            v.as_str().map(|s| Self::Str(s.to_string()))
+        }
+    }
+}
+
+/// Persistent script attached to a [`UnifiedScene`].
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SceneScript {
+    pub id: String,
+    pub source: String,
+    #[serde(default = "default_true_bool")]
+    pub enabled: bool,
+    #[serde(default)]
+    pub vars: BTreeMap<String, f32>,
+    #[serde(default)]
+    pub begin_play_ran: bool,
+}
+
+fn default_true_bool() -> bool {
+    true
+}
+
+/// Persistent point or spot light configured via `native_set_point_lights`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ScenePointLight {
+    pub position: [f32; 3],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub direction: Option<[f32; 3]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outer_cone_deg: Option<f32>,
+    pub color: [f32; 3],
+    pub intensity: f32,
+    pub radius: f32,
+    #[serde(default)]
+    pub cast_shadows: bool,
+}
+
+/// Persistent navmesh bake parameters so navmesh can be deterministically rebuilt on `.aether` load.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct NavBakeRecord {
+    pub agent_radius: f32,
+    pub agent_height: f32,
+    pub agent_climb: f32,
+    pub max_slope_deg: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cell_size: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cell_height: Option<f32>,
+}
+
+/// Internal canonical payload serialized into `# aether_runtime_v1 <json>`.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+struct SceneRuntimePayloadV1 {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    scripts: Vec<SceneScript>,
+    #[serde(default, skip_serializing_if = "LogicGraph::is_empty")]
+    logic_graph: LogicGraph,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    game_vars: BTreeMap<String, GameVarValue>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    point_lights: Vec<ScenePointLight>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    greybox_brushes: Vec<GreyboxBrush>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    nav_bake_config: Option<NavBakeRecord>,
+    #[serde(default = "default_player_speed")]
+    player_speed: f32,
+    #[serde(default = "default_ground_plane_y")]
+    ground_plane_y: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    camera_override: Option<SceneCameraOverride>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sim_state: Option<PersistedSimState>,
 }
 
 /// Unified entity owning hierarchy, transform, render, audio, physics, nav, and script components.
@@ -714,7 +925,13 @@ pub struct UnifiedEntity {
     pub audio: Option<AudioSourceRef>,
     pub script: Option<ScriptComponentRef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub smart_anim: Option<SmartAnimComponent>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub network: Option<NetworkReplicationComponent>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub health: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_health: Option<f32>,
 }
 
 impl UnifiedEntity {
@@ -740,8 +957,17 @@ impl UnifiedEntity {
             nav: None,
             audio: None,
             script: None,
+            smart_anim: None,
             network: None,
+            health: None,
+            max_health: None,
         }
+    }
+}
+
+impl Default for UnifiedEntity {
+    fn default() -> Self {
+        Self::new(EntityId(0), "")
     }
 }
 
@@ -756,6 +982,26 @@ pub struct SceneSnapshot {
     pub active_camera: Option<EntityId>,
     #[serde(default)]
     pub narrative: NarrativeState,
+    #[serde(default)]
+    pub scripts: Vec<SceneScript>,
+    #[serde(default)]
+    pub logic_graph: LogicGraph,
+    #[serde(default)]
+    pub game_vars: BTreeMap<String, GameVarValue>,
+    #[serde(default)]
+    pub point_lights: Vec<ScenePointLight>,
+    #[serde(default)]
+    pub greybox_brushes: Vec<GreyboxBrush>,
+    #[serde(default)]
+    pub nav_bake_config: Option<NavBakeRecord>,
+    #[serde(default = "default_player_speed")]
+    pub player_speed: f32,
+    #[serde(default = "default_ground_plane_y")]
+    pub ground_plane_y: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub camera_override: Option<SceneCameraOverride>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sim_state: Option<PersistedSimState>,
     pub next_entity_id: u64,
     pub next_material_id: u64,
 }
@@ -900,6 +1146,26 @@ pub struct UnifiedScene {
     pub active_camera: Option<EntityId>,
     #[serde(default)]
     pub narrative: NarrativeState,
+    #[serde(default)]
+    pub scripts: Vec<SceneScript>,
+    #[serde(default)]
+    pub logic_graph: LogicGraph,
+    #[serde(default)]
+    pub game_vars: BTreeMap<String, GameVarValue>,
+    #[serde(default)]
+    pub point_lights: Vec<ScenePointLight>,
+    #[serde(default)]
+    pub greybox_brushes: Vec<GreyboxBrush>,
+    #[serde(default)]
+    pub nav_bake_config: Option<NavBakeRecord>,
+    #[serde(default = "default_player_speed")]
+    pub player_speed: f32,
+    #[serde(default = "default_ground_plane_y")]
+    pub ground_plane_y: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub camera_override: Option<SceneCameraOverride>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sim_state: Option<PersistedSimState>,
     next_entity_id: u64,
     next_material_id: u64,
     next_tx_id: u64,
@@ -925,6 +1191,16 @@ impl UnifiedScene {
             weather: WeatherState::default(),
             active_camera: None,
             narrative: NarrativeState::default(),
+            scripts: Vec::new(),
+            logic_graph: LogicGraph::default(),
+            game_vars: BTreeMap::new(),
+            point_lights: Vec::new(),
+            greybox_brushes: Vec::new(),
+            nav_bake_config: None,
+            player_speed: DEFAULT_SCENE_PLAYER_SPEED,
+            ground_plane_y: Some(0.0),
+            camera_override: None,
+            sim_state: None,
             next_entity_id: 1,
             next_material_id: 1,
             next_tx_id: 1,
@@ -933,6 +1209,10 @@ impl UnifiedScene {
             tx_stack: Vec::new(),
             undo_stack: UndoStack::new(),
         }
+    }
+
+    pub fn next_entity_id(&self) -> u64 {
+        self.next_entity_id
     }
 
     pub fn revision(&self) -> u64 {
@@ -1181,6 +1461,16 @@ impl UnifiedScene {
             weather: self.weather.clone(),
             active_camera: self.active_camera,
             narrative: self.narrative.clone(),
+            scripts: self.scripts.clone(),
+            logic_graph: self.logic_graph.clone(),
+            game_vars: self.game_vars.clone(),
+            point_lights: self.point_lights.clone(),
+            greybox_brushes: self.greybox_brushes.clone(),
+            nav_bake_config: self.nav_bake_config.clone(),
+            player_speed: self.player_speed,
+            ground_plane_y: self.ground_plane_y,
+            camera_override: self.camera_override.clone(),
+            sim_state: self.sim_state.clone(),
             next_entity_id: self.next_entity_id,
             next_material_id: self.next_material_id,
         }
@@ -1195,6 +1485,16 @@ impl UnifiedScene {
         self.weather = snap.weather.clone();
         self.active_camera = snap.active_camera;
         self.narrative = snap.narrative.clone();
+        self.scripts = snap.scripts.clone();
+        self.logic_graph = snap.logic_graph.clone();
+        self.game_vars = snap.game_vars.clone();
+        self.point_lights = snap.point_lights.clone();
+        self.greybox_brushes = snap.greybox_brushes.clone();
+        self.nav_bake_config = snap.nav_bake_config.clone();
+        self.player_speed = snap.player_speed;
+        self.ground_plane_y = snap.ground_plane_y;
+        self.camera_override = snap.camera_override.clone();
+        self.sim_state = snap.sim_state.clone();
         self.next_entity_id = snap.next_entity_id;
         self.next_material_id = snap.next_material_id;
         self.dirty_entities.extend(self.entities.keys().copied());
@@ -1540,6 +1840,12 @@ impl UnifiedScene {
             if let Some(mid) = ent.material {
                 out.push_str(&format!("  material = {}\n", mid.0));
             }
+            if let Some(hp) = ent.health {
+                out.push_str(&format!("  health = {}\n", fmt_f32(hp)));
+            }
+            if let Some(mhp) = ent.max_health {
+                out.push_str(&format!("  max_health = {}\n", fmt_f32(mhp)));
+            }
             if let Some(m) = &ent.mesh {
                 write_mesh_block(&mut out, "  ", m);
             }
@@ -1649,12 +1955,109 @@ impl UnifiedScene {
                 }
                 out.push_str("  }\n");
             }
+            if let Some(sa) = &ent.smart_anim {
+                let responsiveness = if sa.responsiveness.is_finite() {
+                    sa.responsiveness.clamp(0.04, 0.40)
+                } else {
+                    0.12
+                };
+                let max_pelvis_drop = if sa.max_pelvis_drop.is_finite() {
+                    sa.max_pelvis_drop
+                } else {
+                    0.38
+                };
+                out.push_str("  smart_anim {\n");
+                out.push_str(&format!("    enabled = {}\n", sa.enabled));
+                out.push_str(&format!("    preset = {}\n", escape_str(&sa.preset)));
+                out.push_str(&format!("    archetype = {}\n", escape_str(&sa.archetype)));
+                out.push_str(&format!("    motion_matching = {}\n", sa.motion_matching));
+                out.push_str(&format!("    stride_warping = {}\n", sa.stride_warping));
+                out.push_str(&format!(
+                    "    orientation_warping = {}\n",
+                    sa.orientation_warping
+                ));
+                out.push_str(&format!("    foot_ik = {}\n", sa.foot_ik));
+                out.push_str(&format!("    foot_locking = {}\n", sa.foot_locking));
+                out.push_str(&format!(
+                    "    pelvis_adjustment = {}\n",
+                    sa.pelvis_adjustment
+                ));
+                out.push_str(&format!(
+                    "    environmental_awareness = {}\n",
+                    sa.environmental_awareness
+                ));
+                out.push_str(&format!("    living_autonomy = {}\n", sa.living_autonomy));
+                out.push_str(&format!(
+                    "    physics_reactions = {}\n",
+                    sa.physics_reactions
+                ));
+                out.push_str(&format!(
+                    "    responsiveness = {}\n",
+                    fmt_f32(responsiveness)
+                ));
+                out.push_str(&format!(
+                    "    max_pelvis_drop = {}\n",
+                    fmt_f32(max_pelvis_drop)
+                ));
+                if let Some(gt) = sa.gaze_target {
+                    let gt = [
+                        if gt[0].is_finite() { gt[0] } else { 0.0 },
+                        if gt[1].is_finite() { gt[1] } else { 0.0 },
+                        if gt[2].is_finite() { gt[2] } else { 0.0 },
+                    ];
+                    out.push_str(&format!("    gaze_target = {}\n", fmt_vec3(gt)));
+                }
+                if let Some(item) = &sa.held_item {
+                    out.push_str(&format!("    held_item = {}\n", escape_str(item)));
+                }
+                out.push_str("  }
+");
+            }
+            if let Some(n) = &ent.network {
+                out.push_str("  network {\n");
+                out.push_str(&format!("    replicated = {}\n", n.replicated));
+                out.push_str(&format!("    owner_peer = {}\n", n.owner_peer));
+                out.push_str(&format!("    sync_transform = {}\n", n.sync_transform));
+                out.push_str(&format!("    sync_rate_hz = {}\n", n.sync_rate_hz));
+                out.push_str(&format!("    interpolation_ms = {}\n", fmt_f32(n.interpolation_ms)));
+                out.push_str("  }\n");
+            }
             out.push_str("}\n");
         }
 
         if !self.narrative.is_empty() {
             if let Ok(json_str) = self.narrative.to_canonical_compact_json() {
                 out.push_str("# aether_narrative_v1 ");
+                out.push_str(&json_str);
+                out.push('\n');
+            }
+        }
+
+        let has_runtime_payload = !self.scripts.is_empty()
+            || !self.logic_graph.is_empty()
+            || !self.game_vars.is_empty()
+            || !self.point_lights.is_empty()
+            || !self.greybox_brushes.is_empty()
+            || self.nav_bake_config.is_some()
+            || (self.player_speed - DEFAULT_SCENE_PLAYER_SPEED).abs() > 1e-5
+            || self.ground_plane_y != Some(0.0)
+            || self.camera_override.is_some()
+            || self.sim_state.is_some();
+        if has_runtime_payload {
+            let payload = SceneRuntimePayloadV1 {
+                scripts: self.scripts.clone(),
+                logic_graph: self.logic_graph.clone(),
+                game_vars: self.game_vars.clone(),
+                point_lights: self.point_lights.clone(),
+                greybox_brushes: self.greybox_brushes.clone(),
+                nav_bake_config: self.nav_bake_config.clone(),
+                player_speed: self.player_speed,
+                ground_plane_y: self.ground_plane_y,
+                camera_override: self.camera_override.clone(),
+                sim_state: self.sim_state.clone(),
+            };
+            if let Ok(json_str) = serde_json::to_string(&payload) {
+                out.push_str("# aether_runtime_v1 ");
                 out.push_str(&json_str);
                 out.push('\n');
             }
@@ -1723,10 +2126,198 @@ impl UnifiedScene {
                 mix(&mut h, b"script_id:");
                 mix(&mut h, aid.as_bytes());
             }
+            if !ent.tags.is_empty() {
+                mix(&mut h, b"tags:");
+                for t in &ent.tags {
+                    mix(&mut h, t.as_bytes());
+                    mix(&mut h, b",");
+                }
+            }
+            if let Some(hp) = ent.health {
+                mix(&mut h, b"hp:");
+                mix(&mut h, &((hp * 1000.0).round() as i32).to_le_bytes());
+            }
+            if let Some(mhp) = ent.max_health {
+                mix(&mut h, b"mhp:");
+                mix(&mut h, &((mhp * 1000.0).round() as i32).to_le_bytes());
+            }
+            if let Some(p) = &ent.physics {
+                mix(&mut h, b"phys:");
+                mix(&mut h, p.body_type.as_bytes());
+                mix(&mut h, p.collider_shape.as_bytes());
+                mix(&mut h, &[u8::from(p.is_trigger)]);
+                for f in p.half_extents.iter().chain([&p.radius, &p.mass]) {
+                    mix(&mut h, &((f * 1000.0).round() as i32).to_le_bytes());
+                }
+            }
+            if let Some(sa) = &ent.smart_anim {
+                mix(&mut h, b"smart_anim:");
+                mix(&mut h, &[u8::from(sa.enabled)]);
+                mix(&mut h, sa.preset.as_bytes());
+                mix(&mut h, b":");
+                mix(&mut h, sa.archetype.as_bytes());
+                mix(
+                    &mut h,
+                    &[
+                        u8::from(sa.motion_matching),
+                        u8::from(sa.stride_warping),
+                        u8::from(sa.orientation_warping),
+                        u8::from(sa.foot_ik),
+                        u8::from(sa.foot_locking),
+                        u8::from(sa.pelvis_adjustment),
+                        u8::from(sa.environmental_awareness),
+                        u8::from(sa.living_autonomy),
+                        u8::from(sa.physics_reactions),
+                    ],
+                );
+                let resp = if sa.responsiveness.is_finite() {
+                    sa.responsiveness.clamp(0.04, 0.40)
+                } else {
+                    0.12
+                };
+                let drop = if sa.max_pelvis_drop.is_finite() {
+                    sa.max_pelvis_drop
+                } else {
+                    0.38
+                };
+                mix(&mut h, &((resp * 1000.0).round() as i32).to_le_bytes());
+                mix(&mut h, &((drop * 1000.0).round() as i32).to_le_bytes());
+                if let Some(gt) = sa.gaze_target {
+                    mix(&mut h, b"gaze:");
+                    for f in gt {
+                        let v = if f.is_finite() { f } else { 0.0 };
+                        mix(&mut h, &((v * 1000.0).round() as i32).to_le_bytes());
+                    }
+                }
+                if let Some(item) = &sa.held_item {
+                    mix(&mut h, b"held_item:");
+                    mix(&mut h, item.as_bytes());
+                }
+            }
         }
         if !self.narrative.is_empty() {
             mix(&mut h, b"narrative:");
             mix(&mut h, &self.narrative.deterministic_hash().to_le_bytes());
+        }
+        if !self.scripts.is_empty() {
+            mix(&mut h, b"scripts:");
+            for sc in &self.scripts {
+                mix(&mut h, sc.id.as_bytes());
+                mix(&mut h, sc.source.as_bytes());
+                mix(&mut h, &[u8::from(sc.enabled), u8::from(sc.begin_play_ran)]);
+                for (k, v) in &sc.vars {
+                    mix(&mut h, k.as_bytes());
+                    mix(&mut h, &((v * 1000.0).round() as i32).to_le_bytes());
+                }
+            }
+        }
+        if !self.logic_graph.is_empty() {
+            if let Ok(lg_json) = serde_json::to_string(&self.logic_graph) {
+                mix(&mut h, b"logic_graph:");
+                mix(&mut h, lg_json.as_bytes());
+            }
+        }
+        if !self.game_vars.is_empty() {
+            mix(&mut h, b"game_vars:");
+            for (k, v) in &self.game_vars {
+                mix(&mut h, k.as_bytes());
+                match v {
+                    GameVarValue::Bool(b) => mix(&mut h, &[1, u8::from(*b)]),
+                    GameVarValue::Number(n) => {
+                        mix(&mut h, &[2]);
+                        mix(&mut h, &((n * 1000.0).round() as i32).to_le_bytes());
+                    }
+                    GameVarValue::Str(s) => {
+                        mix(&mut h, &[3]);
+                        mix(&mut h, s.as_bytes());
+                    }
+                }
+            }
+        }
+        if !self.point_lights.is_empty() {
+            mix(&mut h, b"point_lights:");
+            for pl in &self.point_lights {
+                for f in pl
+                    .position
+                    .iter()
+                    .chain(pl.color.iter())
+                    .chain([&pl.intensity, &pl.radius])
+                {
+                    mix(&mut h, &((f * 1000.0).round() as i32).to_le_bytes());
+                }
+                mix(&mut h, &[u8::from(pl.cast_shadows)]);
+                if let Some(dir) = pl.direction {
+                    mix(&mut h, &[1]);
+                    for f in dir {
+                        mix(&mut h, &((f * 1000.0).round() as i32).to_le_bytes());
+                    }
+                } else {
+                    mix(&mut h, &[0]);
+                }
+                if let Some(cone) = pl.outer_cone_deg {
+                    mix(&mut h, &[1]);
+                    mix(&mut h, &((cone * 1000.0).round() as i32).to_le_bytes());
+                } else {
+                    mix(&mut h, &[0]);
+                }
+            }
+        }
+        if !self.greybox_brushes.is_empty() {
+            if let Ok(gb_json) = serde_json::to_string(&self.greybox_brushes) {
+                mix(&mut h, b"greybox:");
+                mix(&mut h, gb_json.as_bytes());
+            }
+        }
+        if let Some(nav) = &self.nav_bake_config {
+            if let Ok(nav_json) = serde_json::to_string(nav) {
+                mix(&mut h, b"nav_bake:");
+                mix(&mut h, nav_json.as_bytes());
+            }
+        }
+        if (self.player_speed - DEFAULT_SCENE_PLAYER_SPEED).abs() > 1e-5 {
+            mix(&mut h, b"player_speed:");
+            mix(&mut h, &((self.player_speed * 1000.0).round() as i32).to_le_bytes());
+        }
+        if self.ground_plane_y != Some(0.0) {
+            mix(&mut h, b"ground_plane_y:");
+            match self.ground_plane_y {
+                Some(y) => {
+                    mix(&mut h, &[1]);
+                    mix(&mut h, &((y * 1000.0).round() as i32).to_le_bytes());
+                }
+                None => mix(&mut h, &[0]),
+            }
+        }
+        if let Some(cam) = &self.camera_override {
+            mix(&mut h, b"camera_override:");
+            for v in cam
+                .eye
+                .iter()
+                .chain(cam.target.iter())
+                .chain(cam.up.iter())
+                .chain(std::iter::once(&cam.fovy_deg))
+            {
+                mix(&mut h, &((v * 1000.0).round() as i32).to_le_bytes());
+            }
+        }
+        if let Some(ss) = &self.sim_state {
+            mix(&mut h, b"sim_state:");
+            mix(&mut h, &ss.tick.to_le_bytes());
+            mix(&mut h, &((ss.elapsed * 1000.0).round() as i32).to_le_bytes());
+            mix(&mut h, &((ss.accumulator * 10000.0).round() as i32).to_le_bytes());
+            mix(&mut h, &ss.seed.to_le_bytes());
+            mix(&mut h, &ss.rng_state.to_le_bytes());
+            mix(&mut h, ss.outcome.as_bytes());
+            mix(&mut h, &[u8::from(ss.logic_begin_play_ran)]);
+            for pk in &ss.collected_pickups {
+                mix(&mut h, &pk.to_le_bytes());
+            }
+            for (eid, vel) in &ss.velocities {
+                mix(&mut h, &eid.to_le_bytes());
+                for v in vel {
+                    mix(&mut h, &((v * 1000.0).round() as i32).to_le_bytes());
+                }
+            }
         }
         format!("{h:016x}")
     }
@@ -1932,6 +2523,7 @@ fn escape_str(s: &str) -> String {
 struct AetherParser<'a> {
     lines: Vec<(usize, &'a str)>,
     narrative_v1_lines: Vec<(usize, &'a str)>,
+    runtime_v1_lines: Vec<(usize, &'a str)>,
     idx: usize,
 }
 
@@ -1939,6 +2531,7 @@ impl<'a> AetherParser<'a> {
     fn new(input: &'a str) -> Self {
         let mut lines = Vec::new();
         let mut narrative_v1_lines = Vec::new();
+        let mut runtime_v1_lines = Vec::new();
         for (i, raw) in input.lines().enumerate() {
             let lno = i + 1;
             let trimmed = raw.trim();
@@ -1949,6 +2542,10 @@ impl<'a> AetherParser<'a> {
                 narrative_v1_lines.push((lno, rest.trim()));
                 continue;
             }
+            if let Some(rest) = trimmed.strip_prefix("# aether_runtime_v1 ") {
+                runtime_v1_lines.push((lno, rest.trim()));
+                continue;
+            }
             if trimmed.starts_with('#') || trimmed.starts_with("//") {
                 continue;
             }
@@ -1957,6 +2554,7 @@ impl<'a> AetherParser<'a> {
         Self {
             lines,
             narrative_v1_lines,
+            runtime_v1_lines,
             idx: 0,
         }
     }
@@ -2048,6 +2646,20 @@ impl<'a> AetherParser<'a> {
         for &(nlno, njson) in &self.narrative_v1_lines {
             scene.narrative = NarrativeState::from_json_str(njson)
                 .map_err(|e| self.err(nlno, format!("invalid aether_narrative_v1 payload: {e}")))?;
+        }
+        for &(rlno, rjson) in &self.runtime_v1_lines {
+            let payload: SceneRuntimePayloadV1 = serde_json::from_str(rjson)
+                .map_err(|e| self.err(rlno, format!("invalid aether_runtime_v1 payload: {e}")))?;
+            scene.scripts = payload.scripts;
+            scene.logic_graph = payload.logic_graph;
+            scene.game_vars = payload.game_vars;
+            scene.point_lights = payload.point_lights;
+            scene.greybox_brushes = payload.greybox_brushes;
+            scene.nav_bake_config = payload.nav_bake_config;
+            scene.player_speed = payload.player_speed;
+            scene.ground_plane_y = payload.ground_plane_y;
+            scene.camera_override = payload.camera_override;
+            scene.sim_state = payload.sim_state;
         }
 
         // Rebuild consistent parent->children vectors if needed and propagate world matrices.
@@ -2197,6 +2809,8 @@ impl<'a> AetherParser<'a> {
                 "nav {" => ent.nav = Some(self.parse_nav()?),
                 "audio {" => ent.audio = Some(self.parse_audio()?),
                 "script {" => ent.script = Some(self.parse_script_comp()?),
+                "smart_anim {" => ent.smart_anim = Some(self.parse_smart_anim()?),
+                "network {" => ent.network = Some(self.parse_network()?),
                 _ => {
                     let (k, v) = split_kv(line, lno)?;
                     match k {
@@ -2638,6 +3252,8 @@ impl<'a> AetherParser<'a> {
                 "nav {" => ent.nav = Some(self.parse_nav()?),
                 "audio {" => ent.audio = Some(self.parse_audio()?),
                 "script {" => ent.script = Some(self.parse_script_comp()?),
+                "smart_anim {" => ent.smart_anim = Some(self.parse_smart_anim()?),
+                "network {" => ent.network = Some(self.parse_network()?),
                 _ => {
                     let (k, v) = split_kv(line, lno)?;
                     match k {
@@ -2654,6 +3270,8 @@ impl<'a> AetherParser<'a> {
                         "s" => ent.transform.scale = parse_vec3(v, lno)?,
                         "tags" => ent.tags = parse_string_list(v, lno)?.into_iter().collect(),
                         "material" => ent.material = Some(MaterialId(parse_u64(v, lno)?)),
+                        "health" => ent.health = Some(parse_f32(v, lno)?),
+                        "max_health" => ent.max_health = Some(parse_f32(v, lno)?),
                         other => return Err(self.err(lno, format!("unknown entity key '{other}'"))),
                     }
                 }
@@ -2946,6 +3564,58 @@ impl<'a> AetherParser<'a> {
             }
         }
         Err(self.err(self.last_line_no(), "unclosed script block"))
+    }
+
+    fn parse_smart_anim(&mut self) -> Result<SmartAnimComponent, AetherTextError> {
+        let mut sa = SmartAnimComponent::default();
+        while let Some((lno, line)) = self.next_line() {
+            if line == "}" {
+                return Ok(sa);
+            }
+            let (k, v) = split_kv(line, lno)?;
+            match k {
+                "enabled" => sa.enabled = parse_bool(v, lno)?,
+                "preset" => sa.preset = parse_quoted_exact(v, lno)?,
+                "archetype" => sa.archetype = parse_quoted_exact(v, lno)?,
+                "motion_matching" => sa.motion_matching = parse_bool(v, lno)?,
+                "stride_warping" => sa.stride_warping = parse_bool(v, lno)?,
+                "orientation_warping" => sa.orientation_warping = parse_bool(v, lno)?,
+                "foot_ik" => sa.foot_ik = parse_bool(v, lno)?,
+                "foot_locking" => sa.foot_locking = parse_bool(v, lno)?,
+                "pelvis_adjustment" => sa.pelvis_adjustment = parse_bool(v, lno)?,
+                "environmental_awareness" => sa.environmental_awareness = parse_bool(v, lno)?,
+                "living_autonomy" => sa.living_autonomy = parse_bool(v, lno)?,
+                "physics_reactions" => sa.physics_reactions = parse_bool(v, lno)?,
+                "responsiveness" => sa.responsiveness = parse_f32(v, lno)?.clamp(0.04, 0.40),
+                "max_pelvis_drop" => sa.max_pelvis_drop = parse_f32(v, lno)?,
+                "gaze_target" => sa.gaze_target = Some(parse_vec3(v, lno)?),
+                "held_item" => sa.held_item = Some(parse_quoted_exact(v, lno)?),
+                other => return Err(self.err(lno, format!("unknown smart_anim key '{other}'"))),
+            }
+        }
+        Err(self.err(self.last_line_no(), "unclosed smart_anim block"))
+    }
+
+    fn parse_network(&mut self) -> Result<NetworkReplicationComponent, AetherTextError> {
+        let mut n = NetworkReplicationComponent::default();
+        while let Some((lno, line)) = self.next_line() {
+            if line == "}" {
+                return Ok(n);
+            }
+            let (k, v) = split_kv(line, lno)?;
+            match k {
+                "replicated" => n.replicated = parse_bool(v, lno)?,
+                "owner_peer" => n.owner_peer = parse_u32(v, lno)?,
+                "sync_transform" => n.sync_transform = parse_bool(v, lno)?,
+                "sync_rate_hz" => {
+                    n.sync_rate_hz = u16::try_from(parse_u32(v, lno)?)
+                        .map_err(|_| self.err(lno, format!("sync_rate_hz out of range '{v}'")))?;
+                }
+                "interpolation_ms" => n.interpolation_ms = parse_f32(v, lno)?,
+                other => return Err(self.err(lno, format!("unknown network key '{other}'"))),
+            }
+        }
+        Err(self.err(self.last_line_no(), "unclosed network block"))
     }
 
     fn last_line_no(&self) -> usize {
@@ -3864,5 +4534,100 @@ scene "BaselineAether" {
         let parsed_block = UnifiedScene::from_aether_text(&block_doc).expect("narrative block");
         assert_eq!(parsed_block.narrative, scene.narrative);
         let _ = e1;
+    }
+
+    #[test]
+    fn smart_anim_component_roundtrips_aether_text_and_json() {
+        let mut legacy_scene = UnifiedScene::new("SmartAnimTest");
+        let eid = legacy_scene.spawn("BipedHero");
+        let legacy_text = legacy_scene.to_aether_text();
+        let legacy_hash = legacy_scene.deterministic_world_hash();
+        let legacy_json = serde_json::to_string(&legacy_scene).expect("serialize legacy json");
+        assert!(!legacy_text.contains("smart_anim"));
+        assert!(!legacy_json.contains("smart_anim"));
+
+        // Verify legacy scene round-trips identically without smart_anim block
+        let legacy_parsed =
+            UnifiedScene::from_aether_text(&legacy_text).expect("parse legacy .aether");
+        assert_eq!(legacy_parsed.to_aether_text(), legacy_text);
+        assert_eq!(legacy_parsed.deterministic_world_hash(), legacy_hash);
+        assert!(legacy_parsed.get(eid).unwrap().smart_anim.is_none());
+
+        // Verify default SmartAnimComponent fields
+        let default_sa = SmartAnimComponent::default();
+        assert!(default_sa.enabled);
+        assert_eq!(default_sa.preset, "biped_shooter");
+        assert_eq!(default_sa.archetype, "auto");
+        assert!(default_sa.motion_matching);
+        assert!(default_sa.stride_warping);
+        assert!(default_sa.orientation_warping);
+        assert!(default_sa.foot_ik);
+        assert!(default_sa.foot_locking);
+        assert!(default_sa.pelvis_adjustment);
+        assert!(default_sa.environmental_awareness);
+        assert!(default_sa.living_autonomy);
+        assert!(default_sa.physics_reactions);
+        assert_eq!(default_sa.responsiveness, 0.12);
+        assert_eq!(default_sa.max_pelvis_drop, 0.38);
+        assert_eq!(default_sa.gaze_target, None);
+        assert_eq!(default_sa.held_item, None);
+
+        // Attach custom SmartAnimComponent with gaze_target = Some(...) and held_item = Some(...)
+        let custom_sa = SmartAnimComponent {
+            enabled: false,
+            preset: "mech_walker".to_string(),
+            archetype: "mech".to_string(),
+            motion_matching: true,
+            stride_warping: false,
+            orientation_warping: true,
+            foot_ik: true,
+            foot_locking: false,
+            pelvis_adjustment: true,
+            environmental_awareness: false,
+            living_autonomy: false,
+            physics_reactions: true,
+            responsiveness: 0.25,
+            max_pelvis_drop: 0.45,
+            gaze_target: Some([1.5, 2.0, -3.25]),
+            held_item: Some("assault_rifle".to_string()),
+        };
+
+        let mut scene = legacy_scene.clone();
+        scene.get_mut(eid).unwrap().smart_anim = Some(custom_sa.clone());
+        let with_sa_hash = scene.deterministic_world_hash();
+        assert_ne!(with_sa_hash, legacy_hash);
+
+        // .aether text round-trip
+        let text1 = scene.to_aether_text();
+        assert!(text1.contains("smart_anim {"));
+        assert!(text1.contains("gaze_target = [1.5, 2, -3.25]"));
+        assert!(text1.contains("held_item = \"assault_rifle\""));
+        let parsed = UnifiedScene::from_aether_text(&text1).expect("parse .aether with smart_anim");
+        assert_eq!(parsed.to_aether_text(), text1);
+        assert_eq!(parsed.deterministic_world_hash(), with_sa_hash);
+        assert_eq!(
+            parsed.get(eid).unwrap().smart_anim.as_ref(),
+            Some(&custom_sa)
+        );
+
+        // JSON round-trip
+        let json = serde_json::to_string(&scene).expect("serialize json with smart_anim");
+        let from_json: UnifiedScene =
+            serde_json::from_str(&json).expect("deserialize json with smart_anim");
+        assert_eq!(from_json.get(eid).unwrap().smart_anim.as_ref(), Some(&custom_sa));
+        assert_eq!(from_json.deterministic_world_hash(), with_sa_hash);
+
+        // Verify gaze_target = None omits gaze_target line and still round-trips
+        scene.get_mut(eid).unwrap().smart_anim = Some(default_sa.clone());
+        let default_text = scene.to_aether_text();
+        assert!(default_text.contains("smart_anim {"));
+        assert!(!default_text.contains("gaze_target"));
+        let parsed_default =
+            UnifiedScene::from_aether_text(&default_text).expect("parse default smart_anim");
+        assert_eq!(
+            parsed_default.get(eid).unwrap().smart_anim.as_ref(),
+            Some(&default_sa)
+        );
+        assert_eq!(parsed_default.to_aether_text(), default_text);
     }
 }

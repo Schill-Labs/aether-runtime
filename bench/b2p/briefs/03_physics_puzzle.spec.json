@@ -1,0 +1,178 @@
+{
+  "schema_version": 2,
+  "brief_id": "03_physics_puzzle",
+  "title": "Physics Puzzle",
+  "difficulty": 3,
+  "brief_markdown": "bench/b2p/briefs/03_physics_puzzle.md",
+  "player_speed_mps": 8.0,
+  "budget": {
+    "wall_clock_s": 240,
+    "max_tool_calls": 200
+  },
+  "allowed_tools": [
+    "ping",
+    "native_list_tools",
+    "native_engine_introspect",
+    "native_render_status",
+    "native_render_config",
+    "native_set_render_scale",
+    "native_set_point_lights",
+    "native_set_spot_lights",
+    "native_set_atmosphere",
+    "native_fly_camera",
+    "native_render_frame",
+    "native_capture_png",
+    "capture_frame",
+    "query_screen",
+    "native_greybox",
+    "native_scene_graph",
+    "native_material_graph",
+    "compile_material_graph",
+    "native_substrate_material",
+    "native_script",
+    "native_blueprint_graph",
+    "native_physics_step",
+    "native_physics_advanced",
+    "native_raycast",
+    "enable_physics",
+    "impulse",
+    "native_save_aether",
+    "begin_tx",
+    "commit",
+    "rollback",
+    "unified_undo",
+    "unified_redo",
+    "place_on_ground",
+    "snap_against_wall",
+    "keep_walkable_clearance",
+    "frame_camera_on_actor",
+    "audit_overlaps",
+    "spawn",
+    "set_transform",
+    "despawn",
+    "set_material",
+    "set_camera",
+    "observe",
+    "world_hash",
+    "undo_checkpoint",
+    "undo"
+  ],
+  "required_entities": [
+    {
+      "role": "chamber",
+      "tags_any": ["room", "wall", "floor", "greybox"],
+      "name_contains_any": ["room", "wall", "floor", "chamber"],
+      "min_count": 1,
+      "max_count": null,
+      "distinct_min_dist_m": 0.0
+    },
+    {
+      "role": "player",
+      "tags_any": ["player"],
+      "name_contains_any": ["player"],
+      "min_count": 1,
+      "max_count": 1,
+      "distinct_min_dist_m": 0.0,
+      "expected_positions": [[0.0, 0.0, 5.0]],
+      "position_tolerance_m": 1.5
+    },
+    {
+      "role": "physics_props",
+      "tags_any": ["physics_body", "crate", "bridge", "pillar", "block"],
+      "name_contains_any": ["crate", "bridge", "pillar", "block", "box"],
+      "min_count": 2,
+      "max_count": 30,
+      "distinct_min_dist_m": 0.5,
+      "expected_positions": [
+        [0.0, 2.0, -2.5],
+        [-2.0, 0.5, 1.0]
+      ],
+      "position_tolerance_m": 2.0
+    },
+    {
+      "role": "elevated_platform",
+      "tags_any": ["platform", "ledge"],
+      "name_contains_any": ["platform", "ledge"],
+      "min_count": 1,
+      "max_count": 8,
+      "distinct_min_dist_m": 0.0,
+      "min_y": 2.2,
+      "expected_positions": [[0.0, 2.2, -5.5]],
+      "position_tolerance_m": 2.0
+    },
+    {
+      "role": "goal",
+      "tags_any": ["goal", "exit"],
+      "name_contains_any": ["goal", "exit"],
+      "min_count": 1,
+      "max_count": 2,
+      "distinct_min_dist_m": 0.0,
+      "min_y": 2.2,
+      "expected_positions": [[0.0, 2.5, -6.0]],
+      "position_tolerance_m": 1.5
+    }
+  ],
+  "guard_playtest": {
+    "description": "Walk straight east-then-north bypassing the pillar without triggering physics. Elevated goal must remain unreachable (won=false).",
+    "require_hydrated_runtime": true,
+    "steps": [
+      {"op": "set_camera", "yaw": 0.0},
+      {"op": "set_control_mode", "mode": "character"},
+      {"op": "inject_key", "key": "KeyD", "down": true},
+      {"op": "sim_step", "seconds": 0.0625, "repeat": 6},
+      {"op": "inject_key", "key": "KeyD", "down": false},
+      {"op": "inject_key", "key": "KeyW", "down": true},
+      {"op": "sim_step", "seconds": 0.0625, "repeat": 18},
+      {"op": "inject_key", "key": "KeyW", "down": false}
+    ],
+    "expect_won": false,
+    "expect_lost": false,
+    "goal_tag": "goal",
+    "goal_radius": 1.5
+  },
+  "win_playtest": {
+    "description": "At 8.0 m/s (yaw=0), walk north 7.0 m to knock-down pillar (0,-2.5), step rigid-body physics, then traverse north 4.0 m onto ledge to reach goal (0,2.5,-6.0).",
+    "require_hydrated_runtime": true,
+    "require_player_movement": true,
+    "min_movement_m": 5.0,
+    "require_world_hash_change": true,
+    "steps": [
+      {"op": "set_camera", "yaw": 0.0},
+      {"op": "set_control_mode", "mode": "character"},
+      {"op": "inject_key", "key": "KeyW", "down": true},
+      {"op": "sim_step", "seconds": 0.0625, "repeat": 14},
+      {"op": "inject_key", "key": "KeyW", "down": false},
+      {"op": "physics_step", "dt": 0.016, "steps": 30},
+      {"op": "inject_key", "key": "Space", "down": true},
+      {"op": "inject_key", "key": "KeyW", "down": true},
+      {"op": "sim_step", "seconds": 0.0625, "repeat": 8},
+      {"op": "inject_key", "key": "KeyW", "down": false},
+      {"op": "inject_key", "key": "Space", "down": false}
+    ],
+    "required_transitions": [
+      {"kind": "entity_moved", "role": "physics_props", "min_delta_m": 0.5}
+    ],
+    "expect_won": true,
+    "goal_tag": "goal",
+    "goal_radius": 1.5
+  },
+  "paper_simulation": {
+    "speed_mps": 8.0,
+    "start_pos": [0.0, 0.0, 5.0],
+    "bounds_xz": [-7.5, 7.5, -7.5, 7.5],
+    "waypoints": [
+      {"name": "pillar_contact", "pos": [0.0, 0.0, -2.0], "radius": 1.0, "margin_m": 0.5}
+    ],
+    "end_target": {"name": "goal_xz", "pos": [0.0, 0.0, -6.0], "radius": 1.5, "margin_m": 0.5}
+  },
+  "frame_time_budget_ms": 16.67,
+  "render_warmup_frames": 3,
+  "render_measure_frames": 10,
+  "min_rendered_instances": 1,
+  "no_engine_errors": true,
+  "visual_reference_notes": [
+    "Elevated ledge and goal beacon are clearly visible above floor level from player spawn.",
+    "Dynamic crates or knock-down pillar are visually distinct from static walls.",
+    "After toppling or stacking, the bridge/ramp rests cleanly without severe clipping or floating."
+  ]
+}

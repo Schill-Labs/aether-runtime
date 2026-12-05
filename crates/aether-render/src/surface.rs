@@ -559,6 +559,30 @@ impl<'window> SurfaceRenderer<'window> {
         self.present_after(Some(true), |_, _| Ok(()))
     }
 
+    /// Draw the 3D frame, then run a post-3D overlay callback (e.g. game UI/HUD) on the same
+    /// acquired swapchain view before presenting.
+    pub fn present_with_overlay(
+        &mut self,
+        overlay: impl FnOnce(
+            &wgpu::Device,
+            &wgpu::Queue,
+            &wgpu::TextureView,
+            wgpu::TextureFormat,
+            u32,
+            u32,
+        ) -> Result<(), RenderError>,
+    ) -> Result<bool, RenderError> {
+        let format = self.config.format;
+        let width = self.config.width;
+        let height = self.config.height;
+        self.present_after(Some(true), |renderer, view| {
+            let (device, queue) = renderer
+                .device_queue()
+                .ok_or(RenderError::Surface("renderer has no GPU device"))?;
+            overlay(device, queue, view, format, width, height)
+        })
+    }
+
     /// Give the consumer access to the submitted temporal inputs and the acquired output view.
     /// The callback may enqueue work on the same queue before presentation.
     pub fn present_with(

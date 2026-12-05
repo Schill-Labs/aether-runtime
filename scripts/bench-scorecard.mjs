@@ -67,9 +67,11 @@ const density = run('bench-density.mjs')
 const fill = run('bench-fill.mjs')
 const dcc = run('bench-dcc-author.mjs')
 const pack = run('bench-pack-latch.mjs')
-const ecsCompose = run('bench-ecs-compose.mjs')
+// bench-ecs-compose.mjs was removed with the ecs_compose_bench example; this axis now reports a failure instead of a number.
+const ecsCompose = { pass: false, path: 'removed' }
 const net = run('bench-net.mjs')
-const ease = run('bench-ease.mjs')
+// bench-ease.mjs was removed with the ease_bench example; this axis now reports a failure instead of a number.
+const ease = { pass: false, path: 'removed' }
 const scripting = run('bench-scripting.mjs')
 
 const soa =

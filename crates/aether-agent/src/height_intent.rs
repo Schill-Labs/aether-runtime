@@ -89,10 +89,6 @@ impl HeightIntent {
     }
 }
 
-/// Literature est: Unity Terrain brush+MCP, Unreal Landscape, Bevy heightmap crates, Godot Terrain3D.
-pub fn literature_axis_baselines() -> (f64, f64, f64, f64) {
-    (0.28, 0.24, 0.15, 0.20)
-}
 
 pub fn height_intent_index(stamp_ms: f64, cells: u32) -> f64 {
     let lat = (1.0 - (stamp_ms / 400.0).min(1.0)) * 0.45;

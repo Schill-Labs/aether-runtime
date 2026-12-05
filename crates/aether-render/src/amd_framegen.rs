@@ -181,8 +181,8 @@ impl AmdFrameGeneration {
 
         dx12_upscale::prepare_dispatch(&self.device, &self.queue, inputs, &self.output);
         let [color, depth, motion, output] = [inputs[0], inputs[1], inputs[2], &self.output]
-            .map(|texture| unsafe { texture.as_hal::<Dx12>() });
-        let raw = |texture: &wgpu::hal::dx12::Texture| unsafe { texture.raw_resource().as_raw() };
+            .map(|texture| unsafe { crate::dx12_upscale::raw_dx12_texture(texture) });
+        let raw = |resource: &*mut c_void| *resource;
         let (Some(color), Some(depth), Some(motion), Some(output)) = (color, depth, motion, output)
         else {
             return Err("expected native DX12 frame-generation textures".into());

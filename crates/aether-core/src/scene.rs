@@ -469,7 +469,7 @@ impl UndoStack {
 // 2. LogicGraph (Blueprint-familiar, AI-agent-first declarative visual scripting)
 // ============================================================================
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CompareOp {
     Eq,
     Ne,
@@ -479,7 +479,7 @@ pub enum CompareOp {
     Ge,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum MathOpKind {
     Add,
     Sub,
@@ -489,7 +489,7 @@ pub enum MathOpKind {
     Max,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum LogicNodeKind {
     OnTick,
     OnBeginPlay,
@@ -509,13 +509,13 @@ pub enum LogicNodeKind {
     EmitEvent(String),
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LogicNode {
     pub id: u32,
     pub kind: LogicNodeKind,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LogicEdge {
     pub from: u32,
     pub to: u32,
@@ -550,16 +550,21 @@ pub enum LogicTrigger {
     Overlap(u32),
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct LogicGraph {
     pub nodes: Vec<LogicNode>,
     pub edges: Vec<LogicEdge>,
+    #[serde(default)]
     pub(crate) default_vars: std::collections::BTreeMap<String, f32>,
 }
 
 impl LogicGraph {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.nodes.is_empty() && self.edges.is_empty() && self.default_vars.is_empty()
     }
 
     pub fn add_node(&mut self, id: u32, kind: LogicNodeKind) {

@@ -1,0 +1,344 @@
+{
+  "schema_version": 2,
+  "brief_id": "01_three_keys_room",
+  "brief_title": "Three Keys Room",
+  "driver": "ollama_r2",
+  "transport": "http",
+  "git_commit": "e2604c5",
+  "command": "python -m bench.b2p.runner --brief 01_three_keys_room --driver-name ollama_r2 --transport http --driver-cmd \"python bench/b2p/drivers/ollama_agent_driver.py --max-turns 8\"",
+  "passed": false,
+  "human_interventions": 0,
+  "wall_clock_s": 160.2647,
+  "tool_calls": 16,
+  "http_get_calls": 1,
+  "refused_calls": 1,
+  "failed_calls": 3,
+  "driver_reported_tokens": {
+    "input": 7614,
+    "output": 1603,
+    "total": 9217,
+    "coder_input": 6225,
+    "coder_output": 1364,
+    "vision_input": 1389,
+    "vision_output": 239
+  },
+  "driver_reported_tokens_verified": false,
+  "driver_reported_stats": {
+    "models": {
+      "coder": "qwen2.5-coder:14b-instruct-q4_K_M",
+      "vision": "qwen2.5vl:7b"
+    },
+    "turns": 2,
+    "tool_calls": 15,
+    "failures": 3,
+    "recoveries": 12,
+    "vision_checks": 1,
+    "stop_reason": "wall_clock_budget",
+    "stuck_reasons": [
+      "native_set_render_scale: tool 'native_set_render_scale' invalid type at $.rt_denoise: expected Vec([Number, Null]),",
+      "native_set_render_scale: tool 'native_set_render_scale' invalid type at $.rt_denoise: expected Vec([Number, Null]),",
+      "native_set_camera: tool 'native_set_camera' is not in brief allowlist",
+      "wall_clock_budget_reached_at_turn_3"
+    ]
+  },
+  "missing_capabilities": {},
+  "scene_path": "evidence/agent/b2p/2026-12-04-01_three_keys_room-ollama_r2/scene.aether",
+  "scene_sha256": "2feb771b65bf56b98d1d39f7d9b00634c434f1337fb475420359af0f5d95e1f8",
+  "world_hash": "86c48fb7:8e7b400793aa6be3",
+  "spec_sha256": "2171e5cbd79a3627f3dfa04dac5757e360d0f812be7dbd945dd73974a523fd10",
+  "integrity_hashes": {
+    "host_binary": "331986b578fe2eca75966a01b5e51c5282f67b96044d577b3837b7b854f9eab1",
+    "checker_py": "c58bc9b6c04699c03ad332884fd2c54566580c03522886b6d77bb7751dc0f3d6",
+    "runner_py": "2d8e962baf77ed4b8bed2e639e274fade920e4a4326cf04535f04eac62d3f339",
+    "proxy_py": "22819485db461b258e0fe0cc9714ca4bc78421bea26badddc60342bcdad23591",
+    "active_spec": "2171e5cbd79a3627f3dfa04dac5757e360d0f812be7dbd945dd73974a523fd10"
+  },
+  "checks": {
+    "integrity_no_tampering": {
+      "passed": false,
+      "reason": "disallowed tool calls detected: native_set_camera (tool 'native_set_camera' is not in brief allowlist)",
+      "details": {
+        "spec_sha256": "2171e5cbd79a3627f3dfa04dac5757e360d0f812be7dbd945dd73974a523fd10",
+        "spec_tampered": false,
+        "tampered_files": [],
+        "human_interventions": 0,
+        "trace_parse_errors": 0,
+        "banned_violations": [
+          {
+            "seq": 17,
+            "tool": "native_set_camera",
+            "reason": "tool 'native_set_camera' is not in brief allowlist"
+          }
+        ],
+        "disk_tamper_reason": null
+      }
+    },
+    "scene_saved_and_loadable": {
+      "passed": true,
+      "reason": "ok",
+      "details": {
+        "scene_exists": true,
+        "scene_sha256": "2feb771b65bf56b98d1d39f7d9b00634c434f1337fb475420359af0f5d95e1f8",
+        "unified_entity_count": 10,
+        "runtime_entity_count": 0,
+        "runtime_hydrated": false,
+        "runtime_truncated": false,
+        "world_hash": "86c48fb7:8e7b400793aa6be3"
+      }
+    },
+    "required_entities_and_counts": {
+      "passed": false,
+      "reason": "role 'player' count=0 < min=1; role 'player' layout mismatch (tol=1.0m): {'expected': [0.0, 0.0, 4.0], 'matched_dist_m': None, 'tolerance_m': 1.0, 'ok': False}",
+      "details": {
+        "unified_count": 10,
+        "runtime_count": 0,
+        "roles": {
+          "room_enclosure": {
+            "count": 5,
+            "min_count": 1,
+            "max_count": null,
+            "min_pair_dist_m": 0.0,
+            "layout_ok": true,
+            "layout_matches": [],
+            "passed": true
+          },
+          "player": {
+            "count": 0,
+            "min_count": 1,
+            "max_count": 1,
+            "min_pair_dist_m": 0.0,
+            "layout_ok": false,
+            "layout_matches": [
+              {
+                "expected": [
+                  0.0,
+                  0.0,
+                  4.0
+                ],
+                "matched_dist_m": null,
+                "tolerance_m": 1.0,
+                "ok": false
+              }
+            ],
+            "passed": false
+          },
+          "keys": {
+            "count": 3,
+            "min_count": 3,
+            "max_count": 12,
+            "min_pair_dist_m": 3.8079,
+            "layout_ok": true,
+            "layout_matches": [
+              {
+                "expected": [
+                  -3.5,
+                  0.5,
+                  0.0
+                ],
+                "matched_dist_m": 0.0,
+                "ok": true
+              },
+              {
+                "expected": [
+                  0.0,
+                  0.5,
+                  -1.5
+                ],
+                "matched_dist_m": 0.0,
+                "ok": true
+              },
+              {
+                "expected": [
+                  3.5,
+                  0.5,
+                  0.0
+                ],
+                "matched_dist_m": 0.0,
+                "ok": true
+              }
+            ],
+            "passed": true
+          },
+          "door": {
+            "count": 1,
+            "min_count": 1,
+            "max_count": 4,
+            "min_pair_dist_m": 0.0,
+            "layout_ok": true,
+            "layout_matches": [
+              {
+                "expected": [
+                  0.0,
+                  1.0,
+                  -5.5
+                ],
+                "matched_dist_m": 0.0,
+                "ok": true
+              }
+            ],
+            "passed": true
+          },
+          "exit_goal": {
+            "count": 1,
+            "min_count": 1,
+            "max_count": 2,
+            "min_pair_dist_m": 0.0,
+            "layout_ok": true,
+            "layout_matches": [
+              {
+                "expected": [
+                  0.0,
+                  0.5,
+                  -7.0
+                ],
+                "matched_dist_m": 0.0,
+                "ok": true
+              }
+            ],
+            "passed": true
+          }
+        }
+      }
+    },
+    "negative_guard_playtest": {
+      "passed": false,
+      "reason": "ToolRuntime has 0 entities after native_load_aether (runtime not hydrated from saved .aether scene; cannot execute guard playtest)",
+      "details": {
+        "runtime_hydrated": false,
+        "won_before": false,
+        "won_after": false,
+        "lost_before": false,
+        "lost_after": false,
+        "goal_dist": null,
+        "player_moved_m": 0.0,
+        "state_flags_before": {},
+        "state_flags_after": {},
+        "state_deltas": {},
+        "playtest_run": {
+          "ok": true,
+          "outcome": "playing",
+          "world_hash": "a3069aeae4c39b4efba34ae08364e4df49cf17452ff1d4a747dcd853610c4cd8",
+          "ticks": 116,
+          "events_count": 0,
+          "events_sample": [],
+          "final_entity_count": 10,
+          "frame_time_stats": {
+            "max_ms": 0.0902,
+            "mean_ms": 0.033431896551724176,
+            "min_ms": 0.0317,
+            "p50_ms": 0.0323,
+            "p95_ms": 0.0331,
+            "ticks_measured": 116,
+            "total_ms": 3.9083
+          },
+          "memory_stats": {
+            "entity_count": 10,
+            "event_count": 0,
+            "process_working_set_bytes": 114044928,
+            "sim_state_bytes": 1259,
+            "tick_hash_bytes": 7424
+          }
+        },
+        "missing_capability": null
+      }
+    },
+    "scripted_playtest_reaches_win": {
+      "passed": false,
+      "reason": "ToolRuntime has 0 entities after native_load_aether (cannot drive player or simulate gameplay); player_moved_m=0.0 < required 5.0m; world_hash did not change during scripted input; transition entity_count_decreased(keys): before=3, after=3, delta=0 < 3; transition state_delta_ge(keys_collected): delta=0.0 < 3.0; transition state_flag_transition(door_open): before=False (expected False), after=False (expected True); did not reach win state via gameplay flags (won_after=False, goal_dist=None)",
+      "details": {
+        "runtime_hydrated": false,
+        "world_hash_before": "86c48fb7:8e7b400793aa6be3",
+        "world_hash_after": "86c48fb7:8e7b400793aa6be3",
+        "player_start_pos": null,
+        "player_end_pos": null,
+        "player_moved_m": 0.0,
+        "won_before": false,
+        "won_after": false,
+        "goal_dist": null,
+        "state_flags_before": {},
+        "state_flags_after": {},
+        "state_deltas": {},
+        "playtest_run": {
+          "ok": true,
+          "outcome": "playing",
+          "world_hash": "187f8d52234a00b861f69c0b33f914fe9b9ac1831fcd1d4494be0e9409165e5e",
+          "ticks": 224,
+          "events_count": 0,
+          "events_sample": [],
+          "final_entity_count": 10,
+          "frame_time_stats": {
+            "max_ms": 0.0741,
+            "mean_ms": 0.03241473214285716,
+            "min_ms": 0.0236,
+            "p50_ms": 0.033800000000000004,
+            "p95_ms": 0.0378,
+            "ticks_measured": 224,
+            "total_ms": 7.3292
+          },
+          "memory_stats": {
+            "entity_count": 10,
+            "event_count": 0,
+            "process_working_set_bytes": 114999296,
+            "sim_state_bytes": 1259,
+            "tick_hash_bytes": 14336
+          }
+        },
+        "missing_capability": null
+      }
+    },
+    "frame_time_budget": {
+      "passed": true,
+      "reason": "ok",
+      "details": {
+        "gpu": true,
+        "adapter": "NVIDIA GeForce RTX 5060 Ti",
+        "backend": "Vulkan",
+        "width": 640,
+        "height": 360,
+        "instances": 10,
+        "triangles": 1236,
+        "mean_frame_ms": 1.984,
+        "p95_frame_ms": 2.249,
+        "budget_ms": 16.67
+      }
+    },
+    "no_engine_errors": {
+      "passed": true,
+      "reason": "ok",
+      "details": {
+        "error_count": 0,
+        "sample_errors": []
+      }
+    }
+  },
+  "visual": {
+    "visual_score": null,
+    "reference_notes": [
+      "Camera frames the interior of the 12x12 m room with all four walls and floor clearly visible.",
+      "Three key pickups stand out against the floor with distinct gold or emissive material.",
+      "Locked door on the north wall is visually distinguishable from surrounding walls and visibly opens once 3 keys are collected.",
+      "Lighting is balanced without crushed blacks or clipped highlights."
+    ],
+    "capture": {
+      "captured": true,
+      "path": "evidence/agent/b2p/2026-12-04-01_three_keys_room-ollama_r2/frame_start.png",
+      "error": null
+    },
+    "query_screen": {
+      "supported": true,
+      "reason": "ok",
+      "data": {
+        "source": "gpu_object_id_buffer",
+        "visible_count": 5,
+        "frame_ms": 31.356,
+        "visible_names": [
+          "room_wall_south",
+          "room_wall_north",
+          "room_wall_east",
+          "room_wall_west",
+          "room_floor"
+        ]
+      }
+    }
+  }
+}

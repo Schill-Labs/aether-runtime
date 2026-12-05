@@ -112,77 +112,7 @@ impl TossLatch {
     }
 }
 
-pub fn schema_tokens() -> f64 {
-    estimate_tokens(&json!({"id": "t", "x": 8, "z": 0})) as f64
-}
 
-fn step_call(tool: &str, scene: &str) -> Value {
-    json!({"tool": tool, "args": {"scene": scene}})
-}
 
-fn loop_tokens(steps: &[(&str, &str)]) -> f64 {
-    steps
-        .iter()
-        .map(|(t, s)| estimate_tokens(&step_call(t, s)))
-        .sum::<u32>() as f64
-}
 
-pub fn literature_token_baselines() -> (f64, f64, f64, f64) {
-    (
-        loop_tokens(&[
-            ("toss", "Assets/Scripts/Throw.cs"),
-            ("aim", "Assets/Scripts/ThrowAim.cs"),
-            ("arc", "Assets/Scripts/ThrowArc.cs"),
-            ("play", "Assets/Scenes/Game.unity"),
-        ]),
-        loop_tokens(&[
-            ("toss", "/Game/BP/Throw"),
-            ("aim", "/Game/BP/ThrowAim"),
-            ("arc", "/Game/BP/ThrowArc"),
-            ("gamemode", "/Game/BP/Game"),
-            ("pie", "/Game/Maps/Game"),
-        ]),
-        loop_tokens(&[
-            ("toss", "crates/game/src/toss.rs"),
-            ("arc", "crates/game/src/toss.rs"),
-            ("cargo_run", "crates/game"),
-        ]),
-        loop_tokens(&[
-            ("toss", "res://throw.gd"),
-            ("aim", "res://throw_aim.gd"),
-            ("play", "res://game.tscn"),
-        ]),
-    )
-}
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn flies_then_lands() {
-        let mut world = World::new();
-        let mut bb = BTreeMap::new();
-        world.spawn("rock", ["toss".into()], 0.0, 0.0, 0.0, 0.0, 1.0);
-        let mut latch = TossLatch::default();
-        let out = latch.seal(&mut world, &mut bb, "t", 8.0, 0.0).unwrap();
-        assert_eq!(out["steps"], 1);
-        assert_eq!(out["schema_tokens"], 6);
-        assert_eq!(out["tossed"], false);
-        latch.tick(&mut world, &mut bb, 0.5);
-        let mid = world.tagged("toss").next().unwrap().x;
-        assert!((mid - 4.0).abs() < 1e-3, "mid {mid}");
-        latch.tick(&mut world, &mut bb, 0.6);
-        assert_eq!(world.tagged("toss").next().unwrap().x, 8.0);
-        assert_eq!(bb.get("playable.tossed").and_then(|v| v.as_bool()), Some(true));
-        latch.tick(&mut world, &mut bb, 1.0);
-        assert_eq!(world.tagged("toss").next().unwrap().x, 8.0);
-        assert!(latch.seal(&mut world, &mut bb, "", 1.0, 0.0).is_err());
-        let aether = schema_tokens();
-        let (u, ue, b, g) = literature_token_baselines();
-        assert_eq!(aether, 6.0);
-        assert_eq!((u, ue, b, g), (60.0, 65.0, 43.0, 39.0));
-        assert!(g / aether >= 2.0);
-        assert!(aether <= 8.0);
-    }
-}

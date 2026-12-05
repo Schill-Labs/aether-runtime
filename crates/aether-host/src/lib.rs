@@ -1,11 +1,17 @@
 #![recursion_limit = "256"]
 
+pub mod agent_eyes;
+pub mod agent_playtest;
+pub mod agent_world;
 pub mod ai_hub;
 pub mod app;
 pub mod asset_import;
 pub mod asset_orchestrator;
+pub mod content;
 pub mod crash_capture;
+pub mod data_building_tools;
 pub mod editor;
+pub mod editor_commands;
 pub mod game_port;
 pub mod host_core;
 pub mod hot_reload;
@@ -16,7 +22,10 @@ pub mod orb_rush;
 pub mod profiler;
 pub mod project_porter;
 pub mod ptex_import;
+pub mod quest_tools; // QUEST HOOK: flag, quest and Director agent tools
+pub mod shipped;
 pub mod studio;
+pub mod ui_input_audio_tools;
 pub mod unified_bridge;
 pub mod unreal_suite_tools;
 pub mod ws_viewport;

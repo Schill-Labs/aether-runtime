@@ -1,0 +1,17 @@
+{
+  "ok": true,
+  "backend": "Wgpu",
+  "present_mode_requested": "Auto",
+  "width": 1920,
+  "height": 1080,
+  "entities": 13,
+  "scene_revision": 50,
+  "ui_instances": 1466,
+  "monitors": 1,
+  "subsystems_registered": 4,
+  "bindless_active": true,
+  "visbuffer_active": false,
+  "vtex_budget_bytes": 0,
+  "frame_time_ms": 326.9075,
+  "status": "smoke-test passed"
+}

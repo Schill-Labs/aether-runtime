@@ -153,7 +153,7 @@ on input("jump") {
     app.outliner.sync_from_host(&app.host);
 
     let pre_hash = app.host.unified().deterministic_scene_hash();
-    let pre_undo_len = app.host.unified().scene.undo_len();
+    let pre_undo_len = app.host.unified().editor.history.undo_len();
     let pre_cam = app.viewport.camera.clone();
     let pre_crate_y = app
         .host
@@ -303,7 +303,7 @@ on input("jump") {
         "PIE exit must deterministically restore pre-PIE UnifiedScene"
     );
     assert_eq!(
-        app.host.unified().scene.undo_len(),
+        app.host.unified().editor.history.undo_len(),
         pre_undo_len,
         "PIE simulation must NOT pollute UndoStack"
     );
@@ -353,8 +353,8 @@ fn pie_gates_editor_mutations_undo_stack_esc_exit_and_gamepad_deadzone() {
 
     let pre_hash = app.host.unified().deterministic_scene_hash();
     let pre_count = app.host.unified().scene.len();
-    let pre_undo_len = app.host.unified().scene.undo_len();
-    let pre_redo_len = app.host.unified().scene.redo_len();
+    let pre_undo_len = app.host.unified().editor.history.undo_len();
+    let pre_redo_len = app.host.unified().editor.history.redo_len();
     assert_eq!(pre_undo_len, 1);
     assert_eq!(pre_redo_len, 1);
 
@@ -420,8 +420,9 @@ fn pie_gates_editor_mutations_undo_stack_esc_exit_and_gamepad_deadzone() {
         "outliner.spawn_cube",
         "outliner.duplicate",
         "outliner.delete",
-        "insp.pos_X_inc",
-        "insp.mat.metal_toggle",
+        "details.field.name",
+        "details.field.visible",
+        "details.add_menu",
         "tb.undo",
         "tb.redo",
         "tb.move",
@@ -447,12 +448,12 @@ fn pie_gates_editor_mutations_undo_stack_esc_exit_and_gamepad_deadzone() {
             .unwrap_or_else(|e| panic!("click {btn_id} during PIE: {e}"));
         }
         assert_eq!(
-            app.host.unified().scene.undo_len(),
+            app.host.unified().editor.history.undo_len(),
             pre_undo_len,
             "clicking {btn_id} during PIE must not push UndoStack"
         );
         assert_eq!(
-            app.host.unified().scene.redo_len(),
+            app.host.unified().editor.history.redo_len(),
             pre_redo_len,
             "clicking {btn_id} during PIE must not alter redo_len"
         );
@@ -494,8 +495,8 @@ fn pie_gates_editor_mutations_undo_stack_esc_exit_and_gamepad_deadzone() {
         "VK_ESCAPE (0x1B) in step_headless_frame must exit PIE"
     );
     assert_eq!(app.host.unified().deterministic_scene_hash(), pre_hash);
-    assert_eq!(app.host.unified().scene.undo_len(), pre_undo_len);
-    assert_eq!(app.host.unified().scene.redo_len(), pre_redo_len);
+    assert_eq!(app.host.unified().editor.history.undo_len(), pre_undo_len);
+    assert_eq!(app.host.unified().editor.history.redo_len(), pre_redo_len);
     assert_eq!(app.host.unified().scene.len(), pre_count);
 
     // Confirm subsequent frame after Esc exit continues cleanly without quitting

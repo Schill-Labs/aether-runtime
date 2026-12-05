@@ -1,0 +1,109 @@
+{
+  "chassis": {
+    "mass": 245,
+    "principal_inertia": [34, 95, 78],
+    "half_extents": [0.17, 0.24, 0.82],
+    "collision_offset": [0, 0.11, 0],
+    "drag_area": 0.52
+  },
+  "tyres": {
+    "longitudinal": {
+      "stiffness": 10,
+      "shape": 1.45,
+      "peak": 1.14,
+      "curvature": 0.8
+    },
+    "lateral": {
+      "stiffness": 7,
+      "shape": 1.45,
+      "peak": 1.12,
+      "curvature": 0.8
+    },
+    "reference_load": 1201.7250000000001,
+    "load_exponent": 0.9,
+    "rolling_resistance": 0.013
+  },
+  "axles": [
+    {
+      "steer": 1,
+      "anti_roll_rate": 0,
+      "handbrake": false
+    },
+    {
+      "steer": 0,
+      "anti_roll_rate": 0,
+      "handbrake": true
+    }
+  ],
+  "wheels": [
+    {
+      "mount": [0, 0, 0.72],
+      "axle": 0,
+      "radius": 0.31,
+      "inertia": 0.62,
+      "suspension": {
+        "rest_length": 0.29,
+        "bump_travel": 0.16,
+        "droop_travel": 0.12,
+        "spring_rate": 23000,
+        "damper_rate": 2350,
+        "bump_rate": 69000
+      }
+    },
+    {
+      "mount": [0, 0, -0.72],
+      "axle": 1,
+      "radius": 0.31,
+      "inertia": 0.62,
+      "suspension": {
+        "rest_length": 0.29,
+        "bump_travel": 0.16,
+        "droop_travel": 0.12,
+        "spring_rate": 23000,
+        "damper_rate": 2350,
+        "bump_rate": 69000
+      }
+    }
+  ],
+  "drivetrain": {
+    "engine": {
+      "idle_rpm": 1250,
+      "limiter_rpm": 10500,
+      "inertia": 0.14,
+      "coast_torque": 8,
+      "torque_curve": [
+        [0, 28],
+        [1250, 39],
+        [4200, 65],
+        [6800, 78],
+        [9000, 71],
+        [10500, 48]
+      ]
+    },
+    "gearbox": {
+      "forward_ratios": [2.6, 1.85, 1.46, 1.19, 1, 0.87],
+      "final_drive": 6.15,
+      "reverse_ratio": 2.6,
+      "efficiency": 0.91,
+      "shift_time": 0.19,
+      "automatic": true,
+      "upshift_rpm": 10250,
+      "downshift_rpm": 2625
+    },
+    "drive": "rear",
+    "differential": "open",
+    "clutch_capacity": 101.4,
+    "brake_torque": 460,
+    "handbrake_torque": 598,
+    "abs": true,
+    "traction_control": true
+  },
+  "max_steer_radians": 0.52,
+  "access": [
+    {
+      "enter": [-1, 0, 0],
+      "exit": [-1.1, 0, 0]
+    }
+  ],
+  "wading_depth": 0.42
+}

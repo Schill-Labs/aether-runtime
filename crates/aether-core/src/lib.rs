@@ -11,45 +11,75 @@
 
 pub mod acoustics;
 pub mod anim_editor;
+pub mod anim_graph_data;
 pub mod animation;
 pub mod asset_meta;
 pub mod audio;
 pub mod audio_device;
+pub mod building;
 pub mod chaos_physics;
 pub mod character_ai;
 pub mod cinematics;
 pub mod control_rig;
+pub mod creature_ai;
+pub mod defs;
 pub mod etas_net;
+pub mod etas_session;
+pub mod first_person_rig;
+pub mod game_audio;
+pub mod game_input;
+pub mod forest;
 pub mod gameplay_systems;
+pub mod grasp_affordance;
 pub mod greybox;
 pub mod hair_groom;
 pub mod human_ai;
 pub mod insights_profiler;
+pub mod large_world;
+pub mod inventory;
 pub mod metahuman;
 pub mod metasounds;
+pub mod mixamo;
 pub mod motion;
 pub mod narrative;
 pub mod nav;
-pub mod net_transport;
-pub mod netcode;
+pub mod net_crypto;
+pub mod net_replication;
+pub mod net_sim;
+pub mod open_terrain;
 pub mod pcg;
 pub mod physics;
 pub mod physics_ext;
 pub mod physics_parry;
 pub mod platform_export;
+pub mod player_controller;
+pub mod playtest;
 pub mod plugin_abi;
 pub mod profiler;
+pub mod quest_world; // QUEST HOOK: flags, quests, encounter Director
 pub mod save_game;
 pub mod scene;
+pub mod script_api;
+pub mod script_luau;
 pub mod scripting;
+pub mod sequencer;
 pub mod shooter;
+pub mod sim;
+pub mod skinned_primitives;
+pub mod smart_anim;
 pub mod starter_vault;
 pub mod survival;
+pub mod vehicles;
+pub mod ui_font;
+pub mod ui_runtime;
+pub mod ui_widgets;
 pub mod vr;
 pub mod water;
 pub mod weather;
+pub mod weather_fronts; // WEATHER HOOK
 pub mod world_doc;
 pub mod world_partition;
+pub mod world_stream;
 
 use glam::Vec3;
 use rayon::prelude::*;
@@ -60,6 +90,11 @@ pub use acoustics::{
     PhysicsAcousticRaycaster, ReverbZone, DEFAULT_ACOUSTIC_ABSORPTION,
 };
 pub use anim_editor::*;
+pub use anim_graph_data::{
+    AimOffsetDef, AnimGraphDef, AnimGraphRuntime, AnimLayerDef, AnimStateDef,
+    AnimTransitionCondition, AnimTransitionDef, BlendSpace2DDef, BlendSpaceSample2D, FootIkDef,
+    InertialPoseBlender, JointInertialState, RagdollBlendDef,
+};
 pub use animation::{
     evaluate_batch_par, skin_vertices, skin_vertices_par, AnimChannel, AnimRuntimeInstance,
     AnimationClip, AnimationPlayer, ChannelValues, GpuPoseOutput, Interpolation, Joint, JointPose,
@@ -76,11 +111,33 @@ pub use audio_device::{
     enumerate_output_devices, AudioBackendKind, AudioDeviceConfig, AudioEndpointInfo,
     AudioOutputDevice, AudioRenderStats,
 };
+pub use building::{
+    canonicalize_corner, canonicalize_edge, BuildCluster, BuildingError, BuildingPieceInstance,
+    BuildingTickReport, BuildingWorld, CornerSide, DamageOutcome, DebrisEvent, EdgeAxis, EdgeSide,
+    GhostPreviewResult, PieceState, PlaceRequest, PlacedStationInstance, PlacementReason,
+    ShelterReport, SocketKey, StabilityInfo, TerrainSample, WeatherDamageReport,
+};
 pub use character_ai::{
     extract_root_motion, lock_feet_to_ground, AiPerception, AnimStateMachine, AnimTransition,
     BehaviorTree, Blackboard, BtNode, BtStatus, Consideration, LayerMask, MorphTarget,
     MorphTargetRig, PerceivedTarget, ResponseCurve, SensorConfig, UnifiedAiAgent,
     UnifiedAiController, UtilityAction, UtilitySelector, FACS_CHANNELS,
+};
+pub use first_person_rig::{
+    evaluate_socket_world, CameraViewMode, FirstPersonCameraSplit, FirstPersonRigInput,
+    FirstPersonRigOutput, FullBodyFirstPersonRig, MountedDeviceBeam, SocketDef, WeaponActionState,
+    WeaponRigDef,
+};
+pub use player_controller::{
+    LadderVolume, PlayerControlInput, PlayerController, PlayerControllerConfig, PlayerStance,
+    PlayerStepOutput, PlayerWorldQuery, SimplePlayerWorld, WorldBoxCollider,
+};
+pub use defs::{
+    BuildingPieceDefinition, BuildingTierDefinition, DefCounts, DefFile, DefKind, DefRegistry,
+    DefReloadOutcome, DefSummary, DefValidationError, ExplainRecord, ItemCategory, ItemDefinition,
+    ItemStackSpec, LatticeSocketKind, LootEntry, LootTableDefinition, ModifierOp, RecipeDefinition,
+    RecordSource, SkillDefinition, SkillEffect, StationDefinition, TunableDefinition, TunableValue,
+    DEF_SCHEMA_VERSION,
 };
 pub use greybox::{
     build_greybox_mesh, export_greybox_glb, merge_greybox_meshes, register_greybox_in_parry,
@@ -108,14 +165,9 @@ pub use nav::{
     ObstacleShape3D, OffMeshLink, PathFollower, PathFollower3D, RecastConfig, RerecastNavConfig,
     RerecastNavMesh, SolidSpan,
 };
-pub use net_transport::{
-    crc32_ieee, Channel, NetTransportConfig, PeerStats, ReceivedPacket, TransportError,
-    TransportEvent, UdpMuxTransport, UdpPeerTransport, MAX_MTU_BYTES, MAX_PAYLOAD_BYTES,
-};
-pub use netcode::{
-    AudioCue, CameraKeyframe, ClientInput, DedicatedServer, EventCue, NetMessage, NetSession,
-    QuantizedDelta, ReplicatedEntity, Sequencer, SequencerFrame, ServerTickStats,
-    TransformKeyframe, TransformTrack, WeatherCue,
+pub use sequencer::{
+    AudioCue, CameraKeyframe, EventCue, Sequencer, SequencerFrame, TransformKeyframe,
+    TransformTrack, WeatherCue,
 };
 pub use plugin_abi::{
     plugin_caps, AetherHostApiV1, AetherPlugin, AetherPluginDescriptor, PluginInfo, PluginRegistry,
@@ -158,10 +210,10 @@ pub use shooter::{
     TacticalSandbox, TacticalSquadAi, WeaponAttachments, WeaponInstance, WeaponSpec,
 };
 pub use survival::{
-    ActiveCraft, BuildPiece, BuildPieceKind, BuildTier, BuildingGrid, ChunkDelta, ClothingLoadout,
-    CraftingQueue, CraftingRecipe, HeatSource, InventoryGrid, ItemDef, ItemInstance, ResourceKind,
-    ResourceNode, SurvivalWorld, ThermalCondition, VitalStats, WeatherSnapshot, WildlifeAgent,
-    WildlifeSpecies, WildlifeState,
+    ActiveCraft, ChunkDelta, ClothingLoadout, CraftingQueue, CraftingRecipe, HeatSource,
+    InventoryGrid, ItemDef, ItemInstance, ResourceKind, ResourceNode, SurvivalWorld,
+    ThermalCondition, VitalRules, VitalStats, WeatherSnapshot, WildlifeAgent, WildlifeSpecies,
+    WildlifeState,
 };
 pub use vr::{
     compute_atw_reprojection, compute_stereo_eyes, compute_teleport_arc,
@@ -194,7 +246,7 @@ pub use etas_net::{
     capsule_hit_test_mm, clamp_view_time, face_ij_to_hilbert, hilbert_to_face_ij, judge_input_time,
     was_void_before, ClaimedTime, EchoClockWindow, EtasCellId, EtasClientAction, EtasCustodian,
     EtasCustodyLedger, EtasCustodyMove, EtasDecisionKey, EtasDecisionLog, EtasDecisionRecord,
-    EtasEntityHandoff, EtasEpoch, EtasInputPacket, EtasMoveOutcome, EtasSealedDatagram,
+    EtasEntityHandoff, EtasEpoch, EtasInputPacket, EtasMoveOutcome,
     EtasServerEngine, EtasShardCandidate, EtasShardId, EtasShardMachine, EtasTimeline,
     EtasTimingConfig, EtasVerdict, EtasZoneEntry, EtasZoneTable, EventTime, LocalTime, Nanos,
     PosMm, ProcTime, TrajectorySegment, VelMmS, ViewTime, WireTime, WorldTime,
@@ -209,6 +261,10 @@ pub use gameplay_systems::{
 pub use insights_profiler::{
     FrameInsightRecord, GpuPassTiming, InsightsProfiler, InsightsSummary, ProfilerScopeSample,
     VramCategoryBudget, MAX_INSIGHT_FRAMES,
+};
+pub use inventory::{
+    ContainerKind, CraftOutcome, InventoryComponent, InventoryError, InventoryStore, ItemStack,
+    QueuedCraft, StationCraftQueue,
 };
 pub use metasounds::{
     BiquadMode, MetaSoundBuffer, MetaSoundEdge, MetaSoundGraph, MetaSoundNode, MetaSoundNodeKind,
@@ -236,6 +292,11 @@ pub use world_partition::{
     DecimatedMesh, HlodClusterBaker, HlodInputMesh, HlodTier, OfpaActorRecord, PartitionDelta,
     StreamingPartitionDelta, StreamingWorldPartition, WorldPartition,
 };
+pub use grasp_affordance::*;
+pub use mixamo::*;
+pub use skinned_primitives::*;
+pub use smart_anim::*;
+pub use world_doc::SmartAnimComponent;
 
 pub const MAX_BODIES: usize = 4096;
 pub const MAX_INSTANCES: usize = 20_000;

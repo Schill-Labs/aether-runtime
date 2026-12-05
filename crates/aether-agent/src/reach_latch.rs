@@ -75,63 +75,7 @@ impl ReachLatch {
     }
 }
 
-pub fn schema_tokens() -> f64 {
-    estimate_tokens(&json!({"id": "m1", "x": 4, "z": 0, "r": 2})) as f64
-}
 
-fn step(tool: &str, scene: &str) -> Value {
-    json!({"tool": tool, "args": {"scene": scene}})
-}
 
-fn loop_tokens(steps: &[(&str, &str)]) -> f64 {
-    steps.iter().map(|(t, s)| estimate_tokens(&step(t, s))).sum::<u32>() as f64
-}
 
-pub fn literature_token_baselines() -> (f64, f64, f64, f64) {
-    (
-        loop_tokens(&[
-            ("marker", "Assets/Prefabs/Goal.prefab"),
-            ("trigger", "Assets/Scripts/ReachGoal.cs"),
-            ("hud", "Assets/UI/Objective.prefab"),
-            ("play", "Assets/Scenes/Game.unity"),
-        ]),
-        loop_tokens(&[
-            ("marker", "/Game/BP/Goal"),
-            ("overlap", "/Game/BP/ReachGoal"),
-            ("widget", "/Game/UI/Objective"),
-            ("gamemode", "/Game/BP/Game"),
-            ("pie", "/Game/Maps/Game"),
-        ]),
-        loop_tokens(&[
-            ("marker", "crates/game/src/goal.rs"),
-            ("reach", "crates/game/src/goal.rs"),
-            ("cargo_run", "crates/game"),
-        ]),
-        loop_tokens(&[
-            ("marker", "res://goal.tscn"),
-            ("reach", "res://reach_goal.gd"),
-            ("play", "res://game.tscn"),
-        ]),
-    )
-}
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn reach_mark_wins() {
-        let mut world = World::new();
-        let mut latch = ReachLatch::default();
-        let out = latch.seal(&mut world, "m1", 4, 0, 2).unwrap();
-        assert_eq!(out["steps"], 1);
-        assert_eq!(out["schema_tokens"], schema_tokens());
-        assert!(!latch.tick(&world));
-        world.spawn("player", ["player".into()], 4.0, 0.0, 0.0, 0.0, 1.0);
-        assert!(latch.tick(&world));
-        assert!(latch.seal(&mut world, "", 4, 0, 2).is_err());
-        let aether = schema_tokens();
-        let (u, ue, b, g) = literature_token_baselines();
-        assert!(g / aether >= 2.0, "{g}/{aether} u={u} ue={ue} b={b}");
-    }
-}

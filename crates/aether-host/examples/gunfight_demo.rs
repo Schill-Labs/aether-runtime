@@ -1248,12 +1248,12 @@ fn setup_gunfight_scene(renderer: &mut Renderer) -> Result<LoadedGunfightWorld, 
     // (id, is_alpha, pos, crouching, tint, use_m40, phase, name)
     let op_configs: [OperatorSpec<'_>; 6] = [
         // Alpha Squad (West side beside sandbags & campfire)
-        (101, true,  Vec3::new(-3.8, 0.0, -0.82), true,  [1.00, 1.00, 1.00], false, 0.0, "Marcus"),
-        (102, true,  Vec3::new(-3.3, 0.0,  1.05), false, [1.00, 1.00, 1.00], false, 1.9, "Elena"),
+        (101, true,  Vec3::new(-3.8, 0.0, -0.82), true,  [1.00, 1.00, 1.00], false, 0.0, "Jordan"),
+        (102, true,  Vec3::new(-3.3, 0.0,  1.05), false, [1.00, 1.00, 1.00], false, 1.9, "Avery"),
         (103, true,  Vec3::new(-6.2, 0.0,  0.85), false, [0.96, 0.98, 1.00], false, 3.7, "Devon"),
         // Bravo Squad (East side beside shelter cabin & sandbags + 2nd-floor balcony sniper with M40A1)
         (201, false, Vec3::new( 4.0, 0.0,  0.70), true,  [1.00, 1.00, 1.00], false, 0.7, "Viktor"),
-        (202, false, Vec3::new( 3.2, 0.0, -0.95), false, [1.00, 1.00, 1.00], false, 2.4, "Maya"),
+        (202, false, Vec3::new( 3.2, 0.0, -0.95), false, [1.00, 1.00, 1.00], false, 2.4, "Riley"),
         (203, false, Vec3::new( 5.4, 4.55, -2.35), true, [1.00, 1.00, 1.00], true,  4.2, "Sniper"),
     ];
 

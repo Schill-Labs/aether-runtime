@@ -11,7 +11,7 @@ license: MIT
 
 **Not Bevy parity.** Bevy wins crates.io culture. Aether wins **agent-compose**:
 `ecs_catalog` → `ecs_compose({ skill | pack })` with `$last` binding + measured
-compose latency/success (`bench:ecs-compose`).
+compose latency/success.
 
 ## Boot
 
@@ -56,5 +56,5 @@ Status: `wins_at` (`agent_ecs_catalog`). Axis `ecs_ecosystem_maturity` **beats_a
 ## Honesty
 
 Do not claim Bevy crate ecosystem or Unity DOTS maturity. Claim **agent-compose**
-maturity (catalog+packs+skills+measured compose) via `scorecard` / `bench:ecs-compose`.
+maturity (catalog+packs+skills) only as far as the browser `scorecard` reports it; the native `ecs_compose_bench` and `bench:ecs-compose` were removed.
 Target decent margin ≥+0.15 vs Bevy culture 1.0.

@@ -3067,7 +3067,10 @@ impl OpenXrSessionState {
         eye_height: u32,
     ) -> Self {
         let status = probe_openxr_runtime();
-        if let Some(dev) = device {
+        // Unit tests (and runs with AETHER_OPENXR_MOCK set) never open a live runtime: an
+        // installed but idle runtime can block session creation indefinitely.
+        let live_allowed = !cfg!(test) && std::env::var_os("AETHER_OPENXR_MOCK").is_none();
+        if let Some(dev) = device.filter(|_| live_allowed) {
             match OpenXrLiveRuntime::connect(dev, eye_width, eye_height) {
                 Ok(live) => {
                     let name = if live.system_name.is_empty() {

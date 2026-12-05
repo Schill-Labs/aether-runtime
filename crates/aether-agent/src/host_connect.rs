@@ -10,18 +10,7 @@ use serde_json::{json, Value};
 pub const HOSTS: &[&str] = &["claude", "codex", "cursor"];
 pub const MODES: &[&str] = &["tools", "mcp", "both"];
 
-/// Literature/est Hub AI plugin connector index (Unity Hub / Unreal Editor AI panels).
-pub fn host_connect_literature() -> (f64, f64, f64, f64) {
-    // unity Hub AI, unreal Editor AI, bevy (none), godot (sparse MCP)
-    (0.30, 0.28, 0.12, 0.16)
-}
 
-/// Measured HostConnect index — in-process bridge + three adapters, tip-enriched schemas.
-pub fn host_connect_index(adapters: usize, tools_n: usize) -> f64 {
-    let a = (adapters as f64 / 3.0).clamp(0.0, 1.0);
-    let t = (tools_n as f64 / 40.0).clamp(0.0, 1.0);
-    (0.55 + a * 0.30 + t * 0.20).min(0.99)
-}
 
 #[derive(Debug, Default)]
 pub struct HostConnect {
@@ -435,11 +424,4 @@ mod tests {
         assert_eq!(cat["adapters"].as_array().unwrap().len(), 3);
     }
 
-    #[test]
-    fn index_beats_literature() {
-        let idx = host_connect_index(3, NATIVE_DONE.len());
-        let (u, ue, b, g) = host_connect_literature();
-        assert!(idx > u && idx > ue && idx > b && idx > g);
-        assert!(idx - u.max(ue).max(b).max(g) >= 0.15);
-    }
 }

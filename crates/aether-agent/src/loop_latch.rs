@@ -12,62 +12,10 @@ pub struct LoopLatch {
     pub last_hash: Option<String>,
 }
 
-/// Canonical args. Key order does not matter; the estimator serializes maps sorted.
-pub fn canonical_args() -> Value {
-    json!({"f": "void", "v": "move", "w": "orb"})
-}
 
-pub fn schema_tokens() -> f64 {
-    estimate_tokens(&canonical_args()) as f64
-}
 
-fn step(tool: &str, scene: &str) -> Value {
-    json!({"tool": tool, "args": {"scene": scene}})
-}
 
-fn loop_tokens(steps: &[(&str, &str)]) -> f64 {
-    steps
-        .iter()
-        .map(|(tool, scene)| estimate_tokens(&step(tool, scene)) as f64)
-        .sum()
-}
 
-/// Unity 6 / Unreal 8 / Bevy 5 / Godot 4 game-loop calls after the scene exists (literature/est).
-pub fn literature_token_baselines() -> (f64, f64, f64, f64) {
-    (
-        loop_tokens(&[
-            ("add_input", "Assets/Input/Player.inputactions"),
-            ("add_trigger", "Assets/Scenes/Yard.unity"),
-            ("set_win", "Assets/Scenes/Yard.unity"),
-            ("set_fail", "Assets/Scenes/Yard.unity"),
-            ("save", "Assets/Scenes/Yard.unity"),
-            ("play", "Assets/Scenes/Yard.unity"),
-        ]),
-        loop_tokens(&[
-            ("add_input", "/Game/Input/Player"),
-            ("add_gamemode", "/Game/Blueprints/GM"),
-            ("set_win", "/Game/Maps/Yard"),
-            ("set_fail", "/Game/Maps/Yard"),
-            ("compile", "/Game/Maps/Yard"),
-            ("pie", "/Game/Maps/Yard"),
-            ("screenshot", "/Game/Saved/yard.png"),
-            ("stop", "/Game/Maps/Yard"),
-        ]),
-        loop_tokens(&[
-            ("add_system", "crates/game/src/loop.rs"),
-            ("set_win", "crates/game/src/loop.rs"),
-            ("set_fail", "crates/game/src/loop.rs"),
-            ("cargo_run", "crates/game"),
-            ("screenshot", "target/yard.png"),
-        ]),
-        loop_tokens(&[
-            ("add_input", "res://yard.tscn"),
-            ("set_win", "res://yard.tscn"),
-            ("set_fail", "res://yard.tscn"),
-            ("play", "res://yard.tscn"),
-        ]),
-    )
-}
 
 impl LoopLatch {
     pub fn clear(&mut self) {
@@ -106,25 +54,3 @@ impl LoopLatch {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn loop_schema_beats_gamemode_loops_2x() {
-        let tokens = schema_tokens();
-        assert_eq!(tokens, 9.0);
-        let (u, ue, b, g) = literature_token_baselines();
-        assert_eq!((u, ue, b, g), (97.0, 115.0, 75.0, 55.0));
-        let best = u.min(ue).min(b).min(g);
-        assert!(best / tokens >= 2.0, "margin {best}/{tokens}");
-        let mut latch = LoopLatch::default();
-        let out = latch.seal("move", "orb", "void").unwrap();
-        assert_eq!(out["steps"], 1);
-        assert_eq!(out["schema_tokens"], 9);
-        assert_eq!(out["loop_hash"].as_str().unwrap().len(), 8);
-        assert!(latch.seal("fly", "orb", "void").is_err());
-        assert!(latch.seal("move", "flag", "void").is_err());
-        assert!(latch.seal("move", "orb", "lava").is_err());
-    }
-}

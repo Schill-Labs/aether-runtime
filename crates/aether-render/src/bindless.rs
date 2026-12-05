@@ -284,6 +284,8 @@ pub(crate) struct BindlessInstanceGpu {
     pub prev_model: [[f32; 4]; 4],
     pub entity_lo_hi_mat_flags: [u32; 4],
     pub emission_pad: [f32; 4],
+    // WEATHER HOOK: per-object [wetness, corrosion, frost, dirt] in [0, 1].
+    pub weathering: [f32; 4],
 }
 
 #[derive(Clone)]
@@ -473,6 +475,10 @@ pub(crate) struct BindlessSceneGpu {
     entity_generations: HashMap<RenderEntityId, u64>,
     entity_prev_models: HashMap<RenderEntityId, [[f32; 4]; 4]>,
     entity_gpu_prev_models: HashMap<RenderEntityId, [[f32; 4]; 4]>,
+    // WEATHER HOOK: per-object [wetness, corrosion, frost, dirt] + O(1) slot lookup + roof cache key.
+    entity_weathering: HashMap<RenderEntityId, [f32; 4]>,
+    entity_draw_slots: HashMap<RenderEntityId, Vec<u32>>,
+    draws_generation: u64,
     draws: Vec<BindlessDrawItem>,
     gpu_instances_scratch: Vec<BindlessInstanceGpu>,
     fallback_instances_scratch: Vec<InstanceGpu>,
@@ -687,6 +693,9 @@ impl BindlessSceneGpu {
             entity_generations: HashMap::new(),
             entity_prev_models: HashMap::new(),
             entity_gpu_prev_models: HashMap::new(),
+            entity_weathering: HashMap::new(),
+            entity_draw_slots: HashMap::new(),
+            draws_generation: 0,
             draws: Vec::new(),
             gpu_instances_scratch: Vec::new(),
             fallback_instances_scratch: Vec::new(),
@@ -712,6 +721,31 @@ impl BindlessSceneGpu {
 
     pub fn draws(&self) -> &[BindlessDrawItem] {
         &self.draws
+    }
+
+    pub fn draws_generation(&self) -> u64 {
+        self.draws_generation
+    }
+
+    // WEATHER HOOK: update per-entity [wetness, corrosion, frost, dirt] in-place on GPU only when changed.
+    pub fn set_entity_weathering(
+        &mut self,
+        queue: &wgpu::Queue,
+        entity_id: RenderEntityId,
+        weathering: [f32; 4],
+    ) {
+        if self.entity_weathering.get(&entity_id).copied() == Some(weathering) {
+            return;
+        }
+        self.entity_weathering.insert(entity_id, weathering);
+        if let Some(slots) = self.entity_draw_slots.get(&entity_id) {
+            let stride = std::mem::size_of::<BindlessInstanceGpu>() as u64;
+            let field_off = stride - 16;
+            for &slot in slots {
+                let byte_off = u64::from(slot) * stride + field_off;
+                queue.write_buffer(&self.instances_buf, byte_off, bytes_of(&weathering));
+            }
+        }
     }
 
     pub fn visible_counts(&self) -> (u32, u32) {
@@ -1492,6 +1526,7 @@ impl BindlessSceneGpu {
                     prev_model,
                     entity_lo_hi_mat_flags: [lo, hi, mat_slot, history_valid],
                     emission_pad: [emission[0], emission[1], emission[2], 0.0],
+                    weathering: self.entity_weathering.get(&ent.id).copied().unwrap_or([-1.0, 0.0, 0.0, 0.0]),
                 };
                 let byte_off =
                     u64::from(slot) * std::mem::size_of::<BindlessInstanceGpu>() as u64;
@@ -1520,6 +1555,11 @@ impl BindlessSceneGpu {
                 }
 
                 if let Some(d) = self.draws.get_mut(slot_idx) {
+                    // Moved or shown/hidden draws invalidate caches keyed on draws_generation
+                    // (e.g. weather roof occlusion), not only full rebuilds.
+                    if d.transform != ent.transform || d.visible != ent.visible {
+                        self.draws_generation = self.draws_generation.wrapping_add(1);
+                    }
                     d.transform = ent.transform;
                     if let Some(m_range) = mesh_range {
                         d.base_vertex = m_range.base_vertex;
@@ -1558,6 +1598,7 @@ impl BindlessSceneGpu {
                                 prev_model: d.transform,
                                 entity_lo_hi_mat_flags: [lo, hi, mat_slot, 0],
                                 emission_pad: [0.0; 4],
+                                weathering: [-1.0, 0.0, 0.0, 0.0],
                             };
                             let byte_off =
                                 u64::from(slot) * std::mem::size_of::<BindlessInstanceGpu>() as u64;
@@ -1575,7 +1616,11 @@ impl BindlessSceneGpu {
                 .retain(|id, _| active_entity_ids.contains(id));
             self.entity_gpu_prev_models
                 .retain(|id, _| active_entity_ids.contains(id));
+            self.entity_weathering
+                .retain(|id, _| active_entity_ids.contains(id));
             self.draws.clear();
+            self.entity_draw_slots.clear();
+            self.draws_generation = self.draws_generation.wrapping_add(1);
             self.gpu_instances_scratch.clear();
             self.fallback_instances_scratch.clear();
             self.fallback_prior_scratch.clear();
@@ -1619,6 +1664,7 @@ impl BindlessSceneGpu {
                     prev_model,
                     entity_lo_hi_mat_flags: [lo, hi, mat_slot, history_valid],
                     emission_pad: [emission[0], emission[1], emission[2], 0.0],
+                    weathering: self.entity_weathering.get(&ent.id).copied().unwrap_or([-1.0, 0.0, 0.0, 0.0]),
                 });
                 if !self.hardware_bindless {
                     self.fallback_instances_scratch.push(InstanceGpu {
@@ -1662,6 +1708,7 @@ impl BindlessSceneGpu {
                     bounds_center,
                     bounds_radius,
                 });
+                self.entity_draw_slots.entry(ent.id).or_default().push(slot);
                 self.last_entity_ids.push(ent.id);
                 self.entity_generations.insert(ent.id, ent.generation);
                 self.entity_prev_models.insert(ent.id, ent.transform);
@@ -1681,6 +1728,7 @@ impl BindlessSceneGpu {
                     prev_model: ident,
                     entity_lo_hi_mat_flags: [lo, hi, mat_slot, 0],
                     emission_pad: [0.0; 4],
+                    weathering: [-1.0, 0.0, 0.0, 0.0],
                 });
                 if !self.hardware_bindless {
                     self.fallback_instances_scratch.push(InstanceGpu {
@@ -2005,6 +2053,7 @@ struct BindlessInstanceGpu {
     prev_model: mat4x4<f32>,
     entity_lo_hi_mat_flags: vec4<u32>,
     emission_pad: vec4<f32>,
+    weathering: vec4<f32>,
 };
 
 struct EnvLightGpu {
@@ -2052,6 +2101,7 @@ struct VsOut {
     @location(8) tangent: vec3<f32>,
     @location(9) @interpolate(flat) tangent_sign: f32,
     @location(10) @interpolate(flat) mat_idx: u32,
+    @location(11) @interpolate(flat) weathering: vec4<f32>,
 };
 
 struct FsOut {
@@ -2111,6 +2161,7 @@ fn vs_main(in: VsIn, @builtin(instance_index) instance_idx: u32) -> VsOut {
     out.previous_clip = frame.previous_view_proj * (inst.prev_model * vec4<f32>(in.position, 1.0));
     out.history_valid = select(0.0, 1.0, (inst.entity_lo_hi_mat_flags.w & 1u) != 0u);
     out.mat_idx = mat_idx;
+    out.weathering = inst.weathering;
     return out;
 }
 
@@ -2277,25 +2328,69 @@ fn shade_core(
 
     var albedo = in.albedo_metallic.xyz * base_sample.rgb;
     var metallic = clamp(in.albedo_metallic.w * mr.b, 0.0, 1.0);
-    var roughness = max(in.roughness * mr.g, 0.04);
+    let base_roughness = max(in.roughness * mr.g, 0.04);
+    var roughness = base_roughness;
 
-    let wetness = clamp(frame.weather_params.y, 0.0, 1.0);
+    // WEATHER HOOK: regional + per-object wetness (negative weathering.x inherits global wetness; >=0 overrides for sheltered/exposed entities).
+    let wetness = clamp(select(in.weathering.x, frame.weather_params.y, in.weathering.x < 0.0), 0.0, 1.0);
+    let obj_corrosion = clamp(in.weathering.y, 0.0, 1.0);
+    let obj_frost = clamp(in.weathering.z, 0.0, 1.0);
+    let obj_dirt = clamp(in.weathering.w, 0.0, 1.0);
     var coat_strength = mat.coat_ior_aniso.x;
     var coat_roughness = max(mat.coat_ior_aniso.y, 0.02);
     if wetness > 0.001 {
         let up_wet = smoothstep(0.25, 0.82, n.y);
         let porous = 1.0 - metallic;
-        albedo *= mix(1.0, mix(0.76, 0.52, up_wet), wetness * porous);
-        roughness = mix(roughness, mix(0.42, 0.06, up_wet), wetness * 0.75);
-        coat_strength = max(coat_strength, wetness * 0.85 * up_wet);
+        // Porous surfaces darken when soaked; non-porous surfaces form a smooth specular film.
+        albedo *= mix(1.0, mix(0.68, 0.54, up_wet), wetness * porous);
+        let wet_target_r = mix(0.06, mix(0.22, 0.12, up_wet), porous);
+        roughness = mix(roughness, wet_target_r, wetness * 0.85);
+        // Subtle vertical rain streaks on side faces.
+        let side_mask = (1.0 - abs(n.y)) * wetness;
+        let streak = 0.5 + 0.5 * sin(in.world_pos.x * 11.0 + in.world_pos.z * 9.0) * sin(in.world_pos.y * 2.5 - frame.weather_params.x * 4.0);
+        roughness = mix(roughness, 0.06, side_mask * streak * 0.45);
+        coat_strength = max(coat_strength, wetness * mix(0.45, 0.90, up_wet));
         coat_roughness = min(coat_roughness, 0.03);
+
+        // Low-spot puddle formation + concentric raindrop ripples on upward faces.
+        if n.y > 0.65 && wetness > 0.35 {
+            let up_p = smoothstep(0.65, 0.90, n.y);
+            let pool_n = 0.5 + 0.5 * sin(in.world_pos.x * 0.65 + cos(in.world_pos.z * 0.55))
+                * cos(in.world_pos.z * 0.72 - sin(in.world_pos.x * 0.45));
+            let puddle_cov = clamp((wetness - 0.35) * 1.54, 0.0, 1.0);
+            let p_thresh = mix(0.92, 0.05, puddle_cov);
+            let puddle_mask = smoothstep(p_thresh - 0.12, p_thresh + 0.12, pool_n * 0.45 + puddle_cov * 0.85) * up_p;
+            if puddle_mask > 0.005 {
+                let w_t = frame.weather_params.x;
+                let cell = in.world_pos.xz * 2.4;
+                let d1 = fract(cell) - vec2<f32>(0.5);
+                let dist1 = length(d1);
+                let age1 = fract(w_t * 1.5 + fract(dot(floor(cell), vec2<f32>(0.3183, 0.7113))));
+                let ring = cos((dist1 - age1 * 0.48) * 28.0) * exp(-abs(dist1 - age1 * 0.48) * 11.0) * (1.0 - age1);
+                let g1 = (d1 / max(dist1, 1.0e-4)) * ring;
+                n = normalize(mix(n, vec3<f32>(g1.x * 0.22, 1.0, g1.y * 0.22), puddle_mask * 0.85));
+                roughness = mix(roughness, 0.03, puddle_mask);
+                coat_strength = max(coat_strength, puddle_mask * 0.95);
+            }
+        }
     }
-    let snow_cov = clamp(frame.weather_params.z, 0.0, 1.0);
+    if obj_corrosion > 0.001 {
+        let rust_n = 0.55 + 0.45 * sin(in.world_pos.x * 6.3 + in.world_pos.y * 4.1) * cos(in.world_pos.z * 5.7);
+        let c_mask = clamp(obj_corrosion * (0.65 + 0.55 * rust_n), 0.0, 1.0);
+        albedo = mix(albedo, vec3<f32>(0.42, 0.22, 0.11), c_mask * 0.78);
+        metallic = mix(metallic, 0.08, c_mask * 0.85);
+        roughness = mix(roughness, 0.86, c_mask * 0.85);
+    }
+    if obj_dirt > 0.001 {
+        albedo = mix(albedo, vec3<f32>(0.18, 0.14, 0.10), obj_dirt * 0.65);
+        roughness = mix(roughness, 0.88, obj_dirt * 0.70);
+    }
+    let snow_cov = clamp(max(frame.weather_params.z, obj_frost), 0.0, 1.0);
     if snow_cov > 0.001 {
-        let snow_mask = smoothstep(0.52, 0.86, n.y) * snow_cov;
-        albedo = mix(albedo, vec3<f32>(0.91, 0.94, 0.98), snow_mask);
+        let snow_mask = max(smoothstep(0.52, 0.86, n.y) * frame.weather_params.z, obj_frost * 0.85);
+        albedo = mix(albedo, vec3<f32>(0.86, 0.89, 0.93), snow_mask);
         metallic = mix(metallic, 0.0, snow_mask);
-        roughness = mix(roughness, 0.48, snow_mask);
+        roughness = mix(roughness, 0.42, snow_mask);
     }
 
     let custom_ior = mat.coat_ior_aniso.z;
@@ -2385,7 +2480,10 @@ fn shade_core(
 
     var out: ShadeCoreOut;
     out.color = vec4<f32>(mapped, out_alpha);
-    out.aux = vec4<f32>(n * 0.5 + 0.5, roughness);
+    // Keep vertical wet walls at base roughness in aux.w so MirrorDepth SSR reflects upward
+    // puddles without creating grazing-angle horizontal screen-space stripes on vertical walls.
+    let ssr_roughness = mix(base_roughness, roughness, smoothstep(0.55, 0.85, n.y));
+    out.aux = vec4<f32>(n * 0.5 + 0.5, ssr_roughness);
     out.hdr = vec4<f32>(color, out_alpha);
     out.motion = vec2<f32>(0.0);
     out.albedo_metallic = vec4<f32>(clamp(albedo, vec3<f32>(0.0), vec3<f32>(1.0)), clamp(metallic, 0.0, 1.0));

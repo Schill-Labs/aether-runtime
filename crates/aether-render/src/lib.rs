@@ -20,9 +20,11 @@ mod dx12_com;
 #[cfg(windows)]
 mod dx12_upscale;
 mod environment;
+pub mod froxel_fog; // WEATHER HOOK
 pub mod gizmo;
 pub mod gpu_particles;
 mod gpu_timing;
+pub mod weather_render; // WEATHER HOOK
 pub mod hair_groom;
 mod half_res_gi;
 #[cfg(windows)]
@@ -43,6 +45,7 @@ pub mod nvidia_dlss;
 #[cfg(all(windows, feature = "nvidia-dlss-framegen"))]
 pub mod nvidia_framegen;
 pub mod oit;
+pub mod open_world_render;
 pub mod openxr_loader;
 mod particles;
 pub mod path_tracer;
@@ -53,6 +56,7 @@ pub mod platform;
 mod post;
 mod quality;
 mod ray_shadows;
+pub mod reference_pt;
 pub mod restir;
 mod rt;
 mod rt_engine;
@@ -65,6 +69,7 @@ mod taa;
 mod temporal;
 pub mod terrain;
 mod texture;
+pub mod ui_pass;
 pub mod upscaler;
 pub mod visbuffer;
 pub mod volumetric_rt;
@@ -174,6 +179,7 @@ pub use terrain::{FoliageField, FoliageGpu, FoliageInstance, TerrainGpu, Terrain
 pub use texture::{
     IndexedMaterial, MaterialExtras, OpaqueBaseColor, PbrTextureSet, RgbaMap, TangentNormalMap,
 };
+pub use ui_pass::{encode_rgba_png, UiPassMetrics, UiRenderPass};
 pub use vr::{VrOpticsConfig, VrOutputMode, VrStereoCompositor};
 pub use weave::{demo_intent_grid, IntentSample, IntentWeaver, WeaveConfig, WeaveStats};
 pub use mat_graph::{
@@ -214,12 +220,22 @@ pub use meshlet::{
     MeshletPage, MeshletPageHeader, MeshletPageStreamer, MeshletStreamingStats,
 };
 pub use path_tracer::PathTracerConfig;
+pub use reference_pt::{
+    open_rt_device_for_reference, render_reference_scene_on_device,
+    render_reference_scene_standalone, ReferenceBackground, ReferenceEnv, ReferenceMaterial,
+    ReferencePointLight, ReferencePtConfig, ReferencePtOutput, ReferencePtScene, ReferencePtStats,
+    ReferenceRendererSettings, ReferenceSunLight, ReferenceTexture, ReferenceVertex,
+};
 pub use rt_reflections::RtReflectionsConfig;
 pub use rtao::RtaoConfig;
 pub use upscaler::{
     FrameGenMode, GraphicsPreset, RuntimeUpscalerBridge, RuntimeUpscalerTelemetry, UpscaleQuality,
     UpscalerCapabilities, UpscalerConfig, UpscalerMode,
 };
+pub use froxel_fog::{
+    FroxelGpuTiming, WeatherFrontGpu, FROXEL_D, FROXEL_H, FROXEL_W, MAX_WEATHER_FRONTS_GPU,
+}; // WEATHER HOOK
+pub use weather_render::{LightningBoltDesc, WeatherRenderState}; // WEATHER HOOK
 pub use volumetric_rt::VolumetricRtConfig;
 
 /// Diagnostic capture mode for visual critic & editor inspection passes.
@@ -463,7 +479,10 @@ struct GpuState {
     oit: Option<OitGlassPass>,
     terrain: Option<TerrainGpu>,
     foliage: Option<FoliageGpu>,
+    open_world: Option<open_world_render::OpenWorldGpu>,
     gpu_particles: Option<GpuParticleEngine>,
+    froxel_fog: Option<froxel_fog::FroxelFogPass>, // WEATHER HOOK
+    weather_render: Option<weather_render::WeatherRenderGpu>, // WEATHER HOOK
     bindless: Option<bindless::BindlessSceneGpu>,
     picking: Option<picking::PickingGpu>,
     gizmo: Option<gizmo::GizmoGpu>,
@@ -479,6 +498,26 @@ struct GpuState {
     vr_eye_temporal: [VrEyeTemporal; 2],
     #[cfg(windows)]
     native_upscaler: Option<upscaler::ActiveNativeUpscaler>,
+}
+
+/// The per-frame bind group of the main pass; rebuilt when the wind weight buffer grows.
+fn create_frame_bind_group(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    uniforms: &wgpu::Buffer,
+    point_lights: &wgpu::Buffer,
+    weather: &wgpu::Buffer,
+    wind_weights: &wgpu::Buffer,
+) -> wgpu::BindGroup {
+    let entries = [uniforms, point_lights, weather, wind_weights];
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("aether-pbr-bg"),
+        layout,
+        entries: &std::array::from_fn::<_, 4, _>(|i| wgpu::BindGroupEntry {
+            binding: i as u32,
+            resource: entries[i].as_entire_binding(),
+        }),
+    })
 }
 
 /// Offscreen renderer: wgpu when possible, CPU stub otherwise.
@@ -525,6 +564,7 @@ pub struct Renderer {
     weather_params: [f32; 4],
     weather_state: WeatherShaderState,
     prev_weather_state: Option<WeatherShaderState>,
+    weather_render_state: weather_render::WeatherRenderState, // WEATHER HOOK
     atmosphere_config: AtmosphereConfig,
     indexed_draw_wind_weights: Vec<f32>,
     wind_weights_dirty: bool,
@@ -557,6 +597,9 @@ pub struct Renderer {
     world_decals: Vec<WorldDecalDesc>,
     water_volumes: Vec<RenderWaterVolumeDesc>,
     last_snapshot: Option<RenderSceneSnapshot>,
+    retain_hdr_panorama_cpu: bool,
+    hdr_panorama_cpu: Option<(u32, u32, Vec<[f32; 3]>)>,
+    environment_yaw_deg: f32,
     snapshot_mm_sig: u64,
     snapshot_mm_entities: Vec<usize>,
     snapshot_default_ground: bool,
@@ -652,6 +695,7 @@ impl Renderer {
             weather_params: [0.0; 4],
             weather_state: WeatherShaderState::default(),
             prev_weather_state: None,
+            weather_render_state: weather_render::WeatherRenderState::default(), // WEATHER HOOK
             atmosphere_config: AtmosphereConfig::default(),
             indexed_draw_wind_weights: Vec::new(),
             wind_weights_dirty: false,
@@ -684,6 +728,9 @@ impl Renderer {
             world_decals: Vec::new(),
             water_volumes: Vec::new(),
             last_snapshot: None,
+            retain_hdr_panorama_cpu: false,
+            hdr_panorama_cpu: None,
+            environment_yaw_deg: 0.0,
             snapshot_mm_sig: 0,
             snapshot_mm_entities: Vec::new(),
             snapshot_default_ground: false,
@@ -1072,7 +1119,7 @@ impl Renderer {
             contents: bytes_of(&WeatherUniformsGpu::zeroed()),
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
-        let zero_weights = vec![0.0_f32; MAX_INSTANCES as usize];
+        let zero_weights = vec![0.0_f32; pbr::INITIAL_INSTANCES as usize];
         let draw_wind_weights_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("aether-draw-wind-weights"),
             contents: cast_slice(&zero_weights),
@@ -1125,28 +1172,14 @@ impl Renderer {
             ],
         });
 
-        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("aether-pbr-bg"),
-            layout: &bind_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: uniform_buf.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: point_lights_buf.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: weather_uniform_buf.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: draw_wind_weights_buf.as_entire_binding(),
-                },
-            ],
-        });
+        let bind_group = create_frame_bind_group(
+            &device,
+            &bind_layout,
+            &uniform_buf,
+            &point_lights_buf,
+            &weather_uniform_buf,
+            &draw_wind_weights_buf,
+        );
 
         let material = MaterialGpu::new(&device, &queue);
         let particles_pipeline = particles::ParticleGpuPipeline::new(
@@ -1711,6 +1744,7 @@ impl Renderer {
             weather_params: [0.0; 4],
             weather_state: WeatherShaderState::default(),
             prev_weather_state: None,
+            weather_render_state: weather_render::WeatherRenderState::default(), // WEATHER HOOK
             atmosphere_config: AtmosphereConfig::default(),
             indexed_draw_wind_weights: Vec::new(),
             wind_weights_dirty: false,
@@ -1743,6 +1777,9 @@ impl Renderer {
             world_decals: Vec::new(),
             water_volumes: Vec::new(),
             last_snapshot: None,
+            retain_hdr_panorama_cpu: false,
+            hdr_panorama_cpu: None,
+            environment_yaw_deg: 0.0,
             snapshot_mm_sig: 0,
             snapshot_mm_entities: Vec::new(),
             snapshot_default_ground: false,
@@ -1828,7 +1865,10 @@ impl Renderer {
                 oit: None,
                 terrain: None,
                 foliage: None,
+                open_world: None,
                 gpu_particles: None,
+                froxel_fog: None, // WEATHER HOOK
+                weather_render: None, // WEATHER HOOK
                 bindless: None,
                 picking: None,
                 gizmo: None,
@@ -2798,6 +2838,173 @@ impl Renderer {
 
     pub fn weather_state(&self) -> WeatherShaderState {
         self.weather_state
+    }
+
+    // WEATHER HOOK: single per-frame render hook for regional froxel fog, roof-occluded
+    // precipitation, lightning bolts/flash, and storm-approach volumetric cloud wall.
+    pub fn set_weather_render_state(&mut self, state: weather_render::WeatherRenderState) {
+        self.weather_params = [
+            state.time_s,
+            state.wetness.clamp(0.0, 1.0),
+            state.snow_coverage.clamp(0.0, 1.0),
+            (glam::Vec3::from_array(state.wind_velocity).length() / 25.0).clamp(0.0, 2.0),
+        ];
+        self.weather_render_state = state;
+    }
+
+    // WEATHER HOOK
+    pub fn weather_render_state(&self) -> &weather_render::WeatherRenderState {
+        &self.weather_render_state
+    }
+
+    // WEATHER HOOK: per-object [wetness, corrosion, frost, dirt] read by bindless material shader.
+    pub fn set_entity_weathering(&mut self, entity_id: u64, weathering: [f32; 4]) {
+        if let Some(gpu) = &mut self.gpu {
+            if let Some(bindless) = &mut gpu.bindless {
+                bindless.set_entity_weathering(&gpu.queue, entity_id, weathering);
+            }
+        }
+    }
+
+    // WEATHER HOOK: hardware GPU timestamp benchmark for 160x90x128 froxel volumetric fog.
+    pub fn profile_froxel_fog_ms(
+        &mut self,
+        frames: u32,
+    ) -> Result<froxel_fog::FroxelGpuTiming, RenderError> {
+        let frames = frames.clamp(1, 32);
+        let Some(gpu) = &mut self.gpu else {
+            return Err(RenderError::NoAdapter);
+        };
+        if !gpu.device.features().contains(gpu_timing::FEATURES) {
+            return Err(RenderError::Timing(
+                "GPU encoder and pass timestamps are unavailable",
+            ));
+        }
+        let froxel = gpu.froxel_fog.get_or_insert_with(|| {
+            froxel_fog::FroxelFogPass::new(
+                &gpu.device,
+                wgpu::TextureFormat::Rgba8UnormSrgb,
+                gpu.output_format,
+            )
+        });
+        let count = frames * 6;
+        let qset = gpu.device.create_query_set(&wgpu::QuerySetDescriptor {
+            label: Some("aether-froxel-ts"),
+            ty: wgpu::QueryType::Timestamp,
+            count,
+        });
+        let aspect = self.render_width as f32 / self.render_height.max(1) as f32;
+        let (vp, _) = self.camera.view_proj(aspect);
+        let mut lights = self.point_lights.clone();
+        if let Some(ll) = self.weather_render_state.lightning_light {
+            lights.push(ll);
+        }
+        let light_block = PointLightBlockGpu::from_slice(&lights);
+        let uniforms = self.weather_render_state.build_froxel_uniforms(
+            vp,
+            self.camera.eye,
+            self.camera.target,
+            self.camera.znear,
+            self.camera.zfar,
+        );
+        let hdr_target = gpu.temporal.as_ref().map(|t| &t.color_view);
+        let srgb_target = (!self.taa_enabled).then_some(&gpu.pbr.scene_color_view);
+
+        for i in 0..frames {
+            let mut encoder = gpu.device.create_command_encoder(&Default::default());
+            froxel.execute(
+                &gpu.device,
+                &gpu.queue,
+                &mut encoder,
+                &uniforms,
+                &light_block,
+                &gpu.pbr.depth_view,
+                gpu.pbr.depth_epoch,
+                hdr_target,
+                srgb_target,
+                None,
+                Some((&qset, i * 6)),
+            );
+            gpu.queue.submit([encoder.finish()]);
+        }
+        let size = u64::from(count) * 8;
+        let resolved = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("aether-froxel-ts-res"),
+            size,
+            usage: wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC,
+            mapped_at_creation: false,
+        });
+        let readback = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("aether-froxel-ts-rb"),
+            size,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        encoder.resolve_query_set(&qset, 0..count, &resolved, 0);
+        encoder.copy_buffer_to_buffer(&resolved, 0, &readback, 0, size);
+        gpu.queue.submit([encoder.finish()]);
+        let (tx, rx) = std::sync::mpsc::channel();
+        let slice = readback.slice(..);
+        slice.map_async(wgpu::MapMode::Read, move |s| {
+            let _ = tx.send(s);
+        });
+        gpu.device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .map_err(|e| RenderError::MapAsync(e.to_string()))?;
+        rx.recv()
+            .map_err(|e| RenderError::MapAsync(e.to_string()))?
+            .map_err(|e| RenderError::MapAsync(e.to_string()))?;
+        let mapped = slice
+            .get_mapped_range()
+            .map_err(|e| RenderError::MapAsync(e.to_string()))?;
+        let ticks: &[u64] = bytemuck::cast_slice(&mapped);
+        let ms_per_tick = f64::from(gpu.queue.get_timestamp_period()) / 1_000_000.0;
+        let mut inj_samples = Vec::with_capacity(frames as usize);
+        let mut intg_samples = Vec::with_capacity(frames as usize);
+        let mut comp_samples = Vec::with_capacity(frames as usize);
+        for chunk in ticks.as_chunks::<6>().0 {
+            inj_samples.push(chunk[1].saturating_sub(chunk[0]) as f64 * ms_per_tick);
+            intg_samples.push(chunk[3].saturating_sub(chunk[2]) as f64 * ms_per_tick);
+            comp_samples.push(chunk[5].saturating_sub(chunk[4]) as f64 * ms_per_tick);
+        }
+        let median = |v: &mut Vec<f64>| -> f64 {
+            if v.is_empty() {
+                return 0.0;
+            }
+            v.sort_by(|a, b| a.total_cmp(b));
+            let mid = v.len() / 2;
+            if v.len() % 2 == 1 {
+                v[mid]
+            } else {
+                0.5 * (v[mid - 1] + v[mid])
+            }
+        };
+        let inject_ms = median(&mut inj_samples);
+        let integrate_ms = median(&mut intg_samples);
+        let composite_ms = median(&mut comp_samples);
+        Ok(froxel_fog::FroxelGpuTiming {
+            inject_ms,
+            integrate_ms,
+            composite_ms,
+            total_ms: inject_ms + integrate_ms + composite_ms,
+        })
+    }
+
+    /// Bytes held by the buffers whose size follows the instance count: instances, wind
+    /// weights, ray-bounce materials and temporal history (`0` where a feature is off).
+    pub fn instance_buffer_bytes(&self) -> [u64; 4] {
+        self.gpu.as_ref().map_or([0; 4], |gpu| {
+            [
+                gpu.pbr.instance_buf.size(),
+                gpu.pbr.draw_wind_weights_buf.size(),
+                gpu.pbr
+                    .ray_shadows
+                    .as_ref()
+                    .map_or(0, |s| s.materials_bytes()),
+                gpu.temporal.as_ref().map_or(0, |t| t.prior_buffer.size()),
+            ]
+        })
     }
 
     /// Override per-draw foliage wind displacement weights for indexed meshes (`0.0` = rigid).
@@ -4070,6 +4277,62 @@ impl Renderer {
         gpu.foliage = Some(FoliageGpu::new(&gpu.device, instances, temporal));
     }
 
+    /// Upload or clear camera-relative open-world terrain, forest LOD/impostors, shadows, and far landmarks (0.00 ms when `None`).
+    pub fn set_open_world_frame(&mut self, frame: Option<&open_world_render::OpenWorldFrameData>) {
+        let Some(gpu) = self.gpu.as_mut() else {
+            return;
+        };
+        let Some(frame) = frame else {
+            gpu.open_world = None;
+            return;
+        };
+        let temporal = gpu.temporal.is_some();
+        let aspect = self.render_width.max(1) as f32 / self.render_height.max(1) as f32;
+        let ow = gpu.open_world.get_or_insert_with(|| {
+            open_world_render::OpenWorldGpu::new(&gpu.device, temporal, frame.config.shadow_map_size)
+        });
+        ow.update(&gpu.device, &gpu.queue, aspect, frame);
+    }
+
+    /// Lightweight per-frame uniform-only update for smooth open-world camera flight & wind animation.
+    #[allow(clippy::too_many_arguments)]
+    pub fn update_open_world_camera_and_time(
+        &mut self,
+        camera_offset_from_origin: glam::Vec3,
+        forward: glam::DVec3,
+        up: glam::DVec3,
+        fovy_deg: f32,
+        znear: f32,
+        zfar: f32,
+        time_s: f32,
+    ) {
+        let Some(gpu) = self.gpu.as_mut() else {
+            return;
+        };
+        let Some(ow) = gpu.open_world.as_mut() else {
+            return;
+        };
+        let aspect = self.render_width.max(1) as f32 / self.render_height.max(1) as f32;
+        ow.update_camera_and_time(
+            &gpu.queue,
+            aspect,
+            camera_offset_from_origin,
+            forward,
+            up,
+            fovy_deg,
+            znear,
+            zfar,
+            time_s,
+        );
+    }
+
+    /// Block until all submitted GPU work has finished (used by frame-time benchmarks).
+    pub fn wait_gpu(&self) {
+        if let Some(gpu) = self.gpu.as_ref() {
+            let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+        }
+    }
+
     /// Configure or disable the 262k Niagara-class GPU compute particle engine (0.00 ms when `None`).
     pub fn configure_gpu_particles(&mut self, cfg: Option<GpuParticleConfig>) {
         self.gpu_particle_cfg = cfg;
@@ -4729,16 +4992,120 @@ impl Renderer {
         self.bounce_enabled = enabled;
     }
 
+    /// Enable or disable retaining a CPU copy of the linear HDR panorama for `render_reference_pt`.
+    /// Disabled by default so normal games do not allocate extra CPU memory for panoramas.
+    pub fn set_retain_hdr_panorama_cpu(&mut self, retain: bool) {
+        self.retain_hdr_panorama_cpu = retain;
+        if !retain {
+            self.hdr_panorama_cpu = None;
+        }
+    }
+
+    /// Snapshot of live renderer settings for reference-compare metadata.
+    pub fn reference_renderer_settings(&self) -> ReferenceRendererSettings {
+        ReferenceRendererSettings {
+            ssr: self.ssr_enabled,
+            bounce_field: self.bounce_enabled,
+            taa: self.taa_enabled,
+            rt_shadows: self.has_hardware_ray_tracing(),
+            rt_gi: self.ray_traced_gi,
+            half_res_rt_gi: self.half_res_rt_gi,
+            rt_skylight_samples: self.ray_traced_skylight_samples,
+            rt_reflection_samples: self.ray_traced_reflection_samples,
+            ibl_intensity: self.ibl_intensity,
+            tone_map: self.tone_map,
+            exposure: self.exposure,
+            atmosphere_enabled: self.atmosphere_config.enabled,
+            fog_density: self.fog_density,
+            bloom_intensity: self.bloom_intensity,
+            cloud_coverage: self.clouds.coverage,
+            vignette_intensity: self.vignette_intensity,
+            render_scale: self.render_scale,
+        }
+    }
+
     /// Install a linear HDR panorama or restore analytic environment lighting.
     pub fn set_hdr_environment(&mut self, map: Option<HdrEnvironment<'_>>) -> Result<(), RenderError> {
         let gpu = self.gpu.as_mut().ok_or(RenderError::NoAdapter)?;
-        gpu.pbr.environment.set_map(&gpu.device, &gpu.queue, map)
+        gpu.pbr.environment.set_map(&gpu.device, &gpu.queue, map)?;
+        self.hdr_panorama_cpu = if self.retain_hdr_panorama_cpu {
+            map.map(|m| (m.width, m.height, m.rgb.to_vec()))
+        } else {
+            None
+        };
+        Ok(())
     }
 
     /// Rotate the bound HDR panorama about world +Y without rebuilding its cubemaps.
     pub fn set_environment_yaw(&mut self, degrees: f32) -> Result<(), RenderError> {
         let gpu = self.gpu.as_mut().ok_or(RenderError::NoAdapter)?;
-        gpu.pbr.environment.set_yaw(degrees)
+        gpu.pbr.environment.set_yaw(degrees)?;
+        self.environment_yaw_deg = degrees;
+        Ok(())
+    }
+
+    /// Return the active GPU adapter name and backend string, if initialized.
+    pub fn adapter_info_summary(&self) -> Option<(String, String)> {
+        self.gpu.as_ref().map(|g| {
+            let info = g.device.adapter_info();
+            (info.name, format!("{:?}", info.backend))
+        })
+    }
+
+    /// Render the currently loaded scene with `OfflineReferencePathTracer`.
+    /// Uses full 32-bit float accumulation, Kulla-Conty multiscattering BSDF, and MIS
+    /// with no denoiser, no temporal reuse, and no firefly clamping.
+    pub fn render_reference_pt(
+        &self,
+        cfg: &ReferencePtConfig,
+        background: ReferenceBackground,
+    ) -> Result<ReferencePtOutput, RenderError> {
+        let gpu = self.gpu.as_ref().ok_or(RenderError::NoAdapter)?;
+        let snapshot = self
+            .last_snapshot
+            .as_ref()
+            .ok_or(RenderError::Geometry("no RenderSceneSnapshot synced for reference render"))?;
+        let env = if let Some((w, h, ref rgb)) = self.hdr_panorama_cpu {
+            ReferenceEnv::Panorama {
+                width: w,
+                height: h,
+                rgb: rgb.clone(),
+                intensity: self.ibl_intensity,
+                yaw_deg: self.environment_yaw_deg,
+            }
+        } else {
+            let dir = glam::Vec3::from_array(self.light.direction).normalize_or_zero();
+            let dir = if dir.length_squared() < 1e-6 {
+                glam::Vec3::Y
+            } else {
+                dir
+            };
+            let (sky, ground) = if self.atmosphere_config.enabled {
+                self.atmosphere_config.sample_sky_ground_ibl(
+                    dir.to_array(),
+                    self.light.color,
+                    self.light.intensity,
+                )
+            } else {
+                ([0.35, 0.55, 0.95], [0.18, 0.14, 0.10])
+            };
+            ReferenceEnv::SkyGradient {
+                sky,
+                ground,
+                intensity: self.ibl_intensity,
+            }
+        };
+        let scene = ReferencePtScene::from_snapshot(
+            snapshot,
+            self.camera,
+            self.light,
+            self.sun_half_angle_sin_sq,
+            &self.point_lights,
+            env,
+            background,
+        );
+        let info = gpu.device.adapter_info();
+        reference_pt::render_reference_scene_on_device(&gpu.device, &gpu.queue, &info, &scene, cfg)
     }
 
     /// Update vertex positions and normals for a single indexed draw in-place on GPU (e.g. live
@@ -5334,7 +5701,12 @@ impl Renderer {
             ],
         };
 
-        let point_block = PointLightBlockGpu::from_slice(&self.point_lights);
+        // WEATHER HOOK: append transient lightning flash point light when active.
+        let mut combined_point_lights = self.point_lights.clone();
+        if let Some(ll) = self.weather_render_state.lightning_light {
+            combined_point_lights.push(ll);
+        }
+        let point_block = PointLightBlockGpu::from_slice(&combined_point_lights);
         let cur_w = self.weather_state;
         let prev_w = self.prev_weather_state.unwrap_or(cur_w);
         let weather_u = WeatherUniformsGpu {
@@ -5365,6 +5737,23 @@ impl Renderer {
             prev_extra: [prev_w.gust_strength, 0.0, 0.0, 0.0],
         };
         if self.wind_weights_dirty {
+            let needed = self.indexed_draw_wind_weights.len() as u32;
+            if u64::from(needed) * 4 > gpu.pbr.draw_wind_weights_buf.size() {
+                gpu.pbr.draw_wind_weights_buf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("aether-draw-wind-weights"),
+                    size: u64::from(pbr::grown_capacity(needed)) * 4,
+                    usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+                gpu.pbr.bind_group = create_frame_bind_group(
+                    &gpu.device,
+                    &gpu.pbr.frame_bgl,
+                    &gpu.pbr.uniform_buf,
+                    &gpu.pbr.point_lights_buf,
+                    &gpu.pbr.weather_uniform_buf,
+                    &gpu.pbr.draw_wind_weights_buf,
+                );
+            }
             if !self.indexed_draw_wind_weights.is_empty() {
                 gpu.queue.write_buffer(
                     &gpu.pbr.draw_wind_weights_buf,
@@ -5413,13 +5802,13 @@ impl Renderer {
                     .write_buffer(&gpu.pbr.instance_buf, 0, cast_slice(&gpu_inst));
             }
             if let Some(temporal) = &mut gpu.temporal {
-                temporal.prepare(&gpu.queue, &gpu_inst, unjittered);
+                temporal.prepare(&gpu.device, &gpu.queue, &gpu_inst, unjittered);
             }
             if self.visbuffer_enabled {
                 gpu_inst_for_vis = gpu_inst;
             }
         } else if let Some(temporal) = &mut gpu.temporal {
-            temporal.prepare(&gpu.queue, &[], unjittered);
+            temporal.prepare(&gpu.device, &gpu.queue, &[], unjittered);
         }
 
         let mut encoder = gpu
@@ -5491,6 +5880,7 @@ impl Renderer {
         let draw_snapshot_ground = self.snapshot_active
             && self.snapshot_default_ground
             && gpu.terrain.is_none()
+            && gpu.open_world.is_none()
             && !snap_has_ground;
         let active_ground_y = if draw_snapshot_ground {
             snap_ground_y
@@ -5588,7 +5978,7 @@ impl Renderer {
                     gpu.queue
                         .write_buffer(&gpu.pbr.instance_buf, 0, cast_slice(&gpu_inst_for_vis));
                     if let Some(temporal) = &mut gpu.temporal {
-                        temporal.prepare(&gpu.queue, &gpu_inst_for_vis, unjittered);
+                        temporal.prepare(&gpu.device, &gpu.queue, &gpu_inst_for_vis, unjittered);
                     }
                 }
             }
@@ -6089,7 +6479,7 @@ impl Renderer {
                     pass.set_vertex_buffer(1, gpu.pbr.snapshot_grid_instance.slice(..));
                     pass.draw(0..gpu.pbr.snapshot_grid_count, 0..1);
                 }
-            } else if gpu.pbr.indexed.is_none() {
+            } else if gpu.pbr.indexed.is_none() && gpu.open_world.is_none() {
                 // Ground plane first (MirrorDepth receiver)
                 pass.set_vertex_buffer(0, gpu.pbr.ground_buf.slice(..));
                 pass.set_vertex_buffer(1, gpu.pbr.ground_instance.slice(..));
@@ -6336,8 +6726,27 @@ impl Renderer {
             gpu.pbr.particles.draw(&mut pass, &gpu.pbr.bind_group);
         }
 
-        // Terrain Clipmap + GPU-Instanced Wind Foliage (0.00 ms when both are None).
-        if gpu.terrain.is_some() || gpu.foliage.is_some() {
+        // Shared shadow pass hook (draws open-world terrain/forest/landmarks through
+        // `draw_into_external_shadow_pass`; teamwork CSM integrates into this single pass hook).
+        if let Some(ow) = &gpu.open_world {
+            let mut shadow_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("aether-shared-shadow-pass"),
+                color_attachments: &[],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: ow.shadow_depth_view(),
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(1.0),
+                        store: wgpu::StoreOp::Store,
+                    }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                ..Default::default()
+            });
+            ow.draw_into_external_shadow_pass(&mut shadow_pass, None);
+        }
+        if gpu.terrain.is_some() || gpu.foliage.is_some() || gpu.open_world.is_some() {
             self.phase2_time_s += 1.0 / 60.0;
             let load_target = |view| {
                 Some(wgpu::RenderPassColorAttachment {
@@ -6401,6 +6810,9 @@ impl Renderer {
                     self.light.color,
                     self.light.intensity,
                 );
+            }
+            if let Some(ow) = &gpu.open_world {
+                ow.draw_main_pass(&mut pass);
             }
         }
 
@@ -6951,6 +7363,133 @@ impl Renderer {
             }
         }
 
+        // WEATHER HOOK (after RT-GI, path tracer, RT reflections, RTAO, volumetric RT, and HDR sky):
+        // cached roof-occlusion depth map, plus HDR-path froxel fog and weather overlays.
+        // On the non-cinema POST_WGSL path, froxel fog runs *after* POST_WGSL onto `output_view`
+        // so cloud shadows (`sample_cloud_shadow`) apply before fog and sky+geometry share one pass.
+        let mut weather_roof_params: Option<(glam::Mat4, f32, f32)> = None;
+        if self.weather_render_state.has_any_active_pass() {
+            let hdr_target = gpu.temporal.as_ref().map(|t| &t.color_view);
+            let srgb_target = (!self.taa_enabled).then_some(&gpu.pbr.scene_color_view);
+            let wr = gpu.weather_render.get_or_insert_with(|| {
+                weather_render::WeatherRenderGpu::new(
+                    &gpu.device,
+                    gpu.output_format,
+                    gpu.output_format,
+                )
+            });
+            let (roof_vp, roof_top_y, roof_span_y) = if self.weather_render_state.precipitation_kind
+                != 0
+                && self.weather_render_state.precipitation_intensity > 0.01
+            {
+                if let Some(bindless) = &gpu.bindless {
+                    let scene_gen = bindless.draws_generation();
+                    if wr.roof_occlusion_needs_update(scene_gen, eye, true) {
+                        let scratch = wr.roof_draws_scratch_mut();
+                        scratch.clear();
+                        scratch.extend(
+                            bindless
+                                .draws()
+                                .iter()
+                                .filter(|d| d.visible && !d.indices.is_empty())
+                                .map(|d| (d.base_vertex, d.indices.clone(), d.transform)),
+                        );
+                        wr.render_roof_occlusion_cached(
+                            &gpu.device,
+                            &gpu.queue,
+                            &mut encoder,
+                            scene_gen,
+                            eye,
+                            bindless.vertex_buf(),
+                            Some(bindless.index_buf()),
+                        )
+                    } else {
+                        wr.cached_roof_params()
+                    }
+                } else {
+                    let mut cube_gen = self.instances.len() as u64;
+                    for inst in &self.instances {
+                        // Hash position, scale and yaw so rotation and scale changes refresh the cache too.
+                        for c in [inst.position[0], inst.position[1], inst.position[2], inst.scale, inst.yaw] {
+                            cube_gen = cube_gen.wrapping_mul(0x100_0000_01b3) ^ u64::from(c.to_bits());
+                        }
+                    }
+                    if wr.roof_occlusion_needs_update(cube_gen, eye, false) {
+                        let scratch = wr.roof_draws_scratch_mut();
+                        scratch.clear();
+                        scratch.extend(
+                            self.instances
+                                .iter()
+                                .map(|inst| (0, 0..36, pbr::InstanceGpu::from(inst).model)),
+                        );
+                        wr.render_roof_occlusion_cached(
+                            &gpu.device,
+                            &gpu.queue,
+                            &mut encoder,
+                            cube_gen,
+                            eye,
+                            &gpu.pbr.vertex_buf,
+                            None,
+                        )
+                    } else {
+                        wr.cached_roof_params()
+                    }
+                }
+            } else {
+                weather_render::WeatherRenderGpu::roof_view_proj(eye)
+            };
+            weather_roof_params = Some((roof_vp, roof_top_y, roof_span_y));
+
+            if use_cinema_post || !draw_post {
+                if self.weather_render_state.froxel_enabled {
+                    let froxel = gpu.froxel_fog.get_or_insert_with(|| {
+                        froxel_fog::FroxelFogPass::new(
+                            &gpu.device,
+                            wgpu::TextureFormat::Rgba8UnormSrgb,
+                            gpu.output_format,
+                        )
+                    });
+                    let uniforms = self.weather_render_state.build_froxel_uniforms(
+                        unjittered,
+                        eye.to_array(),
+                        self.camera.target,
+                        self.camera.znear,
+                        self.camera.zfar,
+                    );
+                    froxel.execute(
+                        &gpu.device,
+                        &gpu.queue,
+                        &mut encoder,
+                        &uniforms,
+                        &point_block,
+                        &gpu.pbr.depth_view,
+                        gpu.pbr.depth_epoch,
+                        hdr_target,
+                        if !draw_post { srgb_target } else { None },
+                        None,
+                        None,
+                    );
+                }
+
+                wr.execute_overlays(
+                    &gpu.device,
+                    &gpu.queue,
+                    &mut encoder,
+                    &self.weather_render_state,
+                    vp,
+                    eye,
+                    glam::Vec3::from_array(self.camera.target),
+                    glam::Vec3::from_array(self.camera.up),
+                    roof_vp,
+                    roof_top_y,
+                    roof_span_y,
+                    &gpu.pbr.depth_view,
+                    hdr_target,
+                    None,
+                );
+            }
+        }
+
         #[allow(unused_mut)]
         let mut native_upscaler_dispatched = false;
         #[cfg(windows)]
@@ -7136,6 +7675,84 @@ impl Renderer {
         }
 
         if draw_post {
+            // WEATHER HOOK: on the non-cinema POST_WGSL path, apply froxel volumetric fog *after*
+            // POST_WGSL (so cloud shadows apply before fog and geometry + sky share one fog pass).
+            // Then render the distant storm-approach cloud wall only when a front is approaching
+            // (or sky flash when froxel fog is disabled, since froxel fog already carries lightning
+            // flash uniformly across sky and fogged geometry), followed by camera-local overlays.
+            if self.weather_render_state.has_any_active_pass() {
+                let out_v = output_view.unwrap_or(&gpu.view);
+                if !use_cinema_post && self.weather_render_state.froxel_enabled {
+                    let froxel = gpu.froxel_fog.get_or_insert_with(|| {
+                        froxel_fog::FroxelFogPass::new(
+                            &gpu.device,
+                            wgpu::TextureFormat::Rgba8UnormSrgb,
+                            gpu.output_format,
+                        )
+                    });
+                    let uniforms = self.weather_render_state.build_froxel_uniforms(
+                        unjittered,
+                        eye.to_array(),
+                        self.camera.target,
+                        self.camera.znear,
+                        self.camera.zfar,
+                    );
+                    froxel.execute(
+                        &gpu.device,
+                        &gpu.queue,
+                        &mut encoder,
+                        &uniforms,
+                        &point_block,
+                        &gpu.pbr.depth_view,
+                        gpu.pbr.depth_epoch,
+                        None,
+                        None,
+                        Some(out_v),
+                        None,
+                    );
+                }
+                if self.weather_render_state.approach_factor > 0.01
+                    || (!self.weather_render_state.froxel_enabled
+                        && self.weather_render_state.sky_flash_intensity > 0.01)
+                {
+                    if let Some(wr) = &mut gpu.weather_render {
+                        wr.execute_storm_wall(
+                            &gpu.device,
+                            &gpu.queue,
+                            &mut encoder,
+                            &self.weather_render_state,
+                            unjittered,
+                            eye,
+                            &gpu.pbr.depth_view,
+                            gpu.pbr.depth_epoch,
+                            out_v,
+                            false,
+                        );
+                    }
+                }
+                if !use_cinema_post {
+                    if let (Some(wr), Some((roof_vp, roof_top_y, roof_span_y))) =
+                        (&mut gpu.weather_render, weather_roof_params)
+                    {
+                        wr.execute_overlays(
+                            &gpu.device,
+                            &gpu.queue,
+                            &mut encoder,
+                            &self.weather_render_state,
+                            vp,
+                            eye,
+                            glam::Vec3::from_array(self.camera.target),
+                            glam::Vec3::from_array(self.camera.up),
+                            roof_vp,
+                            roof_top_y,
+                            roof_span_y,
+                            &gpu.pbr.depth_view,
+                            None,
+                            Some(out_v),
+                        );
+                    }
+                }
+            }
             if let Some(gizmo_state) = self.gizmo_state {
                 let gizmo = gpu
                     .gizmo
@@ -17094,6 +17711,67 @@ mod tests {
     fn gpu_m2_4_visbuffer_and_micromesh_mat_graph_no_double_draw_dx12_and_vulkan() {
         run_m2_4_visbuffer_and_micromesh_mat_graph_no_double_draw(wgpu::Backends::DX12, "DX12");
         run_m2_4_visbuffer_and_micromesh_mat_graph_no_double_draw(wgpu::Backends::VULKAN, "Vulkan");
+    }
+
+    /// Catches: per-instance buffers allocated at the instance cap for small scenes, and large
+    /// scenes overrunning buffers that failed to grow with them.
+    #[test]
+    fn instance_buffers_start_small_and_grow_with_the_scene() {
+        if let Some(r) = open_test_renderer_for_backend(wgpu::Backends::all(), 160, 120, true) {
+            check_instance_buffer_growth(r, false);
+        }
+        // Ray-bounce materials only exist with ray queries.
+        if let Some(r) = open_test_rt_renderer_for_backend(wgpu::Backends::all(), 160, 120, true) {
+            check_instance_buffer_growth(r, true);
+        }
+    }
+
+    fn check_instance_buffer_growth(mut r: Renderer, ray_queries: bool) {
+        let errors = attach_uncaptured_error_counter(&r);
+        let quad = IndexedMesh {
+            vertices: [[-0.5, 0.0, 0.0], [0.5, 0.0, 0.0], [0.0, 1.0, 0.0]]
+                .map(|position| Vertex {
+                    position,
+                    normal: [0.0, 0.0, 1.0],
+                })
+                .to_vec(),
+            indices: vec![0, 1, 2],
+            emission: [0.0; 3],
+        };
+        let fill = |r: &mut Renderer, n: usize| {
+            r.set_indexed_meshes(&vec![quad.clone(); n]).expect("meshes");
+            let instances: Vec<MeshInstance> = (0..n)
+                .map(|i| {
+                    let at = [(i % 100) as f32 - 50.0, 0.5, (i / 100) as f32 - 20.0];
+                    MeshInstance::dielectric(at, 0.2, [0.6, 0.6, 0.6], 0.5)
+                })
+                .collect();
+            r.set_instances(&instances);
+            r.set_indexed_draw_wind_weights(&vec![1.0; n]);
+            r.frame();
+            r.frame();
+            r.instance_buffer_bytes()
+        };
+        let small = fill(&mut r, 10);
+        assert!(small[0] > 0 && small[3] > 0, "no instance or history buffer: {small:?}");
+        assert_eq!(small[2] > 0, ray_queries, "ray materials: {small:?}");
+        let limit = u64::from(pbr::INITIAL_INSTANCES + 1);
+        // No per-instance entry in these buffers is larger than 128 bytes.
+        assert!(
+            small.iter().all(|&bytes| bytes <= limit * 128),
+            "allocated for far more than 10 objects: {small:?}"
+        );
+        assert!(small[1] < u64::from(MAX_INSTANCES) * 4, "wind weights: {small:?}");
+
+        let large = fill(&mut r, 3000);
+        for (index, (&before, &after)) in small.iter().zip(&large).enumerate() {
+            assert!(
+                before == 0 || after >= before * 3,
+                "buffer {index} did not grow: {small:?} to {large:?}"
+            );
+        }
+        eprintln!("instance buffers, ray queries {ray_queries}: {small:?} -> {large:?}");
+        assert_eq!(errors.load(std::sync::atomic::Ordering::SeqCst), 0);
     }
 
     fn run_m2_4_taa_snapshot_mat_graph_motion_vectors(backends: wgpu::Backends, label: &str) {

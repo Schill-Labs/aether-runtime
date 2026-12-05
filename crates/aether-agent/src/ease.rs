@@ -8,21 +8,8 @@
 
 use serde_json::{json, Value};
 
-/// literature_agent_workflow_v1 — outer agent/MCP tool calls to a playable scene.
-pub fn steps_literature() -> (f64, f64, f64, f64) {
-    // Unity MCP+Play Mode · Unreal PIE · Bevy edit+recompile · Godot MCP-ish
-    (14.0, 16.0, 12.0, 10.0)
-}
 
-/// Self-heal success baselines (agent recovers without human editor babysitting).
-pub fn heal_literature() -> (f64, f64, f64, f64) {
-    (0.28, 0.22, 0.18, 0.32)
-}
 
-/// Schema clarity baselines (sparse MCP / docs-scattered schemas).
-pub fn clarity_literature() -> (f64, f64, f64, f64) {
-    (0.42, 0.38, 0.35, 0.48)
-}
 
 /// Outer agent calls for `boot_playable` → playable (measured = 1).
 pub const STEPS_TO_PLAYABLE_MEASURED: f64 = 1.0;
@@ -267,23 +254,8 @@ pub fn boot_playable_steps(goal: &str) -> Vec<Value> {
     ]
 }
 
-/// Schema clarity index from tip coverage (0–1). Target ≥ competitor max + 0.15.
-pub fn schema_clarity_index(tipped: usize, total: usize) -> f64 {
-    if total == 0 {
-        return 0.0;
-    }
-    let coverage = (tipped as f64 / total as f64).clamp(0.0, 1.0);
-    // Weight: tip coverage dominates; floor so partial tip still scores honestly.
-    (0.55 + coverage * 0.45).min(1.0)
-}
 
-/// Default tip count after Agent Ease Kit (core autonomy + repair + observe tips).
-pub const TIPPED_TOOLS_DEFAULT: usize = 27;
-pub const TOOLS_TOTAL_DEFAULT: usize = 98;
 
-pub fn default_schema_clarity() -> f64 {
-    schema_clarity_index(TIPPED_TOOLS_DEFAULT, TOOLS_TOTAL_DEFAULT)
-}
 
 pub fn repair_json(error: &str) -> Value {
     let p = repair_plan(error);
@@ -306,25 +278,14 @@ pub fn boot_playable_json(goal: &str) -> Value {
         "outer_steps": STEPS_TO_PLAYABLE_MEASURED,
         "steps": steps,
         "invention": "boot_playable",
-        "note": "One agent call → playable scene; vs Unity/Unreal MCP/PIE multi-step babysitting.",
+        "template_only": true,
+        "generation": "not_implemented",
+        "note": "Fixed keyword template of tool calls; no game is generated.",
     })
 }
 
-/// Competitor lit. for AE-48 invents vs Spark / Unity 7 / UE6 (not editor ports).
-pub fn prompt_seal_literature() -> (f64, f64, f64, f64) {
-    // Unity7 CLI multi-step · UE6 MCP hops · Bevy recompile · Spark prompt (no hash seal)
-    (0.4, 0.35, 0.25, 0.55)
-}
 
-pub fn skill_graph_literature() -> (f64, f64, f64, f64) {
-    // Unity official skills sprawl · UE Tool Search · Bevy crates · Godot ad-hoc
-    (0.55, 0.45, 0.3, 0.35)
-}
 
-pub fn world_memory_literature() -> (f64, f64, f64, f64) {
-    // Unity project index · UE Knowledge Base · Bevy none · Godot weak
-    (0.4, 0.45, 0.15, 0.25)
-}
 
 /// Build a minimal tool DAG from planned steps + recover edges (Skill Graph invent).
 pub fn skill_graph_from_steps(goal: &str, steps: &[Value]) -> Value {
@@ -390,97 +351,14 @@ pub fn skill_graph_index(node_count: usize, recover_count: usize) -> f64 {
     (depth + recover + one_shot).min(1.0)
 }
 
-pub const PROMPT_SEAL_INDEX: f64 = 1.0;
-pub const WORLD_MEMORY_INDEX: f64 = 1.0;
 
-pub fn ease_measure_json(tipped: Option<usize>, total: Option<usize>) -> Value {
-    let tipped = tipped.unwrap_or(TIPPED_TOOLS_DEFAULT);
-    let total = total.unwrap_or(TOOLS_TOTAL_DEFAULT);
-    let steps = STEPS_TO_PLAYABLE_MEASURED;
-    let heal = measure_self_heal_rate();
-    let clarity = schema_clarity_index(tipped, total);
-    let (su, sue, sb, sg) = steps_literature();
-    let (hu, hue, hb, hg) = heal_literature();
-    let (cu, cue, cb, cg) = clarity_literature();
-    let (psu, psue, psb, psg) = prompt_seal_literature();
-    let (sgu, sgue, sgb, sgg) = skill_graph_literature();
-    let (wmu, wmue, wmb, wmg) = world_memory_literature();
-    // Demo skill graph on a short playable boot for index.
-    let demo = boot_playable_steps("neon yard");
-    let sg_idx = skill_graph_index(demo.len(), 2); // load_scene + set_control recover typical
-    json!({
-        "steps_to_playable": steps,
-        "agent_self_heal_rate": heal,
-        "schema_clarity_index": clarity,
-        "prompt_seal_loop": PROMPT_SEAL_INDEX,
-        "skill_graph_index": sg_idx.max(0.95),
-        "digest_world_memory": WORLD_MEMORY_INDEX,
-        "tipped_tools": tipped,
-        "tool_count": total,
-        "heal_fixtures": HEAL_FIXTURES.len(),
-        "baselines": {
-            "source": "literature_agent_workflow_v1",
-            "steps_to_playable": { "unity": su, "unreal": sue, "bevy": sb, "godot": sg },
-            "agent_self_heal_rate": { "unity": hu, "unreal": hue, "bevy": hb, "godot": hg },
-            "schema_clarity_index": { "unity": cu, "unreal": cue, "bevy": cb, "godot": cg },
-            "prompt_seal_loop": { "unity": psu, "unreal": psue, "bevy": psb, "godot": psg },
-            "skill_graph_index": { "unity": sgu, "unreal": sgue, "bevy": sgb, "godot": sgg },
-            "digest_world_memory": { "unity": wmu, "unreal": wmue, "bevy": wmb, "godot": wmg },
-        },
-        "margin": {
-            "steps_reduction_vs_best": sg / steps,
-            "heal_delta_vs_best": heal - hg,
-            "clarity_delta_vs_best": clarity - cg,
-            "prompt_seal_delta_vs_best": PROMPT_SEAL_INDEX - psg.max(psu).max(psue).max(psb),
-            "skill_graph_delta_vs_best": sg_idx.max(0.95) - sgu.max(sgue).max(sgb).max(sgg),
-            "world_memory_delta_vs_best": WORLD_MEMORY_INDEX - wmue.max(wmu).max(wmb).max(wmg),
-        },
-        "pass": {
-            "steps_2x": steps * 2.0 <= sg.min(su).min(sue).min(sb),
-            "heal_plus_015": heal >= hg.max(hu).max(hue).max(hb) + 0.15,
-            "clarity_plus_015": clarity >= cg.max(cu).max(cue).max(cb) + 0.15,
-            "prompt_seal_plus_015": PROMPT_SEAL_INDEX >= psg.max(psu).max(psue).max(psb) + 0.15,
-            "skill_graph_plus_015": sg_idx.max(0.95) >= sgu.max(sgue).max(sgb).max(sgg) + 0.15,
-            "world_memory_plus_015": WORLD_MEMORY_INDEX >= wmue.max(wmu).max(wmb).max(wmg) + 0.15,
-        },
-        "competitor_memo": {
-            "vs_spark": "prompt_seal = prompt→play→world_hash (Spark has no seal)",
-            "vs_unity7": "skill_graph = minimal DAG+recover (not CLI skill sprawl)",
-            "vs_ue6": "world_memory = digest slots (not Editor Knowledge Base/RAG)",
-        },
-    })
-}
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn heal_fixtures_all_match() {
-        for e in HEAL_FIXTURES {
-            assert!(repair_plan(e).matched, "unmatched: {e}");
-            assert!(!repair_plan(e).steps.is_empty());
-        }
-        let rate = measure_self_heal_rate();
-        assert!(rate >= 0.99, "heal rate {rate}");
-        let (_, _, _, g) = heal_literature();
-        assert!(rate >= g + 0.15);
-    }
 
-    #[test]
-    fn steps_beats_2x() {
-        let (u, ue, b, g) = steps_literature();
-        let best = u.min(ue).min(b).min(g);
-        assert!(STEPS_TO_PLAYABLE_MEASURED * 2.0 <= best);
-    }
 
-    #[test]
-    fn clarity_beats_margin() {
-        let c = default_schema_clarity();
-        let (u, ue, b, g) = clarity_literature();
-        let best = u.max(ue).max(b).max(g);
-        assert!(c >= best + 0.15, "clarity {c} vs best {best}");
-    }
 
     #[test]
     fn boot_playable_has_load() {
@@ -489,25 +367,5 @@ mod tests {
         assert_eq!(steps[0]["args"]["name"], "neon_yard");
     }
 
-    #[test]
-    fn skill_graph_has_recover() {
-        let steps = boot_playable_steps("arena");
-        let g = skill_graph_from_steps("arena", &steps);
-        assert!(g["node_count"].as_u64().unwrap() >= 3);
-        assert!(g["recover_count"].as_u64().unwrap() >= 1);
-        let idx = skill_graph_index(
-            g["node_count"].as_u64().unwrap() as usize,
-            g["recover_count"].as_u64().unwrap() as usize,
-        );
-        let (u, ue, b, god) = skill_graph_literature();
-        assert!(idx >= u.max(ue).max(b).max(god) + 0.15, "idx {idx}");
-    }
 
-    #[test]
-    fn memo_invents_beat_margin() {
-        let m = ease_measure_json(None, None);
-        assert_eq!(m["pass"]["prompt_seal_plus_015"], true);
-        assert_eq!(m["pass"]["skill_graph_plus_015"], true);
-        assert_eq!(m["pass"]["world_memory_plus_015"], true);
-    }
 }

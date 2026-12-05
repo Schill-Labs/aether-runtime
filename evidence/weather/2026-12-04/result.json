@@ -1,0 +1,155 @@
+{
+  "damage_callback_invocations": 2114,
+  "damage_ring_len": 256,
+  "froxel_1080p_4fronts_8lights_gpu_ms": {
+    "composite_ms": 0.031872,
+    "inject_ms": 0.13769599999999999,
+    "integrate_ms": 0.031056,
+    "total_ms": 0.20062399999999997
+  },
+  "froxel_1080p_gpu_ms": {
+    "composite_ms": 0.031984,
+    "inject_ms": 0.0592,
+    "integrate_ms": 0.030927999999999997,
+    "total_ms": 0.122112
+  },
+  "froxel_grid": [
+    160,
+    90,
+    128
+  ],
+  "resolution": [
+    1280,
+    720
+  ],
+  "schema": "aether.weather.evidence/1",
+  "stages": [
+    {
+      "approach_factor": 0.0,
+      "file": "clear.png",
+      "sha256": "840543544a509d4925272c974f2365913127217aea6acf479905532773d2c7ec",
+      "stage": "clear",
+      "visibility_m": 460.0,
+      "wetness": 0.0
+    },
+    {
+      "active_front_count": 2,
+      "approach_factor": 0.4071115255355835,
+      "file": "approach.png",
+      "sha256": "fd42adf6d17540e29a33f9c656c7b569dc5e4d52eeb51a0a6f091305ec945c58",
+      "stage": "approach",
+      "visibility_m": 460.0,
+      "wetness": 0.0
+    },
+    {
+      "active_bolts": 1,
+      "exposed_crate_weathering": [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "file": "inside_storm.png",
+      "precipitation_intensity": 1.0,
+      "puddle_level": 0.5467488169670105,
+      "sha256": "997ef9670659ee984411d328ccab9e5762a52498120ce404c164fa79c0c1a9ab",
+      "sheltered_crate_weathering": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "stage": "inside_storm",
+      "visibility_m": 40.0,
+      "wetness": 1.0
+    },
+    {
+      "exposed_crate_weathering": [
+        0.1633647382259369,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "file": "after.png",
+      "puddle_level": 0.042747363448143005,
+      "sha256": "74c88f8631db41fcc9228fa65ea280a6d6a03c419aca187bfa6cef590d5d9deb",
+      "sheltered_crate_weathering": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "stage": "after",
+      "visibility_m": 460.0,
+      "wetness": 0.2799997329711914
+    }
+  ],
+  "thunder_events_emitted": 1,
+  "visibility_table": [
+    {
+      "distance_m": 20.0,
+      "inside_40m_front": {
+        "can_see": true,
+        "opacity": 0.6837722063064575,
+        "transmittance": 0.3162277936935425
+      },
+      "outside_clear": {
+        "can_see": true,
+        "opacity": 0.09526431560516357,
+        "transmittance": 0.9047356843948364
+      }
+    },
+    {
+      "distance_m": 40.0,
+      "inside_40m_front": {
+        "can_see": true,
+        "opacity": 0.8999999761581421,
+        "transmittance": 0.10000002384185791
+      },
+      "outside_clear": {
+        "can_see": true,
+        "opacity": 0.18145328760147095,
+        "transmittance": 0.818546712398529
+      }
+    },
+    {
+      "distance_m": 60.0,
+      "inside_40m_front": {
+        "can_see": false,
+        "opacity": 0.9683772325515747,
+        "transmittance": 0.0316227450966835
+      },
+      "outside_clear": {
+        "can_see": true,
+        "opacity": 0.25943154096603394,
+        "transmittance": 0.7405684590339661
+      }
+    },
+    {
+      "distance_m": 100.0,
+      "inside_40m_front": {
+        "can_see": false,
+        "opacity": 0.9968377351760864,
+        "transmittance": 0.0031622720416635275
+      },
+      "outside_clear": {
+        "can_see": true,
+        "opacity": 0.3938100337982178,
+        "transmittance": 0.6061899662017822
+      }
+    },
+    {
+      "distance_m": 200.0,
+      "inside_40m_front": {
+        "can_see": false,
+        "opacity": 0.9999899864196777,
+        "transmittance": 9.999965186580084e-6
+      },
+      "outside_clear": {
+        "can_see": true,
+        "opacity": 0.6325337886810303,
+        "transmittance": 0.3674662411212921
+      }
+    }
+  ]
+}

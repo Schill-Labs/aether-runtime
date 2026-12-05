@@ -1,0 +1,8 @@
+Editor viewport against the player drawing an exported .apak, 320x200, 8 frames, one GPU.
+Command: AETHER_EVIDENCE_DIR=<dir> cargo test -p aether-studio --test shipped_view -- --nocapture
+
+viewport vs player: mean channel difference 0.0808 of 255, pixels differing by more than 8 steps 0.21 %
+after editing a material and moving an object: mean 0.0659, 0.22 %
+required: mean < 1.0 and < 0.5 % (after edit: < 1.5 and < 1 %); the edit itself must change > 2 %
+
+editor_viewport.png and player_from_apak.png are the two images after the edit.

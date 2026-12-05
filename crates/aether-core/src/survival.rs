@@ -1,19 +1,22 @@
-//! AAA Open-World Survival Simulation Subsystems.
+//! Open-world survival simulation subsystems.
 //!
 //! Covers:
-//! - Biometrics & weather-coupled thermoregulation (`VitalStats`, `ClothingLoadout`, `HeatSource`)
-//!   driven directly by [`WeatherSystem`].
-//! - 2D Spatial Grid Inventory (`InventoryGrid` with item rotation, weight/encumbrance,
-//!   durability & temperature-coupled spoilage) + multi-tier [`CraftingQueue`].
-//! - 3D Socket-Snapping [`BuildingGrid`] with BFS structural-stability propagation and
-//!   automatic collapse cascades when supports are destroyed.
-//! - Depletable & regrowing [`ResourceNode`]s.
-//! - Predator/prey [`WildlifeAgent`] ecosystem FSM.
-//! - Compact binary [`ChunkDelta`] persistence round-trip (`to_bytes` / `from_bytes`).
+//! - Biometrics & weather-coupled thermoregulation (`VitalStats`, `VitalRules`, `ClothingLoadout`,
+//!   `HeatSource`) driven by [`WeatherSystem`]. Hunger, thirst, and cold death timers are OFF by
+//!   default and controlled by definition data (`VitalRules`).
+//! - Legacy 2D grid inventory (`InventoryGrid`) & [`CraftingQueue`] with both item-loss bugs fixed
+//!   (transactional multi-stack insert and buffered `pending_outputs` when full). Prefer
+//!   [`crate::inventory::InventoryStore`] for new transactional slot inventories.
+//! - Lattice base building via [`crate::building::BuildingWorld`] (replacing the old cube-cell grid).
+//! - Depletable & regrowing [`ResourceNode`]s and [`WildlifeAgent`] FSM.
+//! - Versioned [`ChunkDelta`] persistence storing string definition IDs.
 
+use crate::building::{BuildingPieceInstance, BuildingWorld};
+use crate::defs::DefRegistry;
 use crate::weather::WeatherSystem;
 use glam::Vec3;
-use std::collections::{HashMap, VecDeque};
+use serde::{Deserialize, Serialize};
+use std::collections::VecDeque;
 
 // ============================================================================
 // 1. Biometrics & Weather-Coupled Thermoregulation
@@ -105,6 +108,26 @@ pub enum ThermalCondition {
     Hyperthermic,
 }
 
+/// Data-driven survival rule toggles. All lethal timers default to `false`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VitalRules {
+    pub hunger_death_enabled: bool,
+    pub thirst_death_enabled: bool,
+    pub cold_death_enabled: bool,
+    pub heat_death_enabled: bool,
+}
+
+impl VitalRules {
+    pub fn from_defs(defs: &DefRegistry) -> Self {
+        Self {
+            hunger_death_enabled: defs.tunable_bool("survival.hunger_death_enabled", false),
+            thirst_death_enabled: defs.tunable_bool("survival.thirst_death_enabled", false),
+            cold_death_enabled: defs.tunable_bool("survival.cold_death_enabled", false),
+            heat_death_enabled: defs.tunable_bool("survival.heat_death_enabled", false),
+        }
+    }
+}
+
 /// Player physiological & thermal state.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct VitalStats {
@@ -118,6 +141,7 @@ pub struct VitalStats {
     pub shelter_factor: f32,
     pub feels_like_c: f32,
     pub condition: ThermalCondition,
+    pub rules: VitalRules,
 }
 
 impl Default for VitalStats {
@@ -133,6 +157,7 @@ impl Default for VitalStats {
             shelter_factor: 0.0,
             feels_like_c: 20.0,
             condition: ThermalCondition::Comfortable,
+            rules: VitalRules::default(),
         }
     }
 }
@@ -151,19 +176,16 @@ impl VitalStats {
         let dt = dt_s.clamp(0.0, 10.0);
         let shelter = self.shelter_factor.clamp(0.0, 1.0);
 
-        // Radiant heat from nearby active campfires/forges.
         let mut radiant_c = 0.0_f32;
         for h in heat_sources {
             radiant_c += h.radiant_boost_c(player_pos);
         }
 
-        // Wetness accumulation from rain/snow vs drying from heat/shelter.
         let precip = (weather.rain_intensity + weather.snow_intensity * 0.45).clamp(0.0, 1.0);
         let soak_rate = precip * (1.0 - shelter) * (1.0 - clothing.waterproofness.clamp(0.0, 0.95)) * 0.14;
         let dry_rate = (0.015 + radiant_c * 0.008 + shelter * 0.02) * (1.0 - precip * (1.0 - shelter));
         self.wetness = (self.wetness + (soak_rate - dry_rate) * dt).clamp(0.0, 1.0);
 
-        // Effective wind chill + clothing insulation + wetness penalty + radiant heat.
         let eff_wind = weather.wind_speed_mps * (1.0 - shelter) * (1.0 - clothing.wind_resistance.clamp(0.0, 0.95));
         let wind_chill = if weather.ambient_temp_c < 15.0 {
             eff_wind * 0.42
@@ -176,7 +198,6 @@ impl VitalStats {
 
         self.feels_like_c = weather.ambient_temp_c - wind_chill - wet_evap_chill + clothing_warmth + radiant_c;
 
-        // Core body temperature drifts gently toward homeostatic equilibrium (37.0 C).
         let thermal_stress = if self.feels_like_c < 12.0 {
             -(12.0 - self.feels_like_c) * 0.0045
         } else if self.feels_like_c > 34.0 {
@@ -198,7 +219,6 @@ impl VitalStats {
             ThermalCondition::Comfortable
         };
 
-        // Metabolic drain (cold increases hunger; heat/sprinting increases thirst).
         let cold_mult = if self.core_temp_c < 36.4 { 1.8 } else { 1.0 };
         let heat_mult = if self.core_temp_c > 37.8 { 1.9 } else { 1.0 };
         let sprint_mult = if sprinting { 2.2 } else { 1.0 };
@@ -212,15 +232,18 @@ impl VitalStats {
             self.stamina = (self.stamina + regen * dt).clamp(0.0, 100.0);
         }
 
-        // Health effects from bleeding, extreme thermal stress, starvation, or dehydration.
+        // Only bleeding drains health by default; hunger/thirst/thermal death timers are gated by VitalRules.
         let mut hp_drain = self.bleeding_rate;
-        if matches!(self.condition, ThermalCondition::Hypothermic | ThermalCondition::Hyperthermic) {
+        if self.rules.cold_death_enabled && matches!(self.condition, ThermalCondition::Hypothermic) {
             hp_drain += 0.85;
         }
-        if self.hunger <= 0.0 {
+        if self.rules.heat_death_enabled && matches!(self.condition, ThermalCondition::Hyperthermic) {
+            hp_drain += 0.85;
+        }
+        if self.rules.hunger_death_enabled && self.hunger <= 0.0 {
             hp_drain += 0.45;
         }
-        if self.thirst <= 0.0 {
+        if self.rules.thirst_death_enabled && self.thirst <= 0.0 {
             hp_drain += 0.65;
         }
         self.health = (self.health - hp_drain * dt).clamp(0.0, 100.0);
@@ -228,7 +251,7 @@ impl VitalStats {
 }
 
 // ============================================================================
-// 2. 2D Spatial Grid Inventory & Crafting
+// 2. Legacy 2D Spatial Grid Inventory & Crafting (item-loss bugs fixed)
 // ============================================================================
 
 #[derive(Clone, Debug, PartialEq)]
@@ -268,7 +291,7 @@ impl ItemInstance {
     }
 }
 
-/// 2D spatial grid inventory (Tarkov/DayZ-style) with rotation, weight encumbrance, and spoilage.
+/// 2D spatial grid inventory with transactional multi-stack insertion (no silent overflow truncation).
 #[derive(Clone, Debug)]
 pub struct InventoryGrid {
     pub cols: u8,
@@ -307,48 +330,74 @@ impl InventoryGrid {
         true
     }
 
-    /// Automatically stack or find the first open grid slot (trying both unrotated and rotated).
+    /// Transactionally stack or place ALL `count` units across partial stacks and open slots.
+    /// Returns `None` with ZERO state change if even 1 unit cannot fit (never truncates overflow).
     pub fn auto_insert(&mut self, def: &ItemDef, count: u16) -> Option<u64> {
         if count == 0 {
             return None;
         }
-        // Try stacking onto an existing partial stack first.
-        if def.max_stack > 1 {
-            for item in &mut self.items {
-                if item.item_id == def.id && item.stack + count <= def.max_stack {
-                    item.stack += count;
-                    return Some(item.instance_id);
-                }
-            }
-        }
+        let max_stack = def.max_stack.max(1);
+        let mut staged = self.clone();
+        let mut remaining = count;
+        let mut first_touched_id: Option<u64> = None;
 
-        for rotated in [false, true] {
-            let (w, h) = if rotated { (def.height, def.width) } else { (def.width, def.height) };
-            for y in 0..self.rows {
-                for x in 0..self.cols {
-                    if self.can_place(x, y, w, h, None) {
-                        let id = self.next_instance_id;
-                        self.next_instance_id += 1;
-                        self.items.push(ItemInstance {
-                            instance_id: id,
-                            item_id: def.id,
-                            x,
-                            y,
-                            width: def.width,
-                            height: def.height,
-                            rotated,
-                            stack: count.min(def.max_stack.max(1)),
-                            unit_weight_kg: def.weight_kg,
-                            durability: 100.0,
-                            freshness: 1.0,
-                            spoil_rate_per_s: def.spoil_rate_per_s,
-                        });
-                        return Some(id);
+        if max_stack > 1 {
+            for item in &mut staged.items {
+                if remaining == 0 {
+                    break;
+                }
+                if item.item_id == def.id && item.stack < max_stack {
+                    let add = (max_stack - item.stack).min(remaining);
+                    item.stack += add;
+                    remaining -= add;
+                    if first_touched_id.is_none() {
+                        first_touched_id = Some(item.instance_id);
                     }
                 }
             }
         }
-        None
+
+        while remaining > 0 {
+            let chunk = remaining.min(max_stack);
+            let mut placed = false;
+            'search: for rotated in [false, true] {
+                let (w, h) = if rotated { (def.height, def.width) } else { (def.width, def.height) };
+                for y in 0..staged.rows {
+                    for x in 0..staged.cols {
+                        if staged.can_place(x, y, w, h, None) {
+                            let id = staged.next_instance_id;
+                            staged.next_instance_id += 1;
+                            staged.items.push(ItemInstance {
+                                instance_id: id,
+                                item_id: def.id,
+                                x,
+                                y,
+                                width: def.width,
+                                height: def.height,
+                                rotated,
+                                stack: chunk,
+                                unit_weight_kg: def.weight_kg,
+                                durability: 100.0,
+                                freshness: 1.0,
+                                spoil_rate_per_s: def.spoil_rate_per_s,
+                            });
+                            if first_touched_id.is_none() {
+                                first_touched_id = Some(id);
+                            }
+                            remaining -= chunk;
+                            placed = true;
+                            break 'search;
+                        }
+                    }
+                }
+            }
+            if !placed {
+                return None;
+            }
+        }
+
+        *self = staged;
+        first_touched_id
     }
 
     pub fn rotate_item(&mut self, instance_id: u64) -> bool {
@@ -422,6 +471,8 @@ pub struct ActiveCraft {
 #[derive(Clone, Debug, Default)]
 pub struct CraftingQueue {
     pub queue: VecDeque<ActiveCraft>,
+    /// Completed craft outputs buffered when inventory is full — never discarded.
+    pub pending_outputs: Vec<(ItemDef, u16)>,
     pub completed_count: u32,
 }
 
@@ -443,7 +494,23 @@ impl CraftingQueue {
         true
     }
 
+    pub fn collect_pending_outputs(&mut self, inv: &mut InventoryGrid) -> u32 {
+        let pending = std::mem::take(&mut self.pending_outputs);
+        let mut remaining = Vec::new();
+        let mut delivered = 0u32;
+        for (item, count) in pending {
+            if inv.auto_insert(&item, count).is_some() {
+                delivered += 1;
+            } else {
+                remaining.push((item, count));
+            }
+        }
+        self.pending_outputs = remaining;
+        delivered
+    }
+
     pub fn step(&mut self, dt_s: f32, inv: &mut InventoryGrid) -> u32 {
+        let _ = self.collect_pending_outputs(inv);
         let mut finished = 0;
         let mut budget = dt_s.max(0.0);
         while budget > 0.0 {
@@ -453,7 +520,13 @@ impl CraftingQueue {
             if front.remaining_s <= budget {
                 budget -= front.remaining_s;
                 let done = self.queue.pop_front().unwrap();
-                inv.auto_insert(&done.recipe.output_item, done.recipe.output_count);
+                if inv
+                    .auto_insert(&done.recipe.output_item, done.recipe.output_count)
+                    .is_none()
+                {
+                    self.pending_outputs
+                        .push((done.recipe.output_item, done.recipe.output_count));
+                }
                 self.completed_count += 1;
                 finished += 1;
             } else {
@@ -466,237 +539,10 @@ impl CraftingQueue {
 }
 
 // ============================================================================
-// 3. 3D Socket-Snapping Building Grid & BFS Structural Stability Solver
+// 3. Resource Nodes & Wildlife Ecosystem AI
 // ============================================================================
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(u8)]
-pub enum BuildTier {
-    Thatch = 0,
-    Wood = 1,
-    Stone = 2,
-    Metal = 3,
-}
-
-impl BuildTier {
-    pub fn max_hp(self) -> f32 {
-        match self {
-            Self::Thatch => 100.0,
-            Self::Wood => 250.0,
-            Self::Stone => 500.0,
-            Self::Metal => 1000.0,
-        }
-    }
-
-    /// Stability decay per horizontal cantilever hop.
-    pub fn horizontal_decay(self) -> f32 {
-        match self {
-            Self::Thatch => 0.36,
-            Self::Wood => 0.25,
-            Self::Stone => 0.16,
-            Self::Metal => 0.10,
-        }
-    }
-
-    pub fn from_u8(v: u8) -> Self {
-        match v {
-            0 => Self::Thatch,
-            1 => Self::Wood,
-            2 => Self::Stone,
-            _ => Self::Metal,
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(u8)]
-pub enum BuildPieceKind {
-    Foundation = 0,
-    Wall = 1,
-    Floor = 2,
-    Roof = 3,
-    Pillar = 4,
-    Doorway = 5,
-}
-
-impl BuildPieceKind {
-    pub fn from_u8(v: u8) -> Self {
-        match v {
-            0 => Self::Foundation,
-            1 => Self::Wall,
-            2 => Self::Floor,
-            3 => Self::Roof,
-            4 => Self::Pillar,
-            _ => Self::Doorway,
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct BuildPiece {
-    pub id: u32,
-    pub cell: [i32; 3],
-    pub kind: BuildPieceKind,
-    pub tier: BuildTier,
-    pub rotation_90: u8,
-    pub hp: f32,
-    pub max_hp: f32,
-    pub stability: f32,
-}
-
-/// 3D socket-snapping base-building grid with BFS structural stability & collapse cascades.
-#[derive(Clone, Debug, Default)]
-pub struct BuildingGrid {
-    pub cell_size_m: f32,
-    pub pieces: HashMap<[i32; 3], BuildPiece>,
-    next_id: u32,
-}
-
-impl BuildingGrid {
-    pub fn new(cell_size_m: f32) -> Self {
-        Self {
-            cell_size_m: cell_size_m.max(1.0),
-            pieces: HashMap::new(),
-            next_id: 1,
-        }
-    }
-
-    /// Place a snapped building piece if its socket is valid and unoccupied, then solve stability.
-    pub fn place_piece(
-        &mut self,
-        cell: [i32; 3],
-        kind: BuildPieceKind,
-        tier: BuildTier,
-        rotation_90: u8,
-    ) -> Result<u32, &'static str> {
-        if self.pieces.contains_key(&cell) {
-            return Err("cell already occupied");
-        }
-        if kind == BuildPieceKind::Foundation {
-            if cell[1] != 0 {
-                return Err("foundations must snap to ground level y=0");
-            }
-        } else {
-            // Non-foundations require at least one adjacent or underlying support piece.
-            let neighbors = [
-                [cell[0], cell[1] - 1, cell[2]],
-                [cell[0] + 1, cell[1], cell[2]],
-                [cell[0] - 1, cell[1], cell[2]],
-                [cell[0], cell[1], cell[2] + 1],
-                [cell[0], cell[1], cell[2] - 1],
-            ];
-            if !neighbors.iter().any(|n| self.pieces.contains_key(n)) {
-                return Err("no structural socket support");
-            }
-        }
-
-        let id = self.next_id;
-        self.next_id += 1;
-        let max_hp = tier.max_hp();
-        self.pieces.insert(
-            cell,
-            BuildPiece {
-                id,
-                cell,
-                kind,
-                tier,
-                rotation_90: rotation_90 & 3,
-                hp: max_hp,
-                max_hp,
-                stability: 0.0,
-            },
-        );
-        let collapsed = self.recompute_stability_and_collapse();
-        if collapsed.contains(&id) {
-            return Err("insufficient structural stability");
-        }
-        Ok(id)
-    }
-
-    /// Damage a piece at `cell`; if destroyed, runs BFS stability & returns all collapsed piece IDs.
-    pub fn damage_cell(&mut self, cell: [i32; 3], damage: f32) -> Vec<u32> {
-        let mut destroyed = Vec::new();
-        if let Some(p) = self.pieces.get_mut(&cell) {
-            p.hp -= damage.max(0.0);
-            if p.hp <= 0.0 {
-                let id = p.id;
-                self.pieces.remove(&cell);
-                destroyed.push(id);
-                destroyed.extend(self.recompute_stability_and_collapse());
-            }
-        }
-        destroyed
-    }
-
-    /// Breadth-first structural stability solver from all grounded foundations (`stability = 1.0`).
-    /// Pieces dropping below `0.15` stability collapse automatically.
-    pub fn recompute_stability_and_collapse(&mut self) -> Vec<u32> {
-        for p in self.pieces.values_mut() {
-            p.stability = 0.0;
-        }
-        let mut queue = VecDeque::new();
-        for (&cell, p) in self.pieces.iter_mut() {
-            if p.kind == BuildPieceKind::Foundation && cell[1] == 0 {
-                p.stability = 1.0;
-                queue.push_back(cell);
-            }
-        }
-
-        let dirs = [
-            ([0, 1, 0], true),
-            ([1, 0, 0], false),
-            ([-1, 0, 0], false),
-            ([0, 0, 1], false),
-            ([0, 0, -1], false),
-        ];
-
-        while let Some(curr) = queue.pop_front() {
-            let curr_stab = self.pieces[&curr].stability;
-            for (d, is_up) in dirs {
-                let next = [curr[0] + d[0], curr[1] + d[1], curr[2] + d[2]];
-                if let Some(np) = self.pieces.get_mut(&next) {
-                    let propagated = if is_up {
-                        (curr_stab - 0.02).max(0.0)
-                    } else {
-                        (curr_stab - np.tier.horizontal_decay()).max(0.0)
-                    };
-                    if propagated > np.stability + 1.0e-4 {
-                        np.stability = propagated;
-                        queue.push_back(next);
-                    }
-                }
-            }
-        }
-
-        let mut collapsed = Vec::new();
-        self.pieces.retain(|_, p| {
-            if p.stability < 0.15 {
-                collapsed.push(p.id);
-                false
-            } else {
-                true
-            }
-        });
-        collapsed
-    }
-
-    /// Returns whether `world_pos` is sheltered beneath an intact roof/floor piece.
-    pub fn shelter_factor_at(&self, world_pos: Vec3) -> f32 {
-        let cx = (world_pos.x / self.cell_size_m).floor() as i32;
-        let cz = (world_pos.z / self.cell_size_m).floor() as i32;
-        let has_overhead = self
-            .pieces
-            .values()
-            .any(|p| p.cell[0] == cx && p.cell[2] == cz && p.cell[1] >= 1 && matches!(p.kind, BuildPieceKind::Roof | BuildPieceKind::Floor));
-        if has_overhead { 0.85 } else { 0.0 }
-    }
-}
-
-// ============================================================================
-// 4. Resource Nodes & Wildlife Ecosystem AI
-// ============================================================================
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(u8)]
 pub enum ResourceKind {
     Tree = 0,
@@ -716,7 +562,7 @@ impl ResourceKind {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ResourceNode {
     pub id: u32,
     pub kind: ResourceKind,
@@ -850,130 +696,44 @@ impl WildlifeAgent {
 }
 
 // ============================================================================
-// 5. Compact Binary Chunk Persistence (ChunkDelta)
+// 4. Versioned Chunk Persistence (String IDs, never numeric indices)
 // ============================================================================
 
 const CHUNK_DELTA_MAGIC: [u8; 4] = *b"ACHK";
-const CHUNK_DELTA_VERSION: u16 = 1;
+const CHUNK_DELTA_VERSION: u16 = 2;
 
-/// Compact binary serialization for persistent open-world survival chunk deltas.
-#[derive(Clone, Debug, PartialEq)]
+/// Persistent open-world survival chunk delta storing string-ID building pieces and resource nodes.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ChunkDelta {
     pub chunk_coord: [i32; 2],
-    pub pieces: Vec<BuildPiece>,
+    pub pieces: Vec<BuildingPieceInstance>,
     pub resources: Vec<ResourceNode>,
 }
 
 impl ChunkDelta {
     pub fn to_bytes(&self) -> Vec<u8> {
-        let mut out = Vec::with_capacity(32 + self.pieces.len() * 32 + self.resources.len() * 28);
+        let json_bytes = serde_json::to_vec(self).unwrap_or_default();
+        let mut out = Vec::with_capacity(6 + json_bytes.len());
         out.extend_from_slice(&CHUNK_DELTA_MAGIC);
         out.extend_from_slice(&CHUNK_DELTA_VERSION.to_le_bytes());
-        out.extend_from_slice(&self.chunk_coord[0].to_le_bytes());
-        out.extend_from_slice(&self.chunk_coord[1].to_le_bytes());
-        out.extend_from_slice(&(self.pieces.len() as u32).to_le_bytes());
-        out.extend_from_slice(&(self.resources.len() as u32).to_le_bytes());
-
-        for p in &self.pieces {
-            out.extend_from_slice(&p.id.to_le_bytes());
-            for c in p.cell {
-                out.extend_from_slice(&c.to_le_bytes());
-            }
-            out.push(p.kind as u8);
-            out.push(p.tier as u8);
-            out.push(p.rotation_90);
-            out.extend_from_slice(&p.hp.to_le_bytes());
-            out.extend_from_slice(&p.max_hp.to_le_bytes());
-            out.extend_from_slice(&p.stability.to_le_bytes());
-        }
-        for r in &self.resources {
-            out.extend_from_slice(&r.id.to_le_bytes());
-            out.push(r.kind as u8);
-            for v in r.position.to_array() {
-                out.extend_from_slice(&v.to_le_bytes());
-            }
-            out.extend_from_slice(&r.remaining.to_le_bytes());
-            out.extend_from_slice(&r.max_amount.to_le_bytes());
-            out.extend_from_slice(&r.regrow_timer_s.to_le_bytes());
-            out.extend_from_slice(&r.regrow_delay_s.to_le_bytes());
-        }
+        out.extend_from_slice(&json_bytes);
         out
     }
 
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, &'static str> {
-        if bytes.len() < 22 || bytes[0..4] != CHUNK_DELTA_MAGIC {
+        if bytes.len() < 6 || bytes[0..4] != CHUNK_DELTA_MAGIC {
             return Err("invalid chunk delta magic");
         }
-        let mut off = 4;
-        let read_u16 = |b: &[u8], o: &mut usize| -> Result<u16, &'static str> {
-            let s: [u8; 2] = b.get(*o..*o + 2).ok_or("eof")?.try_into().unwrap();
-            *o += 2;
-            Ok(u16::from_le_bytes(s))
-        };
-        let read_u32 = |b: &[u8], o: &mut usize| -> Result<u32, &'static str> {
-            let s: [u8; 4] = b.get(*o..*o + 4).ok_or("eof")?.try_into().unwrap();
-            *o += 4;
-            Ok(u32::from_le_bytes(s))
-        };
-        let read_i32 = |b: &[u8], o: &mut usize| -> Result<i32, &'static str> {
-            let s: [u8; 4] = b.get(*o..*o + 4).ok_or("eof")?.try_into().unwrap();
-            *o += 4;
-            Ok(i32::from_le_bytes(s))
-        };
-        let read_f32 = |b: &[u8], o: &mut usize| -> Result<f32, &'static str> {
-            let s: [u8; 4] = b.get(*o..*o + 4).ok_or("eof")?.try_into().unwrap();
-            *o += 4;
-            Ok(f32::from_le_bytes(s))
-        };
-
-        let ver = read_u16(bytes, &mut off)?;
+        let ver = u16::from_le_bytes([bytes[4], bytes[5]]);
         if ver != CHUNK_DELTA_VERSION {
             return Err("unsupported chunk delta version");
         }
-        let cx = read_i32(bytes, &mut off)?;
-        let cz = read_i32(bytes, &mut off)?;
-        let np = read_u32(bytes, &mut off)? as usize;
-        let nr = read_u32(bytes, &mut off)? as usize;
-
-        let mut pieces = Vec::with_capacity(np);
-        for _ in 0..np {
-            let id = read_u32(bytes, &mut off)?;
-            let cell = [read_i32(bytes, &mut off)?, read_i32(bytes, &mut off)?, read_i32(bytes, &mut off)?];
-            let kind = BuildPieceKind::from_u8(*bytes.get(off).ok_or("eof")?);
-            off += 1;
-            let tier = BuildTier::from_u8(*bytes.get(off).ok_or("eof")?);
-            off += 1;
-            let rotation_90 = *bytes.get(off).ok_or("eof")?;
-            off += 1;
-            let hp = read_f32(bytes, &mut off)?;
-            let max_hp = read_f32(bytes, &mut off)?;
-            let stability = read_f32(bytes, &mut off)?;
-            pieces.push(BuildPiece { id, cell, kind, tier, rotation_90, hp, max_hp, stability });
-        }
-
-        let mut resources = Vec::with_capacity(nr);
-        for _ in 0..nr {
-            let id = read_u32(bytes, &mut off)?;
-            let kind = ResourceKind::from_u8(*bytes.get(off).ok_or("eof")?);
-            off += 1;
-            let position = Vec3::new(read_f32(bytes, &mut off)?, read_f32(bytes, &mut off)?, read_f32(bytes, &mut off)?);
-            let remaining = read_u16(bytes, &mut off)?;
-            let max_amount = read_u16(bytes, &mut off)?;
-            let regrow_timer_s = read_f32(bytes, &mut off)?;
-            let regrow_delay_s = read_f32(bytes, &mut off)?;
-            resources.push(ResourceNode { id, kind, position, remaining, max_amount, regrow_timer_s, regrow_delay_s });
-        }
-
-        Ok(Self {
-            chunk_coord: [cx, cz],
-            pieces,
-            resources,
-        })
+        serde_json::from_slice(&bytes[6..]).map_err(|_| "corrupt chunk delta payload")
     }
 }
 
 // ============================================================================
-// 6. Unified Survival World (for MCP Tools & Open-World Mega-Biome Benchmark)
+// 5. Survival simulation
 // ============================================================================
 
 #[derive(Clone, Debug)]
@@ -982,7 +742,6 @@ pub struct SurvivalWorld {
     pub clothing: ClothingLoadout,
     pub inventory: InventoryGrid,
     pub crafting: CraftingQueue,
-    pub building: BuildingGrid,
     pub heat_sources: Vec<HeatSource>,
     pub resources: Vec<ResourceNode>,
     pub wildlife: Vec<WildlifeAgent>,
@@ -990,12 +749,11 @@ pub struct SurvivalWorld {
 
 impl Default for SurvivalWorld {
     fn default() -> Self {
-        let mut world = Self {
+        Self {
             vitals: VitalStats::default(),
             clothing: ClothingLoadout::default(),
             inventory: InventoryGrid::new(10, 8, 45.0),
             crafting: CraftingQueue::default(),
-            building: BuildingGrid::new(3.0),
             heat_sources: vec![HeatSource::campfire(1, Vec3::new(2.0, 0.0, 2.0))],
             resources: vec![
                 ResourceNode::new(1, ResourceKind::Tree, Vec3::new(-8.0, 0.0, -5.0), 100),
@@ -1007,14 +765,19 @@ impl Default for SurvivalWorld {
                 WildlifeAgent::new(1, WildlifeSpecies::Deer, Vec3::new(-18.0, 0.0, -14.0)),
                 WildlifeAgent::new(2, WildlifeSpecies::Wolf, Vec3::new(22.0, 0.0, -20.0)),
             ],
-        };
-        let _ = world.building.place_piece([0, 0, 0], BuildPieceKind::Foundation, BuildTier::Wood, 0);
-        world
+        }
     }
 }
 
 impl SurvivalWorld {
-    pub fn step(&mut self, dt_s: f32, player_pos: Vec3, sprinting: bool, weather: &WeatherSystem) {
+    pub fn step(
+        &mut self,
+        dt_s: f32,
+        player_pos: Vec3,
+        sprinting: bool,
+        weather: &WeatherSystem,
+        shelter_factor: f32,
+    ) {
         let dt = dt_s.clamp(0.0, 10.0);
         for h in &mut self.heat_sources {
             if h.active && h.fuel_remaining_s > 0.0 {
@@ -1024,9 +787,10 @@ impl SurvivalWorld {
                 }
             }
         }
-        self.vitals.shelter_factor = self.building.shelter_factor_at(player_pos);
+        self.vitals.shelter_factor = shelter_factor;
         let snap = WeatherSnapshot::from_weather(weather);
-        self.vitals.step(dt, player_pos, sprinting, snap, self.clothing, &self.heat_sources);
+        self.vitals
+            .step(dt, player_pos, sprinting, snap, self.clothing, &self.heat_sources);
         self.inventory.tick_spoilage(dt, snap.ambient_temp_c);
         self.crafting.step(dt, &mut self.inventory);
         for r in &mut self.resources {
@@ -1041,10 +805,10 @@ impl SurvivalWorld {
         }
     }
 
-    pub fn export_chunk_delta(&self, chunk_coord: [i32; 2]) -> ChunkDelta {
+    pub fn export_chunk_delta(&self, chunk_coord: [i32; 2], building: &BuildingWorld) -> ChunkDelta {
         ChunkDelta {
             chunk_coord,
-            pieces: self.building.pieces.values().copied().collect(),
+            pieces: building.pieces.values().cloned().collect(),
             resources: self.resources.clone(),
         }
     }
@@ -1053,94 +817,106 @@ impl SurvivalWorld {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::building::{EdgeSide, PlaceRequest};
+    use crate::inventory::{ContainerKind, InventoryStore};
     use crate::weather::WeatherPreset;
 
     #[test]
-    fn thermoregulation_cools_in_blizzard_and_warms_by_campfire() {
+    fn thermoregulation_cools_in_blizzard_and_warms_by_campfire_without_death_timer() {
         let blizzard = WeatherSystem::from_preset(WeatherPreset::Blizzard);
         let snap = WeatherSnapshot::from_weather(&blizzard);
-        let mut vitals = VitalStats::default();
-        let light_cloth = ClothingLoadout { insulation_clo: 0.3, waterproofness: 0.1, wind_resistance: 0.1 };
+        let mut vitals = VitalStats {
+            hunger: 0.0,
+            thirst: 0.0,
+            ..Default::default()
+        };
+        let light_cloth = ClothingLoadout {
+            insulation_clo: 0.3,
+            waterproofness: 0.1,
+            wind_resistance: 0.1,
+        };
 
-        // Exposed to blizzard for 120 seconds -> drops into Cold/Hypothermic.
-        for _ in 0..120 {
+        // Even with hunger=0, thirst=0, and blizzard cold for 200 seconds, default rules NEVER kill on a timer!
+        for _ in 0..200 {
             vitals.step(1.0, Vec3::ZERO, false, snap, light_cloth, &[]);
         }
         assert!(vitals.core_temp_c < 36.2, "blizzard must drop core temp: {}", vitals.core_temp_c);
+        assert!(
+            (vitals.health - 100.0).abs() < 1e-4,
+            "hunger/thirst/cold must not drain health under default rules, got {}",
+            vitals.health
+        );
         let cold_temp = vitals.core_temp_c;
 
-        // Light a campfire right next to player + shelter -> warms back up.
         vitals.shelter_factor = 0.9;
         let fire = [HeatSource::campfire(1, Vec3::new(1.0, 0.0, 0.0))];
         for _ in 0..120 {
             vitals.step(1.0, Vec3::ZERO, false, snap, light_cloth, &fire);
         }
-        assert!(vitals.core_temp_c > cold_temp, "campfire + shelter must warm player: {} -> {}", cold_temp, vitals.core_temp_c);
+        assert!(vitals.core_temp_c > cold_temp, "campfire + shelter must warm player");
     }
 
     #[test]
-    fn inventory_grid_auto_rotates_and_tracks_encumbrance_and_spoilage() {
-        let mut inv = InventoryGrid::new(4, 3, 20.0);
-        let rifle = ItemDef { id: 1, name: "Rifle", width: 4, height: 1, weight_kg: 4.0, max_stack: 1, spoil_rate_per_s: 0.0 };
-        let meat = ItemDef { id: 2, name: "Raw Venison", width: 1, height: 2, weight_kg: 1.5, max_stack: 2, spoil_rate_per_s: 0.02 };
+    fn inventory_grid_auto_insert_conserves_overflow_and_rejects_full_atomically() {
+        let mut inv = InventoryGrid::new(2, 1, 50.0);
+        let item = ItemDef {
+            id: 1,
+            name: "Plank",
+            width: 1,
+            height: 1,
+            weight_kg: 1.0,
+            max_stack: 5,
+            spoil_rate_per_s: 0.0,
+        };
+        // Inserting 8 items across 2 slots (max_stack 5) splits into 5 + 3 with zero loss!
+        assert!(inv.auto_insert(&item, 8).is_some());
+        assert_eq!(inv.count_item(1), 8);
 
-        assert!(inv.auto_insert(&rifle, 1).is_some());
-        assert!(inv.auto_insert(&rifle, 1).is_some());
-        // Only 1 row of 4 cols left -> 1x2 meat must auto-rotate to 2x1 to fit!
-        let meat_id = inv.auto_insert(&meat, 2).expect("meat should auto-rotate into remaining 4x1 row");
-        let placed = inv.items.iter().find(|i| i.instance_id == meat_id).unwrap();
-        assert!(placed.rotated, "1x2 item must auto-rotate to fit 4x1 space");
-        assert!((inv.total_weight_kg() - 11.0).abs() < 1e-4);
-
-        inv.tick_spoilage(10.0, 28.0);
-        let spoiled = inv.items.iter().find(|i| i.instance_id == meat_id).unwrap();
-        assert!(spoiled.freshness < 1.0, "raw meat must spoil in warm air");
+        // Inserting 5 more only has room for 2 -> must fail atomically with count still 8!
+        assert!(inv.auto_insert(&item, 5).is_none());
+        assert_eq!(inv.count_item(1), 8);
     }
 
     #[test]
-    fn crafting_queue_consumes_ingredients_and_outputs_item() {
-        let mut inv = InventoryGrid::new(6, 6, 30.0);
-        let wood = ItemDef { id: 10, name: "Wood", width: 1, height: 1, weight_kg: 0.5, max_stack: 50, spoil_rate_per_s: 0.0 };
-        let stone = ItemDef { id: 11, name: "Stone", width: 1, height: 1, weight_kg: 0.8, max_stack: 50, spoil_rate_per_s: 0.0 };
-        let axe = ItemDef { id: 20, name: "Stone Axe", width: 2, height: 1, weight_kg: 2.2, max_stack: 1, spoil_rate_per_s: 0.0 };
+    fn crafting_queue_preserves_output_when_inventory_is_full() {
+        let mut inv = InventoryGrid::new(1, 1, 30.0);
+        let wood = ItemDef {
+            id: 10,
+            name: "Plank",
+            width: 1,
+            height: 1,
+            weight_kg: 0.5,
+            max_stack: 50,
+            spoil_rate_per_s: 0.0,
+        };
+        let tool = ItemDef {
+            id: 20,
+            name: "Tool",
+            width: 1,
+            height: 1,
+            weight_kg: 2.0,
+            max_stack: 1,
+            spoil_rate_per_s: 0.0,
+        };
         inv.auto_insert(&wood, 10);
-        inv.auto_insert(&stone, 5);
 
         let recipe = CraftingRecipe {
             id: 1,
-            name: "Stone Axe",
-            ingredients: vec![(10, 4), (11, 2)],
-            output_item: axe,
+            name: "Tool",
+            ingredients: vec![(10, 4)],
+            output_item: tool,
             output_count: 1,
-            craft_time_s: 3.0,
+            craft_time_s: 2.0,
         };
         let mut q = CraftingQueue::default();
         assert!(q.enqueue(recipe, &mut inv));
-        assert_eq!(inv.count_item(10), 6);
-        assert_eq!(q.step(1.5, &mut inv), 0);
-        assert_eq!(q.step(2.0, &mut inv), 1);
+        assert_eq!(inv.count_item(10), 6); // 1x1 slot still occupied by remaining 6 planks!
+        assert_eq!(q.step(3.0, &mut inv), 1);
+        // Output could not fit in 1x1 grid -> buffered in pending_outputs, NOT discarded!
+        assert_eq!(q.pending_outputs.len(), 1);
+        assert!(inv.consume_item(10, 6));
+        assert_eq!(q.collect_pending_outputs(&mut inv), 1);
         assert_eq!(inv.count_item(20), 1);
-    }
-
-    #[test]
-    fn building_grid_stability_bfs_and_collapse_cascade() {
-        let mut grid = BuildingGrid::new(3.0);
-        // Foundation -> Wall -> Floor -> Cantilevered Floor
-        let f_id = grid.place_piece([0, 0, 0], BuildPieceKind::Foundation, BuildTier::Wood, 0).unwrap();
-        let w_id = grid.place_piece([0, 1, 0], BuildPieceKind::Wall, BuildTier::Wood, 0).unwrap();
-        let fl1_id = grid.place_piece([0, 2, 0], BuildPieceKind::Floor, BuildTier::Wood, 0).unwrap();
-        let fl2_id = grid.place_piece([1, 2, 0], BuildPieceKind::Floor, BuildTier::Wood, 0).unwrap();
-
-        assert!((grid.pieces[&[0, 0, 0]].stability - 1.0).abs() < 1e-4);
-        assert!(grid.pieces[&[1, 2, 0]].stability < grid.pieces[&[0, 2, 0]].stability);
-
-        // Destroy the foundation -> entire unsupported superstructure must collapse!
-        let collapsed = grid.damage_cell([0, 0, 0], 500.0);
-        assert!(collapsed.contains(&f_id));
-        assert!(collapsed.contains(&w_id));
-        assert!(collapsed.contains(&fl1_id));
-        assert!(collapsed.contains(&fl2_id));
-        assert!(grid.pieces.is_empty(), "all unsupported pieces must collapse");
     }
 
     #[test]
@@ -1152,21 +928,35 @@ mod tests {
         wolf.step(0.5, Vec3::ZERO);
 
         assert_eq!(deer.state, WildlifeState::Fleeing);
-        assert!(deer.position.x > 6.0, "deer must flee away from player");
+        assert!(deer.position.x > 6.0);
         assert_eq!(wolf.state, WildlifeState::Stalking);
-        assert!(wolf.position.x < 10.0, "wolf must stalk toward player");
+        assert!(wolf.position.x < 10.0);
     }
 
     #[test]
-    fn chunk_delta_binary_round_trip_is_lossless() {
+    fn chunk_delta_round_trip_preserves_string_id_lattice_pieces() {
         let mut world = SurvivalWorld::default();
-        let _ = world.building.place_piece([0, 1, 0], BuildPieceKind::Wall, BuildTier::Stone, 1);
+        let defs = DefRegistry::sample_neutral_pack();
+        let mut inventories = InventoryStore::new();
+        inventories
+            .create_container("builder", ContainerKind::Player, [0.0; 3], 4, None, false)
+            .unwrap();
+        inventories.insert_items("builder", "plank", 32, &defs).unwrap();
+        let actors = vec!["builder".to_string()];
+        let mut building = BuildingWorld::new();
+        for request in [
+            PlaceRequest::snapped_foundation("foundation_t1", [0, 0, 0]),
+            PlaceRequest::snapped_edge("full_wall_t1", [0, 1, 0], EdgeSide::North, 0),
+        ] {
+            building.place(&request, &mut inventories, &actors, &defs).unwrap();
+        }
         world.resources[0].harvest(40);
-        let delta = world.export_chunk_delta([3, -7]);
+        let delta = world.export_chunk_delta([3, -7], &building);
         let bytes = delta.to_bytes();
         let decoded = ChunkDelta::from_bytes(&bytes).expect("decode chunk delta");
         assert_eq!(decoded.chunk_coord, [3, -7]);
-        assert_eq!(decoded.pieces.len(), delta.pieces.len());
+        let ids: Vec<_> = decoded.pieces.iter().map(|p| p.piece_def_id.as_str()).collect();
+        assert_eq!(ids, ["foundation_t1", "full_wall_t1"]);
         assert_eq!(decoded.resources, delta.resources);
     }
 }

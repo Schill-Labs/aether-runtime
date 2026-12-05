@@ -59,68 +59,7 @@ impl ScoreLatch {
     }
 }
 
-pub fn schema_tokens() -> f64 {
-    estimate_tokens(&json!({"id": "s1", "goal": 10, "add": 1})) as f64
-}
 
-fn step(tool: &str, scene: &str) -> Value {
-    json!({"tool": tool, "args": {"scene": scene}})
-}
 
-fn loop_tokens(steps: &[(&str, &str)]) -> f64 {
-    steps.iter().map(|(t, s)| estimate_tokens(&step(t, s))).sum::<u32>() as f64
-}
 
-pub fn literature_token_baselines() -> (f64, f64, f64, f64) {
-    (
-        loop_tokens(&[
-            ("score_mgr", "Assets/Scripts/Score.cs"),
-            ("event", "Assets/Scripts/Score.cs"),
-            ("hud", "Assets/UI/Score.prefab"),
-            ("win", "Assets/Scripts/ScoreWin.cs"),
-            ("play", "Assets/Scenes/Game.unity"),
-        ]),
-        loop_tokens(&[
-            ("score", "/Game/BP/Score"),
-            ("widget", "/Game/UI/Score"),
-            ("event", "/Game/BP/Score"),
-            ("gamemode", "/Game/BP/Game"),
-            ("pie", "/Game/Maps/Game"),
-            ("log", "/Game/Saved/s.log"),
-        ]),
-        loop_tokens(&[
-            ("resource", "crates/game/src/score.rs"),
-            ("ui", "crates/game/src/score.rs"),
-            ("win", "crates/game/src/score.rs"),
-            ("cargo_run", "crates/game"),
-        ]),
-        loop_tokens(&[
-            ("score", "res://score.gd"),
-            ("label", "res://ui/score.tscn"),
-            ("win", "res://score_win.gd"),
-            ("play", "res://game.tscn"),
-        ]),
-    )
-}
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn add_reaches_goal() {
-        let mut latch = ScoreLatch::default();
-        let first = latch.seal("s1", 2, 1).unwrap();
-        assert_eq!(first["won"], false);
-        assert_eq!(first["steps"], 1);
-        let second = latch.seal("s1", 2, 1).unwrap();
-        assert_eq!(second["points"], 2);
-        assert_eq!(second["won"], true);
-        assert!(latch.seal("", 2, 1).is_err());
-        let aether = schema_tokens();
-        let (u, ue, b, g) = literature_token_baselines();
-        assert_eq!(aether, 8.0);
-        assert_eq!((u, ue, b, g), (75.0, 78.0, 59.0, 53.0));
-        assert!(g / aether >= 2.0);
-    }
-}

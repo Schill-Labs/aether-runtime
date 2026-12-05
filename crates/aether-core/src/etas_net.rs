@@ -1,13 +1,13 @@
-//! Sentience-Interactive ETAS Protocol v11 — Tickless Event-Time Authoritative Networking.
+//! Sentience-Interactive ETAS Protocol v12 — Tickless Event-Time Authoritative Networking.
 //!
-//! Pure safe Rust implementation of the nine ETAS v11 protocol pillars:
+//! Pure safe Rust implementation of the ETAS protocol pillars:
 //! 1. Protocol constants & nanosecond timing configuration
 //! 2. Typed nanosecond time domains (`Nanos`, `EventTime`, `ViewTime`, `WireTime`, etc.)
 //! 3. Tickless 4 ms judging window, 200 ms rewind cap, trade-window voiding & echo-clock lead
 //! 4. Integer fixed-point millimeter kinematics (`PosMm`, `VelMmS`) & continuous `EtasTimeline`
-//! 5. Canonical `(judged_time, client_id, seq)` causal order, append-only `EtasDecisionLog`
+//! 5. Canonical `(judged_time, client_id, seq)` causal order, bounded ring-buffer `EtasDecisionLog`
 //!    with SHA-256 replay digests, and tickless `EtasServerEngine`
-//! 6. Authenticated wire framing (`EtasSealedDatagram`) with keyed SHA-256 MAC tags
+//! 6. Session-keyed ChaCha20-Poly1305 AEAD framing & handshake (`etas_session` / `net_crypto`)
 //! 7. Stage 4–5 multi-shard scoped-frontier resolution & epoch-fenced entity handoffs
 //! 8. 6-face Hilbert ground cells & zero-allocation binary-search `EtasZoneTable`
 //! 9. Keyed idempotent custody ledger (`EtasCustodyLedger`)
@@ -22,8 +22,15 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 // 1. Protocol Constants
 // ============================================================================
 
-/// Wire & replay protocol version for Sentience-Interactive ETAS.
-pub const ETAS_PROTOCOL_VERSION: u32 = 11;
+/// Wire & replay protocol version for Sentience-Interactive ETAS (v12: ChaCha20-Poly1305 AEAD,
+/// X25519 + HKDF-SHA256 handshake, whole-game-state replication, and `lz4_flex` late join).
+pub const ETAS_PROTOCOL_VERSION: u32 = 12;
+
+pub use crate::etas_session::*;
+pub use crate::net_sim::{
+    BandwidthStats, EtasTransport, EtasTransportEvent, InMemoryNetwork, InMemoryTransport,
+    NetConditionProfile, PeerId, SimulatedUdpTransport, TransportChannelHint, UdpTransport,
+};
 /// Reserved shard identifier for the authoritative World Service.
 pub const ETAS_WORLD_SHARD_ID: u32 = 0;
 /// Default judging window `C` (4 ms in nanoseconds).
@@ -37,9 +44,6 @@ pub const ETAS_HEARTBEAT_NS: i64 = 4_000_000;
 
 const NS_PER_SEC: i128 = 1_000_000_000;
 const NS_PER_MS: i64 = 1_000_000;
-const ETAS_DATAGRAM_MAGIC: &[u8; 4] = b"ETAS";
-const ETAS_HEADER_LEN: usize = 20; // 4 (magic) + 4 (version) + 8 (nonce) + 4 (payload len)
-const ETAS_MAC_TAG_LEN: usize = 16;
 const DEFAULT_HIT_RADIUS_MM: i64 = 500;
 
 // ============================================================================
@@ -467,6 +471,9 @@ pub struct EtasTimeline {
     entities: BTreeMap<u32, Vec<TrajectorySegment>>,
 }
 
+/// Maximum retained trajectory segments per entity in [`EtasTimeline`] after pruning.
+pub const MAX_TIMELINE_SEGMENTS_PER_ENTITY: usize = 64;
+
 impl EtasTimeline {
     /// Create an empty timeline.
     pub fn new() -> Self {
@@ -486,6 +493,38 @@ impl EtasTimeline {
         } else {
             history.insert(pos, seg);
         }
+        if history.len() > MAX_TIMELINE_SEGMENTS_PER_ENTITY {
+            let excess = history.len() - MAX_TIMELINE_SEGMENTS_PER_ENTITY;
+            history.drain(0..excess);
+        }
+    }
+
+    /// Prune trajectory segments strictly older than `cutoff`, preserving the single most-recent
+    /// segment at or before `cutoff` for each entity so rewind samples remain valid.
+    pub fn prune_older_than(&mut self, cutoff: EventTime) {
+        for history in self.entities.values_mut() {
+            if history.len() <= 1 {
+                continue;
+            }
+            let first_after = history.partition_point(|s| s.start_time <= cutoff);
+            if first_after > 1 {
+                history.drain(0..(first_after - 1));
+            }
+            if history.len() > MAX_TIMELINE_SEGMENTS_PER_ENTITY {
+                let excess = history.len() - MAX_TIMELINE_SEGMENTS_PER_ENTITY;
+                history.drain(0..excess);
+            }
+        }
+    }
+
+    /// Remove all trajectory history for a despawned or disconnected entity.
+    pub fn remove_entity(&mut self, entity_id: u32) {
+        self.entities.remove(&entity_id);
+    }
+
+    /// Total number of stored trajectory segments across all entities.
+    pub fn total_segments(&self) -> usize {
+        self.entities.values().map(Vec::len).sum()
     }
 
     /// Sample an entity's exact integer millimeter position at `EventTime`.
@@ -571,33 +610,92 @@ pub struct EtasDecisionRecord {
     pub result_pos: PosMm,
 }
 
-/// Append-only canonical decision log supporting bit-exact SHA-256 replay verification.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// Maximum decision records retained in memory by [`EtasDecisionLog`].
+pub const MAX_DECISION_LOG_RECORDS: usize = 4_096;
+
+/// Bounded ring-buffer canonical decision log supporting bit-exact SHA-256 replay verification.
+///
+/// Older records beyond `max_records` are folded into a rolling SHA-256 eviction chain so memory
+/// stays strictly bounded while `replay_digest_hex()` remains deterministic and bit-exact.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EtasDecisionLog {
-    records: Vec<EtasDecisionRecord>,
+    records: VecDeque<EtasDecisionRecord>,
+    max_records: usize,
+    total_recorded: u64,
+    evicted_chain_hash: [u8; 32],
+}
+
+impl Default for EtasDecisionLog {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl EtasDecisionLog {
-    /// Create an empty decision log.
+    /// Create an empty decision log with the default ring capacity ([`MAX_DECISION_LOG_RECORDS`]).
     pub fn new() -> Self {
+        Self::with_capacity(MAX_DECISION_LOG_RECORDS)
+    }
+
+    /// Create an empty decision log retaining at most `max_records` recent entries.
+    pub fn with_capacity(max_records: usize) -> Self {
+        let cap = max_records.max(1);
         Self {
-            records: Vec::new(),
+            records: VecDeque::with_capacity(cap.min(256)),
+            max_records: cap,
+            total_recorded: 0,
+            evicted_chain_hash: [0u8; 32],
         }
     }
 
-    /// Append a resolved decision record.
+    fn hash_record(hasher: &mut Sha256, rec: &EtasDecisionRecord) {
+        hasher.update(rec.key.judged_time.get().to_le_bytes());
+        hasher.update(rec.key.client_id.to_le_bytes());
+        hasher.update(rec.key.seq.to_le_bytes());
+        hasher.update(rec.entity_id.to_le_bytes());
+        hasher.update([u8::from(rec.applied)]);
+        match rec.hit_target {
+            Some(target) => {
+                hasher.update([1u8]);
+                hasher.update(target.to_le_bytes());
+            }
+            None => {
+                hasher.update([0u8]);
+                hasher.update(0u32.to_le_bytes());
+            }
+        }
+        hasher.update(rec.result_pos.x.to_le_bytes());
+        hasher.update(rec.result_pos.y.to_le_bytes());
+        hasher.update(rec.result_pos.z.to_le_bytes());
+    }
+
+    /// Append a resolved decision record, folding evicted entries into `evicted_chain_hash`.
     pub fn push(&mut self, record: EtasDecisionRecord) {
-        self.records.push(record);
+        if self.records.len() >= self.max_records {
+            if let Some(old) = self.records.pop_front() {
+                let mut h = Sha256::new();
+                h.update(self.evicted_chain_hash);
+                Self::hash_record(&mut h, &old);
+                self.evicted_chain_hash.copy_from_slice(&h.finalize());
+            }
+        }
+        self.records.push_back(record);
+        self.total_recorded = self.total_recorded.saturating_add(1);
     }
 
-    /// Slice of all recorded decisions in resolution order.
-    pub fn records(&self) -> &[EtasDecisionRecord] {
-        &self.records
+    /// Iterator over retained decision records in resolution order.
+    pub fn iter(&self) -> impl Iterator<Item = &EtasDecisionRecord> {
+        self.records.iter()
     }
 
-    /// Number of decision records in the log.
+    /// Number of retained decision records in the ring buffer.
     pub fn len(&self) -> usize {
         self.records.len()
+    }
+
+    /// Total number of decisions recorded since startup (including evicted ring entries).
+    pub fn total_recorded(&self) -> u64 {
+        self.total_recorded
     }
 
     /// Returns `true` if no decision records have been logged.
@@ -605,30 +703,14 @@ impl EtasDecisionLog {
         self.records.is_empty()
     }
 
-    /// Compute the canonical SHA-256 hex digest over little-endian encoded decision records.
+    /// Compute the canonical SHA-256 hex digest over evicted chain + retained decision records.
     pub fn replay_digest_hex(&self) -> String {
         let mut hasher = Sha256::new();
         hasher.update(ETAS_PROTOCOL_VERSION.to_le_bytes());
-        hasher.update((self.records.len() as u64).to_le_bytes());
+        hasher.update(self.total_recorded.to_le_bytes());
+        hasher.update(self.evicted_chain_hash);
         for rec in &self.records {
-            hasher.update(rec.key.judged_time.get().to_le_bytes());
-            hasher.update(rec.key.client_id.to_le_bytes());
-            hasher.update(rec.key.seq.to_le_bytes());
-            hasher.update(rec.entity_id.to_le_bytes());
-            hasher.update([u8::from(rec.applied)]);
-            match rec.hit_target {
-                Some(target) => {
-                    hasher.update([1u8]);
-                    hasher.update(target.to_le_bytes());
-                }
-                None => {
-                    hasher.update([0u8]);
-                    hasher.update(0u32.to_le_bytes());
-                }
-            }
-            hasher.update(rec.result_pos.x.to_le_bytes());
-            hasher.update(rec.result_pos.y.to_le_bytes());
-            hasher.update(rec.result_pos.z.to_le_bytes());
+            Self::hash_record(&mut hasher, rec);
         }
         let digest = hasher.finalize();
         encode_hex_lower(&digest)
@@ -654,6 +736,10 @@ pub struct EtasServerEngine {
     pub out_of_play: HashMap<u32, EventTime>,
     pub pending: Vec<(EtasDecisionKey, EtasInputPacket)>,
     pub hit_radius_mm: i64,
+    /// When `true` (standalone one-shot lethal mode), a judged `Fire` hit marks `target_entity`
+    /// out-of-play immediately. Live sessions with HP pools set this to `false` and call
+    /// [`Self::mark_out_of_play`] only when HP reaches 0 (clearing it on respawn).
+    pub auto_out_of_play_on_hit: bool,
     pub world_edits: BTreeMap<u64, i64>,
     revisions: HashMap<u32, u32>,
 }
@@ -668,6 +754,7 @@ impl EtasServerEngine {
             out_of_play: HashMap::new(),
             pending: Vec::new(),
             hit_radius_mm: DEFAULT_HIT_RADIUS_MM,
+            auto_out_of_play_on_hit: true,
             world_edits: BTreeMap::new(),
             revisions: HashMap::new(),
         }
@@ -703,6 +790,11 @@ impl EtasServerEngine {
                 }
             })
             .or_insert(time);
+    }
+
+    /// Clear out-of-play state for an entity (e.g. on respawn or disconnect cleanup).
+    pub fn clear_out_of_play(&mut self, entity_id: u32) {
+        self.out_of_play.remove(&entity_id);
     }
 
     /// Ingest a client packet arriving at `arrival`, clamp its claimed time into the
@@ -795,7 +887,9 @@ impl EtasServerEngine {
                             )
                         });
                     let hit_target = if hit {
-                        self.mark_out_of_play(target_entity, key.judged_time);
+                        if self.auto_out_of_play_on_hit {
+                            self.mark_out_of_play(target_entity, key.judged_time);
+                        }
                         Some(target_entity)
                     } else {
                         None
@@ -845,113 +939,7 @@ impl Default for EtasServerEngine {
 }
 
 // ============================================================================
-// 7. Authenticated Wire Framing (EtasSealedDatagram)
-// ============================================================================
-
-/// Authenticated ETAS v11 wire datagram codec using HMAC-SHA256 truncated to 16 bytes.
-pub struct EtasSealedDatagram;
-
-impl EtasSealedDatagram {
-    /// Seal `payload` with `session_key` and `nonce` into an authenticated wire datagram:
-    /// `[magic "ETAS" (4B) | version u32 LE (4B) | nonce u64 LE (8B) | len u32 LE (4B) | payload | tag (16B)]`.
-    pub fn seal(session_key: &[u8; 32], nonce: u64, payload: &[u8]) -> Vec<u8> {
-        let payload_len = u32::try_from(payload.len()).unwrap_or(u32::MAX);
-        let actual_payload = &payload[..(payload_len as usize)];
-        let mut out = Vec::with_capacity(ETAS_HEADER_LEN + actual_payload.len() + ETAS_MAC_TAG_LEN);
-        out.extend_from_slice(ETAS_DATAGRAM_MAGIC);
-        out.extend_from_slice(&ETAS_PROTOCOL_VERSION.to_le_bytes());
-        out.extend_from_slice(&nonce.to_le_bytes());
-        out.extend_from_slice(&payload_len.to_le_bytes());
-        out.extend_from_slice(actual_payload);
-        let tag = compute_mac_tag_16(session_key, &out);
-        out.extend_from_slice(&tag);
-        out
-    }
-
-    /// Authenticate and open a sealed datagram, returning `(nonce, payload)`.
-    pub fn open(session_key: &[u8; 32], datagram: &[u8]) -> Result<(u64, Vec<u8>), String> {
-        if datagram.len() < ETAS_HEADER_LEN + ETAS_MAC_TAG_LEN {
-            return Err("datagram shorter than minimum header + MAC tag".to_string());
-        }
-        if &datagram[0..4] != ETAS_DATAGRAM_MAGIC {
-            return Err("invalid ETAS datagram magic".to_string());
-        }
-        let version = u32::from_le_bytes([datagram[4], datagram[5], datagram[6], datagram[7]]);
-        if version != ETAS_PROTOCOL_VERSION {
-            return Err(format!(
-                "unsupported ETAS protocol version {version} (expected {ETAS_PROTOCOL_VERSION})"
-            ));
-        }
-        let nonce = u64::from_le_bytes([
-            datagram[8],
-            datagram[9],
-            datagram[10],
-            datagram[11],
-            datagram[12],
-            datagram[13],
-            datagram[14],
-            datagram[15],
-        ]);
-        let declared_len =
-            u32::from_le_bytes([datagram[16], datagram[17], datagram[18], datagram[19]]) as usize;
-
-        let expected_total = ETAS_HEADER_LEN
-            .checked_add(declared_len)
-            .and_then(|v| v.checked_add(ETAS_MAC_TAG_LEN))
-            .ok_or_else(|| "datagram length overflow".to_string())?;
-        if datagram.len() != expected_total {
-            return Err("datagram length mismatch".to_string());
-        }
-
-        let body_end = ETAS_HEADER_LEN + declared_len;
-        let expected_tag = compute_mac_tag_16(session_key, &datagram[..body_end]);
-        let provided_tag = &datagram[body_end..];
-        if !constant_time_eq_16(&expected_tag, provided_tag) {
-            return Err("datagram authentication tag mismatch".to_string());
-        }
-
-        Ok((nonce, datagram[ETAS_HEADER_LEN..body_end].to_vec()))
-    }
-}
-
-/// Standard HMAC-SHA256 truncated to 16 bytes (pure safe Rust).
-fn compute_mac_tag_16(key: &[u8; 32], message: &[u8]) -> [u8; ETAS_MAC_TAG_LEN] {
-    let mut ipad = [0x36u8; 64];
-    let mut opad = [0x5cu8; 64];
-    for (i, &k) in key.iter().enumerate() {
-        ipad[i] ^= k;
-        opad[i] ^= k;
-    }
-
-    let mut inner = Sha256::new();
-    inner.update(ipad);
-    inner.update(message);
-    let inner_hash = inner.finalize();
-
-    let mut outer = Sha256::new();
-    outer.update(opad);
-    outer.update(inner_hash);
-    let full = outer.finalize();
-
-    let mut tag = [0u8; ETAS_MAC_TAG_LEN];
-    tag.copy_from_slice(&full[..ETAS_MAC_TAG_LEN]);
-    tag
-}
-
-#[inline]
-fn constant_time_eq_16(a: &[u8; ETAS_MAC_TAG_LEN], b: &[u8]) -> bool {
-    if b.len() != ETAS_MAC_TAG_LEN {
-        return false;
-    }
-    let mut diff = 0u8;
-    for (&x, &y) in a.iter().zip(b.iter()) {
-        diff |= x ^ y;
-    }
-    diff == 0
-}
-
-// ============================================================================
-// 8. Stage 4–5 Multi-Shard Scoped-Frontier, 6-Face Hilbert Cells & Custody
+// 7. Stage 4–5 Multi-Shard Scoped-Frontier, 6-Face Hilbert Cells & Custody
 // ============================================================================
 
 /// Authoritative shard identifier (`0` is reserved for the World Service).
@@ -1535,35 +1523,28 @@ mod tests {
     }
 
     #[test]
-    fn test_sealed_datagram_auth_and_tamper_rejection() {
-        let key = [0x42u8; 32];
-        let wrong_key = [0x99u8; 32];
-        let payload = b"etas-v11-input-frame";
-        let nonce = 0x0102_0304_0506_0708u64;
-
-        let sealed = EtasSealedDatagram::seal(&key, nonce, payload);
-        let (opened_nonce, opened_payload) = EtasSealedDatagram::open(&key, &sealed).unwrap();
-        assert_eq!(opened_nonce, nonce);
-        assert_eq!(opened_payload, payload);
-
-        // Wrong key rejected.
-        assert!(EtasSealedDatagram::open(&wrong_key, &sealed).is_err());
-
-        // Tampered payload byte rejected.
-        let mut tampered_payload = sealed.clone();
-        tampered_payload[ETAS_HEADER_LEN] ^= 0x01;
-        assert!(EtasSealedDatagram::open(&key, &tampered_payload).is_err());
-
-        // Tampered version rejected.
-        let mut tampered_ver = sealed.clone();
-        tampered_ver[4] = 10;
-        assert!(EtasSealedDatagram::open(&key, &tampered_ver).is_err());
-
-        // Tampered MAC tag rejected.
-        let mut tampered_tag = sealed;
-        let last = tampered_tag.len() - 1;
-        tampered_tag[last] ^= 0x80;
-        assert!(EtasSealedDatagram::open(&key, &tampered_tag).is_err());
+    fn test_decision_log_ring_buffer_bounds_memory_and_preserves_determinism() {
+        let mut log_a = EtasDecisionLog::with_capacity(8);
+        let mut log_b = EtasDecisionLog::with_capacity(8);
+        for i in 0..32u32 {
+            let rec = EtasDecisionRecord {
+                key: EtasDecisionKey {
+                    judged_time: EventTime::from_millis(i64::from(i) * 10),
+                    client_id: 1,
+                    seq: i,
+                },
+                entity_id: 10,
+                applied: true,
+                hit_target: None,
+                result_pos: PosMm::new(i64::from(i) * 100, 0, 0),
+            };
+            log_a.push(rec);
+            log_b.push(rec);
+        }
+        assert_eq!(log_a.len(), 8);
+        assert_eq!(log_a.total_recorded(), 32);
+        assert_eq!(log_a.replay_digest_hex(), log_b.replay_digest_hex());
+        assert_eq!(log_a.replay_digest_hex().len(), 64);
     }
 
     #[test]
@@ -1818,5 +1799,33 @@ mod tests {
         };
         assert_eq!(ledger.apply_move(mv2), EtasMoveOutcome::Applied);
         assert_eq!(ledger.owner_of(9001), Some(EtasCustodian::Player(5)));
+    }
+
+    #[test]
+    fn test_timeline_prune_bounds_segments_and_preserves_recent_samples() {
+        let mut tl = EtasTimeline::new();
+        for tick in 0..1_000i64 {
+            let t = EventTime::from_millis(tick * 16);
+            tl.apply_segment(
+                1,
+                TrajectorySegment {
+                    start_time: t,
+                    start_pos: PosMm::new(tick * 100, 0, 0),
+                    vel: VelMmS::new(6_250, 0, 0),
+                    revision: tick as u32 + 1,
+                },
+            );
+            tl.prune_older_than(EventTime::new(t.get().saturating_sub(ETAS_REWIND_CAP_NS)));
+        }
+        assert!(
+            tl.total_segments() <= 20,
+            "pruned timeline should hold only the rewind window, got {}",
+            tl.total_segments()
+        );
+        let latest_t = EventTime::from_millis(999 * 16);
+        assert!(tl.sample_entity(1, latest_t).is_some());
+        assert!(tl
+            .sample_entity(1, EventTime::new(latest_t.get() - ETAS_REWIND_CAP_NS))
+            .is_some());
     }
 }

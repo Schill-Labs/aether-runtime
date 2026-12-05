@@ -15,15 +15,25 @@ profile-puffin = ["dep:puffin"]
 glam.workspace = true
 rayon.workspace = true
 serde.workspace = true
+schemars.workspace = true
 serde_json.workspace = true
 uuid.workspace = true
 sha2.workspace = true
+chacha20poly1305.workspace = true
+x25519-dalek.workspace = true
+hkdf.workspace = true
+hmac.workspace = true
+getrandom.workspace = true
+zeroize.workspace = true
+subtle.workspace = true
+lz4_flex.workspace = true
 cpal.workspace = true
 symphonia.workspace = true
 symphonia-opus.workspace = true
 rerecast.workspace = true
 polyanya.workspace = true
 parry3d.workspace = true
+mlua = { version = "0.11", features = ["luau", "vendored", "send", "serialize"] }
 tracy-client = { version = "0.19.1", optional = true }
 puffin = { version = "0.19.1", optional = true }
 

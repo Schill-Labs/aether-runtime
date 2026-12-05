@@ -1,0 +1,625 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "VehicleDefinition",
+  "type": "object",
+  "required": [
+    "access",
+    "axles",
+    "chassis",
+    "drivetrain",
+    "max_steer_radians",
+    "tyres",
+    "wading_depth",
+    "wheels"
+  ],
+  "properties": {
+    "access": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/AccessPoint"
+      },
+      "maxItems": 256,
+      "minItems": 0
+    },
+    "axles": {
+      "description": "One or two wheels per axle. Paired wheels must be on opposite sides at the same longitudinal position.",
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/AxleDefinition"
+      },
+      "maxItems": 64,
+      "minItems": 1
+    },
+    "chassis": {
+      "$ref": "#/definitions/ChassisDefinition"
+    },
+    "drivetrain": {
+      "$ref": "#/definitions/Drivetrain"
+    },
+    "max_steer_radians": {
+      "type": "number",
+      "format": "float",
+      "maximum": 1.2,
+      "minimum": 0.0
+    },
+    "surface_overrides": {
+      "description": "Surface IDs must be unique.",
+      "default": [],
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/Surface"
+      },
+      "maxItems": 256,
+      "minItems": 0
+    },
+    "tyres": {
+      "$ref": "#/definitions/TyreDefinition"
+    },
+    "wading_depth": {
+      "type": "number",
+      "format": "float",
+      "maximum": 100.0,
+      "minimum": 0.0
+    },
+    "wheels": {
+      "description": "Wheel mounts must span at least 0.1 m along the longitudinal axis.",
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/WheelDefinition"
+      },
+      "maxItems": 64,
+      "minItems": 2
+    }
+  },
+  "additionalProperties": false,
+  "definitions": {
+    "AccessPoint": {
+      "type": "object",
+      "required": [
+        "enter",
+        "exit"
+      ],
+      "properties": {
+        "enter": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float",
+            "maximum": 100.0,
+            "minimum": -100.0
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "exit": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float",
+            "maximum": 100.0,
+            "minimum": -100.0
+          },
+          "maxItems": 3,
+          "minItems": 3
+        }
+      },
+      "additionalProperties": false
+    },
+    "AxleDefinition": {
+      "type": "object",
+      "required": [
+        "anti_roll_rate",
+        "handbrake",
+        "steer"
+      ],
+      "properties": {
+        "anti_roll_rate": {
+          "type": "number",
+          "format": "float",
+          "maximum": 10000000.0,
+          "minimum": 0.0
+        },
+        "handbrake": {
+          "type": "boolean"
+        },
+        "steer": {
+          "description": "Signed steering multiplier. A negative value gives rear counter-steer.",
+          "type": "number",
+          "format": "float",
+          "maximum": 1.0,
+          "minimum": -1.0
+        }
+      },
+      "additionalProperties": false
+    },
+    "ChassisDefinition": {
+      "type": "object",
+      "required": [
+        "collision_offset",
+        "drag_area",
+        "half_extents",
+        "mass",
+        "principal_inertia"
+      ],
+      "properties": {
+        "collision_offset": {
+          "description": "The local chassis collider center relative to the physical center of mass.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float",
+            "maximum": 100.0,
+            "minimum": -100.0
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "drag_area": {
+          "description": "Aerodynamic drag coefficient times frontal area, in square meters.",
+          "type": "number",
+          "format": "float",
+          "maximum": 100.0,
+          "minimum": 0.0
+        },
+        "half_extents": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float",
+            "maximum": 100.0,
+            "minimum": 0.01
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "mass": {
+          "type": "number",
+          "format": "float",
+          "maximum": 1000000.0,
+          "minimum": 1.0
+        },
+        "principal_inertia": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float",
+            "maximum": 1000000000.0,
+            "minimum": 0.1
+          },
+          "maxItems": 3,
+          "minItems": 3
+        }
+      },
+      "additionalProperties": false
+    },
+    "Differential": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "open",
+            "locked"
+          ]
+        },
+        {
+          "type": "object",
+          "required": [
+            "limited_slip"
+          ],
+          "properties": {
+            "limited_slip": {
+              "type": "object",
+              "required": [
+                "bias"
+              ],
+              "properties": {
+                "bias": {
+                  "type": "number",
+                  "format": "float",
+                  "maximum": 1.0,
+                  "minimum": 0.0
+                }
+              }
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "Drive": {
+      "type": "string",
+      "enum": [
+        "front",
+        "rear",
+        "all"
+      ]
+    },
+    "Drivetrain": {
+      "type": "object",
+      "required": [
+        "abs",
+        "brake_torque",
+        "clutch_capacity",
+        "differential",
+        "drive",
+        "engine",
+        "gearbox",
+        "handbrake_torque",
+        "traction_control"
+      ],
+      "properties": {
+        "abs": {
+          "type": "boolean"
+        },
+        "brake_torque": {
+          "type": "number",
+          "format": "float",
+          "maximum": 1000000.0,
+          "minimum": 0.0
+        },
+        "clutch_capacity": {
+          "type": "number",
+          "format": "float",
+          "maximum": 100000.0,
+          "minimum": 0.0
+        },
+        "differential": {
+          "$ref": "#/definitions/Differential"
+        },
+        "drive": {
+          "$ref": "#/definitions/Drive"
+        },
+        "engine": {
+          "$ref": "#/definitions/Engine"
+        },
+        "gearbox": {
+          "$ref": "#/definitions/Gearbox"
+        },
+        "handbrake_torque": {
+          "type": "number",
+          "format": "float",
+          "maximum": 1000000.0,
+          "minimum": 0.0
+        },
+        "traction_control": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "Engine": {
+      "type": "object",
+      "required": [
+        "coast_torque",
+        "idle_rpm",
+        "inertia",
+        "limiter_rpm",
+        "torque_curve"
+      ],
+      "properties": {
+        "coast_torque": {
+          "type": "number",
+          "format": "float",
+          "maximum": 10000.0,
+          "minimum": 0.0
+        },
+        "idle_rpm": {
+          "type": "number",
+          "format": "float",
+          "maximum": 10000.0,
+          "minimum": 100.0
+        },
+        "inertia": {
+          "type": "number",
+          "format": "float",
+          "maximum": 100.0,
+          "minimum": 0.01
+        },
+        "limiter_rpm": {
+          "description": "Must be at least 100 RPM above idle_rpm.",
+          "type": "number",
+          "format": "float",
+          "maximum": 30000.0,
+          "minimum": 200.0
+        },
+        "torque_curve": {
+          "description": "RPM knots must be at least 0.01 RPM apart in ascending order and no greater than limiter_rpm. Ascending [RPM, torque in N m] pairs.",
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": [
+              {
+                "type": "number",
+                "format": "float",
+                "maximum": 30000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "number",
+                "format": "float",
+                "maximum": 100000.0,
+                "minimum": 0.0
+              }
+            ],
+            "maxItems": 2,
+            "minItems": 2
+          },
+          "maxItems": 256,
+          "minItems": 2
+        }
+      },
+      "additionalProperties": false
+    },
+    "Gearbox": {
+      "type": "object",
+      "required": [
+        "automatic",
+        "downshift_rpm",
+        "efficiency",
+        "final_drive",
+        "forward_ratios",
+        "reverse_ratio",
+        "shift_time",
+        "upshift_rpm"
+      ],
+      "properties": {
+        "automatic": {
+          "type": "boolean"
+        },
+        "downshift_rpm": {
+          "description": "Must be between idle_rpm and upshift_rpm minus 1.",
+          "type": "number",
+          "format": "float",
+          "maximum": 29999.0,
+          "minimum": 100.0
+        },
+        "efficiency": {
+          "type": "number",
+          "format": "float",
+          "maximum": 1.0,
+          "minimum": 0.1
+        },
+        "final_drive": {
+          "type": "number",
+          "format": "float",
+          "maximum": 30.0,
+          "minimum": 0.1
+        },
+        "forward_ratios": {
+          "description": "Ratios are ordered from largest to smallest, with equality allowed.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float",
+            "maximum": 30.0,
+            "minimum": 0.1
+          },
+          "maxItems": 16,
+          "minItems": 1
+        },
+        "reverse_ratio": {
+          "description": "Positive magnitude of the reverse ratio.",
+          "type": "number",
+          "format": "float",
+          "maximum": 30.0,
+          "minimum": 0.1
+        },
+        "shift_time": {
+          "type": "number",
+          "format": "float",
+          "maximum": 5.0,
+          "minimum": 0.005
+        },
+        "upshift_rpm": {
+          "description": "Must be between idle_rpm plus 1 and limiter_rpm.",
+          "type": "number",
+          "format": "float",
+          "maximum": 30000.0,
+          "minimum": 101.0
+        }
+      },
+      "additionalProperties": false
+    },
+    "MagicFormula": {
+      "type": "object",
+      "required": [
+        "curvature",
+        "peak",
+        "shape",
+        "stiffness"
+      ],
+      "properties": {
+        "curvature": {
+          "type": "number",
+          "format": "float",
+          "maximum": 1.0,
+          "minimum": -3.0
+        },
+        "peak": {
+          "type": "number",
+          "format": "float",
+          "maximum": 5.0,
+          "minimum": 0.01
+        },
+        "shape": {
+          "type": "number",
+          "format": "float",
+          "maximum": 2.0,
+          "minimum": 0.1
+        },
+        "stiffness": {
+          "type": "number",
+          "format": "float",
+          "maximum": 100.0,
+          "minimum": 0.01
+        }
+      },
+      "additionalProperties": false
+    },
+    "Surface": {
+      "description": "Stable material numbers for the built-in surface table. Custom worlds can override any ID by supplying a matching entry in the definition.",
+      "type": "object",
+      "required": [
+        "grip",
+        "id",
+        "rolling_multiplier"
+      ],
+      "properties": {
+        "grip": {
+          "type": "number",
+          "format": "float",
+          "maximum": 5.0,
+          "minimum": 0.0
+        },
+        "id": {
+          "type": "integer",
+          "format": "uint32",
+          "maximum": 4294967295.0,
+          "minimum": 0.0
+        },
+        "rolling_multiplier": {
+          "type": "number",
+          "format": "float",
+          "maximum": 10.0,
+          "minimum": 0.0
+        }
+      },
+      "additionalProperties": false
+    },
+    "Suspension": {
+      "type": "object",
+      "required": [
+        "bump_rate",
+        "bump_travel",
+        "damper_rate",
+        "droop_travel",
+        "rest_length",
+        "spring_rate"
+      ],
+      "properties": {
+        "bump_rate": {
+          "type": "number",
+          "format": "float",
+          "maximum": 10000000.0,
+          "minimum": 0.0
+        },
+        "bump_travel": {
+          "description": "Must not exceed rest_length.",
+          "type": "number",
+          "format": "float",
+          "maximum": 10.0,
+          "minimum": 0.001
+        },
+        "damper_rate": {
+          "type": "number",
+          "format": "float",
+          "maximum": 1000000.0,
+          "minimum": 0.0
+        },
+        "droop_travel": {
+          "type": "number",
+          "format": "float",
+          "maximum": 5.0,
+          "minimum": 0.001
+        },
+        "rest_length": {
+          "type": "number",
+          "format": "float",
+          "maximum": 10.0,
+          "minimum": 0.01
+        },
+        "spring_rate": {
+          "type": "number",
+          "format": "float",
+          "maximum": 10000000.0,
+          "minimum": 1.0
+        }
+      },
+      "additionalProperties": false
+    },
+    "TyreDefinition": {
+      "type": "object",
+      "required": [
+        "lateral",
+        "load_exponent",
+        "longitudinal",
+        "reference_load",
+        "rolling_resistance"
+      ],
+      "properties": {
+        "lateral": {
+          "$ref": "#/definitions/MagicFormula"
+        },
+        "load_exponent": {
+          "type": "number",
+          "format": "float",
+          "maximum": 1.0,
+          "minimum": 0.1
+        },
+        "longitudinal": {
+          "$ref": "#/definitions/MagicFormula"
+        },
+        "reference_load": {
+          "type": "number",
+          "format": "float",
+          "maximum": 10000000.0,
+          "minimum": 1.0
+        },
+        "rolling_resistance": {
+          "type": "number",
+          "format": "float",
+          "maximum": 0.4,
+          "minimum": 0.0
+        }
+      },
+      "additionalProperties": false
+    },
+    "WheelDefinition": {
+      "type": "object",
+      "required": [
+        "axle",
+        "inertia",
+        "mount",
+        "radius",
+        "suspension"
+      ],
+      "properties": {
+        "axle": {
+          "description": "Index of an axle defined in the vehicle.",
+          "type": "integer",
+          "format": "uint",
+          "maximum": 63.0,
+          "minimum": 0.0
+        },
+        "inertia": {
+          "type": "number",
+          "format": "float",
+          "maximum": 1000000.0,
+          "minimum": 0.005
+        },
+        "mount": {
+          "description": "Suspension top mount relative to the center of mass.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float",
+            "maximum": 100.0,
+            "minimum": -100.0
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "radius": {
+          "type": "number",
+          "format": "float",
+          "maximum": 10.0,
+          "minimum": 0.03
+        },
+        "suspension": {
+          "$ref": "#/definitions/Suspension"
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

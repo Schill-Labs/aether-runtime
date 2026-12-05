@@ -1,0 +1,168 @@
+{
+  "unreal_engine": "5.8.4-58902052+++UE5+Release-5.8",
+  "unreal_mode": "UnrealEditor-Cmd python commandlet with -nullrhi, median of 3 runs",
+  "aether_mode": "release test binary, offscreen with frames drawn, median of 5 runs in one process",
+  "conditions": "Same machine for both. Both warm and in-process: each side is timed inside an already running program with the files in the OS cache. Process start is not included.",
+  "tasks": [
+    {
+      "task": 1,
+      "title": "Create a new empty level",
+      "aether_ms": 75.0,
+      "unreal_ms": 49.3,
+      "unreal_note": "",
+      "scope": ""
+    },
+    {
+      "task": 2,
+      "title": "Place 50 props with grid snapping",
+      "aether_ms": 78.7,
+      "unreal_ms": 11.5,
+      "unreal_note": "",
+      "scope": ""
+    },
+    {
+      "task": 3,
+      "title": "Transform a multi-selection",
+      "aether_ms": 1.4,
+      "unreal_ms": 0.7,
+      "unreal_note": "",
+      "scope": "Unreal selection reads back empty headless; actors transformed directly."
+    },
+    {
+      "task": 4,
+      "title": "Group and reparent objects",
+      "aether_ms": 76.6,
+      "unreal_ms": 1.1,
+      "unreal_note": "",
+      "scope": ""
+    },
+    {
+      "task": 5,
+      "title": "Box-select objects",
+      "aether_ms": 79.0,
+      "unreal_ms": null,
+      "unreal_note": "box selection needs a drawn viewport",
+      "scope": ""
+    },
+    {
+      "task": 6,
+      "title": "Edit a material and see it live",
+      "aether_ms": 29.9,
+      "unreal_ms": 1.5,
+      "unreal_note": "",
+      "scope": ""
+    },
+    {
+      "task": 7,
+      "title": "Import a textured glTF",
+      "aether_ms": 801.7,
+      "unreal_ms": 324.4,
+      "unreal_note": "",
+      "scope": "Unreal: import only. Aether: import, place and draw a frame."
+    },
+    {
+      "task": 8,
+      "title": "Import an FBX",
+      "aether_ms": 124.4,
+      "unreal_ms": null,
+      "unreal_note": "nothing imported from quad.fbx",
+      "scope": "Unreal rejected the minimal ASCII test FBX; Aether read it."
+    },
+    {
+      "task": 9,
+      "title": "Import PNG and HDR/EXR, assign as texture and environment",
+      "aether_ms": 596.0,
+      "unreal_ms": 29.9,
+      "unreal_note": "",
+      "scope": "Unreal: import PNG and HDR only. Aether: import, assign texture and sky, draw two frames."
+    },
+    {
+      "task": 10,
+      "title": "Place an imported asset where wanted",
+      "aether_ms": 130.5,
+      "unreal_ms": 231.4,
+      "unreal_note": "",
+      "scope": "Both import a file then place it (Aether a grid, Unreal the lantern)."
+    },
+    {
+      "task": 11,
+      "title": "Lay out lights",
+      "aether_ms": 78.4,
+      "unreal_ms": 2.6,
+      "unreal_note": "",
+      "scope": ""
+    },
+    {
+      "task": 12,
+      "title": "Set up a camera shot",
+      "aether_ms": 1.0,
+      "unreal_ms": 0.5,
+      "unreal_note": "",
+      "scope": ""
+    },
+    {
+      "task": 13,
+      "title": "Sculpt and paint terrain",
+      "aether_ms": null,
+      "unreal_ms": null,
+      "unreal_note": "landscape sculpting has no scripted equivalent used here",
+      "scope": ""
+    },
+    {
+      "task": 14,
+      "title": "Scatter foliage",
+      "aether_ms": 81.3,
+      "unreal_ms": null,
+      "unreal_note": "the foliage brush is interactive",
+      "scope": ""
+    },
+    {
+      "task": 15,
+      "title": "Undo twenty steps",
+      "aether_ms": 1.9,
+      "unreal_ms": null,
+      "unreal_note": "editor undo was not driven from the commandlet",
+      "scope": ""
+    },
+    {
+      "task": 16,
+      "title": "Save and reopen without loss",
+      "aether_ms": 859.3,
+      "unreal_ms": 162.6,
+      "unreal_note": "",
+      "scope": "Aether also opens a second Studio to reopen in."
+    },
+    {
+      "task": 17,
+      "title": "Play in the editor",
+      "aether_ms": 95.5,
+      "unreal_ms": null,
+      "unreal_note": "play in editor needs the interactive editor",
+      "scope": ""
+    },
+    {
+      "task": 18,
+      "title": "Stop and get the scene back",
+      "aether_ms": 6.2,
+      "unreal_ms": null,
+      "unreal_note": "play in editor needs the interactive editor",
+      "scope": ""
+    },
+    {
+      "task": 19,
+      "title": "Find an asset by name",
+      "aether_ms": 104.9,
+      "unreal_ms": 3.8,
+      "unreal_note": "",
+      "scope": "Unreal: registry search only. Aether: imports two files, then searches."
+    },
+    {
+      "task": 20,
+      "title": "Duplicate a prefab and override one instance",
+      "aether_ms": 1.5,
+      "unreal_ms": null,
+      "unreal_note": "prefab overrides map to Blueprint editing, not attempted",
+      "scope": ""
+    }
+  ]
+}

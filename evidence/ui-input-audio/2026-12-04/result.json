@@ -1,0 +1,73 @@
+{
+  "checks": {
+    "inventory_drag_drop_verified": true,
+    "music_equal_power_crossfade_no_dropout": true,
+    "settings_live_rebind_kbm_and_gamepad_persisted": true,
+    "spatial_wall_occlusion_quieter_by_ge_20db": true
+  },
+  "command": "aether-player.exe --prove-ui evidence/ui-input-audio/2026-12-04",
+  "commit": "1fa1a9c",
+  "report": {
+    "audio_occlusion_delta_db": 24.0,
+    "audio_open_db_spl": 69.79550170898438,
+    "audio_pcm_open_db": -28.74075698852539,
+    "audio_pcm_wall_db": -58.16197204589844,
+    "audio_wall_db_spl": 45.795501708984375,
+    "backend": "Wgpu",
+    "captures": [
+      "hud_1080p.png",
+      "inventory_dragdrop_1080p.png",
+      "settings_rebind_1080p.png",
+      "survival_widgets_1080p.png",
+      "ui_only_1080p.png",
+      "hud_4k.png"
+    ],
+    "hud_1080p": {
+      "cpu_layout_shape_mean_ms": 0.3969333333333333,
+      "cpu_submit_mean_ms": 0.14898333333333336,
+      "draw_calls": 1,
+      "gpu_pass_mean_ms": 0.0114592,
+      "quad_count": 190
+    },
+    "hud_4k": {
+      "cpu_layout_shape_mean_ms": 0.3579333333333333,
+      "cpu_submit_mean_ms": 0.16506666666666667,
+      "draw_calls": 1,
+      "gpu_pass_mean_ms": 0.05195946666666666,
+      "quad_count": 190
+    },
+    "input_effect_latency_max_us": 384606.5,
+    "input_effect_latency_p50_us": 1078.6,
+    "input_effect_latency_p95_us": 8299.6,
+    "input_frame_to_gpu_present_interval": "event_timestamp_to_camera_audio_ui_gpu_pass_complete",
+    "input_latency_max_us": 114.6,
+    "input_latency_p50_us": 7.5,
+    "input_latency_p95_us": 11.9,
+    "input_resolver_interval": "event_timestamp_to_action_resolver_step",
+    "inventory_1080p": {
+      "cpu_layout_shape_mean_ms": 0.77617,
+      "cpu_submit_mean_ms": 0.1491633333333333,
+      "draw_calls": 1,
+      "gpu_pass_mean_ms": 0.10198933333333333,
+      "quad_count": 347
+    },
+    "inventory_4k": {
+      "cpu_layout_shape_mean_ms": 0.7261733333333333,
+      "cpu_submit_mean_ms": 0.15730999999999998,
+      "draw_calls": 1,
+      "gpu_pass_mean_ms": 0.4025386666666666,
+      "quad_count": 347
+    },
+    "music_crossfade_early_rms": 0.1907774657011032,
+    "music_crossfade_incoming_early": 0.01248676236718893,
+    "music_crossfade_incoming_late": 0.24140918254852295,
+    "music_crossfade_incoming_mid": 0.1698273867368698,
+    "music_crossfade_late_rms": 0.19078055024147034,
+    "music_crossfade_mid_rms": 0.18989524245262146,
+    "music_crossfade_outgoing_early": 0.2413838654756546,
+    "music_crossfade_outgoing_late": 0.012160942889750004,
+    "music_crossfade_outgoing_mid": 0.16969987750053406,
+    "ui_1080p_mean_ms": 0.0114592,
+    "ui_4k_mean_ms": 0.05195946666666666
+  }
+}

@@ -208,13 +208,13 @@ impl Presenter {
             timeout: Some(std::time::Duration::from_secs(5)),
         })?;
         let texture = |texture: &wgpu::Texture| {
-            unsafe { texture.as_hal::<wgpu::hal::api::Dx12>() }
+            unsafe { crate::dx12_upscale::raw_dx12_texture(texture) }
                 .ok_or("requires DX12 frame textures")
         };
         let color = texture(sdr_color)?;
         let depth = texture(frame.depth)?;
         let motion = texture(frame.motion_vectors)?;
-        let raw = |texture: &wgpu::hal::dx12::Texture| unsafe { texture.raw_resource().as_raw() };
+        let raw = |resource: &*mut c_void| *resource;
         let (constants, projection) = self.constants(frame);
         let mut receipt = [0; 3];
         call(|error, len| {

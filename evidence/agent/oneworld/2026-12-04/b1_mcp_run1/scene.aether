@@ -1,0 +1,368 @@
+aether_scene v1 "AetherWorld" next_entity_id=10 next_material_id=6 active_camera=none
+weather {
+  preset = "Clear"
+  time_of_day_hour = 10.5
+  latitude_deg = 37.7
+  day_of_year = 172
+  cloud_coverage = 0.12
+  cloud_density = 0.35
+  fog_density = 0.002
+  fog_height_falloff = 0.12
+  fog_color = [0.68, 0.78, 0.92]
+  rain_intensity = 0
+  snow_intensity = 0
+  wind_direction_xz = [0.8, 0.6]
+  wind_speed = 3
+  gust_strength = 1.5
+  surface_wetness = 0
+  puddle_level = 0
+  snow_coverage = 0
+  temperature_c = 22
+  humidity = 0.35
+}
+material 1 "metal_dark" {
+  preset = "metal_dark"
+  shader_model = StandardPbr
+  base_color = [0.011612245, 0.017641952, 0.029556833, 1]
+  metallic = 0.92
+  roughness = 0.22
+  emissive = [0, 0, 0]
+  ior = 1.5
+  sss_color = [1, 0.35, 0.25]
+  sss_strength = 0
+  sss_wrap = 0.35
+  clearcoat = 0
+  clearcoat_roughness = 0.1
+  hair_strength = 0
+  hair_primary_shift = -0.08
+  hair_secondary_shift = 0.12
+  hair_scatter = 0.35
+  sheen_strength = 0
+  water_strength = 0
+  water_wave_scale = 1
+  water_wave_speed = 1
+  water_absorption = 0.35
+  detail_bump = 0
+  alpha_cutoff = 0
+  double_sided = false
+  alpha_blend = false
+}
+material 2 "cobalt" {
+  preset = "cobalt"
+  shader_model = StandardPbr
+  base_color = [0.68, 0.7, 0.74, 1]
+  metallic = 0.1
+  roughness = 0.45
+  emissive = [0, 0, 0]
+  ior = 1.5
+  sss_color = [1, 0.35, 0.25]
+  sss_strength = 0
+  sss_wrap = 0.35
+  clearcoat = 0
+  clearcoat_roughness = 0.1
+  hair_strength = 0
+  hair_primary_shift = -0.08
+  hair_secondary_shift = 0.12
+  hair_scatter = 0.35
+  sheen_strength = 0
+  water_strength = 0
+  water_wave_scale = 1
+  water_wave_speed = 1
+  water_absorption = 0.35
+  detail_bump = 0
+  alpha_cutoff = 0
+  double_sided = false
+  alpha_blend = false
+}
+material 3 "gold" {
+  preset = "gold"
+  shader_model = StandardPbr
+  base_color = [0.68, 0.7, 0.74, 1]
+  metallic = 0.1
+  roughness = 0.45
+  emissive = [0, 0, 0]
+  ior = 1.5
+  sss_color = [1, 0.35, 0.25]
+  sss_strength = 0
+  sss_wrap = 0.35
+  clearcoat = 0
+  clearcoat_roughness = 0.1
+  hair_strength = 0
+  hair_primary_shift = -0.08
+  hair_secondary_shift = 0.12
+  hair_scatter = 0.35
+  sheen_strength = 0
+  water_strength = 0
+  water_wave_scale = 1
+  water_wave_speed = 1
+  water_absorption = 0.35
+  detail_bump = 0
+  alpha_cutoff = 0
+  double_sided = false
+  alpha_blend = false
+}
+material 4 "crimson" {
+  preset = "crimson"
+  shader_model = StandardPbr
+  base_color = [0.68, 0.7, 0.74, 1]
+  metallic = 0.1
+  roughness = 0.45
+  emissive = [0, 0, 0]
+  ior = 1.5
+  sss_color = [1, 0.35, 0.25]
+  sss_strength = 0
+  sss_wrap = 0.35
+  clearcoat = 0
+  clearcoat_roughness = 0.1
+  hair_strength = 0
+  hair_primary_shift = -0.08
+  hair_secondary_shift = 0.12
+  hair_scatter = 0.35
+  sheen_strength = 0
+  water_strength = 0
+  water_wave_scale = 1
+  water_wave_speed = 1
+  water_absorption = 0.35
+  detail_bump = 0
+  alpha_cutoff = 0
+  double_sided = false
+  alpha_blend = false
+}
+material 5 "emerald" {
+  preset = "emerald"
+  shader_model = StandardPbr
+  base_color = [0.68, 0.7, 0.74, 1]
+  metallic = 0.1
+  roughness = 0.45
+  emissive = [0, 0, 0]
+  ior = 1.5
+  sss_color = [1, 0.35, 0.25]
+  sss_strength = 0
+  sss_wrap = 0.35
+  clearcoat = 0
+  clearcoat_roughness = 0.1
+  hair_strength = 0
+  hair_primary_shift = -0.08
+  hair_secondary_shift = 0.12
+  hair_scatter = 0.35
+  sheen_strength = 0
+  water_strength = 0
+  water_wave_scale = 1
+  water_wave_speed = 1
+  water_absorption = 0.35
+  detail_bump = 0
+  alpha_cutoff = 0
+  double_sided = false
+  alpha_blend = false
+}
+entity 1 "World" {
+  parent = none
+  visible = true
+  t = [0, 0, 0]
+  r = [0, 0, 0, 1]
+  s = [1, 1, 1]
+  tags = ["root"]
+}
+entity 2 "room_enclosure" {
+  parent = 1
+  visible = true
+  t = [0, 0, 0]
+  r = [0, 0, 0, 1]
+  s = [1, 1, 1]
+  tags = ["greybox", "greybox:room_shell", "room"]
+  mesh {
+    asset_path = "greybox:room_enclosure"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-6, -0.4, -6]
+    bounds_max = [6, 4.4, 6]
+  }
+}
+entity 3 "north_landing_floor" {
+  parent = 1
+  visible = true
+  t = [0, 0, 0]
+  r = [0, 0, 0, 1]
+  s = [1, 1, 1]
+  tags = ["greybox", "greybox:box"]
+  mesh {
+    asset_path = "greybox:north_landing_floor"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-2.5, -0.25, -9]
+    bounds_max = [2.5, 0, -5.5]
+  }
+}
+entity 4 "monolith" {
+  parent = 1
+  visible = true
+  t = [0, 0, 4]
+  r = [0, 0, 0, 1]
+  s = [1, 1, 1]
+  tags = ["monolith", "player", "prop", "runtime"]
+  material = 2
+  mesh {
+    asset_path = "primitive:monolith"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+  physics {
+    body_type = "Dynamic"
+    collider_shape = "Box"
+    half_extents = [0.5, 0.5, 0.5]
+    radius = 0.5
+    mass = 0
+    restitution = 0.2
+    friction = 0.6
+    is_trigger = false
+  }
+}
+entity 5 "orb" {
+  parent = 1
+  visible = true
+  t = [-3.5, 0.5, 0]
+  r = [0, 0, 0, 1]
+  s = [0.7, 0.7, 0.7]
+  tags = ["ai", "key", "orb", "prop", "runtime"]
+  material = 3
+  mesh {
+    asset_path = "primitive:orb"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+  physics {
+    body_type = "Static"
+    collider_shape = "Box"
+    half_extents = [0.35, 0.35, 0.35]
+    radius = 0.35
+    mass = 0
+    restitution = 0.2
+    friction = 0.6
+    is_trigger = true
+  }
+}
+entity 6 "orb" {
+  parent = 1
+  visible = true
+  t = [0, 0.5, -1.5]
+  r = [0, 0, 0, 1]
+  s = [0.7, 0.7, 0.7]
+  tags = ["ai", "key", "orb", "prop", "runtime"]
+  material = 3
+  mesh {
+    asset_path = "primitive:orb"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+  physics {
+    body_type = "Static"
+    collider_shape = "Box"
+    half_extents = [0.35, 0.35, 0.35]
+    radius = 0.35
+    mass = 0
+    restitution = 0.2
+    friction = 0.6
+    is_trigger = true
+  }
+}
+entity 7 "orb" {
+  parent = 1
+  visible = true
+  t = [3.5, 0.5, 0]
+  r = [0, 0, 0, 1]
+  s = [0.7, 0.7, 0.7]
+  tags = ["ai", "key", "orb", "prop", "runtime"]
+  material = 3
+  mesh {
+    asset_path = "primitive:orb"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+  physics {
+    body_type = "Static"
+    collider_shape = "Box"
+    half_extents = [0.35, 0.35, 0.35]
+    radius = 0.35
+    mass = 0
+    restitution = 0.2
+    friction = 0.6
+    is_trigger = true
+  }
+}
+entity 8 "arch" {
+  parent = 1
+  visible = true
+  t = [0, 1, -5.5]
+  r = [0, 0, 0, 1]
+  s = [2.2, 2.2, 2.2]
+  tags = ["ai", "arch", "door", "prop", "runtime"]
+  material = 4
+  mesh {
+    asset_path = "primitive:arch"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+  physics {
+    body_type = "Static"
+    collider_shape = "Box"
+    half_extents = [1.1, 1.1, 1.1]
+    radius = 1.1
+    mass = 0
+    restitution = 0.2
+    friction = 0.6
+    is_trigger = false
+  }
+}
+entity 9 "crystal" {
+  parent = 1
+  visible = true
+  t = [0, 0.5, -7]
+  r = [0, 0, 0, 1]
+  s = [0.9, 0.9, 0.9]
+  tags = ["ai", "crystal", "goal", "prop", "runtime"]
+  material = 5
+  mesh {
+    asset_path = "primitive:crystal"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+  physics {
+    body_type = "Static"
+    collider_shape = "Box"
+    half_extents = [0.45, 0.45, 0.45]
+    radius = 0.45
+    mass = 0
+    restitution = 0.2
+    friction = 0.6
+    is_trigger = true
+  }
+}
+# aether_runtime_v1 {"scripts":[{"id":"main","source":"\nvar keys_collected = 0;\nvar door_open = 0;\nvar won = 0;\n\non begin_play {\n    set_var(\"keys_collected\", 0);\n    set_var(\"door_open\", false);\n    set_var(\"playable.opened\", false);\n    set_var(\"won\", false);\n    set_var(\"lost\", false);\n}\n\non tick {\n    let k = nearest_tagged(\"player\", \"key\", 1.2);\n    if k > 0 {\n        despawn(k);\n        keys_collected = keys_collected + 1;\n        set_var(\"keys_collected\", keys_collected);\n        emit_event(\"key_collected\");\n    }\n    if keys_collected >= 3 {\n        if door_open < 0.5 {\n            door_open = 1;\n            set_var(\"door_open\", true);\n            set_var(\"playable.opened\", true);\n            set_solid(\"door\", false);\n            set_pos(\"door\", 0.0, 3.4, -5.5);\n            emit_event(\"door_unlocked\");\n        }\n    }\n    if door_open >= 0.5 {\n        if won < 0.5 {\n            let gd = distance_xz(\"player\", \"goal\");\n            if gd >= 0.0 {\n                if gd <= 1.5 {\n                    won = 1;\n                    set_win(true);\n                }\n            }\n        }\n    }\n}\n","enabled":true,"vars":{"door_open":0.0,"keys_collected":0.0,"won":0.0},"begin_play_ran":false}],"logic_graph":{"nodes":[{"id":1,"kind":"OnTick"},{"id":2,"kind":"Branch"},{"id":3,"kind":{"SetTransform":{"entity":1,"delta_pos":[0.0,0.0,0.0]}}},{"id":10,"kind":"OnTick"},{"id":11,"kind":{"EmitEvent":"check_keys_and_door"}}],"edges":[{"from":1,"to":2,"branch_match":null},{"from":2,"to":3,"branch_match":true},{"from":10,"to":11,"branch_match":null}],"default_vars":{}},"point_lights":[{"position":[0.0,3.3,1.5],"color":[1.0,0.96,0.9],"intensity":20.0,"radius":18.0,"cast_shadows":false},{"position":[0.0,3.1,-3.5],"color":[0.95,0.92,1.0],"intensity":16.0,"radius":16.0,"cast_shadows":false},{"position":[0.0,2.2,-6.8],"color":[0.25,0.95,0.55],"intensity":10.0,"radius":8.0,"cast_shadows":false}],"greybox_brushes":[{"id":"room_enclosure","shape":{"kind":"room_shell","width":12.0,"height":4.0,"depth":12.0,"wall_thickness":0.4,"doorways":[{"wall":"north","offset":0.0,"width":2.4,"height":2.6}]},"position":[0.0,0.0,0.0],"rotation_deg":[0.0,0.0,0.0],"snap_grid":0.25,"uv_scale":1.0,"material":"greybox_grid"},{"id":"north_landing_floor","shape":{"kind":"box","size":[5.0,0.25,3.5]},"position":[0.0,-0.125,-7.25],"rotation_deg":[0.0,0.0,0.0],"snap_grid":0.25,"uv_scale":1.0,"material":"greybox_grid"}],"player_speed":8.0,"ground_plane_y":0.0,"camera_override":{"eye":[0.0,3.1,5.1],"target":[0.0,0.7,-3.5],"up":[0.0,1.0,0.0],"fovy_deg":62.0}}

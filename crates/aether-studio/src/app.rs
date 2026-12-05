@@ -13,7 +13,7 @@ use crate::os_integration::{
     OsDialogBridge, Win32ComDialogBridge,
 };
 use crate::outliner::OutlinerState;
-use crate::pie::PieSubsystem;
+use crate::pie::{PieSubsystem, PlaySession, PlayStart};
 use crate::ship_porter::ShipPorterPanel;
 use crate::subsystems::{
     AiAssistantPanelState, BlueprintEditorState, EditorSubsystem, GameUiEditorState, PieCommand,
@@ -35,7 +35,12 @@ use crate::win32_shell::{MouseButton, Win32Window, WindowEvent};
 use crate::world_vfx_panel::WorldVfxPanel;
 use aether_core::world_doc::EntityId;
 use aether_host::{AppConfig, HostCore};
-use aether_render::{GizmoMode, GraphicsPreset, HdrEnvironment, Renderer, UpscalerCapabilities};
+use crate::command_palette::CommandPalette;
+use crate::content_browser::ContentBrowser;
+use crate::details_panel::DetailsPanel;
+use crate::shipped_view::ShippedView;
+use aether_core::world_doc::WeatherState;
+use aether_render::{GizmoMode, GraphicsPreset, HdrEnvironment, Renderer};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -126,19 +131,27 @@ pub struct StudioApp {
     pub right_ratio: f32,
     pub bottom_ratio: f32,
     pub status_message: String,
+    pub shipped_view: ShippedView,
+    pub details: DetailsPanel,
+    pub palette: CommandPalette,
+    pub content: ContentBrowser,
+    /// Start of a box selection drag, window pixels.
+    pub box_select: Option<[f32; 2]>,
+    pub(crate) discard_armed: Option<(&'static str, u64)>,
+    session_weather: Option<WeatherState>,
     pub frame_count: u64,
     pub last_frame_ms: f64,
     last_synced_revision: u64,
     last_synced_hdr_sig: Option<(u32, u32, usize, u32)>,
     pre_pie_camera: Option<ViewportCamera>,
-    camera_dirty: bool,
+    pub(crate) camera_dirty: bool,
     force_resync: bool,
     input_state: UiInputState,
-    text_input_focused: bool,
+    pub(crate) text_input_focused: bool,
     prev_mouse_pos: [f32; 2],
     rmb_orbiting: bool,
     mmb_panning: bool,
-    should_quit: bool,
+    pub(crate) should_quit: bool,
 }
 
 impl StudioApp {
@@ -294,6 +307,13 @@ impl StudioApp {
             right_ratio: 0.22,
             bottom_ratio: 0.23,
             status_message: "Studio ready".to_string(),
+            shipped_view: ShippedView::new(),
+            details: DetailsPanel::default(),
+            palette: CommandPalette::default(),
+            content: ContentBrowser::default(),
+            box_select: None,
+            discard_armed: None,
+            session_weather: None,
             frame_count: 0,
             last_frame_ms: 0.0,
             last_synced_revision: 0,
@@ -378,6 +398,12 @@ impl StudioApp {
         self.input_bridge.set_synthetic_override(ov);
     }
 
+    /// The runtime behind play-in-editor.
+    fn play_session(&mut self) -> Option<&mut dyn PlaySession> {
+        self.subsystem_mut::<PieSubsystem>()
+            .map(|p| p as &mut dyn PlaySession)
+    }
+
     pub fn enter_pie(&mut self) -> Result<(), String> {
         if self.pie.active {
             return Ok(());
@@ -396,8 +422,12 @@ impl StudioApp {
         let headless = self.viewport.surface_renderer.is_none();
         let bp_src = self.blueprint.source_buffer.clone();
         let scene_clone = self.host.unified().scene.clone();
-        if let Some(pie_sub) = self.subsystem_mut::<PieSubsystem>() {
-            pie_sub.start_runtime(&scene_clone, headless, Some(&bp_src));
+        if let Some(play) = self.play_session() {
+            play.begin(PlayStart {
+                scene: &scene_clone,
+                headless,
+                blueprint_source: &bp_src,
+            });
         }
         for sub in &mut self.subsystems {
             sub.on_pie_state_changed(true);
@@ -412,6 +442,9 @@ impl StudioApp {
     pub fn exit_pie(&mut self) -> Result<(), String> {
         if !self.pie.active {
             return Ok(());
+        }
+        if let Some(play) = self.play_session() {
+            play.end();
         }
         for sub in &mut self.subsystems {
             sub.on_pie_state_changed(false);
@@ -449,10 +482,14 @@ impl StudioApp {
         if !self.pie.active {
             return Err("PIE is not active".to_string());
         }
-        if let Some(pie_sub) = self.subsystem_mut::<PieSubsystem>() {
-            pie_sub.step_once_requested = true;
+        if let Some(play) = self.play_session() {
+            play.step_once();
         }
         self.step_headless_frame(UiInputState::default(), dt_sec)
+    }
+
+    pub fn should_quit(&self) -> bool {
+        self.should_quit
     }
 
     pub fn layout_for(&self, width: u32, height: u32) -> StudioLayout {
@@ -480,7 +517,7 @@ impl StudioApp {
             let first_bits = rgb.first().map_or(0, |p| p[0].to_bits());
             (*w, *h, rgb.len(), first_bits)
         });
-        let hdr_changed = hdr_sig != self.last_synced_hdr_sig;
+        let hdr_changed = !self.viewport.shipped_look && hdr_sig != self.last_synced_hdr_sig;
         let needs_sync =
             rev != self.last_synced_revision || self.camera_dirty || self.force_resync || hdr_changed;
 
@@ -496,9 +533,58 @@ impl StudioApp {
             None
         };
 
+        if self.viewport.shipped_look {
+            // A weather change made through the session becomes the scene's weather.
+            let session_weather = WeatherState::from_weather_system(&weather);
+            if self.session_weather.as_ref() != Some(&session_weather) {
+                if let Some(previous) = self.session_weather.clone() {
+                    let bridge = self.host.unified_mut();
+                    let next = session_weather.clone();
+                    // The session tool has already written the new value; put the old one back
+                    // so that the edit below records the change.
+                    bridge.scene.weather = previous;
+                    // As an edit, so that it can be undone and counts as unsaved work.
+                    let recorded = bridge
+                        .editor
+                        .edit(&mut bridge.scene, "weather", |tx, _| {
+                            tx.scene_meta(|s| s.weather = next);
+                            Ok(())
+                        });
+                    // A refused edit (a drag or transaction is open) leaves the previous
+                    // weather in the scene and is tried again on a later frame.
+                    if recorded.is_ok() {
+                        self.shipped_view.mark_dirty();
+                        self.session_weather = Some(session_weather);
+                    }
+                } else {
+                    self.session_weather = Some(session_weather);
+                }
+            }
+        }
+        if self.force_resync {
+            self.shipped_view.mark_dirty();
+        }
+        let shipped_look = self.viewport.shipped_look;
+
         let Some(renderer) = self.viewport.active_renderer_mut() else {
             return Ok(false);
         };
+
+        if shipped_look {
+            let done = self
+                .shipped_view
+                .sync(self.host.unified(), renderer, cam.into())?;
+            self.last_synced_revision = self.host.unified().scene.revision();
+            self.camera_dirty = false;
+            self.force_resync = false;
+            if pie_active {
+                renderer.set_gizmo_state(None);
+            } else {
+                self.gizmo
+                    .sync_to_renderer(renderer, &self.host.unified().scene, selected);
+            }
+            return Ok(done.synced_scene);
+        }
 
         if hdr_changed {
             if let Some((w, h, ref rgb)) = hdr_env_owned {
@@ -556,12 +642,25 @@ impl StudioApp {
         Ok(())
     }
 
+    /// [`StudioApp::open_aether_path`] for a request made in the UI: unsaved changes are only
+    /// discarded when the same request is made twice.
+    pub fn open_aether_asked(&mut self, path: &Path) -> Result<(), String> {
+        if !self.pie.active && !self.confirm_discard("Open") {
+            return Err(self.status_message.clone());
+        }
+        self.open_aether_path(path)
+    }
+
+    pub(crate) fn forget_session_weather(&mut self) {
+        self.session_weather = None;
+    }
+
     pub fn save_aether_path(&mut self, path: &Path) -> Result<(), String> {
         if self.pie.active {
             return Err("Cannot save scene while PIE is active".to_string());
         }
-        self.host.unified().save_aether_file(path)?;
-        self.current_scene_path = Some(path.to_path_buf());
+        aether_host::editor_commands::save_scene(self.host.unified_mut(), Some(path))?;
+        self.current_scene_path = self.host.unified().scene_path.clone();
         self.status_message = format!("Saved {}", path.display());
         Ok(())
     }
@@ -617,6 +716,10 @@ impl StudioApp {
             .primary_window
             .as_ref()
             .map_or(0, Win32Window::hwnd_raw);
+        if self.host.unified().content.root().is_some() {
+            self.import_content_dialog()?;
+            return Ok(Vec::new());
+        }
         let Some(path) = self.dialogs.open_file(
             hwnd,
             "Import 3D Asset",
@@ -667,8 +770,13 @@ impl StudioApp {
         let mut results = Vec::with_capacity(dropped.len());
         for path in dropped {
             let kind = DroppedAssetKind::classify(&path);
+            if let Some(res) = self.drop_into_project(&path, kind) {
+                self.status_message = res.message.clone();
+                results.push(res);
+                continue;
+            }
             let res = match kind {
-                DroppedAssetKind::AetherScene => match self.open_aether_path(&path) {
+                DroppedAssetKind::AetherScene => match self.open_aether_asked(&path) {
                     Ok(()) => DropDispatchResult {
                         path: path.display().to_string(),
                         kind,
@@ -740,34 +848,91 @@ impl StudioApp {
         results
     }
 
-    pub fn undo(&mut self) -> Result<bool, String> {
-        if self.pie.active {
-            self.status_message = "Undo disabled during PIE".to_string();
-            return Ok(false);
-        }
-        let res = self.host.undo()?;
-        let changed = res["applied"].as_bool().unwrap_or(false);
-        if changed {
-            self.outliner.sync_from_host(&self.host);
-            self.force_resync = true;
-            self.status_message = "Undo".to_string();
-        }
-        Ok(changed)
+    /// Whether no button drawn so far this frame touches `rect`.
+    fn is_free(&self, rect: Rect) -> bool {
+        !self
+            .ui
+            .hit_regions
+            .iter()
+            .any(|r| r.rect.intersect(&rect).is_some())
     }
 
-    pub fn redo(&mut self) -> Result<bool, String> {
-        if self.pie.active {
-            self.status_message = "Redo disabled during PIE".to_string();
-            return Ok(false);
+    fn render_overlays(&mut self, layout: &StudioLayout, mouse: [f32; 2], input: UiInputState) {
+        if let Some(r) = self.box_rect(mouse) {
+            self.ui.draw.set_clip(Some(layout.viewport.clip_u32()));
+            self.ui.draw.push_rect(
+                [r.x, r.y, r.w, r.h],
+                [0.2, 0.7, 1.0, 0.12],
+                self.ui.palette.accent_cyan,
+                1.0,
+                0.0,
+            );
         }
-        let res = self.host.redo()?;
-        let changed = res["applied"].as_bool().unwrap_or(false);
-        if changed {
-            self.outliner.sync_from_host(&self.host);
-            self.force_resync = true;
-            self.status_message = "Redo".to_string();
+        if let Some(drag) = self.content.drag.as_ref().filter(|d| d.moved(mouse)) {
+            self.ui.draw.set_clip(None);
+            let r = Rect::new(mouse[0] + 12.0, mouse[1] + 8.0, 160.0, 20.0);
+            self.ui.draw.push_rect(
+                [r.x, r.y, r.w, r.h],
+                self.ui.palette.bg_panel,
+                self.ui.palette.accent_cyan,
+                1.0,
+                3.0,
+            );
+            self.ui
+                .label(r.x + 6.0, r.y + 3.0, self.ui.palette.text_primary, &drag.name);
         }
-        Ok(changed)
+        if self.active_tab == StudioTab::SceneViewport && !self.pie.active {
+            // The viewport's own clip again: tool panels may have changed it.
+            self.ui.draw.set_clip(Some(layout.viewport.clip_u32()));
+            let right = layout.viewport.right() - 6.0;
+            let y = layout.viewport.y + 4.0;
+            let space = format!("{:?}(X)", self.gizmo.space);
+            // On a narrow viewport the play controls need the room; the keys still work.
+            let space_rect = Rect::new(right - 190.0, y, 80.0, 20.0);
+            let palette_rect = Rect::new(right - 104.0, y, 104.0, 20.0);
+            if self.is_free(space_rect)
+                && self.ui.button(
+                    PanelId::Viewport,
+                    "vp.space",
+                    space_rect,
+                    &space,
+                    self.gizmo.space == aether_editor::Space::Local,
+                )
+            {
+                self.toggle_space();
+            }
+            if self.is_free(palette_rect)
+                && self.ui.button(
+                    PanelId::Viewport,
+                    "vp.palette",
+                    palette_rect,
+                    "Commands ^P",
+                    self.palette.open,
+                )
+            {
+                self.palette.show();
+            }
+        }
+        if self.palette.open && !self.pie.active {
+            self.ui.input = input;
+            self.ui.draw.set_clip(None);
+            if let Some((name, args)) = self.palette.render(&mut self.ui, layout.viewport) {
+                match self.run_command(name, args) {
+                    Ok(out) => {
+                        self.palette.close();
+                        let mut text = out.to_string();
+                        text.truncate(120);
+                        self.status_message = format!("{name}: {text}");
+                    }
+                    Err(e) => {
+                        self.palette.error = Some(e.clone());
+                        self.status_message = e;
+                    }
+                }
+            }
+            self.text_input_focused |= self.palette.open;
+        }
+        self.record_panel_edits();
     }
 
     pub fn handle_viewport_left_down(
@@ -787,9 +952,11 @@ impl StudioApp {
         if !layout.viewport.contains(mx, my) {
             return Ok(None);
         }
-        if self.ui.hit_test(mx, my).is_some() {
+        if self.palette.open || self.ui.hit_test(mx, my).is_some() || self.ui.draw.covers(mx, my) {
             return Ok(None);
         }
+        self.push_selection();
+        self.record_panel_edits();
         let Some([ox, oy]) =
             window_to_output_pixel(mx, my, layout.viewport, (sw, sh), (sw, sh))
         else {
@@ -819,8 +986,12 @@ impl StudioApp {
                 self.outliner.select_single(&mut self.host, Some(id));
             }
             self.status_message = format!("Picked entity #{}", id.0);
-        } else if !shift {
-            self.outliner.select_single(&mut self.host, None);
+        } else {
+            // A press on empty space may become a box.
+            self.box_select = Some([mx, my]);
+            if !shift {
+                self.outliner.select_single(&mut self.host, None);
+            }
         }
         Ok(picked)
     }
@@ -834,8 +1005,38 @@ impl StudioApp {
     ) -> StudioLayout {
         let layout = self.layout_for(width, height);
         let (effective_input, gamepad) = self.input_bridge.effective_ui_input(&input);
-        if self.pie.active && effective_input.just_pressed_keys.contains(&0x1B) {
-            let _ = self.exit_pie();
+        self.record_panel_edits();
+        let mouse = [effective_input.mouse_x, effective_input.mouse_y];
+        self.tick_content(dt_sec);
+        if effective_input.left_released {
+            self.finish_asset_drag(&layout, mouse);
+            self.finish_box(mouse, effective_input.shift);
+        }
+        self.handle_shortcuts(&effective_input);
+        self.fly_camera(&effective_input, dt_sec);
+        if self.content.active
+            && effective_input.wheel_delta != 0.0
+            && layout.asset_browser.contains(mouse[0], mouse[1])
+        {
+            self.content.wheel(effective_input.wheel_delta);
+        }
+        if effective_input.wheel_delta != 0.0 && layout.inspector.contains(mouse[0], mouse[1]) {
+            self.details.wheel(effective_input.wheel_delta);
+        }
+        // The command palette is modal: nothing under it may see the pointer or the typing.
+        let unmasked = effective_input.clone();
+        let mut effective_input = effective_input;
+        if self.palette.open {
+            effective_input.mouse_x = -1.0;
+            effective_input.mouse_y = -1.0;
+            effective_input.left_down = false;
+            effective_input.left_clicked = false;
+            effective_input.left_released = false;
+            effective_input.right_clicked = false;
+            effective_input.wheel_delta = 0.0;
+            effective_input.typed_chars.clear();
+            effective_input.backspace = false;
+            effective_input.enter = false;
         }
         self.ui.begin_frame(effective_input.clone());
         self.ui.set_screen_size(width, height);
@@ -899,7 +1100,9 @@ impl StudioApp {
                         self.status_message = "Editor actions disabled during PIE".to_string();
                     }
                     "tb.open" => {
-                        let _ = self.open_aether_dialog();
+                        if self.confirm_discard("Open") {
+                            let _ = self.open_aether_dialog();
+                        }
                     }
                     "tb.save" => {
                         let _ = self.save_aether_dialog();
@@ -944,16 +1147,18 @@ impl StudioApp {
         }
 
         // Graphics preset quick-toggles (only shown when toolbar has horizontal headroom)
+        let preview = !self.viewport.shipped_look;
         let preset_btns = [
+            ("tb.preset.game", "Game", !preview),
             (
                 "tb.preset.ultra",
                 "Ultra",
-                self.viewport.graphics_preset == GraphicsPreset::UltraCinema,
+                preview && self.viewport.graphics_preset == GraphicsPreset::UltraCinema,
             ),
             (
                 "tb.preset.pt",
                 "PT",
-                self.viewport.graphics_preset == GraphicsPreset::PathTracer,
+                preview && self.viewport.graphics_preset == GraphicsPreset::PathTracer,
             ),
             ("tb.preset.sky", "Sky", self.viewport.atmosphere_enabled),
         ];
@@ -967,15 +1172,25 @@ impl StudioApp {
                 .button(PanelId::Toolbar, id, Rect::new(tx, tb.y + 1.0, pw, th), label, active)
             {
                 match id {
+                    "tb.preset.game" => {
+                        match self.viewport.return_to_shipped(&self.config) {
+                            Ok(()) => {
+                                self.shipped_view.renderer_changed();
+                                self.status_message =
+                                    "Viewport: the image the game ships".to_string();
+                            }
+                            Err(e) => self.status_message = e,
+                        }
+                    }
                     "tb.preset.ultra" => {
                         self.viewport
                             .apply_graphics_preset(GraphicsPreset::UltraCinema, self.viewport.atmosphere_enabled);
-                        self.status_message = "Graphics: Ultra Cinema (HW RT + SVGF + AgX)".to_string();
+                        self.status_message = "Preview: Ultra preset (not what the game ships)".to_string();
                     }
                     "tb.preset.pt" => {
                         self.viewport
                             .apply_graphics_preset(GraphicsPreset::PathTracer, self.viewport.atmosphere_enabled);
-                        self.status_message = "Graphics: Hardware Path Tracer".to_string();
+                        self.status_message = "Preview: path tracer preset (not what the game ships)".to_string();
                     }
                     "tb.preset.sky" => {
                         let next_sky = !self.viewport.atmosphere_enabled;
@@ -1097,6 +1312,9 @@ impl StudioApp {
             layout.outliner,
             self.pie.active,
         );
+        for (name, args) in std::mem::take(&mut self.outliner.requests) {
+            self.command(name, args);
+        }
 
         // 3. Center: 3D Viewport frame (and M4.2.2 subsystem update + active tab / overlay rendering)
         let _vp_inner = self
@@ -1111,7 +1329,7 @@ impl StudioApp {
             let overlay = format!(
                 "{} | {} | Mode: {:?} | Snap: {} | {:.1} ms",
                 self.config.backend.label(),
-                self.viewport.graphics_preset.as_str(),
+                self.viewport.look_label(),
                 self.gizmo.mode,
                 if self.gizmo.snap_enabled { "ON" } else { "OFF" },
                 self.last_frame_ms
@@ -1191,6 +1409,10 @@ impl StudioApp {
                     );
                 }
                 WorkspaceTool::WorldVfx => {
+                    // WEATHER HOOK: sync live viewport camera & tick active weather preview (hot-reload + bolts).
+                    let cam_eye = glam::Vec3::from_array(self.viewport.camera.to_render_camera().eye);
+                    self.world_vfx.weather.set_camera_pos(cam_eye);
+                    self.world_vfx.weather.tick_live(dt_sec);
                     let (changed, new_vm, new_vfx) =
                         self.world_vfx
                             .render_panel(&mut self.ui, &mut self.host, tool_bounds);
@@ -1203,6 +1425,12 @@ impl StudioApp {
                     if let Some(cfg) = new_vfx {
                         if let Some(r) = self.viewport.active_renderer_mut() {
                             r.configure_gpu_particles(Some(cfg));
+                        }
+                    }
+                    // WEATHER HOOK: push authored live weather preview state to Studio viewport.
+                    if let Some(wrs) = self.world_vfx.weather.take_pending_render_state() {
+                        if let Some(r) = self.viewport.active_renderer_mut() {
+                            r.set_weather_render_state(wrs);
                         }
                     }
                 }
@@ -1386,65 +1614,93 @@ impl StudioApp {
             }
         }
 
-        // 4. Right: Inspector (locked during active PIE)
-        self.inspector.render_panel_with_lock(
+        // 4. Right: details of the selection (read only during active PIE)
+        self.push_selection();
+        let details_command = self.details.render(
             &mut self.ui,
-            &mut self.host,
-            &mut self.outliner,
+            &self.host.unified().scene,
+            &self.outliner.selection,
+            self.outliner.primary_selection,
             layout.inspector,
             self.pie.active,
         );
-
-        // 5. Bottom: Asset Browser (mutations locked during active PIE)
-        let mut fallback: Option<Box<Renderer>> = None;
-        let open_req = {
-            let renderer = if let Some(sr) = &mut self.viewport.surface_renderer {
-                sr.renderer_mut()
-            } else if let Some(off) = &mut self.viewport.offscreen_renderer {
-                off
-            } else {
-                fallback
-                    .get_or_insert_with(|| Box::new(Renderer::stub(64, 64)))
-                    .as_mut()
-            };
-            self.asset_browser.render_panel_with_lock(
-                &mut self.ui,
-                &mut self.host,
-                renderer,
-                layout.asset_browser,
-                self.pie.active,
-            )
-        };
-        if !self.pie.active {
-            if let Some(aether_path) = open_req {
-                let _ = self.open_aether_path(&aether_path);
+        self.text_input_focused |= self.details.is_typing();
+        if let Some(run) = details_command {
+            if let Err(e) = self.run_command(run.name, run.args) {
+                self.details.error = Some(e.clone());
+                self.status_message = e;
             }
         }
+
+        // 5. Bottom: project content, or the workspace file list (read only during PIE)
+        if self.content.active {
+            let action = self.content.render(
+                &mut self.ui,
+                self.host.unified(),
+                layout.asset_browser,
+                self.pie.active,
+            );
+            self.text_input_focused |= self.content.typing;
+            if let Some(action) = action {
+                self.content_action(&layout, action);
+            }
+        } else {
+            let mut fallback: Option<Box<Renderer>> = None;
+            let open_req = {
+                let renderer = if let Some(sr) = &mut self.viewport.surface_renderer {
+                    sr.renderer_mut()
+                } else if let Some(off) = &mut self.viewport.offscreen_renderer {
+                    off
+                } else {
+                    fallback
+                        .get_or_insert_with(|| Box::new(Renderer::stub(64, 64)))
+                        .as_mut()
+                };
+                self.asset_browser.render_panel_with_lock(
+                    &mut self.ui,
+                    &mut self.host,
+                    renderer,
+                    layout.asset_browser,
+                    self.pie.active,
+                )
+            };
+            if !self.pie.active {
+                if let Some(aether_path) = open_req {
+                    let _ = self.open_aether_asked(&aether_path);
+                }
+            }
+            let tab = Rect::new(
+                layout.asset_browser.right() - 82.0,
+                layout.asset_browser.y + 2.0,
+                76.0,
+                18.0,
+            );
+            if tab.x > layout.asset_browser.x && self.is_free(tab) {
+                self.ui.draw.set_clip(Some(layout.asset_browser.clip_u32()));
+                if self
+                    .ui
+                    .button(PanelId::AssetBrowser, "assets.tab_content", tab, "Content", false)
+                {
+                    self.content.active = true;
+                }
+            }
+        }
+
+        self.render_overlays(&layout, mouse, unmasked);
 
         // 6. Status Bar
         let sb = self
             .ui
             .panel_frame(PanelId::StatusBar, layout.status_bar, None);
         let tier_label = self.host.license().effective_tier().display_name();
-        let caps = UpscalerCapabilities::detect();
-        let upscaler_tag = if caps.dlss_dll.is_some() {
-            "DLSS 3.10 + TSR"
-        } else if caps.fsr_dll.is_some() {
-            "FSR 2.4 + TSR"
-        } else if caps.xess_dll.is_some() {
-            "XeSS 3.0 + TSR"
-        } else {
-            "TSR Native"
-        };
         let status_line = format!(
-            "Aether Studio | {} | {} | {} | 0% Royalty | {} | Entities: {} | Undo: {}/{} | {}",
+            "Aether Studio | {} | {} | {} | Entities: {} | Undo: {}/{} | {}",
             tier_label,
-            self.viewport.graphics_preset.as_str(),
-            upscaler_tag,
+            self.viewport.look_label(),
             self.status_message,
             self.host.unified().scene.len(),
-            self.host.unified().scene.undo_len(),
-            self.host.unified().scene.redo_len(),
+            self.host.unified().editor.history.undo_len(),
+            self.host.unified().editor.history.redo_len(),
             self.viewport
                 .negotiation
                 .as_ref()
@@ -1455,6 +1711,140 @@ impl StudioApp {
         self.ui.draw.set_clip(None);
 
         layout
+    }
+
+    /// The whole Studio window as shown: the viewport image with the interface drawn over it.
+    pub fn capture_window(&mut self) -> Result<(u32, u32, Vec<u8>), String> {
+        let (w, h) = self.viewport.current_size;
+        let r = self
+            .viewport
+            .offscreen_renderer
+            .as_mut()
+            .ok_or("capture needs the offscreen viewport")?;
+        r.frame();
+        let base = pollster::block_on(r.capture_rgba()).map_err(|e| e.to_string())?;
+        Ok((w, h, self.composite_ui(base)?))
+    }
+
+    /// Draw the current interface over `base_rgba`, a picture the size of the viewport output.
+    fn composite_ui(&mut self, base_rgba: Vec<u8>) -> Result<Vec<u8>, String> {
+        let (w, h) = self.viewport.current_size;
+        if let (Some(r), Some(ui_ren)) = (
+            self.viewport.offscreen_renderer.as_ref(),
+            self.viewport.ui_renderer.as_mut(),
+        ) {
+            if let Some((dev, queue)) = r.device_queue() {
+                let comp_tex = dev.create_texture(&wgpu::TextureDescriptor {
+                    label: Some("aether-studio-capture-comp"),
+                    size: wgpu::Extent3d {
+                        width: w,
+                        height: h,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: wgpu::TextureFormat::Rgba8Unorm,
+                    usage: wgpu::TextureUsages::COPY_DST
+                        | wgpu::TextureUsages::COPY_SRC
+                        | wgpu::TextureUsages::RENDER_ATTACHMENT,
+                    view_formats: &[],
+                });
+                queue.write_texture(
+                    wgpu::TexelCopyTextureInfo {
+                        texture: &comp_tex,
+                        mip_level: 0,
+                        origin: wgpu::Origin3d::ZERO,
+                        aspect: wgpu::TextureAspect::All,
+                    },
+                    &base_rgba,
+                    wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(w * 4),
+                        rows_per_image: Some(h),
+                    },
+                    wgpu::Extent3d {
+                        width: w,
+                        height: h,
+                        depth_or_array_layers: 1,
+                    },
+                );
+                let comp_view = comp_tex.create_view(&Default::default());
+                ui_ren.render(
+                    dev,
+                    queue,
+                    &comp_view,
+                    wgpu::TextureFormat::Rgba8Unorm,
+                    (w, h),
+                    &self.ui.draw,
+                );
+
+                let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+                let unpadded_row = w * 4;
+                let padded_row = unpadded_row.div_ceil(align) * align;
+                let readback = dev.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("aether-studio-capture-readback"),
+                    size: (padded_row as u64) * (h as u64),
+                    usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                    mapped_at_creation: false,
+                });
+                let mut enc = dev.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("aether-studio-capture-copy"),
+                });
+                enc.copy_texture_to_buffer(
+                    wgpu::TexelCopyTextureInfo {
+                        texture: &comp_tex,
+                        mip_level: 0,
+                        origin: wgpu::Origin3d::ZERO,
+                        aspect: wgpu::TextureAspect::All,
+                    },
+                    wgpu::TexelCopyBufferInfo {
+                        buffer: &readback,
+                        layout: wgpu::TexelCopyBufferLayout {
+                            offset: 0,
+                            bytes_per_row: Some(padded_row),
+                            rows_per_image: Some(h),
+                        },
+                    },
+                    wgpu::Extent3d {
+                        width: w,
+                        height: h,
+                        depth_or_array_layers: 1,
+                    },
+                );
+                queue.submit([enc.finish()]);
+
+                let slice = readback.slice(..);
+                let (tx, rx) = std::sync::mpsc::channel();
+                slice.map_async(wgpu::MapMode::Read, move |res| {
+                    let _ = tx.send(res);
+                });
+                let _ = dev.poll(wgpu::PollType::Wait {
+                    submission_index: None,
+                    timeout: Some(Duration::from_secs(5)),
+                });
+                rx.recv()
+                    .map_err(|_| "capture readback channel dropped".to_string())?
+                    .map_err(|e| format!("capture readback map failed: {e:?}"))?;
+                let mapped = slice
+                    .get_mapped_range()
+                    .map_err(|e| format!("capture get_mapped_range failed: {e:?}"))?;
+                let mut out = vec![0u8; (w * h * 4) as usize];
+                for row in 0..h as usize {
+                    let src_off = row * padded_row as usize;
+                    let dst_off = row * unpadded_row as usize;
+                    out[dst_off..dst_off + unpadded_row as usize]
+                        .copy_from_slice(&mapped[src_off..src_off + unpadded_row as usize]);
+                }
+                drop(mapped);
+                readback.unmap();
+                Ok(out)
+            } else {
+                Ok(base_rgba)
+            }
+        } else {
+            Ok(base_rgba)
+        }
     }
 
     /// Execute one deterministic headless frame (used by `--headless-ui-test` and integration tests).
@@ -1548,7 +1938,7 @@ impl StudioApp {
             for ev in events {
                 match ev {
                     WindowEvent::CloseRequested => {
-                        self.should_quit = true;
+                        self.request_quit();
                     }
                     WindowEvent::Resized { width, height } => {
                         if width > 0 && height > 0 {
@@ -1632,8 +2022,14 @@ impl StudioApp {
                     WindowEvent::MouseWheel { delta } => {
                         frame_input.wheel_delta += delta;
                         if !self.pie.active {
-                            self.viewport.camera.zoom(delta);
-                            self.camera_dirty = true;
+                            let (sw, sh) = self.viewport.current_size;
+                            let (mx, my) = (self.input_state.mouse_x, self.input_state.mouse_y);
+                            if self.layout_for(sw, sh).viewport.contains(mx, my)
+                                && !self.ui.draw.covers(mx, my)
+                            {
+                                self.viewport.camera.zoom(delta);
+                                self.camera_dirty = true;
+                            }
                         }
                     }
                     WindowEvent::Char { ch } => {
@@ -1652,47 +2048,6 @@ impl StudioApp {
                             } else if vk == 0x0D {
                                 frame_input.enter = true;
                             }
-
-                            if vk == 0x1B {
-                                // VK_ESCAPE
-                                if self.pie.active {
-                                    let _ = self.exit_pie();
-                                } else if self.gizmo.dragging {
-                                    let _ = self.gizmo.cancel_drag_esc(&mut self.host);
-                                    self.status_message = "Gizmo drag rolled back".to_string();
-                                } else if !self.text_input_focused {
-                                    self.should_quit = true;
-                                }
-                            } else if !self.pie.active && !self.text_input_focused {
-                                match vk {
-                                    0x57 => self.gizmo.set_mode(GizmoMode::Translate), // W
-                                    0x45 => self.gizmo.set_mode(GizmoMode::Rotate),    // E
-                                    0x52 => self.gizmo.set_mode(GizmoMode::Scale),     // R
-                                    0x46 => {
-                                        // F -> Focus selected
-                                        if let Some(sel) = self.outliner.primary_selection {
-                                            if let Some(ent) = self.host.unified().scene.get(sel) {
-                                                self.viewport.camera.focus_on_point(
-                                                    [
-                                                        ent.world_matrix[3][0],
-                                                        ent.world_matrix[3][1],
-                                                        ent.world_matrix[3][2],
-                                                    ],
-                                                    1.5,
-                                                );
-                                                self.camera_dirty = true;
-                                            }
-                                        }
-                                    }
-                                    0x5A if ctrl => {
-                                        let _ = self.undo();
-                                    }
-                                    0x59 if ctrl => {
-                                        let _ = self.redo();
-                                    }
-                                    _ => {}
-                                }
-                            }
                         } else {
                             self.input_state.pressed_keys.remove(&vk);
                             frame_input.pressed_keys.remove(&vk);
@@ -1709,8 +2064,13 @@ impl StudioApp {
             if let Some((rw, rh)) = pending_resize {
                 if self
                     .viewport
-                    .resize_primary(rw, rh, self.config.ray_traced_shadows)?
+                    .resize_primary(
+                        rw,
+                        rh,
+                        !self.viewport.shipped_look && self.config.ray_traced_shadows,
+                    )?
                 {
+                    self.shipped_view.renderer_changed();
                     self.force_resync = true;
                 }
             }
@@ -2471,123 +2831,7 @@ fn run_capture_png_inner(mut config: StudioConfig) -> Result<PathBuf, String> {
         pollster::block_on(r.capture_rgba()).map_err(|e| format!("capture_rgba failed: {e}"))?
     };
 
-    // Composite native Studio Segoe UI chrome over the 3D Ultra Cinema framebuffer on the GPU.
-    let final_rgba = if let (Some(r), Some(ui_ren)) = (
-        app.viewport.offscreen_renderer.as_ref(),
-        app.viewport.ui_renderer.as_mut(),
-    ) {
-        if let Some((dev, queue)) = r.device_queue() {
-            let comp_tex = dev.create_texture(&wgpu::TextureDescriptor {
-                label: Some("aether-studio-capture-comp"),
-                size: wgpu::Extent3d {
-                    width: w,
-                    height: h,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                usage: wgpu::TextureUsages::COPY_DST
-                    | wgpu::TextureUsages::COPY_SRC
-                    | wgpu::TextureUsages::RENDER_ATTACHMENT,
-                view_formats: &[],
-            });
-            queue.write_texture(
-                wgpu::TexelCopyTextureInfo {
-                    texture: &comp_tex,
-                    mip_level: 0,
-                    origin: wgpu::Origin3d::ZERO,
-                    aspect: wgpu::TextureAspect::All,
-                },
-                &base_rgba,
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(w * 4),
-                    rows_per_image: Some(h),
-                },
-                wgpu::Extent3d {
-                    width: w,
-                    height: h,
-                    depth_or_array_layers: 1,
-                },
-            );
-            let comp_view = comp_tex.create_view(&Default::default());
-            ui_ren.render(
-                dev,
-                queue,
-                &comp_view,
-                wgpu::TextureFormat::Rgba8Unorm,
-                (w, h),
-                &app.ui.draw,
-            );
-
-            let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
-            let unpadded_row = w * 4;
-            let padded_row = unpadded_row.div_ceil(align) * align;
-            let readback = dev.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("aether-studio-capture-readback"),
-                size: (padded_row as u64) * (h as u64),
-                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-                mapped_at_creation: false,
-            });
-            let mut enc = dev.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("aether-studio-capture-copy"),
-            });
-            enc.copy_texture_to_buffer(
-                wgpu::TexelCopyTextureInfo {
-                    texture: &comp_tex,
-                    mip_level: 0,
-                    origin: wgpu::Origin3d::ZERO,
-                    aspect: wgpu::TextureAspect::All,
-                },
-                wgpu::TexelCopyBufferInfo {
-                    buffer: &readback,
-                    layout: wgpu::TexelCopyBufferLayout {
-                        offset: 0,
-                        bytes_per_row: Some(padded_row),
-                        rows_per_image: Some(h),
-                    },
-                },
-                wgpu::Extent3d {
-                    width: w,
-                    height: h,
-                    depth_or_array_layers: 1,
-                },
-            );
-            queue.submit([enc.finish()]);
-
-            let slice = readback.slice(..);
-            let (tx, rx) = std::sync::mpsc::channel();
-            slice.map_async(wgpu::MapMode::Read, move |res| {
-                let _ = tx.send(res);
-            });
-            let _ = dev.poll(wgpu::PollType::Wait {
-                submission_index: None,
-                timeout: Some(Duration::from_secs(5)),
-            });
-            rx.recv()
-                .map_err(|_| "capture readback channel dropped".to_string())?
-                .map_err(|e| format!("capture readback map failed: {e:?}"))?;
-            let mapped = slice
-                .get_mapped_range()
-                .map_err(|e| format!("capture get_mapped_range failed: {e:?}"))?;
-            let mut out = vec![0u8; (w * h * 4) as usize];
-            for row in 0..h as usize {
-                let src_off = row * padded_row as usize;
-                let dst_off = row * unpadded_row as usize;
-                out[dst_off..dst_off + unpadded_row as usize]
-                    .copy_from_slice(&mapped[src_off..src_off + unpadded_row as usize]);
-            }
-            drop(mapped);
-            readback.unmap();
-            out
-        } else {
-            base_rgba
-        }
-    } else {
-        base_rgba
-    };
+    let final_rgba = app.composite_ui(base_rgba)?;
 
     aether_host::write_rgba8_png(&out_path, w, h, &final_rgba)?;
     drop(app);

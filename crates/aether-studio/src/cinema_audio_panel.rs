@@ -847,7 +847,7 @@ mod tests {
         let st_100k = panel.scale_crowd_100k();
         assert_eq!(st_100k.agent_count, 100_000);
 
-        // 6. ETAS v11 tickless judging, shard handoff & custody move
+        // 6. ETAS v12 tickless judging, shard handoff & custody move
         panel.etas_judge_4ms();
         assert_eq!(panel.etas_server.decision_log.len(), 1);
         panel.etas_shard_handoff();
@@ -857,7 +857,7 @@ mod tests {
             panel.etas_custody.owner_of(1001),
             Some(EtasCustodian::Shard(EtasShardId(1)))
         );
-        assert!(panel.status.contains("ETAS v11"));
+        assert!(panel.status.contains("ETAS v12"));
 
         // Verify tiny bounds short-circuit cleanly
         let mut tiny_ui = UiBuilder::new(1.0);

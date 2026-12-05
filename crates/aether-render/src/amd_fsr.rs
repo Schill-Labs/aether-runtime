@@ -184,15 +184,15 @@ impl AmdFsr {
 
         let [color, depth, motion, output] =
             [frame.color, frame.depth, frame.motion_vectors, &self.output]
-                .map(|texture| unsafe { texture.as_hal::<Dx12>() });
-        let raw = |texture: &wgpu::hal::dx12::Texture| unsafe { texture.raw_resource().as_raw() };
+                .map(|texture| unsafe { crate::dx12_upscale::raw_dx12_texture(texture) });
+        let raw = |resource: &*mut c_void| *resource;
         let status = unsafe {
             aether_fsr_dispatch(
                 self.context.as_ptr(),
-                raw(color.as_deref().ok_or("DX12 color")?),
-                raw(depth.as_deref().ok_or("DX12 depth")?),
-                raw(motion.as_deref().ok_or("DX12 motion")?),
-                raw(output.as_deref().ok_or("DX12 output")?),
+                raw(color.as_ref().ok_or("DX12 color")?),
+                raw(depth.as_ref().ok_or("DX12 depth")?),
+                raw(motion.as_ref().ok_or("DX12 motion")?),
+                raw(output.as_ref().ok_or("DX12 output")?),
                 self.input_size[0],
                 self.input_size[1],
                 self.output.width(),

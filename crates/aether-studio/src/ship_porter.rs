@@ -43,7 +43,7 @@ fn key_to_hex(key: &[u8; 32]) -> String {
 /// Package the active `UnifiedScene` into a clean standalone game folder
 /// (`<game>.apak` + player binary + launcher).
 ///
-/// The archive is produced by the real engine cooker (`EditorState::cook_scene_package`), so it
+/// The archive is produced by the real engine cooker (`EditorState::cook_shipped_scene`), so it
 /// contains `scene.aether`, `manifest.json`, meshes, BC7/BC6H textures and a precompiled shader
 /// bundle, and is accepted by `aether-player`'s loader. When `encrypt` is true the archive is
 /// ChaCha20-Poly1305 encrypted (`.apak` v2) with a fresh random per-title key that is written to
@@ -65,22 +65,19 @@ pub fn export_standalone_game(
     };
     std::fs::create_dir_all(output_dir).map_err(|e| format!("create export dir failed: {e}"))?;
 
-    let mut scene = host.unified().scene.clone();
-    scene.propagate_transforms();
-    let entity_count = scene.len();
+    let assets = aether_host::shipped::collect(host.unified());
+    let entity_count = assets.scene.len();
 
     // Cook into a private staging folder (the cooker also writes its own sidecar scripts),
     // then keep only the archive.
     let stage_dir = output_dir.join(format!(".aether_cook_stage_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&stage_dir);
     let title_key = if encrypt { Some(generate_title_key()) } else { None };
-    let cook_result = host.session_mut().editor_mut().cook_scene_package(
+    let cook_result = host.session_mut().editor_mut().cook_shipped_scene(
         &stage_dir,
-        &scene,
-        None,
+        &assets,
         title_key.as_ref(),
         PlatformTarget::PcDx12Ultra,
-        64,
     );
     let pak_path = output_dir.join(format!("{game}.apak"));
     let staged = stage_dir.join("game.apak");
