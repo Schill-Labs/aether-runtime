@@ -202,6 +202,25 @@ impl AudioOutputDevice {
         })
     }
 
+    /// Run the engine's single [`AudioMixer`](crate::game_audio::mixer::AudioMixer) directly on the
+    /// device callback. The mixer is lock-free and allocation-free in steady state; on the first
+    /// callback it is re-tuned once if the OS device runs at a different rate than requested
+    /// (`rebuild` recompiles the bus graph for that rate).
+    pub fn open_game_mixer(
+        config: AudioDeviceConfig,
+        mut mixer: crate::game_audio::mixer::AudioMixer,
+        rebuild: Box<dyn Fn(f32) -> Option<crate::game_audio::bus::CompiledBusGraph> + Send>,
+    ) -> Result<Self, String> {
+        let mut tuned = false;
+        Self::open(config, move |out, sr, _ch| {
+            if !tuned {
+                tuned = true;
+                mixer.retune(sr, &*rebuild);
+            }
+            mixer.render(out);
+        })
+    }
+
     /// Open a deterministic `HeadlessNull` device for offline/unit-test rendering.
     pub fn open_headless<F>(config: AudioDeviceConfig, render_fn: F) -> Self
     where

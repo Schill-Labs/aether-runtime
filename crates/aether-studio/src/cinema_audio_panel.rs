@@ -23,16 +23,19 @@ pub enum CinemaAudioSubTab {
     Gas,
     MassCrowd,
     EtasNet,
+    /// Cue / graph / mixer editor over the engine's single audio mixer.
+    Sound,
 }
 
 impl CinemaAudioSubTab {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Sequencer,
         Self::Mrq,
         Self::MetaSounds,
         Self::Gas,
         Self::MassCrowd,
         Self::EtasNet,
+        Self::Sound,
     ];
 
     pub fn label(self) -> &'static str {
@@ -43,6 +46,7 @@ impl CinemaAudioSubTab {
             Self::Gas => "GAS",
             Self::MassCrowd => "Crowd",
             Self::EtasNet => "ETAS",
+            Self::Sound => "Sound",
         }
     }
 }
@@ -65,6 +69,7 @@ pub struct CinemaAudioPanel {
     pub etas_shards: EtasShardMachine,
     pub etas_custody: EtasCustodyLedger,
     pub etas_seq: u32,
+    pub sound: crate::sound_editor::SoundEditor,
     pub status: String,
 }
 
@@ -103,6 +108,7 @@ impl Default for CinemaAudioPanel {
             etas_shards,
             etas_custody,
             etas_seq: 0,
+            sound: crate::sound_editor::SoundEditor::new(),
             status: "Cinema & Audio ready (Seq / MRQ / MetaSounds / GAS / Crowd / ETAS v11)"
                 .to_string(),
         }
@@ -368,7 +374,7 @@ impl CinemaAudioPanel {
         let max_x = bounds.right() - pad;
         let mut tx = bounds.x + pad;
         let ty = bounds.y + 6.0;
-        let tab_w = 64.0f32.min((bounds.w - 2.0 * pad) / 6.0 - 3.0).max(34.0);
+        let tab_w = 64.0f32.min((bounds.w - 2.0 * pad) / 7.0 - 3.0).max(34.0);
         for tab in CinemaAudioSubTab::ALL {
             if tx + tab_w > max_x {
                 break;
@@ -385,6 +391,11 @@ impl CinemaAudioPanel {
                 changed = true;
             }
             tx += tab_w + 4.0;
+        }
+
+        if self.sub_tab == CinemaAudioSubTab::Sound {
+            let inner = Rect::new(bounds.x, bounds.y + 32.0, bounds.w, (bounds.h - 32.0).max(0.0));
+            return changed | self.sound.render_panel(ui, inner);
         }
 
         let content_y = ty + 30.0;
@@ -722,6 +733,7 @@ impl CinemaAudioPanel {
                     ui.label(x0, row2 + 4.0, ui.palette.text_muted, &readout);
                 }
             }
+            CinemaAudioSubTab::Sound => {}
             CinemaAudioSubTab::EtasNet => {
                 let mut bx = x0;
                 let bw_judge = 112.0;

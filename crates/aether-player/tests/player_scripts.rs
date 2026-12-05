@@ -66,6 +66,13 @@ fn attached_scripts_run_every_frame_in_the_player_and_survive_errors_and_edits()
     let mut runtime = RuntimeState::from_aether_file(&level).unwrap();
     runtime.sim_state.gameplay.reload_poll_ticks = 1;
     runtime.sim_state.gameplay.state.quiet_errors = true;
+    // The script plays "chime": it must exist as a real clip (unknown names are errors, never a
+    // substitute sound).
+    runtime.audio.lock().unwrap().register_clip(aether_core::game_audio::clip::ClipData::from_mono(
+        "chime",
+        (0..48_000).map(|i| (i as f32 * 0.05).sin() * 0.3).collect(),
+        48_000,
+    ));
     let input = SimInput::default();
 
     let mut errors = 0;
@@ -86,14 +93,7 @@ fn attached_scripts_run_every_frame_in_the_player_and_survive_errors_and_edits()
         (diagnostics[0].source.as_str(), diagnostics[0].line),
         ("broken.luau", 2)
     );
-    let one_shots = runtime
-        .audio
-        .lock()
-        .unwrap()
-        .sources()
-        .iter()
-        .filter(|s| s.id >= 0x4000_0000)
-        .count();
+    let one_shots = runtime.audio.lock().unwrap().voices.len();
     assert_eq!(one_shots, 1, "aether.play_sound starts a sound in the audio engine");
 
     // Edit the running script on disk: it reloads without restarting the player, state kept.

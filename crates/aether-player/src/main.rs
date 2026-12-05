@@ -102,6 +102,7 @@ fn run_player(cfg: &CliConfig) -> Result<(), String> {
                 hdr_env: None,
                 manifest: None,
                 anim_assets,
+                audio: Vec::new(),
             })
         }
         (Some(path), _) => Some(load_pak_from_path(path, cfg.title_key.as_ref())?),
@@ -341,7 +342,7 @@ fn run_interactive(cfg: &CliConfig, pak: Option<&LoadedPak>) -> Result<(), Strin
     use crate::player_systems::{win32_input, PlayerSystems};
     use aether_core::game_input::RawInputEvent;
     use aether_core::{
-        AudioDeviceConfig, AudioOutputDevice, FirstPersonRigInput, PlayerControlInput,
+        FirstPersonRigInput, PlayerControlInput,
     };
     use aether_render::SurfaceRenderer;
     use std::cell::{Cell, RefCell};
@@ -565,10 +566,6 @@ fn run_interactive(cfg: &CliConfig, pak: Option<&LoadedPak>) -> Result<(), Strin
     runtime.upload_static_resources(surface_renderer.renderer_mut(), pak);
     runtime.sync_to_renderer(surface_renderer.renderer_mut());
 
-    // [ag/ui] Restore scene runtime's AudioEngine output device alongside PlayerSystems
-    let _scene_audio_device =
-        AudioOutputDevice::open_engine(AudioDeviceConfig::default(), runtime.audio.clone()).ok();
-
     let mut char_sys = if cfg.character_mode {
         Some(character_system::PlayerCharacterSystem::new_interactive()?)
     } else {
@@ -597,10 +594,11 @@ fn run_interactive(cfg: &CliConfig, pak: Option<&LoadedPak>) -> Result<(), Strin
     let mut prev_space = false;
 
     // [ag/ui] Self-contained UI, input (KBM + raw mouse look + XInput + HID), and live spatial audio hook.
-    let mut player_sys = PlayerSystems::new(PlayerSystems::default_user_settings_path(), true);
+    let mut player_sys =
+        PlayerSystems::new_shared(PlayerSystems::default_user_settings_path(), runtime.audio.clone(), true);
     player_sys.dpi_scale = (unsafe { GetDpiForWindow(window.0) }.max(96) as f32) / 96.0;
     player_sys.sync_camera_angles_from(runtime.current_camera());
-    player_sys.attach_scene_exclusive(&runtime.scene, &runtime.audio);
+    player_sys.attach_scene_exclusive(&runtime.scene);
     if cfg.ui_demo {
         player_sys.hud.fade.on_fire();
     }
@@ -840,9 +838,12 @@ fn run_interactive(cfg: &CliConfig, pak: Option<&LoadedPak>) -> Result<(), Strin
             if hook.take_avatar_change() && scene_chars.is_some() {
                 // A remote character joined or left: rebuild the animated-character system so
                 // its skinned mesh and animation state exist for the new `EtasActor_*` entity.
-                scene_chars = Some(character_system::SceneAnimatedCharacterSystem::from_scene(
-                    &runtime.scene,
-                )?);
+                scene_chars = Some(
+                    character_system::SceneAnimatedCharacterSystem::from_scene_with_assets(
+                        &runtime.scene,
+                        pak.map(|p| &p.anim_assets),
+                    )?,
+                );
             }
             if frozen_at_tick {
                 if frozen_frames.is_multiple_of(4) {
@@ -1607,9 +1608,7 @@ mod tests {
             });
         }
         scene.propagate_transforms();
-        let rt_audio = std::sync::Arc::new(std::sync::Mutex::new(aether_core::audio::AudioEngine::new(48_000)));
-        sys.attach_scene_exclusive(&scene, &rt_audio);
-        assert!(rt_audio.lock().unwrap().sources().is_empty());
+        sys.attach_scene_exclusive(&scene);
         {
             let mut eng = sys.audio.lock().unwrap();
             assert!(!eng.voices.is_empty(), "scene audio emitter must be registered");

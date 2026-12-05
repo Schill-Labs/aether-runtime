@@ -1,6 +1,8 @@
 use crate::pak_loader::{CookedHdrEnv, CookedMeshRecord, LoadedPak};
-use aether_core::audio::{synth_sfx, AudioEngine, AudioSource, SfxPreset};
-use aether_core::script_api::ScriptDiagnostic;
+use aether_core::game_audio::cue::AudioProject;
+use aether_core::game_audio::mixer::ConcurrencyRule;
+use aether_core::game_audio::{GameAudioRuntime, PlayRequest};
+use aether_core::script_api::{ScriptDiagnostic, SystemContext, SystemPhase};
 use aether_core::physics_parry::ParryPhysicsWorld;
 use aether_core::scene::LogicAction;
 use aether_core::sim::{
@@ -32,7 +34,7 @@ pub struct RuntimeState {
     pub scene: UnifiedScene,
     pub parry: ParryPhysicsWorld,
     pub sim_state: SimRuntimeState,
-    pub audio: Arc<Mutex<AudioEngine>>,
+    pub audio: Arc<Mutex<GameAudioRuntime>>,
     pub hdr_env: Option<CookedHdrEnv>,
     pub shader_keys: Vec<String>,
     meshes: BTreeMap<String, RenderMeshAsset>,
@@ -48,13 +50,12 @@ pub struct RuntimeState {
     cam_yaw: f32,
     cam_pitch: f32,
     cam_fov_deg: f32,
-    one_shot_serial: u32,
 }
 
-/// Audio source ids at or above this belong to one-shot sounds started by scripts.
-const ONE_SHOT_BASE: u32 = 0x4000_0000;
-/// Most one-shot sounds that may play at once; the oldest finished ones are dropped first.
-const MAX_ONE_SHOTS: usize = 32;
+/// Concurrency group for one-shot sounds started by scripts.
+const ONE_SHOT_GROUP: u16 = 60;
+/// Most one-shot sounds that may play at once; the oldest is stopped first.
+const MAX_ONE_SHOTS: u16 = 32;
 
 impl RuntimeState {
     pub fn from_loaded_pak(pak: Option<&LoadedPak>) -> Self {
@@ -204,37 +205,33 @@ impl RuntimeState {
         let time_s = sim_state.elapsed;
         let render_alpha = (sim_state.accumulator / FIXED_DT).clamp(0.0, 1.0);
 
-        // Seed audio engine with spatial sources from scene entities.
-        let mut audio_engine = AudioEngine::new(48_000);
-        for ent in scene.entities.values() {
-            if let Some(a) = &ent.audio {
-                let preset = match a.clip_or_preset.to_ascii_lowercase().as_str() {
-                    "impact" => SfxPreset::Impact,
-                    "fire" | "fire_crackle" => SfxPreset::FireCrackle,
-                    "whoosh" => SfxPreset::Whoosh,
-                    "footstep" => SfxPreset::Footstep,
-                    _ => SfxPreset::Chime,
-                };
-                let pos = [
-                    ent.world_matrix[3][0],
-                    ent.world_matrix[3][1],
-                    ent.world_matrix[3][2],
-                ];
-                let mut src = AudioSource::new(
-                    u32::try_from(ent.id.0).unwrap_or(1),
-                    pos,
-                    synth_sfx(preset, 48_000),
-                    48_000,
-                );
-                src.volume = a.volume;
-                src.pitch = a.pitch;
-                src.min_dist = a.min_dist;
-                src.max_dist = a.max_dist;
-                src.looping = a.looping;
-                src.playing = false;
-                audio_engine.add_source(src);
+        // One audio runtime serves everything: pak clips, scene emitters, scripts and the UI.
+        // Cooked `audio/*` pak entries are imported by name; a cooked `audio/project.json` (bus
+        // layout, cues, music, soundscapes) is applied on top.
+        let mut audio_rt = GameAudioRuntime::new(48_000);
+        if let Some(p) = pak {
+            audio_rt.import_pak_audio(
+                p.audio
+                    .iter()
+                    .filter(|(n, _)| !n.ends_with(".json"))
+                    .map(|(n, b)| (n.as_str(), b.as_slice())),
+            );
+            if let Some((_, json)) = p.audio.iter().find(|(n, _)| n == "audio/project.json") {
+                let parsed = std::str::from_utf8(json)
+                    .map_err(|e| e.to_string())
+                    .and_then(|t| AudioProject::from_json(t).map_err(|e| e.to_string()));
+                match parsed {
+                    Ok(project) => {
+                        if let Err(e) = audio_rt.apply_project(&project) {
+                            eprintln!("[aether-audio] audio project rejected: {e}");
+                        }
+                    }
+                    Err(e) => eprintln!("[aether-audio] audio/project.json unreadable: {e}"),
+                }
             }
         }
+        audio_rt.set_concurrency(ONE_SHOT_GROUP, MAX_ONE_SHOTS, ConcurrencyRule::StopOldest);
+        let audio = Arc::new(Mutex::new(audio_rt));
 
         let mut shader_keys = Vec::new();
         if let Some(bundle) = pak.and_then(|p| p.shader_bundle.as_ref()) {
@@ -249,6 +246,23 @@ impl RuntimeState {
 
         if let Some(dir) = std::env::var_os(SCRIPTS_DIR_ENV) {
             sim_state.gameplay.set_script_root(dir);
+        }
+
+        // Audio joins the fixed tick as a registered system (docs/scripting/SYSTEMS.md): emitters
+        // that scripts or systems spawn start sounding in the tick they appear, in the Late slot.
+        let tick_audio = audio.clone();
+        if let Err(e) = sim_state.gameplay.register_system(
+            "audio.scene_emitters",
+            SystemPhase::Late,
+            0,
+            move |ctx: &mut SystemContext<'_>| {
+                if let Ok(mut eng) = tick_audio.lock() {
+                    eng.sync_scene_emitters(ctx.scene);
+                }
+                Ok(())
+            },
+        ) {
+            eprintln!("[aether-audio] could not register audio system: {e}");
         }
 
         let (cam_eye, cam_target, cam_fov_deg) = resolve_initial_camera(&scene);
@@ -268,7 +282,7 @@ impl RuntimeState {
             scene,
             parry,
             sim_state,
-            audio: Arc::new(Mutex::new(audio_engine)),
+            audio,
             hdr_env: pak.and_then(|p| p.hdr_env.clone()),
             shader_keys,
             meshes,
@@ -284,7 +298,6 @@ impl RuntimeState {
             cam_yaw,
             cam_pitch,
             cam_fov_deg,
-            one_shot_serial: 0,
         }
     }
 
@@ -352,7 +365,7 @@ impl RuntimeState {
         }
     }
 
-    // [ag/ui] Sync player mouse/gamepad look yaw & pitch into runtime camera and AudioEngine listener.
+    // [ag/ui] Sync player mouse/gamepad look yaw & pitch into runtime camera and audio listener.
     pub fn set_camera_orientation(&mut self, yaw: f32, pitch: f32) {
         if yaw.is_finite() {
             self.cam_yaw = yaw;
@@ -487,40 +500,20 @@ impl RuntimeState {
         Ok(total)
     }
 
-    /// Start a sound requested by a script (`aether.play_sound`) at the listener.
-    fn play_one_shot(&mut self, preset: &str) {
-        let sfx = match preset.to_ascii_lowercase().as_str() {
-            "impact" => SfxPreset::Impact,
-            "fire" | "fire_crackle" => SfxPreset::FireCrackle,
-            "whoosh" => SfxPreset::Whoosh,
-            "footstep" => SfxPreset::Footstep,
-            _ => SfxPreset::Chime,
-        };
+    /// Start a sound requested by a script (`aether.play_sound`) at the listener. The name is a
+    /// clip from the pak (or a built-in preset); an unknown name is reported through the audio
+    /// runtime's error list instead of playing a substitute.
+    fn play_one_shot(&mut self, clip: &str) {
         let Ok(mut engine) = self.audio.lock() else {
             return;
         };
-        let rate = engine.sample_rate;
-        let position = engine.listener.position;
-        let finished: Vec<u32> = engine
-            .sources()
-            .iter()
-            .filter(|s| s.id >= ONE_SHOT_BASE && !s.playing)
-            .map(|s| s.id)
-            .collect();
-        for id in finished {
-            engine.remove_source(id);
-        }
-        let live = engine.sources().iter().filter(|s| s.id >= ONE_SHOT_BASE).count();
-        if live >= MAX_ONE_SHOTS {
-            return;
-        }
-        self.one_shot_serial = (self.one_shot_serial + 1) & 0x3fff_ffff;
-        engine.add_source(AudioSource::new(
-            ONE_SHOT_BASE + self.one_shot_serial,
-            position,
-            synth_sfx(sfx, rate),
-            rate,
-        ));
+        let _ = engine.play(PlayRequest {
+            clip: clip.to_string(),
+            bus: "sfx".into(),
+            group: ONE_SHOT_GROUP,
+            priority: 5,
+            ..PlayRequest::default()
+        });
     }
 
     pub fn build_render_snapshot(&self) -> RenderSceneSnapshot {

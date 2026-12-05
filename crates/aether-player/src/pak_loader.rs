@@ -56,6 +56,9 @@ pub struct LoadedPak {
     pub manifest: Option<Value>,
     /// Raw `anim/` entries (authored glTF models and animation graphs) by entry name.
     pub anim_assets: BTreeMap<String, Vec<u8>>,
+    /// Cooked `audio/*` entries (encoded WAV/FLAC/Ogg/Opus clips and an optional
+    /// `audio/project.json`) as `(entry_name, bytes)`; the audio runtime imports them by name.
+    pub audio: Vec<(String, Vec<u8>)>,
 }
 
 /// The entries of whatever archive version was opened: a v1/v2 reader or a v3 pak stack
@@ -288,6 +291,12 @@ fn load_from_source(reader: Source<'_>, version: u32) -> Result<LoadedPak, Strin
             }
         }
     }
+    let mut audio = Vec::new();
+    for name in names.iter().filter(|n| n.starts_with("audio/")) {
+        if let Some(bytes) = reader.get(name)? {
+            audio.push((name.clone(), bytes.to_vec()));
+        }
+    }
 
     Ok(LoadedPak {
         encrypted: reader.is_encrypted(),
@@ -300,6 +309,7 @@ fn load_from_source(reader: Source<'_>, version: u32) -> Result<LoadedPak, Strin
         hdr_env,
         manifest,
         anim_assets,
+        audio,
     })
 }
 

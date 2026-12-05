@@ -44,6 +44,7 @@ pub fn load_aether_scene_as_pak(path: &Path) -> Result<LoadedPak, String> {
         hdr_env: None,
         manifest: None,
         anim_assets: Default::default(),
+        audio: Vec::new(),
     })
 }
 

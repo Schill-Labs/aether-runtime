@@ -192,6 +192,7 @@ fn build_pak(assets: &ShippedAssets, cache: &mut TextureCache) -> Result<LoadedP
         hdr_env: Some(sky),
         manifest: None,
         anim_assets: aether_core::anim_runtime::collect_anim_assets(&assets.scene, std::path::Path::new(".")).unwrap_or_default(),
+        audio: Vec::new(),
     })
 }
 

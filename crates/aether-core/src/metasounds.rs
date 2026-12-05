@@ -3,10 +3,18 @@
 //! Provides a serializable directed acyclic graph (DAG) of stereo DSP audio nodes
 //! evaluated in deterministic topological order (Kahn's algorithm with cycle rejection)
 //! at sample-accurate floating-point precision.
+//!
+//! Real-time use: [`MetaSoundGraph::compile`] turns the graph into a flat
+//! [`MetaProgram`](crate::game_audio::meta_program::MetaProgram) that a
+//! [`MetaInstance`](crate::game_audio::meta_program::MetaInstance) runs in 256-frame blocks on the
+//! audio thread (no allocation, no locks). [`MetaSoundGraph::render_stereo`] drives the very same
+//! program offline, so what the editor renders is what the player plays.
 
+use crate::game_audio::clip::{AudioError, ClipLibrary};
+use crate::game_audio::dsp::BLOCK;
+use crate::game_audio::meta_program::{MetaInstance, MetaProgram};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, VecDeque};
-use std::f32::consts::TAU;
 
 /// Oscillator waveform shape.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -71,6 +79,46 @@ pub enum MetaSoundNodeKind {
     },
     Mix,
     Output,
+    /// Plays a preloaded clip from the project library (resolved when the graph is compiled).
+    WavePlayer {
+        clip: String,
+        gain: f32,
+        pitch: f32,
+        looping: bool,
+    },
+    /// Stereo feedback delay (up to two seconds).
+    Delay {
+        time_ms: f32,
+        feedback: f32,
+        mix: f32,
+    },
+    /// Equal-power pan of the mono sum (`-1` left .. `1` right).
+    Pan {
+        pan: f32,
+    },
+    /// `tanh` soft clipper with output normalisation.
+    Saturator {
+        drive: f32,
+    },
+}
+
+/// A named value gameplay can set on a running graph.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GraphInput {
+    pub name: String,
+    pub default: f32,
+    /// Trigger inputs fire an event at an exact sample instead of carrying a level.
+    #[serde(default)]
+    pub is_trigger: bool,
+}
+
+/// Connects a graph input to one parameter of one node (`param` is the field name, e.g.
+/// `"cutoff_hz"`) or, for envelopes / wave players / granular nodes, to `"trigger"` / `"gate"`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct InputBinding {
+    pub input: String,
+    pub node: u32,
+    pub param: String,
 }
 
 /// A single DSP node in a [`MetaSoundGraph`] with visual editor coordinates.
@@ -100,11 +148,16 @@ pub struct MetaSoundBuffer {
 }
 
 /// Serializable visual DSP audio node graph.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct MetaSoundGraph {
     pub name: String,
     pub nodes: Vec<MetaSoundNode>,
     pub edges: Vec<MetaSoundEdge>,
+    /// Parameters and triggers settable from gameplay while the graph plays.
+    #[serde(default)]
+    pub inputs: Vec<GraphInput>,
+    #[serde(default)]
+    pub bindings: Vec<InputBinding>,
 }
 
 impl MetaSoundGraph {
@@ -188,11 +241,27 @@ impl MetaSoundGraph {
         Ok(order)
     }
 
-    /// Renders the DSP graph to a stereo floating-point PCM buffer.
+    /// Compile into a flat program for real-time playback. `clips` resolves wave-player clips.
+    pub fn compile(&self, sample_rate: u32, clips: &ClipLibrary) -> Result<std::sync::Arc<MetaProgram>, AudioError> {
+        MetaProgram::compile(self, sample_rate, clips)
+    }
+
+    /// Renders the DSP graph to a stereo floating-point PCM buffer by running the compiled
+    /// real-time program in blocks. Envelopes are released `release_s` before the end.
     pub fn render_stereo(
         &self,
         sample_rate: u32,
         duration_s: f32,
+    ) -> Result<MetaSoundBuffer, String> {
+        self.render_stereo_with(sample_rate, duration_s, &ClipLibrary::new())
+    }
+
+    /// Like [`Self::render_stereo`] with a clip library for wave-player nodes.
+    pub fn render_stereo_with(
+        &self,
+        sample_rate: u32,
+        duration_s: f32,
+        clips: &ClipLibrary,
     ) -> Result<MetaSoundBuffer, String> {
         if sample_rate == 0 {
             return Err("sample_rate must be greater than zero".to_string());
@@ -200,229 +269,32 @@ impl MetaSoundGraph {
         if !duration_s.is_finite() || duration_s <= 0.0 {
             return Err("duration_s must be finite and greater than zero".to_string());
         }
-
-        let order = self.topological_order()?;
+        let prog = MetaProgram::compile(self, sample_rate, clips).map_err(|e| e.to_string())?;
         let num_samples = ((sample_rate as f64) * (duration_s as f64)).round().max(1.0) as usize;
-
-        let node_map: HashMap<u32, &MetaSoundNode> =
-            self.nodes.iter().map(|n| (n.id, n)).collect();
-        let mut incoming: HashMap<u32, Vec<u32>> = HashMap::with_capacity(self.nodes.len());
-        for node in &self.nodes {
-            incoming.insert(node.id, Vec::new());
+        let release_samples = self
+            .nodes
+            .iter()
+            .filter_map(|n| match n.kind {
+                MetaSoundNodeKind::AdsrEnvelope { release_s, .. } => Some((release_s.max(0.0) * sample_rate as f32).round() as usize),
+                _ => None,
+            })
+            .max()
+            .unwrap_or(0);
+        let mut inst = MetaInstance::new(prog);
+        inst.release_at(num_samples.saturating_sub(release_samples) as u64);
+        let mut left = vec![0.0_f32; num_samples];
+        let mut right = vec![0.0_f32; num_samples];
+        let mut pos = 0usize;
+        while pos < num_samples {
+            let n = (num_samples - pos).min(BLOCK);
+            inst.render(pos as u64, n, &mut left[pos..pos + n], &mut right[pos..pos + n]);
+            pos += n;
         }
-        for edge in &self.edges {
-            if let Some(list) = incoming.get_mut(&edge.to) {
-                list.push(edge.from);
-            }
-        }
-
-        let mut buffers: HashMap<u32, (Vec<f32>, Vec<f32>)> =
-            HashMap::with_capacity(self.nodes.len());
-
-        let mut output_ids = Vec::new();
-
-        for node_id in order {
-            let node = node_map[&node_id];
-            let sources = &incoming[&node_id];
-
-            let mut audio_l = vec![0.0_f32; num_samples];
-            let mut audio_r = vec![0.0_f32; num_samples];
-            let mut mod_buf = vec![0.0_f32; num_samples];
-            let mut has_audio_in = false;
-            let mut has_mod_in = false;
-
-            for &src_id in sources {
-                let src_node = node_map[&src_id];
-                let (src_l, src_r) = &buffers[&src_id];
-                if matches!(src_node.kind, MetaSoundNodeKind::Lfo { .. }) {
-                    has_mod_in = true;
-                    for (dst, &s) in mod_buf.iter_mut().zip(src_l.iter()) {
-                        *dst += s;
-                    }
-                } else {
-                    has_audio_in = true;
-                    for (dst, &s) in audio_l.iter_mut().zip(src_l.iter()) {
-                        *dst += s;
-                    }
-                    for (dst, &s) in audio_r.iter_mut().zip(src_r.iter()) {
-                        *dst += s;
-                    }
-                }
-            }
-
-            let (out_l, out_r) = match &node.kind {
-                MetaSoundNodeKind::Oscillator {
-                    waveform,
-                    freq_hz,
-                    gain,
-                } => render_oscillator(
-                    node.id,
-                    *waveform,
-                    *freq_hz,
-                    *gain,
-                    sample_rate,
-                    num_samples,
-                    if has_mod_in { Some(&mod_buf) } else { None },
-                ),
-                MetaSoundNodeKind::Lfo { rate_hz, depth } => {
-                    render_lfo(*rate_hz, *depth, sample_rate, num_samples)
-                }
-                MetaSoundNodeKind::BiquadFilter { mode, cutoff_hz, q } => {
-                    let (in_l, in_r) = if has_audio_in {
-                        (&audio_l, &audio_r)
-                    } else {
-                        (&mod_buf, &mod_buf)
-                    };
-                    render_biquad(
-                        *mode,
-                        *cutoff_hz,
-                        *q,
-                        sample_rate,
-                        in_l,
-                        in_r,
-                        if has_audio_in && has_mod_in {
-                            Some(&mod_buf)
-                        } else {
-                            None
-                        },
-                    )
-                }
-                MetaSoundNodeKind::AdsrEnvelope {
-                    attack_s,
-                    decay_s,
-                    sustain,
-                    release_s,
-                } => render_adsr(
-                    *attack_s,
-                    *decay_s,
-                    *sustain,
-                    *release_s,
-                    sample_rate,
-                    num_samples,
-                    if has_audio_in {
-                        Some((&audio_l, &audio_r))
-                    } else if has_mod_in {
-                        Some((&mod_buf, &mod_buf))
-                    } else {
-                        None
-                    },
-                ),
-                MetaSoundNodeKind::SchroederReverb {
-                    room_size,
-                    damping,
-                    wet,
-                } => {
-                    let (in_l, in_r) = if has_audio_in {
-                        (&audio_l, &audio_r)
-                    } else {
-                        (&mod_buf, &mod_buf)
-                    };
-                    render_schroeder_reverb(*room_size, *damping, *wet, sample_rate, in_l, in_r)
-                }
-                MetaSoundNodeKind::GranularSynth {
-                    grain_size_ms,
-                    density_hz,
-                    pitch_ratio,
-                    base_freq_hz,
-                } => render_granular(
-                    node.id,
-                    *grain_size_ms,
-                    *density_hz,
-                    *pitch_ratio,
-                    *base_freq_hz,
-                    sample_rate,
-                    num_samples,
-                    if has_audio_in {
-                        Some((&audio_l, &audio_r))
-                    } else {
-                        None
-                    },
-                ),
-                MetaSoundNodeKind::AdaptiveStemMixer {
-                    combat_intensity,
-                    stealth_intensity,
-                } => render_adaptive_stems(
-                    *combat_intensity,
-                    *stealth_intensity,
-                    sample_rate,
-                    num_samples,
-                    if has_audio_in {
-                        Some((&audio_l, &audio_r))
-                    } else {
-                        None
-                    },
-                ),
-                MetaSoundNodeKind::Gain { db } => {
-                    let linear = 10.0_f32.powf(*db / 20.0);
-                    let mut out_l = vec![0.0_f32; num_samples];
-                    let mut out_r = vec![0.0_f32; num_samples];
-                    if has_audio_in {
-                        for i in 0..num_samples {
-                            let m = if has_mod_in {
-                                (1.0 + mod_buf[i]).max(0.0)
-                            } else {
-                                1.0
-                            };
-                            out_l[i] = audio_l[i] * linear * m;
-                            out_r[i] = audio_r[i] * linear * m;
-                        }
-                    } else if has_mod_in {
-                        for i in 0..num_samples {
-                            let v = mod_buf[i] * linear;
-                            out_l[i] = v;
-                            out_r[i] = v;
-                        }
-                    }
-                    (out_l, out_r)
-                }
-                MetaSoundNodeKind::Mix => {
-                    if has_mod_in {
-                        for i in 0..num_samples {
-                            audio_l[i] += mod_buf[i];
-                            audio_r[i] += mod_buf[i];
-                        }
-                    }
-                    (audio_l, audio_r)
-                }
-                MetaSoundNodeKind::Output => {
-                    output_ids.push(node_id);
-                    if !has_audio_in && has_mod_in {
-                        let r = mod_buf.clone();
-                        (mod_buf, r)
-                    } else {
-                        (audio_l, audio_r)
-                    }
-                }
-            };
-
-            buffers.insert(node_id, (out_l, out_r));
-        }
-
-        if output_ids.is_empty() {
-            return Err(format!(
-                "MetaSoundGraph '{}' has no Output node",
-                self.name
-            ));
-        }
-
-        let mut final_l = vec![0.0_f32; num_samples];
-        let mut final_r = vec![0.0_f32; num_samples];
-        for id in output_ids {
-            let (l, r) = &buffers[&id];
-            for (dst, &s) in final_l.iter_mut().zip(l.iter()) {
-                *dst += s;
-            }
-            for (dst, &s) in final_r.iter_mut().zip(r.iter()) {
-                *dst += s;
-            }
-        }
-
-        let (peak_db, rms_db) = compute_loudness(&final_l, &final_r);
-
+        let (peak_db, rms_db) = compute_loudness(&left, &right);
         Ok(MetaSoundBuffer {
             sample_rate,
-            left: final_l,
-            right: final_r,
+            left,
+            right,
             peak_db,
             rms_db,
         })
@@ -431,6 +303,8 @@ impl MetaSoundGraph {
     /// Preset: punchy sci-fi laser blast with pitch-modulated saw/sine blend, resonant filter, and fast ADSR.
     pub fn preset_sci_fi_laser() -> Self {
         Self {
+            inputs: Vec::new(),
+            bindings: Vec::new(),
             name: "Sci-Fi Laser".to_string(),
             nodes: vec![
                 MetaSoundNode {
@@ -519,6 +393,8 @@ impl MetaSoundGraph {
     /// Preset: lush ambient cavern pad with detuned oscillators, LFO-swept low-pass filter, and Schroeder reverb.
     pub fn preset_ambient_cavern_pad() -> Self {
         Self {
+            inputs: Vec::new(),
+            bindings: Vec::new(),
             name: "Ambient Cavern Pad".to_string(),
             nodes: vec![
                 MetaSoundNode {
@@ -616,6 +492,8 @@ impl MetaSoundGraph {
     /// Preset: adaptive combat music using equal-power Exploration/Stealth/Combat stem crossfading.
     pub fn preset_adaptive_combat_music() -> Self {
         Self {
+            inputs: Vec::new(),
+            bindings: Vec::new(),
             name: "Adaptive Combat Music".to_string(),
             nodes: vec![
                 MetaSoundNode {
@@ -672,6 +550,8 @@ impl MetaSoundGraph {
     /// Preset: atmospheric granular wind built from pink noise, windowed granular clouds, and sweeping bandpass.
     pub fn preset_granular_wind() -> Self {
         Self {
+            inputs: Vec::new(),
+            bindings: Vec::new(),
             name: "Granular Wind".to_string(),
             nodes: vec![
                 MetaSoundNode {
@@ -747,604 +627,6 @@ impl MetaSoundGraph {
             ],
         }
     }
-}
-
-/// Deterministic xorshift64 PRNG for noise generators and granular jitter.
-struct XorShift64 {
-    state: u64,
-}
-
-impl XorShift64 {
-    fn new(seed: u64) -> Self {
-        Self {
-            state: if seed == 0 {
-                0x9E37_79B9_7F4A_7C15
-            } else {
-                seed
-            },
-        }
-    }
-
-    fn next_u64(&mut self) -> u64 {
-        let mut x = self.state;
-        x ^= x << 13;
-        x ^= x >> 7;
-        x ^= x << 17;
-        self.state = x;
-        x
-    }
-
-    /// Returns a value uniformly distributed in `[0.0, 1.0)`.
-    fn next_f32(&mut self) -> f32 {
-        ((self.next_u64() >> 40) as f32) * (1.0 / ((1u32 << 24) as f32))
-    }
-
-    /// Returns a value uniformly distributed in `[-1.0, 1.0)`.
-    fn next_signed(&mut self) -> f32 {
-        self.next_f32() * 2.0 - 1.0
-    }
-}
-
-/// Paul Kellet's 7-stage pink noise filter state.
-#[derive(Default)]
-struct PinkNoiseState {
-    b0: f32,
-    b1: f32,
-    b2: f32,
-    b3: f32,
-    b4: f32,
-    b5: f32,
-    b6: f32,
-}
-
-impl PinkNoiseState {
-    fn process(&mut self, white: f32) -> f32 {
-        self.b0 = 0.99886 * self.b0 + white * 0.0555179;
-        self.b1 = 0.99332 * self.b1 + white * 0.0750759;
-        self.b2 = 0.96900 * self.b2 + white * 0.153_852;
-        self.b3 = 0.86650 * self.b3 + white * 0.3104856;
-        self.b4 = 0.55000 * self.b4 + white * 0.5329522;
-        self.b5 = -0.7616 * self.b5 - white * 0.0168980;
-        let pink = self.b0
-            + self.b1
-            + self.b2
-            + self.b3
-            + self.b4
-            + self.b5
-            + self.b6
-            + white * 0.5362;
-        self.b6 = white * 0.115926;
-        pink * 0.11
-    }
-}
-
-fn render_oscillator(
-    node_id: u32,
-    waveform: OscWaveform,
-    freq_hz: f32,
-    gain: f32,
-    sample_rate: u32,
-    num_samples: usize,
-    mod_in: Option<&[f32]>,
-) -> (Vec<f32>, Vec<f32>) {
-    let mut left = vec![0.0_f32; num_samples];
-    let mut right = vec![0.0_f32; num_samples];
-    let sr = sample_rate as f32;
-    let nyquist = sr * 0.49;
-
-    match waveform {
-        OscWaveform::WhiteNoise => {
-            let mut rng_l = XorShift64::new((node_id as u64).wrapping_mul(0x517C_C1B7_2722_0A95) ^ 1);
-            let mut rng_r = XorShift64::new((node_id as u64).wrapping_mul(0x2545_F491_4F6C_DD1D) ^ 2);
-            for (l, r) in left.iter_mut().zip(right.iter_mut()) {
-                *l = rng_l.next_signed() * gain;
-                *r = rng_r.next_signed() * gain;
-            }
-        }
-        OscWaveform::PinkNoise => {
-            let mut rng_l = XorShift64::new((node_id as u64).wrapping_mul(0x517C_C1B7_2722_0A95) ^ 3);
-            let mut rng_r = XorShift64::new((node_id as u64).wrapping_mul(0x2545_F491_4F6C_DD1D) ^ 4);
-            let mut pink_l = PinkNoiseState::default();
-            let mut pink_r = PinkNoiseState::default();
-            for (l, r) in left.iter_mut().zip(right.iter_mut()) {
-                *l = pink_l.process(rng_l.next_signed()) * gain;
-                *r = pink_r.process(rng_r.next_signed()) * gain;
-            }
-        }
-        _ => {
-            let mut phase = 0.0_f32;
-            for i in 0..num_samples {
-                let m = mod_in.map_or(0.0, |buf| buf[i]);
-                let inst_freq = (freq_hz * (1.0 + m)).clamp(0.1, nyquist);
-                let sample = match waveform {
-                    OscWaveform::Sine => (TAU * phase).sin(),
-                    OscWaveform::Saw => 2.0 * phase - 1.0,
-                    OscWaveform::Square => {
-                        if phase < 0.5 {
-                            1.0
-                        } else {
-                            -1.0
-                        }
-                    }
-                    OscWaveform::Triangle => 4.0 * (phase - 0.5).abs() - 1.0,
-                    OscWaveform::WhiteNoise | OscWaveform::PinkNoise => 0.0,
-                } * gain;
-                left[i] = sample;
-                right[i] = sample;
-                phase = (phase + inst_freq / sr).fract();
-                if phase < 0.0 {
-                    phase += 1.0;
-                }
-            }
-        }
-    }
-
-    (left, right)
-}
-
-fn render_lfo(
-    rate_hz: f32,
-    depth: f32,
-    sample_rate: u32,
-    num_samples: usize,
-) -> (Vec<f32>, Vec<f32>) {
-    let mut left = vec![0.0_f32; num_samples];
-    let mut right = vec![0.0_f32; num_samples];
-    let sr = sample_rate as f32;
-    for i in 0..num_samples {
-        let t = (i as f32) / sr;
-        let v = depth * (TAU * rate_hz * t).sin();
-        left[i] = v;
-        right[i] = v;
-    }
-    (left, right)
-}
-
-#[derive(Clone, Copy)]
-struct BiquadCoeffs {
-    b0: f32,
-    b1: f32,
-    b2: f32,
-    a1: f32,
-    a2: f32,
-}
-
-impl BiquadCoeffs {
-    fn compute(mode: BiquadMode, cutoff_hz: f32, q: f32, sr: f32) -> Self {
-        let fc = cutoff_hz.clamp(10.0, sr * 0.49);
-        let q_safe = q.clamp(0.1, 20.0);
-        let w0 = TAU * fc / sr;
-        let cos_w0 = w0.cos();
-        let sin_w0 = w0.sin();
-        let alpha = sin_w0 / (2.0 * q_safe);
-
-        let (b0, b1, b2, a0, a1, a2) = match mode {
-            BiquadMode::LowPass => (
-                (1.0 - cos_w0) * 0.5,
-                1.0 - cos_w0,
-                (1.0 - cos_w0) * 0.5,
-                1.0 + alpha,
-                -2.0 * cos_w0,
-                1.0 - alpha,
-            ),
-            BiquadMode::HighPass => (
-                (1.0 + cos_w0) * 0.5,
-                -(1.0 + cos_w0),
-                (1.0 + cos_w0) * 0.5,
-                1.0 + alpha,
-                -2.0 * cos_w0,
-                1.0 - alpha,
-            ),
-            BiquadMode::BandPass => (
-                alpha,
-                0.0,
-                -alpha,
-                1.0 + alpha,
-                -2.0 * cos_w0,
-                1.0 - alpha,
-            ),
-        };
-
-        let inv_a0 = 1.0 / a0;
-        Self {
-            b0: b0 * inv_a0,
-            b1: b1 * inv_a0,
-            b2: b2 * inv_a0,
-            a1: a1 * inv_a0,
-            a2: a2 * inv_a0,
-        }
-    }
-}
-
-#[derive(Default)]
-struct BiquadState {
-    z1: f32,
-    z2: f32,
-}
-
-impl BiquadState {
-    #[inline]
-    fn process(&mut self, x: f32, c: BiquadCoeffs) -> f32 {
-        let y = c.b0 * x + self.z1;
-        self.z1 = c.b1 * x - c.a1 * y + self.z2;
-        self.z2 = c.b2 * x - c.a2 * y;
-        y
-    }
-}
-
-fn render_biquad(
-    mode: BiquadMode,
-    cutoff_hz: f32,
-    q: f32,
-    sample_rate: u32,
-    in_l: &[f32],
-    in_r: &[f32],
-    mod_in: Option<&[f32]>,
-) -> (Vec<f32>, Vec<f32>) {
-    let n = in_l.len();
-    let mut out_l = vec![0.0_f32; n];
-    let mut out_r = vec![0.0_f32; n];
-    let sr = sample_rate as f32;
-    let mut state_l = BiquadState::default();
-    let mut state_r = BiquadState::default();
-
-    if let Some(m_buf) = mod_in {
-        for i in 0..n {
-            let inst_cutoff = cutoff_hz * (1.0 + m_buf[i]).max(0.05);
-            let coeffs = BiquadCoeffs::compute(mode, inst_cutoff, q, sr);
-            out_l[i] = state_l.process(in_l[i], coeffs);
-            out_r[i] = state_r.process(in_r[i], coeffs);
-        }
-    } else {
-        let coeffs = BiquadCoeffs::compute(mode, cutoff_hz, q, sr);
-        for i in 0..n {
-            out_l[i] = state_l.process(in_l[i], coeffs);
-            out_r[i] = state_r.process(in_r[i], coeffs);
-        }
-    }
-
-    (out_l, out_r)
-}
-
-fn render_adsr(
-    attack_s: f32,
-    decay_s: f32,
-    sustain: f32,
-    release_s: f32,
-    sample_rate: u32,
-    num_samples: usize,
-    audio_in: Option<(&[f32], &[f32])>,
-) -> (Vec<f32>, Vec<f32>) {
-    let sr = sample_rate as f32;
-    let atk_samples = (attack_s.max(0.0) * sr).round() as usize;
-    let dec_samples = (decay_s.max(0.0) * sr).round() as usize;
-    let rel_samples = (release_s.max(0.0) * sr).round() as usize;
-    let sus = sustain.clamp(0.0, 1.0);
-    let gate_off = num_samples.saturating_sub(rel_samples);
-
-    let mut out_l = vec![0.0_f32; num_samples];
-    let mut out_r = vec![0.0_f32; num_samples];
-
-    let mut env = 0.0_f32;
-    let mut release_start_level = sus;
-
-    for i in 0..num_samples {
-        if i >= gate_off {
-            if i == gate_off {
-                release_start_level = env;
-            }
-            if rel_samples == 0 {
-                env = 0.0;
-            } else {
-                let rel_progress = ((i - gate_off) as f32) / (rel_samples as f32);
-                env = (release_start_level * (1.0 - rel_progress)).max(0.0);
-            }
-        } else if atk_samples > 0 && i < atk_samples {
-            env = (i as f32) / (atk_samples as f32);
-        } else if dec_samples > 0 && i < atk_samples + dec_samples {
-            let dec_progress = ((i - atk_samples) as f32) / (dec_samples as f32);
-            env = 1.0 - (1.0 - sus) * dec_progress;
-        } else {
-            env = sus;
-        }
-
-        if let Some((in_l, in_r)) = audio_in {
-            out_l[i] = in_l[i] * env;
-            out_r[i] = in_r[i] * env;
-        } else {
-            out_l[i] = env;
-            out_r[i] = env;
-        }
-    }
-
-    (out_l, out_r)
-}
-
-struct CombFilter {
-    buffer: Vec<f32>,
-    idx: usize,
-    filter_store: f32,
-}
-
-impl CombFilter {
-    fn new(delay_samples: usize) -> Self {
-        Self {
-            buffer: vec![0.0; delay_samples.max(1)],
-            idx: 0,
-            filter_store: 0.0,
-        }
-    }
-
-    #[inline]
-    fn process(&mut self, input: f32, feedback: f32, damping: f32) -> f32 {
-        let output = self.buffer[self.idx];
-        self.filter_store = output * (1.0 - damping) + self.filter_store * damping;
-        self.buffer[self.idx] = input + self.filter_store * feedback;
-        self.idx += 1;
-        if self.idx >= self.buffer.len() {
-            self.idx = 0;
-        }
-        output
-    }
-}
-
-struct AllpassFilter {
-    buffer: Vec<f32>,
-    idx: usize,
-}
-
-impl AllpassFilter {
-    fn new(delay_samples: usize) -> Self {
-        Self {
-            buffer: vec![0.0; delay_samples.max(1)],
-            idx: 0,
-        }
-    }
-
-    #[inline]
-    fn process(&mut self, input: f32) -> f32 {
-        const FEEDBACK: f32 = 0.5;
-        let delayed = self.buffer[self.idx];
-        let output = -input + delayed;
-        self.buffer[self.idx] = input + delayed * FEEDBACK;
-        self.idx += 1;
-        if self.idx >= self.buffer.len() {
-            self.idx = 0;
-        }
-        output
-    }
-}
-
-fn render_schroeder_reverb(
-    room_size: f32,
-    damping: f32,
-    wet: f32,
-    sample_rate: u32,
-    in_l: &[f32],
-    in_r: &[f32],
-) -> (Vec<f32>, Vec<f32>) {
-    const COMB_TUNINGS_44K: [usize; 4] = [1116, 1188, 1277, 1356];
-    const ALLPASS_TUNINGS_44K: [usize; 2] = [556, 441];
-    const STEREO_SPREAD: usize = 23;
-
-    let scale = (sample_rate as f32) / 44100.0;
-    let scale_len = |base: usize| -> usize { ((base as f32) * scale).round().max(1.0) as usize };
-
-    let mut combs_l: Vec<CombFilter> = COMB_TUNINGS_44K
-        .iter()
-        .map(|&d| CombFilter::new(scale_len(d)))
-        .collect();
-    let mut combs_r: Vec<CombFilter> = COMB_TUNINGS_44K
-        .iter()
-        .map(|&d| CombFilter::new(scale_len(d + STEREO_SPREAD)))
-        .collect();
-
-    let mut allpass_l: Vec<AllpassFilter> = ALLPASS_TUNINGS_44K
-        .iter()
-        .map(|&d| AllpassFilter::new(scale_len(d)))
-        .collect();
-    let mut allpass_r: Vec<AllpassFilter> = ALLPASS_TUNINGS_44K
-        .iter()
-        .map(|&d| AllpassFilter::new(scale_len(d + STEREO_SPREAD)))
-        .collect();
-
-    let feedback = (0.70 + 0.26 * room_size.clamp(0.0, 1.0)).min(0.97);
-    let damp = damping.clamp(0.0, 0.99);
-    let wet_mix = wet.clamp(0.0, 1.0);
-    let dry_mix = 1.0 - wet_mix;
-
-    let n = in_l.len();
-    let mut out_l = vec![0.0_f32; n];
-    let mut out_r = vec![0.0_f32; n];
-
-    for i in 0..n {
-        let mono_in = (in_l[i] + in_r[i]) * 0.5;
-
-        let mut acc_l = 0.0_f32;
-        for c in &mut combs_l {
-            acc_l += c.process(mono_in, feedback, damp);
-        }
-        acc_l *= 0.25;
-        for ap in &mut allpass_l {
-            acc_l = ap.process(acc_l);
-        }
-
-        let mut acc_r = 0.0_f32;
-        for c in &mut combs_r {
-            acc_r += c.process(mono_in, feedback, damp);
-        }
-        acc_r *= 0.25;
-        for ap in &mut allpass_r {
-            acc_r = ap.process(acc_r);
-        }
-
-        out_l[i] = dry_mix * in_l[i] + wet_mix * acc_l;
-        out_r[i] = dry_mix * in_r[i] + wet_mix * acc_r;
-    }
-
-    (out_l, out_r)
-}
-
-#[allow(clippy::too_many_arguments)]
-fn render_granular(
-    node_id: u32,
-    grain_size_ms: f32,
-    density_hz: f32,
-    pitch_ratio: f32,
-    base_freq_hz: f32,
-    sample_rate: u32,
-    num_samples: usize,
-    audio_in: Option<(&[f32], &[f32])>,
-) -> (Vec<f32>, Vec<f32>) {
-    let sr = sample_rate as f32;
-    let grain_len = ((grain_size_ms.clamp(5.0, 500.0) * 0.001) * sr)
-        .round()
-        .max(16.0) as usize;
-    let density = density_hz.clamp(0.5, 200.0);
-    let pitch = pitch_ratio.clamp(0.125, 8.0);
-    let base_freq = base_freq_hz.clamp(20.0, sr * 0.45);
-    let hop = ((sr / density).round().max(1.0)) as usize;
-
-    let overlap = ((grain_len as f32) / (hop as f32)).max(1.0);
-    let norm = 1.0 / overlap.sqrt();
-
-    let mut out_l = vec![0.0_f32; num_samples];
-    let mut out_r = vec![0.0_f32; num_samples];
-    let mut rng = XorShift64::new((node_id as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ 0xA5A5);
-
-    let mut start = 0usize;
-    while start < num_samples {
-        let pan = rng.next_f32(); // 0 = left, 1 = right
-        let pan_l = (1.0 - pan).sqrt();
-        let pan_r = pan.sqrt();
-        let micro_detune = 1.0 + rng.next_signed() * 0.015;
-        let grain_freq = base_freq * pitch * micro_detune;
-        let phase_offset = rng.next_f32() * TAU;
-
-        let read_origin = if num_samples > grain_len {
-            let jitter = (rng.next_signed() * (grain_len as f32) * 0.25) as isize;
-            (start as isize + jitter).clamp(0, (num_samples - 1) as isize) as usize
-        } else {
-            0
-        };
-
-        let end = (start + grain_len).min(num_samples);
-        let inv_grain_len = 1.0 / (grain_len as f32);
-
-        for (offset, dst_idx) in (start..end).enumerate() {
-            let win = 0.5 * (1.0 - (TAU * (offset as f32) * inv_grain_len).cos());
-            let (sl, sr_s) = if let Some((in_l, in_r)) = audio_in {
-                let pos = (read_origin as f32) + (offset as f32) * pitch;
-                let idx0 = (pos.floor() as usize).min(num_samples - 1);
-                let idx1 = (idx0 + 1).min(num_samples - 1);
-                let frac = pos - pos.floor();
-                let il = in_l[idx0] * (1.0 - frac) + in_l[idx1] * frac;
-                let ir = in_r[idx0] * (1.0 - frac) + in_r[idx1] * frac;
-                (il, ir)
-            } else {
-                let t = (offset as f32) / sr;
-                let s = 0.65 * (TAU * grain_freq * t + phase_offset).sin()
-                    + 0.25 * (TAU * grain_freq * 2.0 * t + phase_offset).sin()
-                    + 0.10 * (TAU * grain_freq * 3.0 * t).sin();
-                (s, s)
-            };
-
-            out_l[dst_idx] += sl * win * pan_l * norm;
-            out_r[dst_idx] += sr_s * win * pan_r * norm;
-        }
-
-        let jitter_hop = ((hop as f32) * (0.85 + 0.30 * rng.next_f32())).round().max(1.0) as usize;
-        start = start.saturating_add(jitter_hop);
-    }
-
-    (out_l, out_r)
-}
-
-fn render_adaptive_stems(
-    combat_intensity: f32,
-    stealth_intensity: f32,
-    sample_rate: u32,
-    num_samples: usize,
-    audio_in: Option<(&[f32], &[f32])>,
-) -> (Vec<f32>, Vec<f32>) {
-    let mut c = combat_intensity.clamp(0.0, 1.0);
-    let mut s = stealth_intensity.clamp(0.0, 1.0);
-    let sum = c + s;
-    let e = if sum > 1.0 {
-        c /= sum;
-        s /= sum;
-        0.0
-    } else {
-        1.0 - sum
-    };
-
-    // Equal-power crossfade weights (w_exp^2 + w_stl^2 + w_cmb^2 == 1.0)
-    let w_exp = e.sqrt();
-    let w_stl = s.sqrt();
-    let w_cmb = c.sqrt();
-
-    let sr = sample_rate as f32;
-    let mut out_l = vec![0.0_f32; num_samples];
-    let mut out_r = vec![0.0_f32; num_samples];
-
-    // Exploration pentatonic arpeggio notes (Hz)
-    const EXP_ARP: [f32; 4] = [261.63, 329.63, 392.00, 493.88];
-    // Combat bass ostinato notes (Hz)
-    const CMB_BASS: [f32; 4] = [65.41, 65.41, 77.78, 98.00];
-
-    let mut hihat_rng = XorShift64::new(0xC0B4_757E_1234_5678);
-
-    for i in 0..num_samples {
-        let t = (i as f32) / sr;
-
-        // 1. Exploration stem: warm pad chord + gentle arpeggio
-        let exp_pad = 0.22 * (TAU * 130.81 * t).sin()
-            + 0.16 * (TAU * 196.00 * t).sin()
-            + 0.12 * (TAU * 246.94 * t).sin();
-        let arp_step = ((t * 2.0) as usize) % EXP_ARP.len();
-        let arp_phase = (t * 2.0).fract();
-        let arp_env = (-arp_phase * 5.0).exp();
-        let exp_arp = 0.22 * (TAU * EXP_ARP[arp_step] * t).sin() * arp_env;
-        let exp_l = exp_pad + exp_arp * 0.85;
-        let exp_r = exp_pad + exp_arp * 0.55;
-
-        // 2. Stealth stem: tense low drone + minor-second pulse + subtle high shimmer
-        let stl_pulse = 0.5 + 0.5 * (TAU * 0.75 * t).sin();
-        let stl_sub = 0.28 * (TAU * 65.41 * t).sin() + 0.14 * (TAU * 69.30 * t).sin();
-        let stl_shimmer = 0.08 * (TAU * 1046.5 * t).sin() * stl_pulse;
-        let stl_l = stl_sub + stl_shimmer * 0.6;
-        let stl_r = stl_sub + stl_shimmer;
-
-        // 3. Combat stem: 140 BPM driving kick, hi-hat, and saw/square bass ostinato
-        let beat_rate = 140.0 / 60.0;
-        let beat_pos = (t * beat_rate).fract();
-        let kick_freq = 45.0 + 115.0 * (-beat_pos * 28.0).exp();
-        let kick = 0.42 * (TAU * kick_freq * beat_pos / beat_rate).sin() * (-beat_pos * 12.0).exp();
-
-        let eighth_pos = (t * beat_rate * 2.0).fract();
-        let hihat = 0.12 * hihat_rng.next_signed() * (-eighth_pos * 40.0).exp();
-
-        let bass_step = ((t * beat_rate) as usize) % CMB_BASS.len();
-        let bass_f = CMB_BASS[bass_step];
-        let saw = 2.0 * (bass_f * t).fract() - 1.0;
-        let bass = 0.24 * saw * (0.4 + 0.6 * (-beat_pos * 4.0).exp());
-
-        let cmb_l = kick + bass + hihat * 0.7;
-        let cmb_r = kick + bass + hihat * 1.0;
-
-        let mut l = w_exp * exp_l + w_stl * stl_l + w_cmb * cmb_l;
-        let mut r = w_exp * exp_r + w_stl * stl_r + w_cmb * cmb_r;
-
-        if let Some((in_l, in_r)) = audio_in {
-            l += in_l[i];
-            r += in_r[i];
-        }
-
-        out_l[i] = l;
-        out_r[i] = r;
-    }
-
-    (out_l, out_r)
 }
 
 fn compute_loudness(left: &[f32], right: &[f32]) -> (f32, f32) {
@@ -1461,6 +743,7 @@ mod tests {
                 MetaSoundEdge { from: 1, to: 2 },
                 MetaSoundEdge { from: 2, to: 3 },
             ],
+            ..Default::default()
         };
 
         let low_buf = make_graph(120.0).render_stereo(44_100, 0.25).unwrap();
@@ -1523,6 +806,7 @@ mod tests {
                 MetaSoundEdge { from: 2, to: 3 },
                 MetaSoundEdge { from: 3, to: 4 },
             ],
+            ..Default::default()
         };
 
         let sample_rate = 44_100;
@@ -1573,6 +857,7 @@ mod tests {
                 MetaSoundEdge { from: 2, to: 1 },
                 MetaSoundEdge { from: 2, to: 3 },
             ],
+            ..Default::default()
         };
 
         let err = cyclic
