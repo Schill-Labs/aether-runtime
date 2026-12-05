@@ -3,6 +3,7 @@
 pub mod actor;
 pub mod grid;
 pub mod instance;
+pub mod stream;
 
 use aether_diag::{CodeInfo, Diagnostic};
 use std::fmt;
