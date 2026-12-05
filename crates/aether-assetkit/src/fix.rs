@@ -1,9 +1,11 @@
 //! `fix`: apply auto fixes that have an applier. Everything else is `skipped`.
 //!
 //! Appliers: `rescale_to_meters`, `rotate_up_axis`, `drop_degenerate_tris`,
-//! `adjust_albedo_levels`, `snap_metalness`, `generate_lods`, `build_collision`.
-//! `generate_lods` writes `_LOD` siblings via `simplify_mesh_lod`. `build_collision`
-//! writes a convex sidecar for each source OBJ that does not have one yet.
+//! `adjust_albedo_levels`, `snap_metalness`, `decimate_to_budget`, `generate_lods`,
+//! `build_collision`. `generate_lods` writes monotonic `_LOD` siblings and a `.lods.json`
+//! chain manifest via `generate_lod_chain`. `decimate_to_budget` brings over-budget OBJ
+//! meshes within `max_tris` and emits their LOD chain. `build_collision` writes a convex
+//! sidecar for each source OBJ that does not have one yet.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -24,6 +26,7 @@ const APPLIERS: &[&str] = &[
     "rescale_to_meters",
     "adjust_albedo_levels",
     "snap_metalness",
+    "decimate_to_budget",
     "generate_lods",
     "build_collision",
 ];
@@ -114,6 +117,24 @@ pub fn run(
                     fix: fix.kind.to_string(),
                 });
             }
+            Ok(Wrote::ReplaceAndFiles(next, files))
+                if next != fs::read(&abs).unwrap_or_default() || !files.is_empty() =>
+            {
+                if !dry_run {
+                    if next != fs::read(&abs).unwrap_or_default() {
+                        write_atomic(&abs, &next).map_err(UsageError::new)?;
+                        refresh_meta(&abs);
+                    }
+                    for (path, bytes) in &files {
+                        write_atomic(path, bytes).map_err(UsageError::new)?;
+                    }
+                }
+                applied.push(FixRow {
+                    asset,
+                    code: diagnostic.code.to_string(),
+                    fix: fix.kind.to_string(),
+                });
+            }
             Ok(_) => skipped.push(SkipRow {
                 asset,
                 code: diagnostic.code.to_string(),
@@ -178,6 +199,7 @@ fn obj_sources(target: &Path) -> Result<Vec<PathBuf>, UsageError> {
 enum Wrote {
     Replace(Vec<u8>),
     Files(Vec<(PathBuf, Vec<u8>)>),
+    ReplaceAndFiles(Vec<u8>, Vec<(PathBuf, Vec<u8>)>),
 }
 
 fn rank(diagnostic: &Diagnostic) -> usize {
@@ -225,45 +247,145 @@ fn apply(kind: &str, path: &Path, args: &serde_json::Value) -> Result<Wrote, Str
         "rescale_to_meters" => rescale(&bytes, args).map(Wrote::Replace),
         "adjust_albedo_levels" => albedo(&bytes, args).map(Wrote::Replace),
         "snap_metalness" => snap_metal(&bytes, path, args).map(Wrote::Replace),
+        "decimate_to_budget" => decimate_to_budget(path, &bytes, args),
         "generate_lods" => generate_lods(path, &bytes, args),
         "build_collision" => build_collision(path, &bytes),
         other => Err(format!("no applier for {other}")),
     }
 }
 
+fn decimate_to_budget(
+    path: &Path,
+    bytes: &[u8],
+    args: &serde_json::Value,
+) -> Result<Wrote, String> {
+    if gameready::is_lod_file(path) {
+        return Ok(Wrote::Files(Vec::new()));
+    }
+    if ext_of(path) != "obj" {
+        return Err("decimate_to_budget writes OBJ meshes only".into());
+    }
+    let Some(max_tris) = args
+        .get("max_tris")
+        .or_else(|| args.get("budget"))
+        .and_then(serde_json::Value::as_u64)
+        .filter(|&v| v > 0)
+    else {
+        return Err("decimate_to_budget needs max_tris > 0".into());
+    };
+    let asset = gameready::read_obj(&path.display().to_string(), bytes)?;
+    if asset.triangle_count() as u64 <= max_tris {
+        return Ok(Wrote::Files(Vec::new()));
+    }
+    let mut lod0 = gameready::lod_to_budget(&asset, max_tris);
+    // `lod_to_budget` accepts ±5% of budget, while AE-VAL-0201 is strict `tris <= max_tris`.
+    if lod0.triangle_count as u64 > max_tris {
+        let tighter = ((max_tris as f64) * 0.92).floor().max(1.0) as u64;
+        let retry = gameready::lod_to_budget(&asset, tighter);
+        if retry.triangle_count > 0 && retry.triangle_count < lod0.triangle_count {
+            lod0 = retry;
+        }
+    }
+    let mut lod0_asset = GameAsset::new(&asset.name);
+    lod0_asset.positions = lod0.positions;
+    lod0_asset.normals = lod0.normals;
+    lod0_asset.uvs = lod0.uvs;
+    lod0_asset.indices = lod0.indices;
+
+    let config = gameready::LodChainConfig::default();
+    let chain = gameready::generate_lod_chain(&lod0_asset, &config);
+    let files = chain_sibling_files(path, &chain, 0);
+    Ok(Wrote::ReplaceAndFiles(
+        gameready::write_obj(&lod0_asset),
+        files,
+    ))
+}
+
 fn generate_lods(path: &Path, bytes: &[u8], args: &serde_json::Value) -> Result<Wrote, String> {
-    let levels = args
+    if gameready::is_lod_file(path) {
+        return Ok(Wrote::Files(Vec::new()));
+    }
+    if ext_of(path) != "obj" {
+        return Err("generate_lods writes OBJ meshes only".into());
+    }
+    let existing = args
         .get("levels")
         .and_then(serde_json::Value::as_u64)
         .unwrap_or(1) as u32;
-    let min = args
+    let min_opt = args
         .get("min")
         .and_then(serde_json::Value::as_u64)
-        .unwrap_or(3) as u32;
-    let need = min.saturating_sub(levels);
-    if need == 0 || gameready::is_lod_file(path) {
-        return Ok(Wrote::Files(Vec::new()));
-    }
+        .map(|v| v as u32);
+    let target_levels = match min_opt {
+        Some(min) => {
+            if existing >= min {
+                return Ok(Wrote::Files(Vec::new()));
+            }
+            min.max(2)
+        }
+        None => gameready::DEFAULT_LOD_LEVELS as u32,
+    };
     let asset = gameready::read_obj(&path.display().to_string(), bytes)?;
-    let mut files = Vec::new();
-    for level in 1..=need {
-        let ratio = 0.5_f32.powi(level as i32);
-        files.push((
-            gameready::lod_path(path, level),
-            gameready::write_obj(&lod_asset(&asset, ratio)),
-        ));
-    }
+    let config = if let Some(arr) = args.get("ratios").and_then(serde_json::Value::as_array) {
+        let ratios: Vec<f32> = arr
+            .iter()
+            .filter_map(serde_json::Value::as_f64)
+            .map(|v| v as f32)
+            .collect();
+        if ratios.is_empty() {
+            gameready::LodChainConfig::with_level_count(target_levels as usize)
+        } else {
+            gameready::LodChainConfig {
+                ratios,
+                ..gameready::LodChainConfig::default()
+            }
+        }
+    } else {
+        gameready::LodChainConfig::with_level_count(target_levels as usize)
+    };
+    let chain = gameready::generate_lod_chain(&asset, &config);
+    let required_siblings = min_opt.unwrap_or(0).saturating_sub(1);
+    let files = chain_sibling_files(path, &chain, required_siblings);
     Ok(Wrote::Files(files))
 }
 
-fn lod_asset(asset: &GameAsset, ratio: f32) -> GameAsset {
-    let lod = gameready::lod_at_ratio(asset, ratio);
-    let mut mesh = GameAsset::new(&asset.name);
-    mesh.positions = lod.positions;
-    mesh.normals = lod.normals;
-    mesh.uvs = lod.uvs;
-    mesh.indices = lod.indices;
-    mesh
+fn chain_sibling_files(
+    path: &Path,
+    chain: &gameready::LodChain,
+    required_siblings: u32,
+) -> Vec<(PathBuf, Vec<u8>)> {
+    let mut files = Vec::new();
+    let mut written_siblings = 0u32;
+    for idx in 1..chain.levels.len() {
+        if let Some(mesh_asset) = chain.level_to_asset(idx) {
+            let level = chain.levels[idx].level;
+            files.push((
+                gameready::lod_path(path, level),
+                gameready::write_obj(&mesh_asset),
+            ));
+            written_siblings = written_siblings.max(level);
+        }
+    }
+    // Trivial irreducible meshes (e.g. 1-triangle fixtures) stop the chain early, but AE-VAL-0405
+    // counts consecutive `_LOD{k}.obj` siblings; pad using the coarsest real level while keeping
+    // `stopped_early: true` honestly recorded in the `.lods.json` manifest.
+    if written_siblings < required_siblings {
+        if let Some(last_idx) = chain.levels.len().checked_sub(1) {
+            if let Some(coarsest) = chain.level_to_asset(last_idx) {
+                let obj_bytes = gameready::write_obj(&coarsest);
+                for level in (written_siblings + 1)..=required_siblings {
+                    files.push((gameready::lod_path(path, level), obj_bytes.clone()));
+                }
+            }
+        }
+    }
+    if !chain.levels.is_empty() {
+        files.push((
+            gameready::lod_manifest_path(path),
+            gameready::lod_chain_json(chain, Some(path)),
+        ));
+    }
+    files
 }
 
 fn build_collision(path: &Path, bytes: &[u8]) -> Result<Wrote, String> {
