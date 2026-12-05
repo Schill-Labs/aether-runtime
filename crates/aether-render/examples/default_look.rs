@@ -1,5 +1,6 @@
 //! Render the out-of-the-box look (no preset applied) to a PNG: `default_look <out.png>`.
-use aether_render::{neon_grid, Camera, MeshInstance, RenderBackend, Renderer};
+use aether_render::shadow_maps::ShadowSettings;
+use aether_render::{neon_grid, Camera, Light, MeshInstance, RenderBackend, Renderer};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Unoptimized builds need more than the default main-thread stack to create the pipelines.
@@ -13,7 +14,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    let out = std::env::args().nth(1).ok_or("usage: default_look <out.png>")?;
+    let mut args = std::env::args().skip(1);
+    let out = args.next().ok_or("usage: default_look <out.png> [--no-shadows] [--matte-ground]")?;
+    let flags: Vec<String> = args.collect();
+    let no_shadows = flags.iter().any(|f| f == "--no-shadows");
+    let matte_ground = flags.iter().any(|f| f == "--matte-ground");
     let (w, h) = (960u32, 540u32);
     let mut r = pollster::block_on(Renderer::open(w, h, false));
     if r.backend() == RenderBackend::Stub {
@@ -21,6 +26,18 @@ fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     }
     let mut scene = neon_grid(36);
     scene.push(MeshInstance::dielectric([0.0, 0.4, 5.5], 0.8, [0.8, 0.8, 0.8], 0.5));
+    if matte_ground {
+        // A large matte slab as the ground so shadows and contact are visible on it.
+        scene.push(MeshInstance::dielectric([0.0, 0.02 - 60.0, 0.0], 120.0, [0.26, 0.27, 0.28], 0.85));
+    }
+    // Sun from the camera's left so cast shadows fall into view instead of behind the cubes.
+    r.set_light(Light {
+        direction: [-0.55, 0.62, 0.55],
+        ..Light::default()
+    });
+    if no_shadows {
+        r.set_shadow_settings(ShadowSettings::disabled());
+    }
     r.set_instances(&scene);
     r.set_camera(Camera {
         eye: [9.0, 6.0, 11.0],
@@ -30,6 +47,7 @@ fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     for _ in 0..8 {
         r.frame();
     }
+    let stats = r.shadow_stats();
     let rgba = pollster::block_on(r.capture_rgba())?;
     let file = std::io::BufWriter::new(std::fs::File::create(&out)?);
     let mut enc = png::Encoder::new(file, w, h);
@@ -44,6 +62,9 @@ fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         .collect();
     let mean = luma.iter().sum::<f32>() / luma.len() as f32;
     let var = luma.iter().map(|l| (l - mean) * (l - mean)).sum::<f32>() / luma.len() as f32;
-    println!("{{\"mean_luma\":{mean:.1},\"luma_stddev\":{:.1}}}", var.sqrt());
+    println!(
+        "{{\"mean_luma\":{mean:.1},\"luma_stddev\":{:.1},\"shadow_stats\":{stats:?}}}",
+        var.sqrt()
+    );
     Ok(())
 }

@@ -256,6 +256,103 @@ pub fn signature_of(values: &[f32], caster_ids: &[u64]) -> u64 {
     h
 }
 
+/// Soft-shadow filter quality.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShadowFilter {
+    /// 8-tap rotated Poisson PCF.
+    Pcf8,
+    /// 16-tap rotated Poisson PCF.
+    Pcf16,
+    /// Percentage-closer soft shadows: blocker search, penumbra-sized 16-tap PCF.
+    Pcss,
+}
+
+/// Quality settings for raster shadows (resolution, cascade count, filter, contact shadows).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ShadowSettings {
+    pub enabled: bool,
+    pub cascades: CascadeConfig,
+    pub filter: ShadowFilter,
+    /// Screen-space contact shadows from a camera depth copy.
+    pub contact: bool,
+    /// Atlas edge in texels; `local_tile` and `local_budget` carve it into face tiles.
+    pub atlas_size: u32,
+    pub local_tile: u32,
+    /// Maximum simultaneously resident local-light tiles (a point light uses six, a spot one).
+    pub local_budget: usize,
+    /// Tangent of the sun's angular radius (drives the PCSS penumbra).
+    pub sun_angular_tan: f32,
+}
+
+impl Default for ShadowSettings {
+    fn default() -> Self {
+        Self::for_level("high")
+    }
+}
+
+impl ShadowSettings {
+    /// Settings for a scalability level name (`low | medium | high | ultra`).
+    pub fn for_level(level: &str) -> Self {
+        let base = CascadeConfig::default();
+        match level {
+            "low" => Self {
+                enabled: true,
+                cascades: CascadeConfig { count: 2, resolution: 1024, max_distance: 60.0, ..base },
+                filter: ShadowFilter::Pcf8,
+                contact: false,
+                atlas_size: 2048,
+                local_tile: 256,
+                local_budget: 12,
+                sun_angular_tan: 0.0047,
+            },
+            "medium" => Self {
+                enabled: true,
+                cascades: CascadeConfig { count: 3, resolution: 2048, max_distance: 90.0, ..base },
+                filter: ShadowFilter::Pcf16,
+                contact: true,
+                atlas_size: 4096,
+                local_tile: 512,
+                local_budget: 24,
+                sun_angular_tan: 0.0047,
+            },
+            "ultra" => Self {
+                enabled: true,
+                cascades: CascadeConfig { count: 4, resolution: 3072, max_distance: 160.0, ..base },
+                filter: ShadowFilter::Pcss,
+                contact: true,
+                atlas_size: 4096,
+                local_tile: 512,
+                local_budget: 48,
+                sun_angular_tan: 0.0093,
+            },
+            _ => Self {
+                enabled: true,
+                cascades: CascadeConfig { count: 4, resolution: 2048, ..base },
+                filter: ShadowFilter::Pcss,
+                contact: true,
+                atlas_size: 4096,
+                local_tile: 512,
+                local_budget: 36,
+                sun_angular_tan: 0.0093,
+            },
+        }
+    }
+
+    pub fn disabled() -> Self {
+        Self { enabled: false, ..Self::default() }
+    }
+}
+
+/// What the shadow system did in the last frame (for tests, telemetry and budgets).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ShadowStats {
+    pub cascades_rendered: u32,
+    pub local_tiles_rendered: u32,
+    pub local_tiles_resident: u32,
+    pub local_lights_shadowed: u32,
+    pub casters_drawn: u32,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

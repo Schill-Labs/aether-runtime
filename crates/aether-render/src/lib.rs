@@ -54,6 +54,7 @@ mod pbr;
 pub mod pso;
 mod scalability;
 pub mod shadow_maps;
+mod shadow_gpu;
 pub use scalability::{ScalabilityChoice, ScalabilityPreset};
 pub mod pbr_materials;
 pub mod picking;
@@ -205,7 +206,7 @@ use pbr::{
 use post::{DecalGpu, FogVolumeGpu, PostUniformsV2, PostVolumesGpu, POST_WGSL_LEAN, POST_WGSL_V2};
 use ray_shadows::{
     oct_encode_normal, traced_sun_visibility_source, BounceTriangle, RayShadowReplaceDesc,
-    RayShadows, SUN_VISIBILITY,
+    RayShadows,
 };
 use restir::RestirScreenPass;
 use std::sync::Arc;
@@ -418,6 +419,8 @@ struct PbrGpu {
     instance_capacity: u32,
     indexed: Option<IndexedGeometry>,
     ray_shadows: Option<RayShadows>,
+    /// Raster shadow maps (cascades, local-light atlas, contact shadows); `None` when RT shadows are active.
+    shadows: Option<shadow_gpu::ShadowGpu>,
     depth_tex: wgpu::Texture,
     depth_view: wgpu::TextureView,
     depth_epoch: u64,
@@ -1169,7 +1172,7 @@ impl Renderer {
                 traced_sun_visibility_source(true)
             )
         } else {
-            format!("{PBR_WGSL}{SUN_VISIBILITY}")
+            shadow_gpu::raster_pbr_source()
         };
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("aether-pbr-ibl"),
@@ -1265,8 +1268,13 @@ impl Renderer {
         );
         let environment = EnvironmentGpu::new(&device, &queue);
         let mut bindings = vec![Some(&bind_layout), Some(&material.layout), Some(&environment.layout)];
+        let shadows = ray_shadows
+            .is_none()
+            .then(|| shadow_gpu::ShadowGpu::new(&device, shadow_maps::ShadowSettings::default()));
         if let Some(ray_shadows) = &ray_shadows {
             bindings.push(Some(&ray_shadows.layout));
+        } else if let Some(shadows) = &shadows {
+            bindings.push(Some(&shadows.layout));
         }
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("aether-pbr-pl"),
@@ -1902,6 +1910,7 @@ impl Renderer {
                     instance_capacity,
                     indexed: None,
                     ray_shadows,
+                    shadows,
                     depth_tex,
                     depth_view,
                     depth_epoch: 0,
@@ -5551,6 +5560,13 @@ impl Renderer {
         self.gpu.as_ref().and_then(|gpu| pso::metrics(&gpu.device))
     }
 
+    /// Block until the GPU has finished all submitted work (benchmarks, tests, clean shutdown).
+    pub fn wait_gpu_idle(&self) {
+        if let Some(gpu) = self.gpu.as_ref() {
+            let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+        }
+    }
+
     /// Per-section GPU times of the most recent completed frame (read back without stalling, so it
     /// trails the current frame by up to two). `None` before the first readback or without
     /// timestamp support.
@@ -6165,6 +6181,52 @@ impl Renderer {
                 count >= 8 || indexed.draws.iter().take(count as usize).any(|d| d.alpha_masked)
             });
         gpu_timing::mark(&mut gpu.pass_prof, &mut encoder, "visbuffer_micromesh");
+        if let Some(shadows) = gpu.pbr.shadows.as_mut() {
+            aether_core::profile_scope!("render.shadow_maps", "render");
+            #[allow(deprecated)]
+            let shadow_view = glam::Mat4::look_at_rh(
+                glam::Vec3::from_array(self.camera.eye),
+                glam::Vec3::from_array(self.camera.target),
+                glam::Vec3::from_array(self.camera.up),
+            );
+            let material_graphs = &self.indexed_draw_material_graphs;
+            shadows.encode(
+                &gpu.device,
+                &gpu.queue,
+                &mut encoder,
+                &shadow_gpu::ShadowFrameInput {
+                    eye,
+                    view: shadow_view,
+                    fov_y: self.camera.fovy_deg.to_radians(),
+                    aspect,
+                    znear: self.camera.znear,
+                    zfar: self.camera.zfar,
+                    sun_dir: dir,
+                    sun_on: self.light.intensity > 0.0,
+                    lights: &combined_point_lights,
+                    instances: if self.snapshot_active { &[] } else { &self.instances },
+                    view_proj: vp,
+                    render_size: (self.render_width, self.render_height),
+                    casters_supported: !use_micromesh
+                        && gpu.open_world.is_none()
+                        && self.custom_view_proj.is_none(),
+                    vertex_buf: &gpu.pbr.vertex_buf,
+                    vertex_count: gpu.pbr.vertex_count,
+                    instance_buf: &gpu.pbr.instance_buf,
+                    indexed: gpu.pbr.indexed.as_ref(),
+                    indexed_skip: &|i| material_graphs.contains_key(&i),
+                    snapshot: gpu.bindless.as_ref().filter(|_| self.snapshot_active).map(|b| {
+                        let (vertex_buf, index_buf, draws) = b.shadow_caster_geometry();
+                        shadow_gpu::SnapshotCasters {
+                            vertex_buf,
+                            index_buf,
+                            draws,
+                        }
+                    }),
+                },
+            );
+            gpu_timing::mark(&mut gpu.pass_prof, &mut encoder, "shadow_maps");
+        }
         if use_prepass {
             aether_core::profile_scope!("render.depth_prepass", "render");
             if let Some(indexed) = &gpu.pbr.indexed {
@@ -6433,6 +6495,8 @@ impl Renderer {
                     pass.set_bind_group(0, &gpu.pbr.bind_group, &[]);
                     if let Some(shadows) = &gpu.pbr.ray_shadows {
                         pass.set_bind_group(3, &shadows.bind_group, &[]);
+                    } else if let Some(shadows) = &gpu.pbr.shadows {
+                        pass.set_bind_group(3, &shadows.bind_group, &[]);
                     }
                     pass.set_bind_group(2, &gpu.pbr.environment.group, &[]);
                     pass.set_bind_group(1, &gpu.pbr.material.white, &[]);
@@ -6554,6 +6618,8 @@ impl Renderer {
             pass.set_bind_group(0, &gpu.pbr.bind_group, &[]);
             if let Some(shadows) = &gpu.pbr.ray_shadows {
                 pass.set_bind_group(3, &shadows.bind_group, &[]);
+            } else if let Some(shadows) = &gpu.pbr.shadows {
+                pass.set_bind_group(3, &shadows.bind_group, &[]);
             }
             pass.set_bind_group(2, &gpu.pbr.environment.group, &[]);
             pass.set_bind_group(1, &gpu.pbr.material.white, &[]);
@@ -6564,7 +6630,7 @@ impl Renderer {
                             &mut pass,
                             &gpu.pbr.bind_group,
                             &gpu.pbr.environment.group,
-                            gpu.pbr.ray_shadows.as_ref().map(|s| &s.bind_group),
+                            gpu.pbr.ray_shadows.as_ref().map(|s| &s.bind_group).or(gpu.pbr.shadows.as_ref().map(|s| &s.bind_group)),
                             use_restir_albedo,
                         );
                     } else {
@@ -6582,6 +6648,8 @@ impl Renderer {
                     pass.set_pipeline(pipe_main);
                     pass.set_bind_group(0, &gpu.pbr.bind_group, &[]);
                     if let Some(shadows) = &gpu.pbr.ray_shadows {
+                        pass.set_bind_group(3, &shadows.bind_group, &[]);
+                    } else if let Some(shadows) = &gpu.pbr.shadows {
                         pass.set_bind_group(3, &shadows.bind_group, &[]);
                     }
                     pass.set_bind_group(2, &gpu.pbr.environment.group, &[]);
@@ -7002,6 +7070,8 @@ impl Renderer {
                     pass.set_pipeline(pipe_main);
                     pass.set_bind_group(0, &gpu.pbr.bind_group, &[]);
                     if let Some(shadows) = &gpu.pbr.ray_shadows {
+                        pass.set_bind_group(3, &shadows.bind_group, &[]);
+                    } else if let Some(shadows) = &gpu.pbr.shadows {
                         pass.set_bind_group(3, &shadows.bind_group, &[]);
                     }
                     pass.set_bind_group(2, &gpu.pbr.environment.group, &[]);
@@ -8199,7 +8269,10 @@ impl Renderer {
                 &gpu.pbr.frame_bgl,
                 &gpu.pbr.material,
                 &gpu.pbr.environment,
-                gpu.pbr.ray_shadows.as_ref(),
+                bindless::ShadowLayouts {
+                    ray: gpu.pbr.ray_shadows.as_ref(),
+                    raster: gpu.pbr.shadows.as_ref().map(|s| &s.layout),
+                },
                 temporal,
                 false,
             )
@@ -10790,7 +10863,7 @@ mod tests {
                 .is_err());
 
             // Full PBR shader rebuilds PbrGpu pipelines cleanly
-            let full_pbr_src = format!("{PBR_WGSL}{SUN_VISIBILITY}");
+            let full_pbr_src = shadow_gpu::raster_pbr_source();
             let full_res = gpu_r
                 .reload_wgsl_shader(std::path::Path::new("shaders/pbr.wgsl"), &full_pbr_src)
                 .expect("rebuild full PBR pipeline");
@@ -13020,7 +13093,10 @@ mod tests {
                 &gpu.pbr.frame_bgl,
                 &gpu.pbr.material,
                 &gpu.pbr.environment,
-                gpu.pbr.ray_shadows.as_ref(),
+                bindless::ShadowLayouts {
+                    ray: gpu.pbr.ray_shadows.as_ref(),
+                    raster: gpu.pbr.shadows.as_ref().map(|s| &s.layout),
+                },
                 gpu.temporal.is_some(),
                 true,
             );
@@ -14290,7 +14366,10 @@ mod tests {
                 &gpu.pbr.frame_bgl,
                 &gpu.pbr.material,
                 &gpu.pbr.environment,
-                gpu.pbr.ray_shadows.as_ref(),
+                bindless::ShadowLayouts {
+                    ray: gpu.pbr.ray_shadows.as_ref(),
+                    raster: gpu.pbr.shadows.as_ref().map(|s| &s.layout),
+                },
                 temporal,
                 true,
             ));

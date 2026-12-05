@@ -88,9 +88,11 @@ impl ScalabilityPreset {
 
 impl crate::Renderer {
     /// Apply a resolved scalability choice (tone map, post, RT effects and upscaler come from the
-    /// graphics preset). Identical for the player and the editor.
+    /// graphics preset; raster shadow resolution, cascade count and filter from the level).
+    /// Identical for the player and the editor.
     pub fn apply_scalability(&mut self, choice: ScalabilityChoice) {
         self.apply_graphics_preset(choice.graphics);
+        self.set_shadow_settings(crate::shadow_maps::ShadowSettings::for_level(choice.level.as_str()));
     }
 }
 
