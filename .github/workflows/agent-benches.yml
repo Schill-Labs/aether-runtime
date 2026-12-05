@@ -82,7 +82,8 @@ jobs:
           sudo apt-get update -qq
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y libasound2-dev pkg-config
       - run: node scripts/bench-gate.mjs --selftest
-      - run: node scripts/bench-gate.mjs --deterministic-only
+      # The cook and validate metrics need release binaries and run in ci-gates.yml (job bench-gate).
+      - run: node scripts/bench-gate.mjs --deterministic-only --no-cook
       - run: cargo test -p aether-core --lib -- bench_support image_diff
 
   pipeline-subsystem-benches:

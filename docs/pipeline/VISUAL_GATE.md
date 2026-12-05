@@ -6,7 +6,7 @@ Heatmaps are written under `evidence/agent/eyes/visual/` because that is the exi
 
 `profiles.gpu` is the tight band for a real GPU with TAA off. `profiles.software` is strictly looser, for a CPU or WARP adapter that will not match the GPU golden pixel for pixel. It is a tolerance profile, not a second renderer. There is no software golden in this tree.
 
-GPU shots are compiled into `visual_regression` and do not run unless both are set: `AETHER_GPU=1` and `--ignored`. Cloud and CPU CI stay green without a device. Goldens are not in git yet. `missing_golden` is a failure, not a pass, so a check before the first bless fails on purpose.
+GPU shots are compiled into `visual_regression` and do not run unless both are set: `AETHER_GPU=1` and `--ignored`. Cloud and CPU CI stay green without a device. Goldens are not in git yet, so both cases are marked `pending`. `missing_golden` on a case that is not pending is a failure, not a pass.
 
 ## Cases
 
@@ -75,6 +75,8 @@ AETHER_GPU=1 AETHER_VISUAL_PROFILE=software cargo test -p aether-host --test vis
 
 `compare_image` now also returns `mean_delta_e` and `p99_abs_diff`. See `docs/agent/EYES_AND_PROOF.md`.
 
-## Left for CI
+## CI
 
-Do not add this to `.github/workflows` here. The workflow files belong to the ship work. When that lands, a Windows GPU job should run the check command above (bless unset) after `tests/visual/goldens/greybox_hero.png` is committed, and it should fail the job when the test fails. Bless stays a local action. Linux CPU CI keeps running `cargo test -p aether-host --test visual_regression` with no `AETHER_GPU`, so the ignored GPU test stays off.
+`.github/workflows/ci-gates.yml` runs the gate: CPU logic tests on Windows and Linux, a render on the runner's software adapter (WARP or lavapipe) with `profiles.software`, and an optional `[self-hosted, windows, gpu]` job with the tight `gpu` profile that uploads the heatmaps when it fails. See [CI_GATES.md](CI_GATES.md).
+
+A case with `"pending": true` in `cases.json` has no golden yet: a missing golden is reported as `pending_golden` and does not fail, and the render still runs. Any other missing golden fails with `missing_golden` and a `hint` that says how to bless. A pending case whose golden exists fails with `pending_but_golden_exists`, so remove the flag when you commit the golden. Bless stays a local action on the real GPU.
