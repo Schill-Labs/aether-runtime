@@ -43,6 +43,7 @@ pub mod nvidia_dlss;
 #[cfg(all(windows, feature = "nvidia-dlss-framegen"))]
 pub mod nvidia_framegen;
 pub mod oit;
+pub mod open_world_render;
 pub mod openxr_loader;
 mod particles;
 pub mod path_tracer;
@@ -463,6 +464,7 @@ struct GpuState {
     oit: Option<OitGlassPass>,
     terrain: Option<TerrainGpu>,
     foliage: Option<FoliageGpu>,
+    open_world: Option<open_world_render::OpenWorldGpu>,
     gpu_particles: Option<GpuParticleEngine>,
     bindless: Option<bindless::BindlessSceneGpu>,
     picking: Option<picking::PickingGpu>,
@@ -1828,6 +1830,7 @@ impl Renderer {
                 oit: None,
                 terrain: None,
                 foliage: None,
+                open_world: None,
                 gpu_particles: None,
                 bindless: None,
                 picking: None,
@@ -4070,6 +4073,62 @@ impl Renderer {
         gpu.foliage = Some(FoliageGpu::new(&gpu.device, instances, temporal));
     }
 
+    /// Upload or clear camera-relative open-world terrain, forest LOD/impostors, shadows, and far landmarks (0.00 ms when `None`).
+    pub fn set_open_world_frame(&mut self, frame: Option<&open_world_render::OpenWorldFrameData>) {
+        let Some(gpu) = self.gpu.as_mut() else {
+            return;
+        };
+        let Some(frame) = frame else {
+            gpu.open_world = None;
+            return;
+        };
+        let temporal = gpu.temporal.is_some();
+        let aspect = self.render_width.max(1) as f32 / self.render_height.max(1) as f32;
+        let ow = gpu.open_world.get_or_insert_with(|| {
+            open_world_render::OpenWorldGpu::new(&gpu.device, temporal, frame.config.shadow_map_size)
+        });
+        ow.update(&gpu.device, &gpu.queue, aspect, frame);
+    }
+
+    /// Lightweight per-frame uniform-only update for smooth open-world camera flight & wind animation.
+    #[allow(clippy::too_many_arguments)]
+    pub fn update_open_world_camera_and_time(
+        &mut self,
+        camera_offset_from_origin: glam::Vec3,
+        forward: glam::DVec3,
+        up: glam::DVec3,
+        fovy_deg: f32,
+        znear: f32,
+        zfar: f32,
+        time_s: f32,
+    ) {
+        let Some(gpu) = self.gpu.as_mut() else {
+            return;
+        };
+        let Some(ow) = gpu.open_world.as_mut() else {
+            return;
+        };
+        let aspect = self.render_width.max(1) as f32 / self.render_height.max(1) as f32;
+        ow.update_camera_and_time(
+            &gpu.queue,
+            aspect,
+            camera_offset_from_origin,
+            forward,
+            up,
+            fovy_deg,
+            znear,
+            zfar,
+            time_s,
+        );
+    }
+
+    /// Block until all submitted GPU work has finished (used by frame-time benchmarks).
+    pub fn wait_gpu(&self) {
+        if let Some(gpu) = self.gpu.as_ref() {
+            let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+        }
+    }
+
     /// Configure or disable the 262k Niagara-class GPU compute particle engine (0.00 ms when `None`).
     pub fn configure_gpu_particles(&mut self, cfg: Option<GpuParticleConfig>) {
         self.gpu_particle_cfg = cfg;
@@ -5491,6 +5550,7 @@ impl Renderer {
         let draw_snapshot_ground = self.snapshot_active
             && self.snapshot_default_ground
             && gpu.terrain.is_none()
+            && gpu.open_world.is_none()
             && !snap_has_ground;
         let active_ground_y = if draw_snapshot_ground {
             snap_ground_y
@@ -6089,7 +6149,7 @@ impl Renderer {
                     pass.set_vertex_buffer(1, gpu.pbr.snapshot_grid_instance.slice(..));
                     pass.draw(0..gpu.pbr.snapshot_grid_count, 0..1);
                 }
-            } else if gpu.pbr.indexed.is_none() {
+            } else if gpu.pbr.indexed.is_none() && gpu.open_world.is_none() {
                 // Ground plane first (MirrorDepth receiver)
                 pass.set_vertex_buffer(0, gpu.pbr.ground_buf.slice(..));
                 pass.set_vertex_buffer(1, gpu.pbr.ground_instance.slice(..));
@@ -6336,8 +6396,27 @@ impl Renderer {
             gpu.pbr.particles.draw(&mut pass, &gpu.pbr.bind_group);
         }
 
-        // Terrain Clipmap + GPU-Instanced Wind Foliage (0.00 ms when both are None).
-        if gpu.terrain.is_some() || gpu.foliage.is_some() {
+        // Shared shadow pass hook (draws open-world terrain/forest/landmarks through
+        // `draw_into_external_shadow_pass`; teamwork CSM integrates into this single pass hook).
+        if let Some(ow) = &gpu.open_world {
+            let mut shadow_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("aether-shared-shadow-pass"),
+                color_attachments: &[],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: ow.shadow_depth_view(),
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(1.0),
+                        store: wgpu::StoreOp::Store,
+                    }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                ..Default::default()
+            });
+            ow.draw_into_external_shadow_pass(&mut shadow_pass, None);
+        }
+        if gpu.terrain.is_some() || gpu.foliage.is_some() || gpu.open_world.is_some() {
             self.phase2_time_s += 1.0 / 60.0;
             let load_target = |view| {
                 Some(wgpu::RenderPassColorAttachment {
@@ -6401,6 +6480,9 @@ impl Renderer {
                     self.light.color,
                     self.light.intensity,
                 );
+            }
+            if let Some(ow) = &gpu.open_world {
+                ow.draw_main_pass(&mut pass);
             }
         }
 
