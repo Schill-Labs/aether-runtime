@@ -435,7 +435,8 @@ fn runtime_world_matrix_delete_resurrection_material_sync_and_cross_holder_undo_
         )
         .unwrap();
     let rt_id1 = sp1["id"].as_i64().unwrap();
-    assert_eq!(rt_id1, 1);
+    // Runtime ids follow the shared scene, so the first spawn never reuses the World root id.
+    assert_ne!(rt_id1 as u64, session.unified_bridge().root_entity_id.0);
 
     let root_id = session.unified_bridge().root_entity_id;
     let (&eid1, ent1) = session
@@ -630,7 +631,15 @@ fn aether_load_restores_weather_camera_clears_runtime_and_syncs_world_hash() {
         .call("native_load_aether", json!({ "path": aether_path.display().to_string() }))
         .unwrap();
     assert_eq!(loaded["world_hash"], expected_hash);
-    assert_eq!(session.call("observe", json!({})).unwrap()["entities"], 0);
+    // The runtime now mirrors exactly the loaded scene: the boot_playable arena is gone.
+    let obs = session.call("observe", json!({})).unwrap();
+    assert_eq!(
+        obs["entities"].as_u64().unwrap() as usize,
+        session.unified_bridge().non_root_entity_count()
+    );
+    let names: Vec<&str> = obs["objects"].as_array().unwrap().iter().filter_map(|o| o["name"].as_str()).collect();
+    assert!(names.contains(&"StormBeacon"), "loaded entity missing: {names:?}");
+    assert!(names.iter().all(|n| n.contains("StormBeacon")), "stale runtime entities survived load: {names:?}");
     assert!(
         session.unified_bridge().scene.weather.rain_intensity > 0.8,
         "loaded thunderstorm rain_intensity must not be wiped"

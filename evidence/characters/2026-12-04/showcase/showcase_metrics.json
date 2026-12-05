@@ -1,0 +1,15 @@
+{
+  "fp_frames": 180,
+  "tp_frames": 150,
+  "npc_count": 4,
+  "shots_fired": 21,
+  "reloads_completed": 1,
+  "avg_frame_ms": 4.238179393939395,
+  "avg_render_submit_cpu_ms": 3.2009499999999993,
+  "fps": 235.95037091398305,
+  "rt_shadows_enabled": true,
+  "real_mixamo_assets": false,
+  "asset_source": "synthetic_coliseum_rig (Blender-authored Synthetic Test Rig, Mixamo 52-bone convention)",
+  "fp_frames_dir": "evidence/characters/2026-12-04/showcase/fp_frames",
+  "tp_frames_dir": "evidence/characters/2026-12-04/showcase/tp_frames"
+}

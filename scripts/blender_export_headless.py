@@ -68,8 +68,16 @@ def _apply_transforms(bpy_mod: Any, objects: list[Any]) -> None:
         if obj.type == "MESH" and obj.data is not None and obj.data.users > 1:
             obj.data = obj.data.copy()
 
-    # Apply per-object safely (meshes with shape keys cannot apply transforms directly).
+    # Apply per-object safely: skip shape-key meshes, armatures, and skinned meshes
+    # parented to an armature (Mixamo FBX armatures carry 0.01 cm scale + bone f-curves
+    # which glTF export converts to Y-up meters cleanly without corrupting animation tracks).
     for obj in eligible:
+        if obj.type == "ARMATURE":
+            continue
+        if obj.parent is not None and obj.parent.type == "ARMATURE":
+            continue
+        if any(getattr(m, "type", None) == "ARMATURE" for m in getattr(obj, "modifiers", [])):
+            continue
         if obj.type == "MESH" and obj.data is not None and getattr(obj.data, "shape_keys", None) is not None:
             continue
         bpy_mod.ops.object.select_all(action="DESELECT")

@@ -100,6 +100,11 @@ pub struct CliConfig {
     pub backend: BackendChoice,
     pub width: u32,
     pub height: u32,
+    pub benchmark_skinned: Option<usize>,
+    pub character_showcase: Option<PathBuf>,
+    pub choreography: Option<PathBuf>,
+    pub capture_dir: Option<PathBuf>,
+    pub character_mode: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -109,7 +114,7 @@ pub enum CliAction {
 }
 
 pub fn usage_text() -> &'static str {
-    "Usage: aether-player --pak <path.apak> [--key-hex <64-hex> | --key-env <VAR>] [--dedicated-server <addr> | --connect <addr>] [--session-key-hex <64-hex>] [--player-name <name>] [--smoke-frames <N>] [--dx12 | --vulkan] [--width <W>] [--height <H>] [--help]"
+    "Usage: aether-player [--pak <path.apak>] [--key-hex <64-hex> | --key-env <VAR>] [--dedicated-server <addr> | --connect <addr>] [--session-key-hex <64-hex>] [--player-name <name>] [--smoke-frames <N>] [--benchmark-skinned <N>] [--character-showcase <dir>] [--choreography <json>] [--capture-dir <dir>] [--character-mode] [--dx12 | --vulkan] [--width <W>] [--height <H>] [--help]"
 }
 
 pub fn parse_key_hex(hex_str: &str) -> Result<TitleKey, String> {
@@ -176,6 +181,11 @@ where
     let mut saw_vulkan = false;
     let mut width: u32 = 1280;
     let mut height: u32 = 720;
+    let mut benchmark_skinned: Option<usize> = None;
+    let mut character_showcase: Option<PathBuf> = None;
+    let mut choreography: Option<PathBuf> = None;
+    let mut capture_dir: Option<PathBuf> = None;
+    let mut character_mode = false;
 
     while let Some(arg) = iter.next() {
         match arg.as_str() {
@@ -275,6 +285,48 @@ where
                 }
                 height = parsed;
             }
+            "--benchmark-skinned" => {
+                let val = iter
+                    .next()
+                    .ok_or_else(|| "--benchmark-skinned requires a positive integer".to_string())?;
+                let parsed = val
+                    .parse::<usize>()
+                    .map_err(|_| format!("invalid --benchmark-skinned value '{val}'"))?;
+                if parsed == 0 {
+                    return Err("--benchmark-skinned must be >= 1".to_string());
+                }
+                benchmark_skinned = Some(parsed);
+            }
+            "--character-showcase" => {
+                let val = iter
+                    .next()
+                    .ok_or_else(|| "--character-showcase requires an output directory".to_string())?;
+                if val.trim().is_empty() {
+                    return Err("--character-showcase path cannot be empty".to_string());
+                }
+                character_showcase = Some(PathBuf::from(val));
+            }
+            "--choreography" => {
+                let val = iter
+                    .next()
+                    .ok_or_else(|| "--choreography requires a path to a choreography JSON".to_string())?;
+                if val.trim().is_empty() {
+                    return Err("--choreography path cannot be empty".to_string());
+                }
+                choreography = Some(PathBuf::from(val));
+            }
+            "--capture-dir" => {
+                let val = iter
+                    .next()
+                    .ok_or_else(|| "--capture-dir requires an output directory".to_string())?;
+                if val.trim().is_empty() {
+                    return Err("--capture-dir path cannot be empty".to_string());
+                }
+                capture_dir = Some(PathBuf::from(val));
+            }
+            "--character-mode" => {
+                character_mode = true;
+            }
             other => {
                 return Err(format!("invalid argument '{other}'; {}", usage_text()));
             }
@@ -327,9 +379,18 @@ where
         None
     };
 
-    if pak_path.is_none() && dedicated_server.is_none() && connect_addr.is_none() {
+    let has_character_mode = benchmark_skinned.is_some()
+        || character_showcase.is_some()
+        || choreography.is_some()
+        || character_mode;
+
+    if pak_path.is_none()
+        && dedicated_server.is_none()
+        && connect_addr.is_none()
+        && !has_character_mode
+    {
         return Err(format!(
-            "either --pak <path.apak>, --dedicated-server <addr>, or --connect <addr> is required; {}",
+            "either --pak <path.apak>, --dedicated-server <addr>, --connect <addr>, --benchmark-skinned <N>, --character-showcase <dir>, --choreography <json>, or --character-mode is required; {}",
             usage_text()
         ));
     }
@@ -345,5 +406,10 @@ where
         backend,
         width,
         height,
+        benchmark_skinned,
+        character_showcase,
+        choreography,
+        capture_dir,
+        character_mode,
     })))
 }

@@ -1,0 +1,220 @@
+{
+  "area": "characters",
+  "slice": "shipped-aether-player-characters-synthetic-rig",
+  "date": "2026-12-04",
+  "verdict": "BEHIND",
+  "verdict_summary": "BEHIND Unreal 5.8 on visual & animation parity: uses Blender-authored synthetic test rig (real_mixamo_assets=false, mixamo-inbox empty), foot slide up to 153.2 mm, max joint jump 268.8 mm, max transition substep jump 186.1 mm, and FP/TP weapon grip & HitReaction pose quality still trail UE 5.8. 40-character 1080p throughput benchmark passes with caveats listed in benchmark_40_skinned_1080p.caveats.",
+  "code_commit_hash": "e20dd4f905e69939c42e5338855345e7fe8ef843",
+  "asset_source": "synthetic_coliseum_rig (Blender-authored Synthetic Test Rig, Mixamo 52-bone convention)",
+  "real_mixamo_assets": false,
+  "mixamo_inbox_status": "empty (no owner-supplied real mocap files present yet)",
+  "ue58_side_by_side_included": true,
+  "exact_commands": {
+    "generate_coliseum_rig": "blender -b --factory-startup -noaudio --python scripts/generate_synthetic_coliseum_rig.py",
+    "benchmark_40_1080p": "cargo run --release --locked -j 3 -p aether-player -- --benchmark-skinned 40 --width 1920 --height 1080 --capture-dir evidence/characters/2026-12-04/bench40",
+    "character_showcase": "cargo run --release --locked -j 3 -p aether-player -- --character-showcase evidence/characters/2026-12-04/showcase --width 960 --height 540",
+    "choreography_capture": "cargo run --release --locked -j 3 -p aether-player -- --choreography assets/synthetic_coliseum_rig/synthetic_coliseum_choreography.json --capture-dir evidence/characters/2026-12-04/aether_vs_ue --width 960 --height 540",
+    "ue58_capture": "powershell -ExecutionPolicy Bypass -File scripts/run_ue_coliseum_anim.ps1 -EvidenceDir evidence/characters/2026-12-04/ue_capture",
+    "compose_evidence": "python scripts/compose_character_evidence.py --out-dir evidence/characters/2026-12-04 --ue-frames evidence/characters/2026-12-04/ue_capture/ue_frames --ue-metrics evidence/characters/2026-12-04/ue_capture/ue_metrics.json --cleanup-raw"
+  },
+  "outputs": {
+    "benchmark_40_json": "evidence/characters/2026-12-04/bench40/benchmark_40_skinned_1080p.json",
+    "benchmark_40_image": "evidence/characters/2026-12-04/bench40/bench_40_1080p.webp",
+    "showcase_webp": "evidence/characters/2026-12-04/fp_tp_showcase.webp",
+    "showcase_metrics_json": "evidence/characters/2026-12-04/showcase/showcase_metrics.json",
+    "showcase_keyframes_dir": "evidence/characters/2026-12-04/showcase_frames",
+    "side_by_side_webp": "evidence/characters/2026-12-04/side_by_side_aether_player_vs_ue58.webp",
+    "choreography_metrics_json": "evidence/characters/2026-12-04/aether_vs_ue/aether_player_metrics.json",
+    "ue58_metrics_json": "evidence/characters/2026-12-04/ue_metrics.json",
+    "challenger_frames_dir": "evidence/characters/2026-12-04/challenger_frames"
+  },
+  "benchmark_40_skinned_1080p": {
+    "character_count": 40,
+    "width": 1920,
+    "height": 1080,
+    "warmup_frames": 15,
+    "measured_frames": 120,
+    "avg_frame_ms": 11.310340000000007,
+    "p95_frame_ms": 19.9717,
+    "fps": 88.41467188431112,
+    "avg_solver_ms": 2.083968333333333,
+    "avg_render_submit_cpu_ms": 9.16923083333333,
+    "lod0_count": 10,
+    "lod1_count": 14,
+    "lod2_count": 16,
+    "rt_shadows_enabled": true,
+    "backend": "Vulkan (NVIDIA GeForce RTX 5060 Ti)",
+    "skinning_stats": {
+      "active_skinned_meshes": 40,
+      "skinned_vertices": 247360,
+      "skinning_dispatches": 2854,
+      "blas_refit_count": 2854,
+      "cpu_skin_encode_ms": 0.0141
+    },
+    "asset_source": "synthetic_coliseum_rig (Blender-authored Synthetic Test Rig, Mixamo 52-bone convention)",
+    "real_mixamo_assets": false,
+    "caveats": [
+      "30 of 40 characters update animation at reduced LOD rates (10 at 60 Hz, 14 at 30 Hz, 16 at 15 Hz) using time-based accumulators",
+      "No geometric mesh LODs yet: all 40 characters share one 6,184-vertex synthetic mannequin mesh",
+      "avg_render_submit_cpu_ms and cpu_skin_encode_ms are CPU wall-clock submission/encode timings, not hardware GPU timestamp queries",
+      "Measured on an open flat arena with Blender-authored synthetic_coliseum_rig (real_mixamo_assets: false)"
+    ],
+    "capture_image": "evidence/characters/2026-12-04/bench40/bench_40_1080p.webp"
+  },
+  "fp_tp_showcase": {
+    "fp_frames": 180,
+    "tp_frames": 150,
+    "npc_count": 4,
+    "shots_fired": 21,
+    "reloads_completed": 1,
+    "avg_frame_ms": 4.238179393939395,
+    "avg_render_submit_cpu_ms": 3.2009499999999993,
+    "fps": 235.95037091398305,
+    "rt_shadows_enabled": true,
+    "real_mixamo_assets": false,
+    "asset_source": "synthetic_coliseum_rig (Blender-authored Synthetic Test Rig, Mixamo 52-bone convention)",
+    "fp_frames_dir": "evidence/characters/2026-12-04/showcase/fp_frames",
+    "tp_frames_dir": "evidence/characters/2026-12-04/showcase/tp_frames"
+  },
+  "choreography_aether_player": {
+    "summary": {
+      "total_frames": 480,
+      "skeleton_joints": 52,
+      "avg_foot_slide_mm": 8.67679,
+      "max_foot_slide_mm": 153.17287,
+      "max_transition_substep_jump_mm": 186.10881,
+      "max_joint_delta_deg": 31.369123,
+      "max_joint_pos_jump_mm": 268.84665,
+      "max_limb_penetration_mm": 44.434593,
+      "avg_solver_ms": 0.1917260416666666,
+      "avg_render_submit_cpu_ms": 2.4663206249999985
+    },
+    "transitions": [
+      {
+        "segment": "Walk",
+        "clip": "Walk",
+        "transition_frame": 54,
+        "window_start": 52,
+        "window_end": 56,
+        "max_joint_delta_deg": 13.452789,
+        "max_joint_pos_jump_mm": 82.35425,
+        "peak_delta_frame": 56,
+        "peak_jump_frame": 56
+      },
+      {
+        "segment": "Run",
+        "clip": "Run",
+        "transition_frame": 114,
+        "window_start": 112,
+        "window_end": 116,
+        "max_joint_delta_deg": 30.080177,
+        "max_joint_pos_jump_mm": 186.10881,
+        "peak_delta_frame": 112,
+        "peak_jump_frame": 112
+      },
+      {
+        "segment": "StrafeLeft",
+        "clip": "Strafe_Left",
+        "transition_frame": 174,
+        "window_start": 172,
+        "window_end": 176,
+        "max_joint_delta_deg": 19.588726,
+        "max_joint_pos_jump_mm": 167.45038,
+        "peak_delta_frame": 172,
+        "peak_jump_frame": 172
+      },
+      {
+        "segment": "StrafeRight",
+        "clip": "Strafe_Right",
+        "transition_frame": 204,
+        "window_start": 202,
+        "window_end": 206,
+        "max_joint_delta_deg": 26.217026,
+        "max_joint_pos_jump_mm": 141.34792,
+        "peak_delta_frame": 203,
+        "peak_jump_frame": 206
+      },
+      {
+        "segment": "TurnLeft90",
+        "clip": "Turn_Left_90",
+        "transition_frame": 234,
+        "window_start": 232,
+        "window_end": 236,
+        "max_joint_delta_deg": 16.693228,
+        "max_joint_pos_jump_mm": 77.61547,
+        "peak_delta_frame": 233,
+        "peak_jump_frame": 235
+      },
+      {
+        "segment": "TurnRight90",
+        "clip": "Turn_Right_90",
+        "transition_frame": 264,
+        "window_start": 262,
+        "window_end": 266,
+        "max_joint_delta_deg": 0.4545639,
+        "max_joint_pos_jump_mm": 3.6484823,
+        "peak_delta_frame": 262,
+        "peak_jump_frame": 262
+      },
+      {
+        "segment": "Jump",
+        "clip": "Jump_Air",
+        "transition_frame": 294,
+        "window_start": 292,
+        "window_end": 296,
+        "max_joint_delta_deg": 28.626873,
+        "max_joint_pos_jump_mm": 118.583565,
+        "peak_delta_frame": 296,
+        "peak_jump_frame": 296
+      },
+      {
+        "segment": "Land",
+        "clip": "Land_Recover",
+        "transition_frame": 330,
+        "window_start": 328,
+        "window_end": 332,
+        "max_joint_delta_deg": 16.622879,
+        "max_joint_pos_jump_mm": 146.20033,
+        "peak_delta_frame": 329,
+        "peak_jump_frame": 330
+      },
+      {
+        "segment": "AimOffset",
+        "clip": "Rifle_Aim_Idle",
+        "transition_frame": 354,
+        "window_start": 352,
+        "window_end": 356,
+        "max_joint_delta_deg": 27.734617,
+        "max_joint_pos_jump_mm": 175.4924,
+        "peak_delta_frame": 355,
+        "peak_jump_frame": 356
+      },
+      {
+        "segment": "HitReaction",
+        "clip": "Hit_Reaction",
+        "transition_frame": 426,
+        "window_start": 424,
+        "window_end": 428,
+        "max_joint_delta_deg": 14.19493,
+        "max_joint_pos_jump_mm": 110.244804,
+        "peak_delta_frame": 427,
+        "peak_jump_frame": 427
+      }
+    ],
+    "rt_shadows_enabled": true
+  },
+  "unreal_5_8_baseline": {
+    "engine_version": "5.8.4-58902052+++UE5+Release-5.8",
+    "setup_seconds": 23.994,
+    "mrq_render_seconds": 28.907,
+    "fps_mrq_effective": 16.6,
+    "frame_count": 480,
+    "resolution": [
+      960,
+      540
+    ],
+    "fps": 30,
+    "frames_dir": "evidence/characters/2026-12-04/ue_capture/ue_frames",
+    "reproduce_command": "powershell -ExecutionPolicy Bypass -File scripts/run_ue_coliseum_anim.ps1 -EvidenceDir evidence/characters/2026-12-04/ue_capture"
+  }
+}
