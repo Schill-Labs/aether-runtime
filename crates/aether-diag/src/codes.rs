@@ -27,7 +27,7 @@ pub struct CodeInfo {
 }
 
 impl CodeInfo {
-    /// `IMP`, `VAL`, `COOK`, `GEN`, or `REF`.
+    /// `IMP`, `VAL`, `COOK`, `GEN`, `REF`, or `NPC`.
     pub fn area(self) -> &'static str {
         match self.code.split('-').nth(1) {
             Some("IMP") => "IMP",
@@ -35,6 +35,7 @@ impl CodeInfo {
             Some("COOK") => "COOK",
             Some("GEN") => "GEN",
             Some("REF") => "REF",
+            Some("NPC") => "NPC",
             _ => "UNK",
         }
     }
@@ -240,13 +241,35 @@ codes! {
     (FBX_INFLATE, "AE-IMP-0613", Severity::Error, "A zlib-compressed FBX array could not be inflated.", Some("reexport_mesh"), false, false),
 }
 
-/// Every registered code: the shared table, preset rows, binary FBX, then game-ready.
+// NPC behavior trees, utility AI, and perception (`aether-npc`). Own contiguous block.
+codes! {
+    NPC_CODES;
+    (NPC_PARSE_ERROR, "AE-NPC-0001", Severity::Error, "NPC behavior, utility, or perception JSON could not be parsed.", Some("fix_npc_json"), false, false),
+    (NPC_UNSUPPORTED_SCHEMA, "AE-NPC-0002", Severity::Error, "The NPC asset schema version is missing or unsupported.", Some("set_npc_schema"), false, false),
+    (NPC_EMPTY_COMPOSITE, "AE-NPC-0101", Severity::Error, "A behavior tree composite node has no children.", Some("add_bt_children"), false, false),
+    (NPC_INVALID_THRESHOLD, "AE-NPC-0102", Severity::Error, "A parallel node threshold is zero or exceeds its child count.", Some("fix_parallel_threshold"), false, false),
+    (NPC_INVALID_DURATION, "AE-NPC-0103", Severity::Error, "A cooldown, timeout, or wait duration is non-finite or not positive.", Some("fix_npc_duration"), false, false),
+    (NPC_INVALID_REPEAT_COUNT, "AE-NPC-0104", Severity::Error, "A repeater node has a repeat count of zero.", Some("fix_repeat_count"), false, false),
+    (NPC_EMPTY_KEY, "AE-NPC-0105", Severity::Error, "A blackboard key or action identifier is empty.", Some("set_npc_identifier"), false, false),
+    (NPC_UNKNOWN_ACTION, "AE-NPC-0106", Severity::Error, "A behavior tree references an action or condition not registered in the registry.", Some("register_npc_action"), false, false),
+    (NPC_TYPE_MISMATCH, "AE-NPC-0107", Severity::Error, "A blackboard condition or default value does not match the key's declared type.", Some("fix_blackboard_type"), false, false),
+    (NPC_DUPLICATE_NODE_NAME, "AE-NPC-0108", Severity::Warning, "Two behavior tree nodes share the same explicit name.", Some("rename_bt_node"), false, false),
+    (NPC_DUPLICATE_ACTION, "AE-NPC-0201", Severity::Error, "A utility action set defines duplicate action ids.", Some("rename_utility_action"), false, false),
+    (NPC_INVALID_WEIGHT, "AE-NPC-0202", Severity::Error, "A utility action weight, inertia, commitment, or temperature is invalid.", Some("fix_utility_weight"), false, false),
+    (NPC_INVALID_RANGE, "AE-NPC-0203", Severity::Error, "A utility consideration min/max range is non-finite or min >= max.", Some("fix_consideration_range"), false, false),
+    (NPC_INVALID_CURVE, "AE-NPC-0204", Severity::Error, "A utility response curve has non-finite parameters or unsorted piecewise points.", Some("fix_response_curve"), false, false),
+    (NPC_EMPTY_UTILITY_SET, "AE-NPC-0205", Severity::Error, "A utility action set has no actions.", Some("add_utility_action"), false, false),
+    (NPC_INVALID_PERCEPTION_CONFIG, "AE-NPC-0301", Severity::Error, "A perception sensor configuration has invalid angles, ranges, or thresholds.", Some("fix_perception_config"), false, false),
+}
+
+/// Every registered code: the shared table, preset rows, binary FBX, game-ready, then NPC.
 pub fn iter_codes() -> impl Iterator<Item = &'static CodeInfo> {
     CODES
         .iter()
         .chain(IMPORT_PRESET_CODES.iter())
         .chain(FBX_BINARY_CODES.iter())
         .chain(GAMEREADY_CODES.iter())
+        .chain(NPC_CODES.iter())
 }
 
 /// Look up `code`.
