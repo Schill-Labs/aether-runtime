@@ -1,11 +1,25 @@
 #![forbid(unsafe_code)]
 //! Software geometry, radiance caching, and deterministic light transport for Aether GI.
 
+mod clipmap;
 mod geometry;
+mod probe;
+mod reference;
+mod reflections;
+mod screen;
 mod sdf;
+mod surface;
 
+pub use clipmap::{ClipLevel, ClipSample, GlobalSdf, SdfHit, SdfInstance, SdfTrace};
 pub use geometry::{Hit, Mesh, Ray};
+pub use probe::{IrradianceProbe, OctaTexel, WorldCache, WorldGrid, OCT_EDGE};
+pub use reference::{
+    Lighting, Material, PointLight, ReferenceIntegrator, ReferenceSettings, Scene, TraceSample,
+};
+pub use reflections::{Reflection, ReflectionSource, ReflectionSources};
+pub use screen::{ScreenBuffer, ScreenPixel, ScreenProbes, ScreenTrace};
 pub use sdf::{DistanceKind, MeshSdf};
+pub use surface::{SurfaceCache, SurfaceLookup};
 
 use aether_diag::{codes, CodeInfo};
 use glam::Vec3;
