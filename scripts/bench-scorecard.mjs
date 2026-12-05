@@ -82,7 +82,7 @@ const soa =
         pass: !!soaNative.pass,
         path: 'aether-core_native',
         js_ms_per_frame: soaJs.ms_per_frame,
-        beats_all_soa: !!soaNative.beats_all_soa,
+        beats_all_soa: !!soaNative.reference?.better_than_all_estimates,
       }
     : {
         ms_per_frame: soaJs.ms_per_frame,
@@ -118,6 +118,7 @@ const baselines = {
   agent_script_edit_run_ms: { unity: 3500, unreal: 8000, bevy: 12000, godot: 400 },
   agent_scripting: { unity: 0.28, unreal: 0.22, bevy: 0.15, godot: 0.35 },
   source: 'literature_agent_workflow_v1',
+  kind: 'estimate', // none of these competitor numbers were measured; see bench/reference/engines.json
 }
 
 const aether = {
@@ -126,7 +127,7 @@ const aether = {
   cold_start_ms: cold.cold_start_ms,
   observe_tokens: agent.observe_tokens ?? Math.ceil((agent.observe_digest?.bytes ?? agent.observe_compact.bytes) / 4),
   verify_loop_ms: verify.verify_loop_ms ?? 0.5,
-  density_fps_5k: density.density_fps_5k_for_scorecard ?? 45,
+  density_fps_5k: density.density_fps_5k_for_scorecard ?? null,
   soa_path: soa.path,
   instanced_fill_5k_ms: fill.ms_per_fill,
   intent_weave_add_latency_ms:
@@ -316,6 +317,8 @@ const axes = [
 const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
 const result = {
   baseline_source: baselines.source,
+  baseline_kind: 'estimate',
+  comparison_basis: 'measured-vs-estimate',
   aether,
   axes,
   beats_all_count: axes.length - losing.length,

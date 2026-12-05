@@ -1,5 +1,9 @@
 //! Lean SoA instance fill — scorecard `instanced_fill_5k_ms`.
+//!
+//! Competitor numbers come from `bench/reference/engines.json`; every one is an estimate,
+//! so the output labels the comparison `measured-vs-estimate`.
 
+use aether_core::bench_support::{comparisons_json, engine_comparisons, Direction, ReferenceSet};
 use aether_core::InstanceSoa;
 use std::env;
 use std::time::Instant;
@@ -18,21 +22,30 @@ fn main() {
     }
     let ms = t0.elapsed().as_secs_f64() * 1000.0 / f64::from(iters);
 
-    // Literature baselines (literature_agent_workflow_v1)
-    let unity = 4.0;
-    let unreal = 5.0;
-    let bevy = 2.0;
-    let godot = 6.0;
-    let beats_all = ms <= unity && ms <= unreal && ms <= bevy && ms <= godot;
+    let cmp = ReferenceSet::load_workspace(env!("CARGO_MANIFEST_DIR"), "engines.json")
+        .and_then(|set| engine_comparisons(&set, "instanced_fill_5k_ms", ms, Direction::LowerIsBetter))
+        .unwrap_or_else(|e| {
+            eprintln!("instance_fill: reference data unavailable: {e}");
+            std::process::exit(1);
+        });
+    let block = comparisons_json(&cmp);
 
     let json = env::args().any(|a| a == "--json");
     if json {
-        println!(
-            "{{\"n\":5000,\"iters\":{iters},\"ms_per_fill\":{ms:.6},\"beats_all\":{beats_all},\"backend\":\"instance_soa\",\"baselines_ms\":{{\"unity\":{unity},\"unreal\":{unreal},\"bevy\":{bevy},\"godot\":{godot},\"source\":\"literature_agent_workflow_v1\"}},\"note\":\"Lean InstanceSoa fill — not a GPU draw\"}}"
-        );
+        let out = serde_json::json!({
+            "n": 5000,
+            "iters": iters,
+            "ms_per_fill": ms,
+            "backend": "instance_soa",
+            "pass": true,
+            "reference": block,
+            "note": "Lean InstanceSoa fill, not a GPU draw. Competitor numbers are estimates (bench/reference/engines.json)."
+        });
+        println!("{out}");
     } else {
-        println!(
-            "aether-core instance_fill: N=5000 iters={iters} ms_per_fill={ms:.4} beats_all={beats_all} baselines_ms={{unity:{unity},unreal:{unreal},bevy:{bevy},godot:{godot}}}"
-        );
+        println!("aether-core instance_fill: N=5000 iters={iters} ms_per_fill={ms:.4}");
+        for c in &cmp {
+            println!("  {}", c.headline());
+        }
     }
 }

@@ -1,0 +1,30 @@
+{
+  "schema": "aether-bench-reference/1",
+  "description": "Unreal Engine 5.8.4 rendering timings used by native_benchmark and unreal_parity_bench. Unverified: see reasoning.",
+  "references": {
+    "unreal_5_8_4.lumen_720p_gpu_p50_ms": {
+      "value": 3.405,
+      "unit": "ms",
+      "source": "estimate",
+      "reasoning": "Quoted in docs/rendering-benchmarks.md as measured on the author's RTX 5060 Ti workstation, but the raw capture, command line and Unreal build log are not in this repository and the same document also lists a conflicting later reading (3.661 / 4.726 ms at 1280x720; 9.316 / 9.657 ms at 3840x2160). Cannot be reproduced from the repo, so treated as an unverified estimate."
+    },
+    "unreal_5_8_4.lumen_720p_gpu_p95_ms": {
+      "value": 4.088,
+      "unit": "ms",
+      "source": "estimate",
+      "reasoning": "Quoted in docs/rendering-benchmarks.md as measured on the author's RTX 5060 Ti workstation, but the raw capture, command line and Unreal build log are not in this repository and the same document also lists a conflicting later reading (3.661 / 4.726 ms at 1280x720; 9.316 / 9.657 ms at 3840x2160). Cannot be reproduced from the repo, so treated as an unverified estimate."
+    },
+    "unreal_5_8_4.native_4k_p50_ms": {
+      "value": 9.398,
+      "unit": "ms",
+      "source": "estimate",
+      "reasoning": "Quoted in docs/rendering-benchmarks.md as measured on the author's RTX 5060 Ti workstation, but the raw capture, command line and Unreal build log are not in this repository and the same document also lists a conflicting later reading (3.661 / 4.726 ms at 1280x720; 9.316 / 9.657 ms at 3840x2160). Cannot be reproduced from the repo, so treated as an unverified estimate."
+    },
+    "unreal_5_8_4.tsr50_4k_p50_ms": {
+      "value": 5.095,
+      "unit": "ms",
+      "source": "estimate",
+      "reasoning": "Quoted in docs/rendering-benchmarks.md as measured on the author's RTX 5060 Ti workstation, but the raw capture, command line and Unreal build log are not in this repository and the same document also lists a conflicting later reading (3.661 / 4.726 ms at 1280x720; 9.316 / 9.657 ms at 3840x2160). Cannot be reproduced from the repo, so treated as an unverified estimate."
+    }
+  }
+}
