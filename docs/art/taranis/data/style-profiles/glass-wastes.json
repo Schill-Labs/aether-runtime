@@ -1,0 +1,75 @@
+{
+  "schema": "aether.artbible.v1",
+  "name": "taranis-glass-wastes",
+  "palette": [
+    [
+      31,
+      58,
+      46
+    ],
+    [
+      30,
+      38,
+      35
+    ],
+    [
+      44,
+      74,
+      58
+    ],
+    [
+      200,
+      204,
+      192
+    ],
+    [
+      184,
+      165,
+      130
+    ],
+    [
+      74,
+      54,
+      47
+    ],
+    [
+      125,
+      123,
+      116
+    ],
+    [
+      98,
+      104,
+      110
+    ],
+    [
+      59,
+      63,
+      67
+    ]
+  ],
+  "roughness": [
+    0.12,
+    0.9
+  ],
+  "metallic": null,
+  "normal_strength": 3.5,
+  "max_deviation": 0.2,
+  "tile": "offset",
+  "normal_convention": "opengl",
+  "taranis_meta": {
+    "act": "Act IV",
+    "biome": "glass_wastes",
+    "swatch_ids": [
+      "waste_fused_glass",
+      "waste_black_dunes",
+      "waste_border_glass",
+      "waste_salt_pan",
+      "waste_dust_sand",
+      "waste_magnetic_iron",
+      "waste_concrete_t3",
+      "waste_titanium_t4",
+      "vanguard_charcoal"
+    ]
+  }
+}

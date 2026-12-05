@@ -1,0 +1,63 @@
+{
+  "schema": "aether.artbible.v1",
+  "name": "taranis-whiteout-caldera",
+  "palette": [
+    [
+      214,
+      222,
+      230
+    ],
+    [
+      124,
+      163,
+      184
+    ],
+    [
+      45,
+      49,
+      54
+    ],
+    [
+      184,
+      168,
+      78
+    ],
+    [
+      92,
+      138,
+      148
+    ],
+    [
+      150,
+      79,
+      49
+    ],
+    [
+      125,
+      123,
+      116
+    ]
+  ],
+  "roughness": [
+    0.16,
+    0.88
+  ],
+  "metallic": null,
+  "normal_strength": 3.4,
+  "max_deviation": 0.22,
+  "tile": "hist",
+  "normal_convention": "opengl",
+  "taranis_meta": {
+    "act": "Act III",
+    "biome": "whiteout_caldera",
+    "swatch_ids": [
+      "cald_snow_albedo",
+      "cald_glacier_ice",
+      "cald_basalt_scree",
+      "cald_sulfur_crust",
+      "cald_thermal_pool",
+      "cald_goliath_rust",
+      "waste_concrete_t3"
+    ]
+  }
+}

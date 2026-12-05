@@ -1,0 +1,63 @@
+{
+  "schema": "aether.artbible.v1",
+  "name": "taranis-spire-core",
+  "palette": [
+    [
+      87,
+      89,
+      96
+    ],
+    [
+      46,
+      48,
+      52
+    ],
+    [
+      79,
+      107,
+      96
+    ],
+    [
+      196,
+      138,
+      52
+    ],
+    [
+      32,
+      36,
+      41
+    ],
+    [
+      158,
+      130,
+      72
+    ],
+    [
+      35,
+      37,
+      40
+    ]
+  ],
+  "roughness": [
+    0.18,
+    0.88
+  ],
+  "metallic": null,
+  "normal_strength": 3.8,
+  "max_deviation": 0.2,
+  "tile": "offset",
+  "normal_convention": "opengl",
+  "taranis_meta": {
+    "act": "Act V",
+    "biome": "spire_core",
+    "swatch_ids": [
+      "spire_brutalist_concrete",
+      "spire_scorch_asphalt",
+      "spire_copper_flora",
+      "spire_hazard_amber",
+      "lattice_carbon_black",
+      "architect_dull_gold",
+      "wraith_matte_black"
+    ]
+  }
+}
