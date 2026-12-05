@@ -1,0 +1,33 @@
+{
+  "character_count": 40,
+  "width": 1920,
+  "height": 1080,
+  "warmup_frames": 15,
+  "measured_frames": 120,
+  "avg_frame_ms": 11.310340000000007,
+  "p95_frame_ms": 19.9717,
+  "fps": 88.41467188431112,
+  "avg_solver_ms": 2.083968333333333,
+  "avg_render_submit_cpu_ms": 9.16923083333333,
+  "lod0_count": 10,
+  "lod1_count": 14,
+  "lod2_count": 16,
+  "rt_shadows_enabled": true,
+  "backend": "Vulkan (NVIDIA GeForce RTX 5060 Ti)",
+  "skinning_stats": {
+    "active_skinned_meshes": 40,
+    "skinned_vertices": 247360,
+    "skinning_dispatches": 2854,
+    "blas_refit_count": 2854,
+    "cpu_skin_encode_ms": 0.0141
+  },
+  "asset_source": "synthetic_coliseum_rig (Blender-authored Synthetic Test Rig, Mixamo 52-bone convention)",
+  "real_mixamo_assets": false,
+  "caveats": [
+    "30 of 40 characters update animation at reduced LOD rates (10 at 60 Hz, 14 at 30 Hz, 16 at 15 Hz) using time-based accumulators",
+    "No geometric mesh LODs yet: all 40 characters share one 6,184-vertex synthetic mannequin mesh",
+    "avg_render_submit_cpu_ms and cpu_skin_encode_ms are CPU wall-clock submission/encode timings, not hardware GPU timestamp queries",
+    "Measured on an open flat arena with Blender-authored synthetic_coliseum_rig (real_mixamo_assets: false)"
+  ],
+  "capture_image": "evidence/characters/2026-12-04/bench40/bench_40_1080p.webp"
+}
