@@ -1,0 +1,70 @@
+name: Cook, package and ship checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  cook-and-package-windows:
+    runs-on: windows-latest
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.99.1'
+
+      - name: Pak, crash reporter, server and cooker tests
+        run: |
+          cargo test --locked -p aether-pak -p aether-crash -p aether-server
+          cargo test --locked -p aether-host --bin aether-cook
+          cargo test --locked -p aether-host --test m2_pipeline_tests -- --test-threads=1
+
+      - name: Build shipping binaries (stripped, separate PDBs)
+        run: cargo build --profile shipping --locked -p aether-host -p aether-server --bin aether-cook --bin aether-server
+
+      - name: Incremental cook benchmark (cold then warm, warm must reuse everything)
+        shell: pwsh
+        run: |
+          $cook = "target/shipping/aether-cook.exe"
+          & $cook synth --output ci-synth --mb 120 | Out-Null
+          $cold = & $cook --input ci-synth --output ci-cook --cache-dir ci-ddc | ConvertFrom-Json
+          $warm = & $cook --input ci-synth --output ci-cook --cache-dir ci-ddc | ConvertFrom-Json
+          Write-Host "cold: $($cold.throughput.mb_per_s) MB/s, warm: $($warm.timings_ms.total) ms"
+          if ($warm.cache.assets_cooked -ne 0) { throw "warm run re-cooked $($warm.cache.assets_cooked) assets" }
+          & $cook verify ci-cook/cooked.apak
+
+      - name: Package a dedicated server and smoke-run it
+        shell: pwsh
+        run: |
+          & "target/shipping/aether-cook.exe" package --target server --input ci-synth --output ci-package --name CiGame --bin-dir target/shipping --smoke --zip
+          if ($LASTEXITCODE -ne 0) { throw "package --smoke failed" }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ci-package-server
+          path: ci-package/**
+
+  player-linux:
+    runs-on: ubuntu-latest
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.99.1'
+      - name: Install ALSA, X11 and Vulkan headers
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y libasound2-dev pkg-config libx11-dev libxcb1-dev libvulkan-dev
+      - name: Build the Linux player (window loop) and server
+        run: cargo build --profile shipping --locked -p aether-player --no-default-features -p aether-server
+      - name: Cook and package for Linux (server target runs here)
+        run: |
+          cargo build --profile shipping --locked -p aether-host --bin aether-cook
+          target/shipping/aether-cook synth --output ci-synth --mb 60 > /dev/null
+          target/shipping/aether-cook package --target server --input ci-synth --output ci-package --name CiGame --bin-dir target/shipping --smoke
