@@ -29,7 +29,7 @@ Struct fields serialize in declaration order. Objects built with `serde_json::js
 
 ## Adding a code
 
-1. Add one row to a `codes!` block in `crates/aether-diag/src/codes.rs`. Import, cook, and generation rows go in `BASE_CODES`. Validation rows go in `VALIDATE_CODES` (the C2 block). Do not interleave them.
+1. Add one row to a `codes!` block in `crates/aether-diag/src/codes.rs`. Import, cook, and generation rows go in `BASE_CODES`. Validation rows go in `VALIDATE_CODES` (the C2 block). Binary FBX rows go in `FBX_BINARY_CODES`. Do not interleave blocks.
 2. Regenerate the catalog: `AETHER_DIAG_WRITE_CATALOG=1 cargo test -p aether-diag -- catalog_file_matches_registry --offline`.
 3. Emit it with `Diagnostic::new(&codes::YOUR_CODE, "one line")`. Do not invent an id at the call site.
 
@@ -42,7 +42,7 @@ Reserved rows (C2, C4, C5, cook) are already in the table so later packages do n
 | `AE-GEN-0201` | C5 degenerate triangles. Emitted by the game-ready gate. |
 | `AE-GEN-0410` | C5 lightmap UV below the ship threshold. Emitted by the game-ready gate. |
 
-`AE-VAL-0201` and `AE-REF-0001` are in use by `aether-validate`. `AE-LVL-*` is the greybox level block emitted by `aether-design` (`docs/design/GREYBOX.md`). Free ranges for new rows: other `AE-VAL-*`, `AE-COOK-*` except `0001`, `AE-GEN-*` except `0201` and `0410`, `AE-REF-*` except `0001`, unused `AE-IMP-*` numbers, and `AE-LVL-*` from `0012` up.
+`AE-VAL-0201` and `AE-REF-0001` are in use by `aether-validate`. Native FBX uses `AE-IMP-0610` through `AE-IMP-0613`. The asset graph emits `AE-REF-0002` through `AE-REF-0009`. `AE-LVL-*` is the greybox level block emitted by `aether-design` (`docs/design/GREYBOX.md`). Free ranges for new rows: other `AE-VAL-*`, `AE-COOK-*` except `0001`, `AE-GEN-*` except `0201` and `0410`, `AE-REF-*` except `0001`–`0009`, unused `AE-IMP-*` numbers except `0610`–`0613`, and `AE-LVL-*` from `0012` up.
 
 `fix.auto: true` today includes `resize_texture`, `recompute_normals`, `drop_degenerate_tris`, `set_texture_dim_pot`, `decimate_to_budget`, `adjust_albedo_levels`, `snap_metalness`, `rescale_to_meters`, `rotate_up_axis`, and `generate_lods`. Other kinds are hints.
 
