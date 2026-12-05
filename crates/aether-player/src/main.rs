@@ -34,6 +34,24 @@ fn main() {
 
 fn run_player(cfg: &CliConfig) -> Result<(), String> {
     let loaded_pak = match &cfg.pak_path {
+        Some(path) if path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("aether")) => {
+            let text = std::fs::read_to_string(path)
+                .map_err(|e| format!("failed to read .aether scene '{}': {e}", path.display()))?;
+            let mut scene = aether_core::world_doc::UnifiedScene::from_aether_text(&text)
+                .map_err(|e| format!("failed to parse .aether scene '{}': {e}", path.display()))?;
+            scene.propagate_transforms();
+            Some(LoadedPak {
+                encrypted: false,
+                version: 0,
+                entry_count: 1,
+                scene,
+                shader_bundle: None,
+                meshes: Vec::new(),
+                textures: Vec::new(),
+                hdr_env: None,
+                manifest: None,
+            })
+        }
         Some(path) => Some(load_pak_from_path(path, cfg.title_key.as_ref())?),
         None => None,
     };
@@ -351,25 +369,60 @@ fn run_interactive(cfg: &CliConfig, pak: Option<&LoadedPak>) -> Result<(), Strin
             runtime.upload_static_resources(surface_renderer.renderer_mut(), pak);
         }
 
+        // [ag/ui hook: frame timing]
         let now = Instant::now();
-        let dt = (now - last_tick).as_secs_f32().clamp(1.0 / 240.0, 0.1);
+        let frame_dt = (now - last_tick).as_secs_f32().clamp(0.0, 0.25);
         last_tick = now;
 
-        let fwd = (if window.is_key_down(b'W' as i32) { 1.0 } else { 0.0 })
-            - (if window.is_key_down(b'S' as i32) { 1.0 } else { 0.0 });
-        let right = (if window.is_key_down(b'D' as i32) { 1.0 } else { 0.0 })
-            - (if window.is_key_down(b'A' as i32) { 1.0 } else { 0.0 });
-        let up = (if window.is_key_down(b'E' as i32) { 1.0 } else { 0.0 })
-            - (if window.is_key_down(b'Q' as i32) { 1.0 } else { 0.0 });
+        // [ag/ui hook: input]
+        let w_down = window.is_key_down(b'W' as i32);
+        let s_down = window.is_key_down(b'S' as i32);
+        let d_down = window.is_key_down(b'D' as i32);
+        let a_down = window.is_key_down(b'A' as i32);
+        let e_down = window.is_key_down(b'E' as i32);
+        let q_down = window.is_key_down(b'Q' as i32);
         let sprint = window.is_key_down(0x10);
+        let jump = window.is_key_down(0x20);
+
+        let fwd = (if w_down { 1.0 } else { 0.0 }) - (if s_down { 1.0 } else { 0.0 });
+        let right = (if d_down { 1.0 } else { 0.0 }) - (if a_down { 1.0 } else { 0.0 });
+        let up = (if e_down { 1.0 } else { 0.0 }) - (if q_down { 1.0 } else { 0.0 });
+
+        // [ag/ui hook: simulation (canonical fixed-tick sim.rs accumulator)]
+        let mut sim_input = aether_core::sim::SimInput::default();
+        if w_down {
+            sim_input.keys.insert("KeyW".to_string());
+        }
+        if s_down {
+            sim_input.keys.insert("KeyS".to_string());
+        }
+        if d_down {
+            sim_input.keys.insert("KeyD".to_string());
+        }
+        if a_down {
+            sim_input.keys.insert("KeyA".to_string());
+        }
+        if sprint {
+            sim_input.keys.insert("ShiftLeft".to_string());
+        }
+        if jump {
+            sim_input.keys.insert("Space".to_string());
+            sim_input.jump = true;
+        }
 
         if runtime.net_session.is_some() {
-            let jump = window.is_key_down(0x20);
-            runtime.step_multiplayer(dt, right, fwd, jump);
+            runtime.step_multiplayer(frame_dt, right, fwd, jump);
+            let _ = runtime.step_with_input(frame_dt, &aether_core::sim::SimInput::default());
+        } else if runtime.has_player() {
+            sim_input.control_mode = "character".to_string();
+            sim_input.yaw_rad = Some(runtime.player_yaw());
+            let _ = runtime.step_with_input(frame_dt, &sim_input);
         } else {
-            runtime.apply_camera_input(dt, fwd, right, up, sprint);
+            runtime.apply_camera_input(frame_dt, fwd, right, up, sprint);
+            let _ = runtime.step_with_input(frame_dt, &sim_input);
         }
-        runtime.step(dt);
+
+        // [ag/ui hook: render & ui (interpolated at runtime.render_alpha)]
         runtime.sync_to_renderer(surface_renderer.renderer_mut());
 
         if let Err(err) = surface_renderer.present() {
@@ -728,5 +781,159 @@ mod tests {
             .find(|e| e.name == "RemotePlayer_777")
             .expect("remote multiplayer entity must auto-spawn as avatar");
         assert!((avatar.transform.translation[0] - 3.5).abs() < 0.5);
+    }
+
+    #[test]
+    fn brief01_host_saved_aether_plays_in_player_with_identical_world_hash() {
+        use aether_core::playtest::{
+            run_playtest_scene, InputTimelineEntry, PlaytestAssertion, PlaytestConfig,
+            PlaytestOutcome,
+        };
+        use aether_core::sim::{SimInput, FIXED_DT};
+        use aether_core::world_doc::GameVarValue;
+        use std::path::PathBuf;
+
+        // Locate the host-saved Brief 01 `.aether` file relative to workspace root
+        let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let scene_path = manifest_dir
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .join("evidence/agent/oneworld/2026-12-04/b1_http_run1/scene.aether");
+        assert!(
+            scene_path.is_file(),
+            "expected host-saved Brief 01 scene at {}",
+            scene_path.display()
+        );
+
+        // Exact Brief 01 win path expressed as fixed 60 Hz tick segments
+        let segments: &[(&str, u32)] = &[
+            ("KeyW", 30), // 0.50s -> (0, 0, 0)
+            ("KeyA", 26), // collect Key 1 at (-3.5, 0)
+            ("KeyD", 26), // return to (0, 0, 0)
+            ("KeyW", 11), // collect Key 2 at (0, -1.5)
+            ("KeyS", 11), // return to (0, 0, 0)
+            ("KeyD", 26), // collect Key 3 at (3.5, 0) -> door opens
+            ("KeyA", 26), // return to (0, 0, 0)
+            ("KeyW", 53), // walk through open north doorway to exit goal at (0, -7.0)
+        ];
+
+        // 1. Play in `aether-player`'s `RuntimeState` using `step_with_input` (FIXED_DT)
+        let mut rt = RuntimeState::from_aether_file(&scene_path).expect("load Brief 01 in player");
+        assert!(rt.has_player(), "Brief 01 scene must resolve player entity");
+        let mut total_ticks = 0u32;
+        for &(key, count) in segments {
+            let mut input = SimInput {
+                control_mode: "character".to_string(),
+                yaw_rad: Some(0.0),
+                ..Default::default()
+            };
+            input.keys.insert(key.to_string());
+            for _ in 0..count {
+                rt.step_with_input(FIXED_DT, &input).expect("player tick");
+            }
+            total_ticks += count;
+        }
+
+        assert_eq!(
+            rt.scene.game_vars.get("keys_collected"),
+            Some(&GameVarValue::Number(3.0)),
+            "aether-player must collect all 3 keys via real script"
+        );
+        assert_eq!(
+            rt.scene.game_vars.get("door_open"),
+            Some(&GameVarValue::Bool(true)),
+            "aether-player must unlock door after 3 keys"
+        );
+        assert_eq!(
+            rt.sim_state.outcome,
+            PlaytestOutcome::Won,
+            "aether-player must reach Won outcome at exit goal"
+        );
+        let player_hash = rt.world_hash();
+
+        // 2. Run the exact same `.aether` + N ticks through `aether_core::playtest::run_playtest_scene`
+        let raw_text = std::fs::read_to_string(&scene_path).unwrap();
+        let scene = UnifiedScene::from_aether_text(&raw_text).unwrap();
+        let mut cursor = 0u32;
+        let mut timeline = Vec::new();
+        for &(key, count) in segments {
+            timeline.push(InputTimelineEntry {
+                start_tick: cursor,
+                end_tick: cursor + count,
+                keys: vec![key.to_string()],
+                move_axis: None,
+                yaw_deg: Some(0.0),
+                jump: false,
+                damage_target: None,
+                heal_target: None,
+                emit_event: None,
+            });
+            cursor += count;
+        }
+        let pt_rep = run_playtest_scene(
+            &scene,
+            PlaytestConfig {
+                scene_label: "brief01_player_parity".to_string(),
+                ticks: total_ticks,
+                dt: FIXED_DT,
+                seed: 0,
+                player: None,
+                goal_radius: 1.5,
+                player_speed: scene.player_speed,
+                gravity: -9.81,
+                fall_kill_y: -20.0,
+                inputs: timeline,
+                assertions: vec![PlaytestAssertion::Outcome {
+                    expected: PlaytestOutcome::Won,
+                }],
+            },
+        )
+        .expect("playtest_run on Brief 01");
+        assert!(pt_rep.passed, "playtest_run must pass Brief 01");
+        assert_eq!(
+            player_hash, pt_rep.scene_world_hash,
+            "aether-player and host/playtest sim.rs must produce identical world_hash after N ticks"
+        );
+    }
+
+    #[test]
+    fn player_render_interpolation_blends_between_fixed_ticks() {
+        use aether_core::sim::{SimInput, FIXED_DT};
+
+        let mut scene = UnifiedScene::new("interp_test");
+        let pid = scene.spawn("player");
+        {
+            let p = scene.get_mut(pid).unwrap();
+            p.tags.insert("player".to_string());
+            p.transform.translation = [0.0, 0.0, 0.0];
+            p.mesh = Some(MeshRef::default());
+        }
+        scene.propagate_transforms();
+
+        let mut rt = RuntimeState::from_unified_scene(scene, None);
+        let mut input = SimInput {
+            control_mode: "character".to_string(),
+            yaw_rad: Some(0.0),
+            ..Default::default()
+        };
+        input.keys.insert("KeyD".to_string());
+
+        // Step 1.5 fixed ticks -> executes 1 whole tick and leaves alpha = 0.5
+        let rep = rt.step_with_input(1.5 * FIXED_DT, &input).unwrap();
+        assert_eq!(rep.ticks, 1);
+        assert!((rt.render_alpha - 0.5).abs() < 0.02, "expected render_alpha ~0.5, got {}", rt.render_alpha);
+
+        let curr_x = rt.scene.get(pid).unwrap().transform.translation[0];
+        assert!(curr_x > 0.1, "player must have moved along +X on tick 1");
+
+        let snap = rt.build_render_snapshot();
+        let ren = snap.entities.iter().find(|e| e.id == pid.0).unwrap();
+        let interp_x = ren.transform[3][0];
+        assert!(
+            (interp_x - curr_x * 0.5).abs() < 0.02,
+            "render snapshot must interpolate halfway between prev (0.0) and curr ({curr_x}), got {interp_x}"
+        );
     }
 }

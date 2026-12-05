@@ -1,14 +1,18 @@
 use crate::pak_loader::{CookedHdrEnv, CookedMeshRecord, LoadedPak};
 use aether_core::audio::{synth_sfx, AudioEngine, AudioSource, SfxPreset};
 use aether_core::netcode::{ClientInput, NetSession};
-use aether_core::scene::{LogicAction, LogicContext, LogicTrigger};
-use aether_core::scripting::{CompiledScript, LogicContextHost};
+use aether_core::physics_parry::ParryPhysicsWorld;
+use aether_core::scene::LogicAction;
+use aether_core::sim::{
+    rebuild_parry_from_scene, resolve_player_entity, step_sim_tick, SimInput, SimRuntimeState,
+    SimStepReport, FIXED_DT,
+};
 use aether_core::weather::WeatherPreset;
 use aether_core::world_doc::{
     EntityId, LightKind, MaterialGraphDef, MaterialId, MaterialShaderModel, MeshRef, UnifiedScene,
 };
-use aether_core::{BodyType, Collider, PhysicsWorld, RigidBody};
 use std::net::SocketAddr;
+use std::path::Path;
 use aether_render::{
     compile_material_graph, HdrEnvironment, Light, MaterialCompileTarget, MaterialEdge,
     MaterialGraph, MaterialGraphHandle, MaterialNode, MaterialNodeKind, MaterialParam,
@@ -18,13 +22,14 @@ use aether_render::{
     RenderWeatherDesc, Renderer, ShaderBytecodeKind, Vertex, VolumetricCloudsConfig,
     WeatherShaderState,
 };
-use glam::{Mat4, Vec3};
+use glam::{EulerRot, Mat4, Quat, Vec3};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
 
 pub struct RuntimeState {
     pub scene: UnifiedScene,
-    pub physics: PhysicsWorld,
+    pub parry: ParryPhysicsWorld,
+    pub sim_state: SimRuntimeState,
     pub audio: Arc<Mutex<AudioEngine>>,
     pub hdr_env: Option<CookedHdrEnv>,
     pub shader_keys: Vec<String>,
@@ -32,7 +37,9 @@ pub struct RuntimeState {
     textures: Vec<RenderTextureAsset>,
     texture_handles_by_name: BTreeMap<String, RenderTextureHandle>,
     registered_mat_graphs: BTreeMap<MaterialId, MaterialGraphHandle>,
-    scripts: Vec<(EntityId, CompiledScript)>,
+    prev_world_matrices: BTreeMap<EntityId, [[f32; 4]; 4]>,
+    pub render_alpha: f32,
+    extra_tris: Vec<[Vec3; 3]>,
     time_s: f32,
     generation: u64,
     cam_eye: Vec3,
@@ -47,9 +54,21 @@ pub struct RuntimeState {
 
 impl RuntimeState {
     pub fn from_loaded_pak(pak: Option<&LoadedPak>) -> Self {
-        let mut scene = pak
+        let scene = pak
             .map(|p| p.scene.clone())
             .unwrap_or_else(default_empty_scene);
+        Self::from_unified_scene(scene, pak)
+    }
+
+    pub fn from_aether_file(path: &Path) -> Result<Self, String> {
+        let text = std::fs::read_to_string(path)
+            .map_err(|e| format!("failed to read '{}': {e}", path.display()))?;
+        let scene = UnifiedScene::from_aether_text(&text)
+            .map_err(|e| format!("failed to parse '{}': {e}", path.display()))?;
+        Ok(Self::from_unified_scene(scene, None))
+    }
+
+    pub fn from_unified_scene(mut scene: UnifiedScene, pak: Option<&LoadedPak>) -> Self {
         scene.propagate_transforms();
 
         let mut meshes = BTreeMap::new();
@@ -65,6 +84,7 @@ impl RuntimeState {
             "primitive:tower",
             "primitive:spire",
             "primitive:plane",
+            "primitive:arch",
         ] {
             let (vertices, indices, texcoords, tangents) = build_primitive_geometry(kind);
             meshes.insert(
@@ -80,6 +100,39 @@ impl RuntimeState {
                 },
             );
             next_mesh_id += 1;
+        }
+
+        // Register procedural greybox brush meshes so host-saved greybox levels render accurately.
+        for brush in &scene.greybox_brushes {
+            if let Ok(gb) = aether_core::build_greybox_mesh(brush) {
+                let vertices: Vec<Vertex> = gb
+                    .positions
+                    .iter()
+                    .zip(gb.normals.iter())
+                    .map(|(&position, &normal)| Vertex { position, normal })
+                    .collect();
+                let texcoords = if gb.uvs.len() == vertices.len() {
+                    gb.uvs.clone()
+                } else {
+                    vec![[0.0, 0.0]; vertices.len()]
+                };
+                let tangents = vec![[1.0, 0.0, 0.0, 1.0]; vertices.len()];
+                if !vertices.is_empty() && !gb.indices.is_empty() {
+                    meshes.insert(
+                        format!("greybox:{}", brush.id),
+                        RenderMeshAsset {
+                            handle: RenderMeshHandle(next_mesh_id),
+                            vertices,
+                            indices: gb.indices,
+                            texcoords,
+                            tangents,
+                            emission: [0.0; 3],
+                            generation: 1,
+                        },
+                    );
+                    next_mesh_id += 1;
+                }
+            }
         }
 
         if let Some(p) = pak {
@@ -108,47 +161,16 @@ impl RuntimeState {
             }
         }
 
-        // Seed physics bodies from UnifiedScene entities + a ground plane at y = 0.
-        let mut physics = PhysicsWorld::new([0.0, -9.81, 0.0]);
-        physics.add_body(RigidBody::static_body(
-            0,
-            [0.0, 0.0, 0.0],
-            Collider::Plane {
-                normal: [0.0, 1.0, 0.0],
-                offset: 0.0,
-            },
-        ));
-        for ent in scene.entities.values() {
-            if let Some(phys) = &ent.physics {
-                let pos = [
-                    ent.world_matrix[3][0],
-                    ent.world_matrix[3][1],
-                    ent.world_matrix[3][2],
-                ];
-                let collider = match phys.collider_shape.to_ascii_lowercase().as_str() {
-                    "sphere" => Collider::Sphere {
-                        radius: phys.radius.max(0.05),
-                    },
-                    "capsule" => Collider::Capsule {
-                        radius: phys.radius.max(0.05),
-                        half_height: phys.half_extents[1].max(0.1),
-                    },
-                    _ => Collider::Box {
-                        half_extents: phys.half_extents,
-                    },
-                };
-                let body_id = u32::try_from(ent.id.0).unwrap_or(u32::MAX);
-                let mut rb = match phys.body_type.to_ascii_lowercase().as_str() {
-                    "dynamic" => RigidBody::dynamic(body_id, pos, phys.mass.max(0.1), collider),
-                    "kinematic" => RigidBody::kinematic(body_id, pos, collider),
-                    _ => RigidBody::static_body(body_id, pos, collider),
-                };
-                rb.restitution = phys.restitution;
-                rb.friction = phys.friction;
-                rb.is_trigger = phys.is_trigger;
-                physics.add_body(rb);
-            }
-        }
+        // Build the single canonical ParryPhysicsWorld & SimRuntimeState shared with aether-host/playtest.
+        let mut parry = ParryPhysicsWorld::new([0.0, -9.81, 0.0]);
+        let _ = rebuild_parry_from_scene(&scene, &mut parry, &[]);
+        let mut sim_state = match &scene.sim_state {
+            Some(ps) => SimRuntimeState::from_persisted(ps),
+            None => SimRuntimeState::new(0),
+        };
+        sim_state.parry_dirty = false;
+        let time_s = sim_state.elapsed;
+        let render_alpha = (sim_state.accumulator / FIXED_DT).clamp(0.0, 1.0);
 
         // Seed audio engine with spatial sources from scene entities.
         let mut audio_engine = AudioEngine::new(48_000);
@@ -182,22 +204,6 @@ impl RuntimeState {
             }
         }
 
-        // Initialize any inline scripts attached to entities.
-        let mut scripts = Vec::new();
-        for ent in scene.entities.values() {
-            if let Some(sc) = &ent.script {
-                if sc.enabled {
-                    let src = "on tick {\n  emit_event(\"player_tick\")\n}\n";
-                    if let Ok(mut compiled) = CompiledScript::from_source(src) {
-                        for (k, v) in &sc.vars {
-                            compiled.vm.vars.insert(k.clone(), *v);
-                        }
-                        scripts.push((ent.id, compiled));
-                    }
-                }
-            }
-        }
-
         let mut shader_keys = Vec::new();
         if let Some(bundle) = pak.and_then(|p| p.shader_bundle.as_ref()) {
             for entry in &bundle.entries {
@@ -216,9 +222,16 @@ impl RuntimeState {
         let cam_yaw = dir.x.atan2(-dir.z);
         let cam_pitch = dir.y.clamp(-0.98, 0.98).asin();
 
+        let prev_world_matrices: BTreeMap<EntityId, [[f32; 4]; 4]> = scene
+            .entities
+            .values()
+            .map(|e| (e.id, e.world_matrix))
+            .collect();
+
         Self {
             scene,
-            physics,
+            parry,
+            sim_state,
             audio: Arc::new(Mutex::new(audio_engine)),
             hdr_env: pak.and_then(|p| p.hdr_env.clone()),
             shader_keys,
@@ -226,8 +239,10 @@ impl RuntimeState {
             textures,
             texture_handles_by_name,
             registered_mat_graphs: BTreeMap::new(),
-            scripts,
-            time_s: 0.0,
+            prev_world_matrices,
+            render_alpha,
+            extra_tris: Vec::new(),
+            time_s,
             generation: 1,
             cam_eye,
             cam_yaw,
@@ -238,6 +253,26 @@ impl RuntimeState {
             remote_avatars: BTreeMap::new(),
             interp_states: HashMap::new(),
         }
+    }
+
+    pub fn has_player(&self) -> bool {
+        resolve_player_entity(&self.scene, None, None).is_some()
+    }
+
+    pub fn player_yaw(&self) -> f32 {
+        if let Some(pid) = resolve_player_entity(&self.scene, None, None) {
+            if let Some(ent) = self.scene.get(pid) {
+                let (yaw, _, _) = Quat::from_array(ent.transform.rotation)
+                    .normalize()
+                    .to_euler(EulerRot::YXZ);
+                return yaw;
+            }
+        }
+        0.0
+    }
+
+    pub fn world_hash(&self) -> String {
+        self.scene.deterministic_world_hash()
     }
 
     pub fn connect_multiplayer(
@@ -409,55 +444,75 @@ impl RuntimeState {
     }
 
     pub fn step(&mut self, dt: f32) {
-        self.time_s += dt;
-        self.physics.step(dt);
+        let _ = self.step_with_input(dt, &SimInput::default());
+    }
 
-        // Sync dynamic rigid-body positions back into UnifiedScene.
-        for body in self.physics.bodies() {
-            if body.body_type == BodyType::Dynamic {
-                let eid = EntityId(u64::from(body.id));
-                if let Some(ent) = self.scene.entities.get_mut(&eid) {
-                    ent.transform.translation = body.position;
-                }
-            }
+    /// Advance the player runtime using the single canonical fixed-timestep simulator
+    /// (`aether_core::sim::step_sim_tick` at `FIXED_DT = 1/60 s`) with an accumulator,
+    /// snapshotting previous transforms before each tick for smooth render interpolation.
+    pub fn step_with_input(&mut self, frame_dt: f32, input: &SimInput) -> Result<SimStepReport, String> {
+        let clamped = if frame_dt.is_finite() {
+            frame_dt.clamp(0.0, 0.25)
+        } else {
+            0.0
+        };
+        if clamped > 0.0 {
+            self.sim_state.accumulator += clamped;
         }
 
-        // Execute Tick scripts cleanly.
-        let mut collected_actions = Vec::new();
-        for (_eid, script) in &mut self.scripts {
-            let mut ctx = LogicContext::default();
-            let mut host = LogicContextHost::new(&mut ctx);
-            if script.run_trigger(&LogicTrigger::Tick, &mut host).is_ok() {
-                collected_actions.extend(ctx.actions);
+        const MAX_TICKS_PER_FRAME: u32 = 16;
+        let mut total = SimStepReport {
+            elapsed: self.sim_state.elapsed,
+            outcome: self.sim_state.outcome,
+            ..Default::default()
+        };
+        let mut ticks_run = 0u32;
+
+        while self.sim_state.accumulator + 1.0e-5 >= FIXED_DT && ticks_run < MAX_TICKS_PER_FRAME {
+            self.sim_state.accumulator = (self.sim_state.accumulator - FIXED_DT).max(0.0);
+
+            // Snapshot transforms immediately before this fixed tick for render interpolation
+            self.prev_world_matrices.clear();
+            for ent in self.scene.entities.values() {
+                self.prev_world_matrices.insert(ent.id, ent.world_matrix);
             }
-        }
-        for action in collected_actions {
-            match action {
-                LogicAction::SetTransform { entity, delta_pos } => {
-                    if let Some(ent) = self.scene.entities.get_mut(&EntityId(u64::from(entity))) {
-                        ent.transform.translation[0] += delta_pos[0];
-                        ent.transform.translation[1] += delta_pos[1];
-                        ent.transform.translation[2] += delta_pos[2];
-                    }
-                }
-                LogicAction::ApplyImpulse { entity, impulse } => {
-                    if let Some(rb) = self.physics.body_mut(entity) {
-                        rb.velocity[0] += impulse[0] * rb.inv_mass;
-                        rb.velocity[1] += impulse[1] * rb.inv_mass;
-                        rb.velocity[2] += impulse[2] * rb.inv_mass;
-                    }
-                }
-                LogicAction::SetWeather { preset } => {
-                    if let Some(p) = WeatherPreset::from_name(&preset) {
+
+            let rep = step_sim_tick(
+                &mut self.scene,
+                &mut self.parry,
+                &self.extra_tris,
+                &mut self.sim_state,
+                input,
+                FIXED_DT,
+            )?;
+
+            for action in &rep.emitted_actions {
+                if let LogicAction::SetWeather { preset } = action {
+                    if let Some(p) = WeatherPreset::from_name(preset) {
                         let mut ws = self.scene.weather.to_weather_system();
                         ws.target = p.target_profile();
                         ws.step(0.1, Vec3::ZERO);
-                        self.scene.weather = aether_core::world_doc::WeatherState::from_weather_system(&ws);
+                        self.scene.weather =
+                            aether_core::world_doc::WeatherState::from_weather_system(&ws);
                     }
                 }
-                _ => {}
             }
+
+            total.ticks += rep.ticks;
+            total.elapsed = rep.elapsed;
+            total.contacts += rep.contacts;
+            total.scripts_executed += rep.scripts_executed;
+            total.logic_graph_nodes_executed += rep.logic_graph_nodes_executed;
+            total.player_id = rep.player_id;
+            total.player_pos = rep.player_pos;
+            total.outcome = rep.outcome;
+            total.emitted_actions.extend(rep.emitted_actions);
+            ticks_run += 1;
         }
+
+        self.time_s = self.sim_state.elapsed;
+        self.render_alpha = (self.sim_state.accumulator / FIXED_DT).clamp(0.0, 1.0);
+        self.scene.sim_state = Some(self.sim_state.to_persisted());
 
         if let Ok(mut eng) = self.audio.lock() {
             let dir = Vec3::new(
@@ -474,6 +529,7 @@ impl RuntimeState {
 
         self.scene.propagate_transforms();
         self.generation += 1;
+        Ok(total)
     }
 
     pub fn build_render_snapshot(&self) -> RenderSceneSnapshot {
@@ -546,6 +602,28 @@ impl RuntimeState {
                     ior: wv.ior,
                     color_tint: [0.16, 0.45, 0.58],
                 });
+            }
+        }
+
+        for pl in &self.scene.point_lights {
+            if let (Some(dir), Some(cone)) = (pl.direction, pl.outer_cone_deg) {
+                point_lights.push(PointLight::spot(
+                    pl.position,
+                    dir,
+                    cone,
+                    pl.color,
+                    pl.intensity,
+                    pl.radius,
+                    pl.cast_shadows,
+                ));
+            } else {
+                point_lights.push(PointLight::point(
+                    pl.position,
+                    pl.color,
+                    pl.intensity,
+                    pl.radius,
+                    pl.cast_shadows,
+                ));
             }
         }
 
@@ -642,10 +720,31 @@ impl RuntimeState {
                 .map(|id| RenderMaterialHandle(id.0 as u32))
                 .unwrap_or(RenderMaterialHandle(0));
 
+            let prev_mat_arr = self.prev_world_matrices.get(&ent.id).copied();
+            let interp_transform = if let Some(prev_arr) = prev_mat_arr {
+                if self.render_alpha < 0.999 {
+                    let prev_m = Mat4::from_cols_array_2d(&prev_arr);
+                    let curr_m = Mat4::from_cols_array_2d(&ent.world_matrix);
+                    let (ps, pr, pt) = prev_m.to_scale_rotation_translation();
+                    let (cs, cr, ct) = curr_m.to_scale_rotation_translation();
+                    let a = self.render_alpha.clamp(0.0, 1.0);
+                    Mat4::from_scale_rotation_translation(
+                        ps.lerp(cs, a),
+                        pr.slerp(cr, a),
+                        pt.lerp(ct, a),
+                    )
+                    .to_cols_array_2d()
+                } else {
+                    ent.world_matrix
+                }
+            } else {
+                ent.world_matrix
+            };
+
             render_entities.push(RenderEntityDesc {
                 id: ent.id.0,
-                transform: ent.world_matrix,
-                prev_transform: None,
+                transform: interp_transform,
+                prev_transform: prev_mat_arr,
                 mesh: mesh_handle,
                 material: mat_handle,
                 visible: ent.visible,
@@ -733,6 +832,13 @@ fn default_empty_scene() -> UnifiedScene {
 }
 
 fn resolve_initial_camera(scene: &UnifiedScene) -> (Vec3, Vec3, f32) {
+    if let Some(cam) = &scene.camera_override {
+        return (
+            Vec3::from_array(cam.eye),
+            Vec3::from_array(cam.target),
+            cam.fovy_deg,
+        );
+    }
     if let Some(cam_id) = scene.active_camera {
         if let Some(ent) = scene.entities.get(&cam_id) {
             let eye = Vec3::new(
