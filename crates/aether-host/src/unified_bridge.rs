@@ -295,6 +295,15 @@ pub struct UnifiedBridge {
 
 pub type UnifiedSession = UnifiedBridge;
 
+pub struct MeshAssetView<'a> {
+    pub vertices: &'a [Vertex],
+    pub indices: &'a [u32],
+    pub texcoords: &'a [[f32; 2]],
+    pub tangents: &'a [[f32; 4]],
+    pub emission: [f32; 3],
+    pub generation: u64,
+}
+
 impl UnifiedBridge {
     pub fn new(material_presets: BTreeMap<String, MaterialPresetInfo>) -> Self {
         let mut scene = UnifiedScene::new("AetherWorld");
@@ -2683,6 +2692,18 @@ impl UnifiedBridge {
         let failed = library.rehydrate(self);
         self.content = library;
         failed
+    }
+
+    /// Read-only view of an uploaded mesh.
+    pub fn mesh_asset(&self, key: &str) -> Option<MeshAssetView<'_>> {
+        self.mesh_cache.get(key).map(|m| MeshAssetView {
+            vertices: &m.vertices,
+            indices: &m.indices,
+            texcoords: &m.texcoords,
+            tangents: &m.tangents,
+            emission: m.emission,
+            generation: m.generation,
+        })
     }
 
     pub fn has_mesh_asset(&self, key: &str) -> bool {

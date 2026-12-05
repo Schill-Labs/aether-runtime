@@ -312,6 +312,9 @@ pub struct ViewportManager {
     pub primary_present_mode_pref: PresentModePreference,
     pub graphics_preset: GraphicsPreset,
     pub atmosphere_enabled: bool,
+    /// The renderer is set up exactly as the player sets up its own, and the viewport shows the
+    /// shipped image. Applying a preset leaves this mode.
+    pub shipped_look: bool,
     pub camera: ViewportCamera,
     pub current_size: (u32, u32),
     next_tear_off_id: u64,
@@ -332,6 +335,7 @@ impl ViewportManager {
             negotiation: None,
             primary_present_mode_pref: PresentModePreference::Auto,
             graphics_preset: GraphicsPreset::UltraCinema,
+            shipped_look: true,
             atmosphere_enabled: true,
             camera: ViewportCamera::default(),
             current_size: (1920, 1080),
@@ -340,6 +344,7 @@ impl ViewportManager {
     }
 
     pub fn apply_graphics_preset(&mut self, preset: GraphicsPreset, atmosphere: bool) {
+        self.shipped_look = false;
         self.graphics_preset = preset;
         self.atmosphere_enabled = atmosphere;
         if let Some(sr) = &mut self.surface_renderer {
@@ -378,7 +383,9 @@ impl ViewportManager {
 
         self.primary_present_mode_pref = cfg.present_mode;
         let preset: GraphicsPreset = cfg.graphics_preset.into();
-        let rt_shadows = cfg.ray_traced_shadows || cfg.graphics_preset.requires_rt();
+        self.shipped_look = !cfg.preview_preset;
+        let rt_shadows = !self.shipped_look
+            && (cfg.ray_traced_shadows || cfg.graphics_preset.requires_rt());
         let surface = window.create_surface(&self.instance)?;
         let mut sr = pollster::block_on(SurfaceRenderer::open_pbr_taa_with_present_mode(
             &self.instance,
@@ -390,12 +397,14 @@ impl ViewportManager {
         ))
         .map_err(|e| format!("SurfaceRenderer::open_pbr_taa_with_present_mode failed: {e}"))?;
 
-        let atmo_on = !matches!(preset, GraphicsPreset::Performance);
-        sr.set_atmosphere_config(AtmosphereConfig {
-            enabled: atmo_on,
-            ..Default::default()
-        });
-        sr.apply_graphics_preset(preset);
+        let atmo_on = !self.shipped_look && !matches!(preset, GraphicsPreset::Performance);
+        if !self.shipped_look {
+            sr.set_atmosphere_config(AtmosphereConfig {
+                enabled: atmo_on,
+                ..Default::default()
+            });
+            sr.apply_graphics_preset(preset);
+        }
         self.graphics_preset = preset;
         self.atmosphere_enabled = atmo_on;
 
@@ -428,6 +437,31 @@ impl ViewportManager {
         Ok(self.negotiation.as_ref().unwrap())
     }
 
+    pub fn look_label(&self) -> &'static str {
+        if self.shipped_look {
+            "Game view"
+        } else {
+            self.graphics_preset.as_str()
+        }
+    }
+
+    /// Leave a preview preset. The renderer is reopened, because a preset leaves state behind.
+    pub fn return_to_shipped(&mut self, cfg: &StudioConfig) -> Result<(), String> {
+        self.shipped_look = true;
+        self.atmosphere_enabled = false;
+        if self.primary_window.is_some() {
+            let (width, height) = self.current_size;
+            self.current_size = (0, 0);
+            self.resize_primary(width, height, false)?;
+        } else if self.offscreen_renderer.is_some() {
+            let mut shipped = cfg.clone();
+            shipped.preview_preset = false;
+            (shipped.width, shipped.height) = self.current_size;
+            self.open_offscreen(&shipped)?;
+        }
+        Ok(())
+    }
+
     /// Initialize an offscreen hardware GPU `Renderer` (with stub fallback if no GPU adapter).
     pub fn open_offscreen(&mut self, cfg: &StudioConfig) -> Result<(), String> {
         let adapter_opt = pollster::block_on(self.instance.request_adapter(
@@ -440,19 +474,21 @@ impl ViewportManager {
         ))
         .ok();
 
+        self.shipped_look = !cfg.preview_preset;
+        let rt_shadows = !self.shipped_look && cfg.ray_traced_shadows;
         let mut renderer = if let Some(adapter) = adapter_opt {
             match pollster::block_on(Renderer::open_offscreen_taa_on_adapter(
                 cfg.width,
                 cfg.height,
                 &adapter,
-                cfg.ray_traced_shadows,
+                rt_shadows,
             )) {
                 Ok(r) => r,
                 Err(_) => pollster::block_on(Renderer::open_offscreen_on_adapter(
                     cfg.width,
                     cfg.height,
                     &adapter,
-                    cfg.ray_traced_shadows,
+                    rt_shadows,
                 ))
                 .unwrap_or_else(|_| Renderer::stub(cfg.width, cfg.height)),
             }
@@ -462,7 +498,7 @@ impl ViewportManager {
 
         let preset: GraphicsPreset = cfg.graphics_preset.into();
         self.graphics_preset = preset;
-        if cfg.capture_png.is_some() || cfg.ray_traced_shadows {
+        if !self.shipped_look && (cfg.capture_png.is_some() || cfg.ray_traced_shadows) {
             let atmo_on = !matches!(preset, GraphicsPreset::Performance);
             renderer.set_atmosphere_config(AtmosphereConfig {
                 enabled: atmo_on,
@@ -520,11 +556,13 @@ impl ViewportManager {
             self.primary_present_mode_pref.into(),
         ))
         .map_err(|e| format!("SurfaceRenderer resize reopen failed: {e}"))?;
-        sr.set_atmosphere_config(AtmosphereConfig {
-            enabled: self.atmosphere_enabled,
-            ..Default::default()
-        });
-        sr.apply_graphics_preset(self.graphics_preset);
+        if !self.shipped_look {
+            sr.set_atmosphere_config(AtmosphereConfig {
+                enabled: self.atmosphere_enabled,
+                ..Default::default()
+            });
+            sr.apply_graphics_preset(self.graphics_preset);
+        }
         let negotiated = sr.present_mode();
         let supported_modes: Vec<String> = sr
             .supported_present_modes()

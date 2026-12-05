@@ -160,6 +160,7 @@ dependencies = [
  "aether-core",
  "aether-editor",
  "aether-host",
+ "aether-player",
  "aether-render",
  "bytemuck",
  "glam 0.33.12",

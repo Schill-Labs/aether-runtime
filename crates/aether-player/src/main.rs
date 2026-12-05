@@ -1,8 +1,6 @@
-mod cli;
-mod pak_loader;
-mod scene_runtime;
 mod server;
 
+use aether_player::{cli, pak_loader, scene_runtime};
 use aether_render::{preferred_instance_descriptor, Renderer};
 use cli::{parse_env_args, usage_text, BackendChoice, CliAction, CliConfig};
 use pak_loader::{load_pak_from_path, LoadedPak};

@@ -18,6 +18,7 @@ path = "src/main.rs"
 aether-core = { path = "../aether-core" }
 aether-render = { path = "../aether-render" }
 aether-editor.workspace = true
+aether-player.workspace = true
 aether-host = { path = "../aether-host" }
 glam.workspace = true
 bytemuck.workspace = true

@@ -35,7 +35,9 @@ use crate::win32_shell::{MouseButton, Win32Window, WindowEvent};
 use crate::world_vfx_panel::WorldVfxPanel;
 use aether_core::world_doc::EntityId;
 use aether_host::{AppConfig, HostCore};
-use aether_render::{GizmoMode, GraphicsPreset, HdrEnvironment, Renderer, UpscalerCapabilities};
+use crate::shipped_view::ShippedView;
+use aether_core::world_doc::WeatherState;
+use aether_render::{GizmoMode, GraphicsPreset, HdrEnvironment, Renderer};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -126,6 +128,8 @@ pub struct StudioApp {
     pub right_ratio: f32,
     pub bottom_ratio: f32,
     pub status_message: String,
+    pub shipped_view: ShippedView,
+    session_weather: Option<WeatherState>,
     pub frame_count: u64,
     pub last_frame_ms: f64,
     last_synced_revision: u64,
@@ -294,6 +298,8 @@ impl StudioApp {
             right_ratio: 0.22,
             bottom_ratio: 0.23,
             status_message: "Studio ready".to_string(),
+            shipped_view: ShippedView::new(),
+            session_weather: None,
             frame_count: 0,
             last_frame_ms: 0.0,
             last_synced_revision: 0,
@@ -480,7 +486,7 @@ impl StudioApp {
             let first_bits = rgb.first().map_or(0, |p| p[0].to_bits());
             (*w, *h, rgb.len(), first_bits)
         });
-        let hdr_changed = hdr_sig != self.last_synced_hdr_sig;
+        let hdr_changed = !self.viewport.shipped_look && hdr_sig != self.last_synced_hdr_sig;
         let needs_sync =
             rev != self.last_synced_revision || self.camera_dirty || self.force_resync || hdr_changed;
 
@@ -496,9 +502,41 @@ impl StudioApp {
             None
         };
 
+        if self.viewport.shipped_look {
+            // A weather change made through the session becomes the scene's weather.
+            let session_weather = WeatherState::from_weather_system(&weather);
+            if self.session_weather.as_ref() != Some(&session_weather) {
+                if self.session_weather.is_some() {
+                    self.host.unified_mut().scene.weather = session_weather.clone();
+                    self.shipped_view.mark_dirty();
+                }
+                self.session_weather = Some(session_weather);
+            }
+        }
+        if self.force_resync {
+            self.shipped_view.mark_dirty();
+        }
+        let shipped_look = self.viewport.shipped_look;
+
         let Some(renderer) = self.viewport.active_renderer_mut() else {
             return Ok(false);
         };
+
+        if shipped_look {
+            let done = self
+                .shipped_view
+                .sync(self.host.unified(), renderer, cam.into())?;
+            self.last_synced_revision = self.host.unified().scene.revision();
+            self.camera_dirty = false;
+            self.force_resync = false;
+            if pie_active {
+                renderer.set_gizmo_state(None);
+            } else {
+                self.gizmo
+                    .sync_to_renderer(renderer, &self.host.unified().scene, selected);
+            }
+            return Ok(done.synced_scene);
+        }
 
         if hdr_changed {
             if let Some((w, h, ref rgb)) = hdr_env_owned {
@@ -944,16 +982,18 @@ impl StudioApp {
         }
 
         // Graphics preset quick-toggles (only shown when toolbar has horizontal headroom)
+        let preview = !self.viewport.shipped_look;
         let preset_btns = [
+            ("tb.preset.game", "Game", !preview),
             (
                 "tb.preset.ultra",
                 "Ultra",
-                self.viewport.graphics_preset == GraphicsPreset::UltraCinema,
+                preview && self.viewport.graphics_preset == GraphicsPreset::UltraCinema,
             ),
             (
                 "tb.preset.pt",
                 "PT",
-                self.viewport.graphics_preset == GraphicsPreset::PathTracer,
+                preview && self.viewport.graphics_preset == GraphicsPreset::PathTracer,
             ),
             ("tb.preset.sky", "Sky", self.viewport.atmosphere_enabled),
         ];
@@ -967,15 +1007,25 @@ impl StudioApp {
                 .button(PanelId::Toolbar, id, Rect::new(tx, tb.y + 1.0, pw, th), label, active)
             {
                 match id {
+                    "tb.preset.game" => {
+                        match self.viewport.return_to_shipped(&self.config) {
+                            Ok(()) => {
+                                self.shipped_view.renderer_changed();
+                                self.status_message =
+                                    "Viewport: the image the game ships".to_string();
+                            }
+                            Err(e) => self.status_message = e,
+                        }
+                    }
                     "tb.preset.ultra" => {
                         self.viewport
                             .apply_graphics_preset(GraphicsPreset::UltraCinema, self.viewport.atmosphere_enabled);
-                        self.status_message = "Graphics: Ultra Cinema (HW RT + SVGF + AgX)".to_string();
+                        self.status_message = "Preview: Ultra preset (not what the game ships)".to_string();
                     }
                     "tb.preset.pt" => {
                         self.viewport
                             .apply_graphics_preset(GraphicsPreset::PathTracer, self.viewport.atmosphere_enabled);
-                        self.status_message = "Graphics: Hardware Path Tracer".to_string();
+                        self.status_message = "Preview: path tracer preset (not what the game ships)".to_string();
                     }
                     "tb.preset.sky" => {
                         let next_sky = !self.viewport.atmosphere_enabled;
@@ -1111,7 +1161,7 @@ impl StudioApp {
             let overlay = format!(
                 "{} | {} | Mode: {:?} | Snap: {} | {:.1} ms",
                 self.config.backend.label(),
-                self.viewport.graphics_preset.as_str(),
+                self.viewport.look_label(),
                 self.gizmo.mode,
                 if self.gizmo.snap_enabled { "ON" } else { "OFF" },
                 self.last_frame_ms
@@ -1426,21 +1476,10 @@ impl StudioApp {
             .ui
             .panel_frame(PanelId::StatusBar, layout.status_bar, None);
         let tier_label = self.host.license().effective_tier().display_name();
-        let caps = UpscalerCapabilities::detect();
-        let upscaler_tag = if caps.dlss_dll.is_some() {
-            "DLSS 3.10 + TSR"
-        } else if caps.fsr_dll.is_some() {
-            "FSR 2.4 + TSR"
-        } else if caps.xess_dll.is_some() {
-            "XeSS 3.0 + TSR"
-        } else {
-            "TSR Native"
-        };
         let status_line = format!(
-            "Aether Studio | {} | {} | {} | 0% Royalty | {} | Entities: {} | Undo: {}/{} | {}",
+            "Aether Studio | {} | {} | {} | Entities: {} | Undo: {}/{} | {}",
             tier_label,
-            self.viewport.graphics_preset.as_str(),
-            upscaler_tag,
+            self.viewport.look_label(),
             self.status_message,
             self.host.unified().scene.len(),
             self.host.unified().scene.undo_len(),
@@ -1709,8 +1748,13 @@ impl StudioApp {
             if let Some((rw, rh)) = pending_resize {
                 if self
                     .viewport
-                    .resize_primary(rw, rh, self.config.ray_traced_shadows)?
+                    .resize_primary(
+                        rw,
+                        rh,
+                        !self.viewport.shipped_look && self.config.ray_traced_shadows,
+                    )?
                 {
+                    self.shipped_view.renderer_changed();
                     self.force_resync = true;
                 }
             }

@@ -49,6 +49,7 @@ aether-core = { path = "crates/aether-core" }
 aether-agent = { path = "crates/aether-agent" }
 aether-render = { path = "crates/aether-render" }
 aether-editor = { path = "crates/aether-editor" }
+aether-player = { path = "crates/aether-player" }
 
 [profile.dev.package.wgpu]
 opt-level = 2
