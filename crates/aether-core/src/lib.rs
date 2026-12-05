@@ -50,6 +50,7 @@ pub mod scripting;
 pub mod shooter;
 pub mod starter_vault;
 pub mod survival;
+pub mod vehicles;
 pub mod vr;
 pub mod water;
 pub mod weather;

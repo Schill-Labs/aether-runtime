@@ -1,0 +1,332 @@
+{
+  "acceleration_and_top_speed": [
+    {
+      "formula": {
+        "0_to_100_seconds": 7.037558078765869,
+        "limiter_kmh_by_gear": [
+          64.60163116455078,
+          100.13252258300781,
+          138.11383056640625,
+          185.4305877685547,
+          238.41078186035156
+        ],
+        "model": "Longitudinal force balance with rotating wheel mass, reflected engine inertia above idle, driven-axle grip with quasi-static load transfer, road load and shift delay. Separates torque-limited acceleration from the tyre force limit. Assumes full steady engine torque and peak available grip. Omits transient pitch, clutch synchronization, traction-control intervention and tyre slip dynamics.",
+        "peak_knot_power_kw": 100.21680450439453,
+        "top_kmh": 184.4129638671875
+      },
+      "simulation": {
+        "0_to_100_seconds": 6.516666889190674,
+        "delta_last_5_seconds_kmh": 0.0,
+        "engaged_shifts": [
+          {
+            "from": 1,
+            "kmh": 60.02847671508789,
+            "seconds": 3.7166669368743896,
+            "to": 2
+          },
+          {
+            "from": 2,
+            "kmh": 92.6049575805664,
+            "seconds": 6.033333778381348,
+            "to": 3
+          },
+          {
+            "from": 3,
+            "kmh": 127.80387115478516,
+            "seconds": 10.100000381469727,
+            "to": 4
+          },
+          {
+            "from": 4,
+            "kmh": 171.82896423339844,
+            "seconds": 24.183334350585938,
+            "to": 5
+          }
+        ],
+        "final_gear": 5,
+        "final_kmh": 181.24900817871094,
+        "final_rpm": 5314.0146484375,
+        "gear_at_50_kmh": 1,
+        "grounded_wheels_at_end": 4,
+        "peak_kmh": 181.24900817871094
+      },
+      "vehicle": "light-buggy"
+    },
+    {
+      "formula": {
+        "0_to_100_seconds": 9.12823486328125,
+        "limiter_kmh_by_gear": [
+          27.003084182739258,
+          42.22300720214844,
+          60.79228210449219,
+          86.00982666015625,
+          118.48291778564453,
+          150.79644775390625
+        ],
+        "model": "Longitudinal force balance with rotating wheel mass, reflected engine inertia above idle, driven-axle grip with quasi-static load transfer, road load and shift delay. Separates torque-limited acceleration from the tyre force limit. Assumes full steady engine torque and peak available grip. Omits transient pitch, clutch synchronization, traction-control intervention and tyre slip dynamics.",
+        "peak_knot_power_kw": 453.64599609375,
+        "top_kmh": 150.75091552734375
+      },
+      "simulation": {
+        "0_to_100_seconds": 9.0,
+        "delta_last_5_seconds_kmh": 0.0,
+        "engaged_shifts": [
+          {
+            "from": 1,
+            "kmh": 24.8216552734375,
+            "seconds": 1.5166667699813843,
+            "to": 2
+          },
+          {
+            "from": 2,
+            "kmh": 38.7191276550293,
+            "seconds": 2.3333334922790527,
+            "to": 3
+          },
+          {
+            "from": 3,
+            "kmh": 55.15260696411133,
+            "seconds": 3.6000001430511475,
+            "to": 4
+          },
+          {
+            "from": 4,
+            "kmh": 77.78628540039062,
+            "seconds": 5.950000286102295,
+            "to": 5
+          },
+          {
+            "from": 5,
+            "kmh": 106.787353515625,
+            "seconds": 10.433334350585938,
+            "to": 6
+          }
+        ],
+        "final_gear": 6,
+        "final_kmh": 143.04104614257812,
+        "final_rpm": 3233.172119140625,
+        "gear_at_50_kmh": 3,
+        "grounded_wheels_at_end": 6,
+        "peak_kmh": 143.04104614257812
+      },
+      "vehicle": "six-wheel-truck"
+    },
+    {
+      "formula": {
+        "0_to_100_seconds": 6.050841808319092,
+        "limiter_kmh_by_gear": [
+          76.74209594726562,
+          107.85375213623047,
+          136.6640167236328,
+          167.6717987060547,
+          199.52944946289062,
+          229.3441925048828
+        ],
+        "model": "Longitudinal force balance with rotating wheel mass, reflected engine inertia above idle, driven-axle grip with quasi-static load transfer, road load and shift delay. Separates torque-limited acceleration from the tyre force limit. Assumes full steady engine torque and peak available grip. Omits transient pitch, clutch synchronization, traction-control intervention and tyre slip dynamics.",
+        "peak_knot_power_kw": 66.91592407226562,
+        "top_kmh": 202.9541015625
+      },
+      "simulation": {
+        "0_to_100_seconds": 5.833333492279053,
+        "delta_last_5_seconds_kmh": 0.0,
+        "engaged_shifts": [
+          {
+            "from": 1,
+            "kmh": 67.53562927246094,
+            "seconds": 4.183333396911621,
+            "to": 2
+          },
+          {
+            "from": 2,
+            "kmh": 97.87974548339844,
+            "seconds": 5.750000476837158,
+            "to": 3
+          },
+          {
+            "from": 3,
+            "kmh": 127.89461517333984,
+            "seconds": 7.90000057220459,
+            "to": 4
+          },
+          {
+            "from": 4,
+            "kmh": 156.4220733642578,
+            "seconds": 11.200000762939453,
+            "to": 5
+          },
+          {
+            "from": 5,
+            "kmh": 185.84397888183594,
+            "seconds": 25.316667556762695,
+            "to": 6
+          }
+        ],
+        "final_gear": 6,
+        "final_kmh": 197.7532196044922,
+        "final_rpm": 9509.48828125,
+        "gear_at_50_kmh": 1,
+        "grounded_wheels_at_end": 2,
+        "peak_kmh": 197.7532196044922
+      },
+      "vehicle": "two-wheel-runner"
+    }
+  ],
+  "braking_from_100_kmh": {
+    "asphalt_m": 34.981292724609375,
+    "ice_m": 195.6798858642578
+  },
+  "determinism": {
+    "midpoint_hash": "5c31767f602d940e46d89f5f86c012959d24bb5bd52981fcafed34ba17cb8400",
+    "midpoint_snapshot": {
+      "angular_momentum": [
+        -48.812435150146484,
+        -618.4918823242188,
+        -6.546385765075684
+      ],
+      "linear_velocity": [
+        0.07035347819328308,
+        -0.0008289342513307929,
+        17.125797271728516
+      ],
+      "orientation": [
+        -0.005035392940044403,
+        -0.02777712605893612,
+        -0.016275988891720772,
+        0.999468982219696
+      ],
+      "position": [
+        0.720053493976593,
+        0.6362542510032654,
+        44.31450271606445
+      ],
+      "power": {
+        "dwell_steps": 56,
+        "gear": 2,
+        "rpm": 5613.921875,
+        "shift_steps": 0,
+        "target": 2
+      },
+      "ticks": 300,
+      "water_depth": 0.0,
+      "wheels": [
+        {
+          "angular_speed": 49.06418228149414,
+          "collider": 0,
+          "compression": 0.036068275570869446,
+          "grounded": true,
+          "load": 36.704132080078125,
+          "material": 0,
+          "rotation": 1.927320957183838
+        },
+        {
+          "angular_speed": 53.23240661621094,
+          "collider": 0,
+          "compression": 0.08632047474384308,
+          "grounded": true,
+          "load": 2209.3857421875,
+          "material": 0,
+          "rotation": 2.1561808586120605
+        },
+        {
+          "angular_speed": 70.8971176147461,
+          "collider": 0,
+          "compression": 0.06081220507621765,
+          "grounded": true,
+          "load": 1226.699951171875,
+          "material": 0,
+          "rotation": 0.007125377655029297
+        },
+        {
+          "angular_speed": 68.17032623291016,
+          "collider": 0,
+          "compression": 0.11106440424919128,
+          "grounded": true,
+          "load": 3298.877197265625,
+          "material": 0,
+          "rotation": 0.3975689113140106
+        }
+      ]
+    },
+    "restored_replay": "fec473f47c8b1525339c6938d10a5d808694f794920cbaabb4da2eefcefc4ea9",
+    "run_one": "fec473f47c8b1525339c6938d10a5d808694f794920cbaabb4da2eefcefc4ea9",
+    "run_two": "fec473f47c8b1525339c6938d10a5d808694f794920cbaabb4da2eefcefc4ea9"
+  },
+  "heightfield": {
+    "mean_ms": 0.43751749999999995,
+    "median_ms": 0.4176,
+    "p95_ms": 0.5154,
+    "profile": "release",
+    "sample_ticks": 120,
+    "static_colliders": 1,
+    "tick_hz": 60,
+    "timer_scope": "elapsed wall time for the serial CPU update of all vehicles per tick",
+    "vehicles": 50
+  },
+  "heightfield_with_static_colliders": {
+    "mean_ms": 0.51699,
+    "median_ms": 0.5009,
+    "p95_ms": 0.6076,
+    "profile": "release",
+    "sample_ticks": 120,
+    "static_colliders": 500,
+    "tick_hz": 60,
+    "timer_scope": "elapsed wall time for the serial CPU update of all vehicles per tick",
+    "vehicles": 50
+  },
+  "kerb_20_cm": {
+    "exit_kmh": 29.505964279174805,
+    "peak_com_height_m": 0.9536404013633728,
+    "strike_kmh": 29.74061393737793
+  },
+  "skidpad": {
+    "average_lateral_g": 0.7768917083740234,
+    "average_speed_kmh": 45.59592819213867,
+    "radius_error_max_m": 1.0494976043701172,
+    "target_radius_m": 20.0
+  },
+  "step_steer": {
+    "sample_interval_s": 0.2,
+    "yaw_rate_rad_s": [
+      0.0,
+      0.3354845643043518,
+      0.4338426887989044,
+      0.44652971625328064,
+      0.4435826539993286,
+      0.4393704831600189,
+      0.43611258268356323,
+      0.4337005317211151,
+      0.4317185878753662,
+      0.42988526821136475,
+      0.42807847261428833
+    ]
+  },
+  "truck_multi_axle_steer": {
+    "counter_steer_yaw_rate_rad_s": [
+      0.0,
+      0.2228083461523056,
+      0.2856335937976837,
+      0.297226220369339,
+      0.30003565549850464,
+      0.30042707920074463,
+      0.299873411655426,
+      0.29908880591392517,
+      0.2983274459838867,
+      0.2975790798664093,
+      0.296816885471344
+    ],
+    "fixed_rear_yaw_rate_rad_s": [
+      0.0,
+      0.18749260902404785,
+      0.24438850581645966,
+      0.25535011291503906,
+      0.25823476910591125,
+      0.2586703598499298,
+      0.25825315713882446,
+      0.2576966881752014,
+      0.2571543753147125,
+      0.25659042596817017,
+      0.2560093104839325
+    ],
+    "sample_interval_s": 0.2
+  }
+}
