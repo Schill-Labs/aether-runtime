@@ -1854,7 +1854,8 @@ mod tests {
             },
             SharedShape::new(Cuboid::new(Vector::new(50.0, 0.5, 50.0))),
             ParryBodyOwner::External,
-        );
+        )
+        .unwrap();
         let mut rt = SimRuntimeState::new(1);
         let input = SimInput {
             control_mode: "character".to_string(),

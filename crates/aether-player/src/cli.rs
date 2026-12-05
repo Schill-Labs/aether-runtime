@@ -111,6 +111,8 @@ pub struct CliConfig {
     pub character_mode: bool,
     pub ui_demo: bool,
     pub prove_ui_dir: Option<PathBuf>,
+    pub open_world_dir: Option<PathBuf>,
+    pub world_benchmark_dir: Option<PathBuf>,
 }
 
 #[derive(Clone, Debug)]
@@ -120,7 +122,7 @@ pub enum CliAction {
 }
 
 pub fn usage_text() -> &'static str {
-    "Usage: aether-player [--pak <path.apak> | --scene <path.aether>] [--weather-defs <path.json>] [--weather-capture-dir <dir>] [--key-hex <64-hex> | --key-env <VAR>] [--dedicated-server <addr> | --connect <addr>] [--session-key-hex <64-hex>] [--player-name <name>] [--smoke-frames <N>] [--ui-demo] [--prove-ui <dir>] [--benchmark-skinned <N>] [--character-showcase <dir>] [--choreography <json>] [--capture-dir <dir>] [--character-mode] [--dx12 | --vulkan] [--width <W>] [--height <H>] [--help]"
+    "Usage: aether-player [--pak <path.apak> | --scene <path.aether> | --open-world <dir>] [--world-benchmark <evidence_dir>] [--weather-defs <path.json>] [--weather-capture-dir <dir>] [--key-hex <64-hex> | --key-env <VAR>] [--dedicated-server <addr> | --connect <addr>] [--session-key-hex <64-hex>] [--player-name <name>] [--smoke-frames <N>] [--ui-demo] [--prove-ui <dir>] [--benchmark-skinned <N>] [--character-showcase <dir>] [--choreography <json>] [--capture-dir <dir>] [--character-mode] [--dx12 | --vulkan] [--width <W>] [--height <H>] [--help]"
 }
 
 pub fn parse_key_hex(hex_str: &str) -> Result<TitleKey, String> {
@@ -197,6 +199,8 @@ where
     let mut character_mode = false;
     let mut ui_demo = false;
     let mut prove_ui_dir: Option<PathBuf> = None;
+    let mut open_world_dir: Option<PathBuf> = None;
+    let mut world_benchmark_dir: Option<PathBuf> = None;
 
     while let Some(arg) = iter.next() {
         match arg.as_str() {
@@ -380,6 +384,24 @@ where
                 }
                 prove_ui_dir = Some(PathBuf::from(val));
             }
+            "--open-world" => {
+                let val = iter
+                    .next()
+                    .ok_or_else(|| "--open-world requires a world directory path".to_string())?;
+                if val.trim().is_empty() {
+                    return Err("--open-world path cannot be empty".to_string());
+                }
+                open_world_dir = Some(PathBuf::from(val));
+            }
+            "--world-benchmark" => {
+                let val = iter
+                    .next()
+                    .ok_or_else(|| "--world-benchmark requires an evidence output directory".to_string())?;
+                if val.trim().is_empty() {
+                    return Err("--world-benchmark path cannot be empty".to_string());
+                }
+                world_benchmark_dir = Some(PathBuf::from(val));
+            }
             other => {
                 return Err(format!("invalid argument '{other}'; {}", usage_text()));
             }
@@ -444,9 +466,10 @@ where
         && !has_character_mode
         && !ui_demo
         && prove_ui_dir.is_none()
+        && open_world_dir.is_none()
     {
         return Err(format!(
-            "either --pak <path.apak>, --scene <path.aether>, --dedicated-server <addr>, --connect <addr>, --benchmark-skinned <N>, --character-showcase <dir>, --choreography <json>, --character-mode, --ui-demo, or --prove-ui <dir> is required; {}",
+            "either --pak <path.apak>, --scene <path.aether>, --dedicated-server <addr>, --connect <addr>, --benchmark-skinned <N>, --character-showcase <dir>, --choreography <json>, --character-mode, --ui-demo, --prove-ui <dir>, or --open-world <dir> is required; {}",
             usage_text()
         ));
     }
@@ -472,5 +495,7 @@ where
         character_mode,
         ui_demo,
         prove_ui_dir,
+        open_world_dir,
+        world_benchmark_dir,
     })))
 }

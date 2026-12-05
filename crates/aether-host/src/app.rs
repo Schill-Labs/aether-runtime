@@ -554,6 +554,7 @@ pub struct NativeAgentSession {
     eyes: Box<crate::agent_eyes::AgentEyesState>,
     quests: Box<crate::quest_tools::QuestToolState>, // QUEST HOOK
     ui_input_audio: Box<crate::ui_input_audio_tools::UiInputAudioHostState>,
+    world_state: Box<crate::agent_world::AgentWorldState>,
 }
 
 impl NativeAgentSession {
@@ -708,6 +709,7 @@ impl NativeAgentSession {
             eyes: Box::new(crate::agent_eyes::AgentEyesState::new(config.backend)),
             quests: Box::default(), // QUEST HOOK
             ui_input_audio: Box::new(crate::ui_input_audio_tools::UiInputAudioHostState::new()),
+            world_state: Box::new(crate::agent_world::AgentWorldState::new()),
         });
         let _ = session.sync_scene();
         session.sync_crash_context();
@@ -1344,6 +1346,14 @@ impl NativeAgentSession {
     }
 
     pub(crate) fn call_validated(&mut self, tool: &str, args: Value) -> Result<Value, String> {
+        if let Some(res) = crate::agent_world::try_dispatch_world_tool(
+            &mut self.world_state,
+            &mut self.parry_world,
+            tool,
+            &args,
+        ) {
+            return res;
+        }
         match tool {
             "native_list_tools" => Ok(json!({
                 "protocol": PROTOCOL,
@@ -1507,6 +1517,7 @@ impl NativeAgentSession {
                     "audio_measure_loudness",
                     "audio_music_control"
                 ],
+                "world_tools": crate::agent_world::WORLD_TOOL_NAMES,
                 "total_mcp_tools": McpDispatcher::tool_definitions().len(),
                 "note": "All standard aether.agent.v1 tools (boot_playable, run_plan, skill_latch, spawn, move, set_material, ecs_compose, observe, world_hash, undo_checkpoint, undo, step, etc.) are also dispatched in-process."
             })),

@@ -1,0 +1,122 @@
+{
+  "command": "aether-player.exe --open-world target/test_world_8km --world-benchmark evidence/world/2026-12-05 --vulkan --width 1920 --height 1080",
+  "commit": "e487018bdca02a6f80180d52b709c32028e09747",
+  "date": "2026-12-05",
+  "forest_1080p_flyover": {
+    "capture": "evidence/world/2026-12-05/forest_1080p_flyover.png",
+    "cells_streamed_in_during_flight": 4,
+    "cells_unloaded_during_flight": 1,
+    "center_sector_trees": 107795,
+    "flight_distance_m": 358.28,
+    "flight_speed_mps": 89.94,
+    "fps_from_mean": 115.32,
+    "fps_from_p95": 62.86,
+    "frames_measured": 240,
+    "gpu_synced_per_frame": true,
+    "incremental_gpu_swaps": 6,
+    "max_frame_ms": 51.995,
+    "max_rebuild_latency_frames": 19,
+    "mean_frame_ms": 8.671,
+    "meets_60fps_p95": true,
+    "p50_frame_ms": 8.912,
+    "p95_frame_ms": 15.908,
+    "p99_frame_ms": 50.011,
+    "rendered_impostors": 67300,
+    "rendered_lod0": 275,
+    "rendered_lod1": 2765,
+    "resident_trees_in_3x3_window": 919828,
+    "river_corridor_visible_samples": 9,
+    "road_corridor_visible_samples": 6,
+    "splines_capture": "evidence/world/2026-12-05/river_and_road_splines.png",
+    "whole_frame_timed": true
+  },
+  "git_dirty": false,
+  "gpu": {
+    "active": true,
+    "adapter": "NVIDIA GeForce RTX 5060 Ti",
+    "backend": "Vulkan",
+    "resolution": [
+      1920,
+      1080
+    ]
+  },
+  "landmark_7km_visibility": {
+    "capture": "evidence/world/2026-12-05/landmark_from_7km.png",
+    "distance_m": 7000.36,
+    "height_m": 165.0,
+    "id": "west_survey_pylon",
+    "in_box_diff_pixels": 410,
+    "projected_aabb_px": [
+      951,
+      524,
+      970,
+      558
+    ],
+    "projected_size_px": [
+      19,
+      34
+    ]
+  },
+  "physics_heightfield_walk": {
+    "cave_hole_drop_y_m": 73.91100311279297,
+    "cave_hole_surface_y_m": 91.92900085449219,
+    "height_error_m": 0.0010000000474974513,
+    "solid_terrain_height_m": 93.98799896240234,
+    "uses_single_runtime_physics_world": true,
+    "walked_terrain_height_2_m": 94.24500274658203,
+    "walker_2_rest_y_m": 94.74500274658203,
+    "walker_rest_y_m": 94.48699951171875
+  },
+  "streaming": {
+    "avg_cell_disk_load_ms": 0.412,
+    "budget_exceeded_cells": 0,
+    "four_separated_groups_loaded_cells": 23,
+    "max_cell_memory_bytes": 6678548,
+    "max_stream_integrate_ms": 0.574,
+    "memory_budget_bytes_per_cell": 12582912,
+    "stream_integrate_under_2ms": true
+  },
+  "tree_lifecycle_sparse_deltas": {
+    "blocked_by_building_past_regrow_time": true,
+    "canopy_regrow_diff_pixels_in_box": 80571,
+    "cut_tree_id": [
+      4,
+      5,
+      590076
+    ],
+    "persisted_as_stump_after_reload": true,
+    "projected_canopy_aabb_px": [
+      645,
+      0,
+      1356,
+      580
+    ],
+    "projected_stump_aabb_px": [
+      870,
+      656,
+      1056,
+      802
+    ],
+    "regrow_duration_s_default": 600.0,
+    "regrown_after_blocker_removed": true,
+    "regrown_capture": "evidence/world/2026-12-05/tree_regrown.png",
+    "remaining_deltas_after_regrow": 0,
+    "saved_delta_bytes_for_1_cut_tree": 426,
+    "stump_capture": "evidence/world/2026-12-05/tree_cut_stump.png",
+    "stump_on_vs_off_diff_pixels": 4195
+  },
+  "world": {
+    "far_terrain_hlod_grid": "9x9_with_18m_skirts_and_canopy",
+    "far_terrain_hlod_mesh_distance_m": 12000.0,
+    "height_range_m": [
+      0.0,
+      1500.0
+    ],
+    "sector_size_m": 1000,
+    "sectors_total": 64,
+    "size_m": [
+      8000,
+      8000
+    ]
+  }
+}

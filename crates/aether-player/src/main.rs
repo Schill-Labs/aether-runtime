@@ -1,5 +1,6 @@
 mod character_system;
 mod cli;
+mod open_world_mode;
 mod pak_loader;
 mod player_systems;
 mod scene_runtime;
@@ -36,6 +37,15 @@ fn main() {
 }
 
 fn run_player(cfg: &CliConfig) -> Result<(), String> {
+    if let Some(world_dir) = &cfg.open_world_dir {
+        return open_world_mode::run_open_world(
+            cfg,
+            world_dir,
+            cfg.world_benchmark_dir.as_deref(),
+            selected_backends(cfg.backend),
+        );
+    }
+
     // WEATHER HOOK: headless 4-stage weather evidence capture directly from aether-player.
     if let (Some(scene_path), Some(out_dir)) = (&cfg.scene_path, &cfg.weather_capture_dir) {
         return weather_hook::run_weather_evidence_capture(
@@ -989,6 +999,8 @@ mod tests {
             character_mode: false,
             ui_demo: false,
             prove_ui_dir: None,
+            open_world_dir: None,
+            world_benchmark_dir: None,
         };
         let (_backend, frames, _keys) =
             run_offscreen_smoke(&cfg, Some(&loaded), 2).expect("offscreen smoke frames");

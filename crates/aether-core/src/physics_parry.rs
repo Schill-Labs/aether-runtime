@@ -4,7 +4,11 @@
 use glam::Vec3;
 use parry3d::math::{Pose, Vector};
 use parry3d::query::{cast_shapes, contact, Ray, ShapeCastOptions};
-use parry3d::shape::{Ball, ConvexPolyhedron, Cuboid, HalfSpace, SharedShape, TriMesh};
+use parry3d::shape::{
+    Ball, ConvexPolyhedron, Cuboid, HalfSpace, HeightField, HeightFieldCellStatus, SharedShape,
+    TriMesh,
+};
+use parry3d::utils::Array2;
 use parry3d::transformation::vhacd::{VHACDParameters, VHACD};
 use std::collections::HashMap;
 
@@ -188,6 +192,7 @@ pub enum ParryColliderKind {
     Plane { normal: [f32; 3], offset: f32 },
     TriMesh { triangle_count: usize },
     ConvexHull { vertex_count: usize },
+    HeightField { nrows: usize, ncols: usize },
 }
 
 /// Ownership tag distinguishing scene-synchronized colliders from external static
@@ -273,7 +278,7 @@ pub struct ParryStepStats {
 pub struct ParryPhysicsWorld {
     pub gravity: [f32; 3],
     bodies: Vec<ParryBody>,
-    next_id: u32,
+    next_id: u64,
     last_contacts: usize,
 }
 
@@ -295,7 +300,6 @@ impl ParryPhysicsWorld {
 
     pub fn clear(&mut self) {
         self.bodies.clear();
-        self.next_id = 1;
         self.last_contacts = 0;
     }
 
@@ -336,8 +340,8 @@ impl ParryPhysicsWorld {
         kind: ParryColliderKind,
         shape: SharedShape,
         owner: ParryBodyOwner,
-    ) -> u32 {
-        let id = self.alloc_id();
+    ) -> Result<u32, String> {
+        let id = self.alloc_id()?;
         self.bodies.push(ParryBody {
             id,
             entity_id: None,
@@ -355,7 +359,17 @@ impl ParryPhysicsWorld {
             kind,
             shape,
         });
-        id
+        Ok(id)
+    }
+
+    /// Returns whether the ID currently refers to a heightfield collider.
+    pub fn is_heightfield(&self, id: u32) -> bool {
+        // Bodies are appended in ID order and removal preserves that order.
+        self.bodies
+            .binary_search_by_key(&id, |body| body.id)
+            .is_ok_and(|index| {
+                matches!(self.bodies[index].kind, ParryColliderKind::HeightField { .. })
+            })
     }
 
     pub fn body_count(&self) -> usize {
@@ -378,10 +392,10 @@ impl ParryPhysicsWorld {
             .collect()
     }
 
-    fn alloc_id(&mut self) -> u32 {
-        let id = self.next_id;
-        self.next_id = self.next_id.wrapping_add(1).max(1);
-        id
+    fn alloc_id(&mut self) -> Result<u32, String> {
+        let id = u32::try_from(self.next_id).map_err(|_| "physics body IDs exhausted".to_string())?;
+        self.next_id += 1;
+        Ok(id)
     }
 
     /// Add an infinite static ground/wall plane defined by `normal * x = offset`.
@@ -414,7 +428,7 @@ impl ParryPhysicsWorld {
             },
             shape,
             owner,
-        );
+        )?;
         Ok(id)
     }
 
@@ -450,7 +464,7 @@ impl ParryPhysicsWorld {
         }
         let dynamic = mass > 0.0;
         let inv_mass = if dynamic { 1.0 / mass.max(1e-4) } else { 0.0 };
-        let id = self.alloc_id();
+        let id = self.alloc_id()?;
         let shape = SharedShape::new(Ball::new(radius));
         self.bodies.push(ParryBody {
             id,
@@ -508,7 +522,7 @@ impl ParryPhysicsWorld {
         }
         let dynamic = mass > 0.0;
         let inv_mass = if dynamic { 1.0 / mass.max(1e-4) } else { 0.0 };
-        let id = self.alloc_id();
+        let id = self.alloc_id()?;
         let shape = SharedShape::new(Cuboid::new(to_parry_vec(he)));
         self.bodies.push(ParryBody {
             id,
@@ -561,7 +575,7 @@ impl ParryPhysicsWorld {
         let tri_count = indices.len();
         let trimesh = TriMesh::new(vertices, indices)
             .map_err(|e| format!("parry3d TriMesh::new failed: {e}"))?;
-        let id = self.alloc_id();
+        let id = self.alloc_id()?;
         self.bodies.push(ParryBody {
             id,
             entity_id,
@@ -597,10 +611,13 @@ impl ParryPhysicsWorld {
         params: &ParryVhacdParams,
     ) -> Result<Vec<u32>, String> {
         let hulls = decompose_convex_hulls_vhacd(triangles, params)?;
+        if self.next_id + hulls.len() as u64 > u64::from(u32::MAX) + 1 {
+            return Err("physics body IDs exhausted".to_string());
+        }
         let mut ids = Vec::with_capacity(hulls.len());
         for hull in hulls {
             let vcount = hull.vertices.len();
-            let id = self.alloc_id();
+            let id = self.alloc_id()?;
             self.bodies.push(ParryBody {
                 id,
                 entity_id: None,
@@ -623,6 +640,86 @@ impl ParryPhysicsWorld {
             ids.push(id);
         }
         Ok(ids)
+    }
+
+    /// Add a static `parry3d::shape::HeightField` collider with optional removed hole cells.
+    /// `heights_zx` is row-major with `nrows` rows along Z and `ncols` columns along X (`nrows * ncols`).
+    pub fn add_heightfield(
+        &mut self,
+        center: [f32; 3],
+        scale: [f32; 3],
+        nrows: usize,
+        ncols: usize,
+        heights_zx: &[f32],
+        hole_cells: &[(usize, usize)],
+    ) -> Result<u32, String> {
+        if nrows < 2 || ncols < 2 {
+            return Err(format!(
+                "heightfield requires at least 2x2 samples (got {nrows}x{ncols})"
+            ));
+        }
+        if heights_zx.len() != nrows * ncols {
+            return Err(format!(
+                "heightfield sample count {} != {nrows}x{ncols}",
+                heights_zx.len()
+            ));
+        }
+        if !Vec3::from_array(center).is_finite()
+            || !Vec3::from_array(scale).is_finite()
+            || scale[0] <= 0.0
+            || scale[1] <= 0.0
+            || scale[2] <= 0.0
+        {
+            return Err("heightfield center and positive scale must be finite".to_string());
+        }
+        if heights_zx.iter().any(|h| !h.is_finite()) {
+            return Err("heightfield contains non-finite height value".to_string());
+        }
+        let mut arr = Array2::repeat(nrows, ncols, 0.0f32);
+        for iz in 0..nrows {
+            for ix in 0..ncols {
+                arr[(iz, ix)] = heights_zx[iz * ncols + ix];
+            }
+        }
+        let mut hf = HeightField::new(arr, to_parry_vec(Vec3::from_array(scale)));
+        for &(iz, ix) in hole_cells {
+            if iz < nrows - 1 && ix < ncols - 1 {
+                hf.set_cell_status(iz, ix, HeightFieldCellStatus::CELL_REMOVED);
+            }
+        }
+        self.add_static_heightfield_body(
+            "terrain",
+            center,
+            0.1,
+            0.65,
+            ParryColliderKind::HeightField { nrows, ncols },
+            SharedShape::new(hf),
+        )
+    }
+
+    /// Add a static, externally owned terrain heightfield body (kept by `clear_scene_bodies`).
+    fn add_static_heightfield_body(
+        &mut self,
+        label: &str,
+        position: [f32; 3],
+        restitution: f32,
+        friction: f32,
+        kind: ParryColliderKind,
+        shape: SharedShape,
+    ) -> Result<u32, String> {
+        let id = self.push_static_body(label, position, kind, shape, ParryBodyOwner::External)?;
+        if let Some(body) = self.bodies.iter_mut().find(|b| b.id == id) {
+            body.restitution = restitution;
+            body.friction = friction;
+        }
+        Ok(id)
+    }
+
+    /// Remove a body by ID. Returns `true` if removed.
+    pub fn remove_body(&mut self, id: u32) -> bool {
+        let before = self.bodies.len();
+        self.bodies.retain(|b| b.id != id);
+        self.bodies.len() != before
     }
 
     /// Set velocity on a body by ID.
@@ -1251,7 +1348,8 @@ mod tests {
             },
             terrain_shape,
             ParryBodyOwner::External,
-        );
+        )
+        .unwrap();
         let scene_box = w
             .add_entity_box(Some(10), "wall", [5.0, 1.0, 0.0], [0.5, 2.0, 5.0], 0.0, true)
             .unwrap();

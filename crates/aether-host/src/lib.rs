@@ -2,6 +2,7 @@
 
 pub mod agent_eyes;
 pub mod agent_playtest;
+pub mod agent_world;
 pub mod ai_hub;
 pub mod app;
 pub mod asset_import;
