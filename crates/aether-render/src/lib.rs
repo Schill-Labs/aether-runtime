@@ -12,6 +12,7 @@ pub mod aether_fg;
 pub mod amd_fsr;
 pub mod asset_cook;
 pub mod tex_codec;
+pub mod compressed_tex;
 pub mod atlas_pack;
 pub mod atmosphere;
 pub mod bindless;
@@ -12788,6 +12789,7 @@ mod tests {
             rgba: [240, 20, 20, 255].repeat(4),
             srgb: true,
             generation: 1,
+            compressed: None,
         };
         let blue_tex = RenderTextureAsset {
             handle: RenderTextureHandle(2),
@@ -12796,6 +12798,7 @@ mod tests {
             rgba: [20, 30, 245, 255].repeat(4),
             srgb: true,
             generation: 1,
+            compressed: None,
         };
         let mut mat_red = RenderMaterialDesc {
             handle: RenderMaterialHandle(10),
@@ -13123,6 +13126,7 @@ mod tests {
             rgba: [245, 16, 16, 255].repeat(4),
             srgb: true,
             generation: 1,
+            compressed: None,
         };
         let green_tex = RenderTextureAsset {
             handle: RenderTextureHandle(2),
@@ -13131,6 +13135,7 @@ mod tests {
             rgba: [16, 240, 24, 255].repeat(4),
             srgb: true,
             generation: 1,
+            compressed: None,
         };
         let quad = make_textured_quad_asset(1, 1, 0.9, 0.9);
         let mat_red = RenderMaterialDesc {
@@ -13326,6 +13331,7 @@ mod tests {
                 rgba: [255, 0, 0, 255].repeat(4),
                 srgb: true,
                 generation: 1,
+                compressed: None,
             }],
             materials: vec![RenderMaterialDesc {
                 handle: RenderMaterialHandle(1),
@@ -13860,6 +13866,7 @@ mod tests {
                     rgba: rgba.repeat(4),
                     srgb: true,
                     generation: 1,
+                    compressed: None,
                 });
             }
             snap.textures = textures;
@@ -14067,6 +14074,7 @@ mod tests {
                 rgba: checker,
                 srgb: true,
                 generation: 1,
+                compressed: None,
             }],
             materials: vec![RenderMaterialDesc {
                 handle: RenderMaterialHandle(1),
@@ -14189,6 +14197,7 @@ mod tests {
             rgba: [240, 20, 20, 255].repeat(4),
             srgb: true,
             generation: 1,
+            compressed: None,
         };
         let blue_tex = RenderTextureAsset {
             handle: RenderTextureHandle(2),
@@ -14197,6 +14206,7 @@ mod tests {
             rgba: [20, 30, 245, 255].repeat(4),
             srgb: true,
             generation: 1,
+            compressed: None,
         };
         let green_tex = RenderTextureAsset {
             handle: RenderTextureHandle(3),
@@ -14205,6 +14215,7 @@ mod tests {
             rgba: [20, 240, 30, 255].repeat(4),
             srgb: true,
             generation: 1,
+            compressed: None,
         };
         let mut snap = RenderSceneSnapshot {
             scene_generation: 1,
@@ -14520,6 +14531,7 @@ mod tests {
             rgba: [245, 18, 18, 255].repeat(4),
             srgb: true,
             generation: 1,
+            compressed: None,
         };
         let blue_tex = RenderTextureAsset {
             handle: RenderTextureHandle(2),
@@ -14528,6 +14540,7 @@ mod tests {
             rgba: [18, 28, 245, 255].repeat(4),
             srgb: true,
             generation: 1,
+            compressed: None,
         };
         let quad = make_textured_quad_asset(1, 1, 0.9, 0.9);
         let mat_red = RenderMaterialDesc {
@@ -14950,6 +14963,7 @@ mod tests {
             rgba: red_rgba,
             srgb: true,
             generation: 1,
+            compressed: None,
         };
         let blue_tex = RenderTextureAsset {
             handle: RenderTextureHandle(2),
@@ -14958,6 +14972,7 @@ mod tests {
             rgba: blue_rgba,
             srgb: true,
             generation: 1,
+            compressed: None,
         };
         let quad = make_textured_quad_asset(1, 1, 0.9, 0.9);
         let snapshot = RenderSceneSnapshot {
@@ -17460,6 +17475,7 @@ mod tests {
                 rgba: checker,
                 srgb: true,
                 generation: 1,
+                compressed: None,
             }],
             materials: vec![RenderMaterialDesc {
                 handle: RenderMaterialHandle(1),
@@ -19392,6 +19408,7 @@ mod tests {
                 rgba: rgba.clone(),
                 srgb: true,
                 generation: 1,
+                compressed: None,
             }],
             materials: vec![
                 RenderMaterialDesc {
@@ -19560,6 +19577,7 @@ mod tests {
                 rgba,
                 srgb: true,
                 generation: 1,
+                compressed: None,
             }],
             materials: vec![
                 RenderMaterialDesc {
@@ -19694,6 +19712,7 @@ mod tests {
                 rgba: tex_rgba,
                 srgb: true,
                 generation: 1,
+                compressed: None,
             }],
             materials: vec![
                 RenderMaterialDesc {
@@ -19791,6 +19810,7 @@ mod tests {
                     rgba: data,
                     srgb: true,
                     generation: 1,
+                    compressed: None,
                 });
             }
             for m in 0..32u32 {

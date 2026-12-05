@@ -782,7 +782,7 @@ fn resolve_shade(clip: vec4<f32>) -> ShadeOut {
     let base_sample = vis_sample_tex(mat.tex_indices.x, uv, uv_dx, uv_dy);
     let mr = vis_sample_tex(mat.tex_indices.y, uv, uv_dx, uv_dy);
     let emissive_sample = vis_sample_tex(mat.tex_indices.z, uv, uv_dx, uv_dy);
-    let encoded_normal = vis_sample_tex(mat.tex_indices.w, uv, uv_dx, uv_dy).xyz;
+    let encoded_normal = aether_rebuild_encoded_normal(vis_sample_tex(mat.tex_indices.w, uv, uv_dx, uv_dy).xyz);
 
     var n = geometric;
     let tangent_vec = t0 * bary.b0.x + t1 * bary.b0.y + t2 * bary.b0.z;
@@ -1014,8 +1014,9 @@ fn build_renderer_resolve_wgsl(hardware_bindless: bool, has_ray_shadows: bool) -
     } else {
         SUN_VISIBILITY.to_string()
     };
+    let normal_fn = crate::compressed_tex::NORMAL_REBUILD_WGSL;
     format!(
-        "{header}{VIS_COMMON_DECODE_WGSL}\n{VIS_RENDERER_RESOLVE_BODY_WGSL}\n{tex_decl}\n{rt_src}"
+        "{header}{VIS_COMMON_DECODE_WGSL}\n{normal_fn}\n{VIS_RENDERER_RESOLVE_BODY_WGSL}\n{tex_decl}\n{rt_src}"
     )
 }
 

@@ -33,8 +33,11 @@ pub struct CookedTextureData {
     pub name: String,
     pub width: u32,
     pub height: u32,
+    /// RGBA8 pixels; empty when `compressed` holds the cooked blocks.
     pub rgba: Vec<u8>,
     pub srgb: bool,
+    /// Cooked block data (all mips), uploaded to the GPU without expansion when supported.
+    pub compressed: Option<std::sync::Arc<aether_render::compressed_tex::CompressedTexture>>,
 }
 
 #[derive(Clone, Debug)]
@@ -253,12 +256,18 @@ fn load_from_source(reader: Source<'_>, version: u32) -> Result<LoadedPak, Strin
                 Some(s) => s,
                 None => !fmt.is_normal() && (name.contains("albedo") || name.contains("base_color")),
             };
-            textures.push(CookedTextureData { name: name.clone(), width: w, height: h, rgba, srgb });
+            // Keep the blocks (all mips) and skip the RGBA expansion when the header size is the
+            // true size; the renderer uploads them directly or decodes as its fallback.
+            let compressed = aether_render::compressed_tex::CompressedTexture::from_blob(fmt, &bytes)
+                .filter(|c| (c.width(), c.height()) == (w, h))
+                .map(std::sync::Arc::new);
+            let rgba = if compressed.is_some() { Vec::new() } else { rgba };
+            textures.push(CookedTextureData { name: name.clone(), width: w, height: h, rgba, srgb, compressed });
         } else if fmt == TexFormat::Bc7 {
             let (w, h) = resolve_bc7_dims(name, bytes.len(), manifest.as_ref(), default_tex_dim)?;
             let rgba = aether_render::tex_codec::bc7::decode_bc7(w, h, &bytes);
             let srgb = name.contains("albedo") || name.contains("base_color");
-            textures.push(CookedTextureData { name: name.clone(), width: w, height: h, rgba, srgb });
+            textures.push(CookedTextureData { name: name.clone(), width: w, height: h, rgba, srgb, compressed: None });
         } else {
             return Err(format!("texture '{name}' is not a valid {ext} mip blob"));
         }
@@ -662,13 +671,16 @@ mod v3_tests {
         assert_eq!(l.textures.len(), 4);
         for t in &l.textures {
             assert_eq!((t.width, t.height), (w, h), "{}", t.name);
-            assert_eq!(t.rgba.len(), (w * h * 4) as usize);
+            let c = t.compressed.as_ref().expect("cooked blobs stay compressed");
+            assert!(t.rgba.is_empty(), "no RGBA expansion at load: {}", t.name);
+            assert_eq!(c.decode_rgba().len(), (w * h * 4) as usize);
             assert_eq!(t.srgb, t.name.ends_with("a_albedo.bc7"), "{}", t.name);
         }
         for name in ["textures/n.bc5", "textures/qn.astc4x4n"] {
             let t = l.textures.iter().find(|t| t.name == name).unwrap();
+            let decoded = t.compressed.as_ref().unwrap().decode_rgba();
             #[allow(clippy::chunks_exact_to_as_chunks)]
-            for (got, want) in t.rgba.chunks_exact(4).zip(rgba.chunks_exact(4)) {
+            for (got, want) in decoded.chunks_exact(4).zip(rgba.chunks_exact(4)) {
                 assert!((i32::from(got[2]) - i32::from(want[2])).abs() <= 12, "{name}: Z {} vs {}", got[2], want[2]);
             }
         }

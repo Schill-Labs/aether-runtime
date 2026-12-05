@@ -19,13 +19,14 @@
 pub mod astc;
 pub mod bc7;
 mod bc7_tables;
+pub mod etc2;
 pub mod testimg;
 
 use std::borrow::Cow;
 
 /// Bump when any encoder output changes. The cook folds it into its cache keys so cached
 /// textures from an older encoder are never reused.
-pub const ENCODER_VERSION: &str = "tex-codec/2";
+pub const ENCODER_VERSION: &str = "tex-codec/3";
 
 /// Encoder effort. Fast skips the extra BC7 modes unless a block is clearly bad; Slow tries
 /// everything on every block.
@@ -68,6 +69,14 @@ pub enum TexFormat {
     Astc { bx: u8, by: u8 },
     /// ASTC normal map: X in luminance, Y in alpha (CEM 4). Z is rebuilt on decode.
     AstcNormal { bx: u8, by: u8 },
+    /// ETC2 RGB8 (GLES 3 class devices).
+    Etc2Rgb,
+    /// ETC2 RGBA8: EAC alpha plus ETC2 RGB.
+    Etc2Rgba,
+    /// EAC R11, one channel.
+    EacR,
+    /// EAC RG11, two channels: tangent-space normals with Z rebuilt on decode.
+    EacRg,
 }
 
 impl TexFormat {
@@ -80,6 +89,10 @@ impl TexFormat {
             TexFormat::Bc7 => "bc7".into(),
             TexFormat::Astc { bx, by } => format!("astc{bx}x{by}"),
             TexFormat::AstcNormal { bx, by } => format!("astc{bx}x{by}n"),
+            TexFormat::Etc2Rgb => "etc2rgb".into(),
+            TexFormat::Etc2Rgba => "etc2rgba".into(),
+            TexFormat::EacR => "eacr".into(),
+            TexFormat::EacRg => "eacrg".into(),
         }
     }
 
@@ -89,6 +102,10 @@ impl TexFormat {
             "bc4" => Some(TexFormat::Bc4),
             "bc5" => Some(TexFormat::Bc5),
             "bc7" => Some(TexFormat::Bc7),
+            "etc2rgb" => Some(TexFormat::Etc2Rgb),
+            "etc2rgba" => Some(TexFormat::Etc2Rgba),
+            "eacr" => Some(TexFormat::EacR),
+            "eacrg" => Some(TexFormat::EacRg),
             _ => {
                 let rest = ext.strip_prefix("astc")?;
                 let (rest, normal) = match rest.strip_suffix('n') {
@@ -115,7 +132,7 @@ impl TexFormat {
 
     pub fn block_bytes(self) -> usize {
         match self {
-            TexFormat::Bc1 | TexFormat::Bc4 => 8,
+            TexFormat::Bc1 | TexFormat::Bc4 | TexFormat::Etc2Rgb | TexFormat::EacR => 8,
             _ => 16,
         }
     }
@@ -127,7 +144,7 @@ impl TexFormat {
     }
 
     pub fn is_normal(self) -> bool {
-        matches!(self, TexFormat::Bc5 | TexFormat::AstcNormal { .. })
+        matches!(self, TexFormat::Bc5 | TexFormat::AstcNormal { .. } | TexFormat::EacRg)
     }
 }
 
@@ -140,6 +157,10 @@ pub fn encode_level(fmt: TexFormat, quality: TexQuality, w: u32, h: u32, rgba: &
         TexFormat::Bc7 => bc7::encode_bc7(w, h, rgba, quality),
         TexFormat::Astc { bx, by } => astc::encode_astc(w, h, rgba, bx as usize, by as usize, astc::AstcKind::Rgba, quality),
         TexFormat::AstcNormal { bx, by } => astc::encode_astc(w, h, rgba, bx as usize, by as usize, astc::AstcKind::Normal, quality),
+        TexFormat::Etc2Rgb => etc2::encode_etc2(w, h, rgba, etc2::EtcKind::Rgb),
+        TexFormat::Etc2Rgba => etc2::encode_etc2(w, h, rgba, etc2::EtcKind::Rgba),
+        TexFormat::EacR => etc2::encode_etc2(w, h, rgba, etc2::EtcKind::EacR),
+        TexFormat::EacRg => etc2::encode_etc2(w, h, rgba, etc2::EtcKind::EacRg),
     }
 }
 
@@ -161,6 +182,14 @@ pub fn decode_level(fmt: TexFormat, w: u32, h: u32, data: &[u8]) -> Vec<u8> {
                 // luminance (x) is in R=G=B, y in alpha
                 p[1] = p[3];
             }
+            reconstruct_normal_z(&mut o);
+            o
+        }
+        TexFormat::Etc2Rgb => etc2::decode_etc2(w, h, data, etc2::EtcKind::Rgb),
+        TexFormat::Etc2Rgba => etc2::decode_etc2(w, h, data, etc2::EtcKind::Rgba),
+        TexFormat::EacR => etc2::decode_etc2(w, h, data, etc2::EtcKind::EacR),
+        TexFormat::EacRg => {
+            let mut o = etc2::decode_etc2(w, h, data, etc2::EtcKind::EacRg);
             reconstruct_normal_z(&mut o);
             o
         }
@@ -434,22 +463,76 @@ fn encode_bc4_bc5(w: u32, h: u32, rgba: &[u8], two: bool) -> Vec<u8> {
 // Mip chain container
 // ---------------------------------------------------------------------------------------------
 
-/// Pack levels `(width, height, bytes)` as `[count u32][width u32][height u32][len u32][bytes]...`.
+/// Magic of the streaming-friendly container ("MIP2" little endian).
+pub const MIP_BLOB_MAGIC: u32 = 0x3250_494D;
+
+/// One row of a v2 mip table.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MipEntry {
+    pub width: u32,
+    pub height: u32,
+    /// Byte offset of the level's data from the start of the blob.
+    pub offset: usize,
+    pub len: usize,
+}
+
+/// Pack levels given largest first as `(width, height, bytes)`.
+///
+/// Layout (v2): `[magic u32][count u32]` then `count` table rows `[width u32][height u32][offset u32][len u32]`
+/// and then the level data, all ordered smallest mip first. A runtime can read the header and
+/// the tail of the entry to get the low mips on screen first, and the offsets let it slice any
+/// level without walking the others.
 pub fn pack_mip_blob(levels: &[(u32, u32, Cow<'_, [u8]>)]) -> Vec<u8> {
-    let mut blob = Vec::with_capacity(4 + levels.iter().map(|l| l.2.len() + 12).sum::<usize>());
+    let table_bytes = 8 + levels.len() * 16;
+    let mut blob = Vec::with_capacity(table_bytes + levels.iter().map(|l| l.2.len()).sum::<usize>());
+    blob.extend_from_slice(&MIP_BLOB_MAGIC.to_le_bytes());
     blob.extend_from_slice(&(levels.len() as u32).to_le_bytes());
-    for (w, h, d) in levels {
+    let mut offset = table_bytes;
+    for (w, h, d) in levels.iter().rev() {
         blob.extend_from_slice(&w.to_le_bytes());
         blob.extend_from_slice(&h.to_le_bytes());
+        blob.extend_from_slice(&(offset as u32).to_le_bytes());
         blob.extend_from_slice(&(d.len() as u32).to_le_bytes());
+        offset += d.len();
+    }
+    for (_, _, d) in levels.iter().rev() {
         blob.extend_from_slice(d);
     }
     blob
 }
 
-/// Parse a mip blob. `None` unless the lengths add up exactly (so raw single-level data is not
-/// mistaken for a blob).
+/// Parse the v2 table of a blob (rows are smallest mip first). `None` for anything else or when
+/// offsets and lengths do not tile the data exactly.
+pub fn parse_mip_table(bytes: &[u8]) -> Option<Vec<MipEntry>> {
+    if u32::from_le_bytes(bytes.get(..4)?.try_into().ok()?) != MIP_BLOB_MAGIC {
+        return None;
+    }
+    let count = u32::from_le_bytes(bytes.get(4..8)?.try_into().ok()?) as usize;
+    if count == 0 || count > 32 {
+        return None;
+    }
+    let mut off = 8 + count * 16;
+    let mut out = Vec::with_capacity(count);
+    for i in 0..count {
+        let r = bytes.get(8 + i * 16..8 + i * 16 + 16)?;
+        let rd = |k: usize| u32::from_le_bytes(r[k..k + 4].try_into().unwrap());
+        let e = MipEntry { width: rd(0), height: rd(4), offset: rd(8) as usize, len: rd(12) as usize };
+        if e.offset != off {
+            return None;
+        }
+        off = off.checked_add(e.len)?;
+        out.push(e);
+    }
+    (off == bytes.len()).then_some(out)
+}
+
+/// Parse a mip blob into levels, largest first. Reads v2 and the older v1 form
+/// (`[count][w][h][len][bytes]...` largest first). `None` unless the lengths add up exactly (so raw
+/// single-level data is not mistaken for a blob).
 pub fn parse_mip_blob(bytes: &[u8]) -> Option<Vec<(u32, u32, &[u8])>> {
+    if let Some(table) = parse_mip_table(bytes) {
+        return Some(table.iter().rev().map(|e| (e.width, e.height, &bytes[e.offset..e.offset + e.len])).collect());
+    }
     let count = u32::from_le_bytes(bytes.get(..4)?.try_into().ok()?) as usize;
     if count == 0 || count > 32 {
         return None;

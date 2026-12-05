@@ -819,6 +819,29 @@ fn astc_targets_cook_astc_and_the_decoder_agrees_with_an_independent_one() {
 }
 
 #[test]
+fn gles_targets_cook_etc2_and_eac_normals() {
+    let td = TestDir::new("etc2");
+    let in_dir = td.0.join("in");
+    fs::create_dir_all(&in_dir).unwrap();
+    gradient_png(&in_dir.join("wall_albedo.png"), 50, 38, false);
+    gradient_png(&in_dir.join("wall_normal.png"), 50, 38, true);
+    let mut cfg = quiet_cfg(&in_dir, &td.0.join("out"));
+    cfg.target = "android_gles".to_string();
+    run_cook(&cfg).unwrap();
+    let names = pak_names(&cfg.output);
+    assert!(names.contains(&"textures/wall_albedo.etc2rgb".to_string()), "opaque colour uses ETC2 RGB8: {names:?}");
+    assert!(names.contains(&"textures/wall_normal.eacrg".to_string()), "{names:?}");
+    let pak = Pak::open(&cfg.output.join("cooked.apak"), None).unwrap();
+    let blob = pak.get("textures/wall_albedo.etc2rgb").unwrap().unwrap();
+    let levels = tex_codec::parse_mip_blob(&blob).unwrap();
+    assert_eq!(levels.len(), 6);
+    let (w, h, data) = levels[0];
+    assert_eq!(data.len(), TexFormat::Etc2Rgb.level_bytes(w, h));
+    let dec = tex_codec::decode_level(TexFormat::Etc2Rgb, w, h, data);
+    assert_eq!(dec.len(), (w * h * 4) as usize);
+}
+
+#[test]
 fn texture_settings_are_part_of_the_cache_key() {
     let td = TestDir::new("ddc_tex_key");
     let in_dir = td.0.join("in");

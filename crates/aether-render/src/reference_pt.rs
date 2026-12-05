@@ -354,7 +354,7 @@ impl ReferencePtScene {
             scene.textures.push(ReferenceTexture {
                 width: tex.width,
                 height: tex.height,
-                rgba: tex.rgba.clone(),
+                rgba: crate::compressed_tex::cpu_rgba(&tex.rgba, tex.compressed.as_deref()).into_owned(),
                 srgb: tex.srgb,
             });
         }

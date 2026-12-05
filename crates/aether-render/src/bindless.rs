@@ -48,9 +48,12 @@ pub struct RenderTextureAsset {
     pub handle: RenderTextureHandle,
     pub width: u32,
     pub height: u32,
+    /// RGBA8 pixels; empty when `compressed` holds the texture.
     pub rgba: Vec<u8>,
     pub srgb: bool,
     pub generation: u64,
+    /// Cooked block data uploaded to the GPU as is when the device supports the format.
+    pub compressed: Option<std::sync::Arc<crate::compressed_tex::CompressedTexture>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1030,14 +1033,15 @@ impl BindlessSceneGpu {
         let mut uploaded_textures = 0u32;
         let mut changed_tex_slots = Vec::new();
         for tex in &snapshot.textures {
+            let raw_len_ok = (tex.width as usize)
+                .checked_mul(tex.height as usize)
+                .and_then(|p| p.checked_mul(4))
+                == Some(tex.rgba.len());
             if tex.width == 0
                 || tex.height == 0
                 || tex.width > max_dim
                 || tex.height > max_dim
-                || (tex.width as usize)
-                    .checked_mul(tex.height as usize)
-                    .and_then(|p| p.checked_mul(4))
-                    != Some(tex.rgba.len())
+                || !(raw_len_ok || tex.compressed.is_some())
             {
                 return Err(RenderError::Geometry("invalid snapshot texture dimensions or RGBA length"));
             }
@@ -1055,17 +1059,27 @@ impl BindlessSceneGpu {
             } else {
                 material_gpu.linear_mips()
             };
-            let view = upload_rgba_texture_view(
-                device,
-                queue,
-                mip_lock,
-                crate::RgbaMap {
-                    width: tex.width,
-                    height: tex.height,
-                    rgba: &tex.rgba,
-                },
-                format,
-            );
+            // Cooked block data goes up as is (all mips); the CPU decode is the fallback.
+            let direct = tex
+                .compressed
+                .as_deref()
+                .and_then(|c| crate::compressed_tex::upload_compressed_texture_view(device, queue, c, tex.srgb));
+            let view = if let Some(v) = direct {
+                v
+            } else {
+                let rgba = crate::compressed_tex::cpu_rgba(&tex.rgba, tex.compressed.as_deref());
+                upload_rgba_texture_view(
+                    device,
+                    queue,
+                    mip_lock,
+                    crate::RgbaMap {
+                        width: tex.width,
+                        height: tex.height,
+                        rgba: &rgba,
+                    },
+                    format,
+                )
+            };
             let slot = if let Some((old_slot, _)) = existing {
                 self.texture_views[old_slot as usize] = view;
                 old_slot
@@ -2266,6 +2280,16 @@ fn eval_sss_contrib(
     return (scatter_wrap + back_trans) * sss_strength;
 }
 
+fn aether_rebuild_encoded_normal(s: vec3<f32>) -> vec3<f32> {
+    // BC5 samples as (x, y, 0): rebuild Z. Valid RGBA normals have B >= 0.5 and pass through.
+    if s.z < 0.02 {
+        let xy = s.xy * 2.0 - vec2<f32>(1.0);
+        let z = sqrt(max(1.0 - dot(xy, xy), 0.0));
+        return vec3<f32>(s.xy, z * 0.5 + 0.5);
+    }
+    return s;
+}
+
 fn water_wave_height(xz: vec2<f32>, t: f32) -> f32 {
     let w1 = sin(xz.x * 1.9 + t * 1.7 + cos(xz.y * 1.4 - t * 1.2)) * 0.5;
     let w2 = sin(xz.y * 3.1 - t * 2.3 + sin(xz.x * 2.7 + t * 1.6)) * 0.3;
@@ -2283,7 +2307,7 @@ fn shade_core(
 ) -> ShadeCoreOut {
     let mr = textureSampleGrad(bindless_textures[mat.tex_indices.y], bindless_sampler, in.uv, uv_dx, uv_dy);
     let emissive_sample = textureSampleGrad(bindless_textures[mat.tex_indices.z], bindless_sampler, in.uv, uv_dx, uv_dy);
-    let encoded_normal = textureSampleGrad(bindless_textures[mat.tex_indices.w], bindless_sampler, in.uv, uv_dx, uv_dy).xyz;
+    let encoded_normal = aether_rebuild_encoded_normal(textureSampleGrad(bindless_textures[mat.tex_indices.w], bindless_sampler, in.uv, uv_dx, uv_dy).xyz);
 
     var geometric = normalize(in.normal);
     if !front_facing {

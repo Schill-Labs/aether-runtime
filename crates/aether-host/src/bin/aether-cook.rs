@@ -154,16 +154,21 @@ pub struct TargetSpec {
     pub max_texture_dim: u32,
     /// The platform samples ASTC, not BC (mobile and XR).
     pub astc: bool,
+    /// The platform samples ETC2/EAC (GLES 3 class devices).
+    pub etc2: bool,
 }
 
 pub fn resolve_target(name: &str) -> Result<TargetSpec, String> {
     let n = name.trim().to_ascii_lowercase().replace('-', "_");
     if n == "server" || n == "dedicated_server" {
-        return Ok(TargetSpec { canonical: "server".to_string(), server: true, max_texture_dim: 0, astc: false });
+        return Ok(TargetSpec { canonical: "server".to_string(), server: true, max_texture_dim: 0, astc: false, etc2: false });
+    }
+    if matches!(n.as_str(), "android" | "android_gles" | "gles" | "gles3") {
+        return Ok(TargetSpec { canonical: "AndroidGles".to_string(), server: false, max_texture_dim: 2048, astc: false, etc2: true });
     }
     let Some(pt) = PlatformTarget::from_name(&n) else {
         return Err(format!(
-            "unknown --target '{name}': use server, windows, linux, steam_deck, macos, xbox, xbox_series_s, ps5, ps5_pro, switch, switch_handheld, switch2, switch2_handheld, pcvr, psvr2"
+            "unknown --target '{name}': use server, android_gles, windows, linux, steam_deck, macos, xbox, xbox_series_s, ps5, ps5_pro, switch, switch_handheld, switch2, switch2_handheld, pcvr, psvr2"
         ));
     };
     let max = match pt {
@@ -183,12 +188,12 @@ pub fn resolve_target(name: &str) -> Result<TargetSpec, String> {
         PlatformTarget::MetaQuest3 | PlatformTarget::AppleVisionPro => 2048,
     };
     let astc = matches!(pt, PlatformTarget::MetaQuest3 | PlatformTarget::AppleVisionPro);
-    Ok(TargetSpec { canonical: format!("{pt:?}"), server: false, max_texture_dim: max, astc })
+    Ok(TargetSpec { canonical: format!("{pt:?}"), server: false, max_texture_dim: max, astc, etc2: false })
 }
 
 fn print_usage() {
     eprintln!(
-        "usage: aether-cook --input <file_or_dir> --output <out_dir> [--target <platform|server>] [--config <debug|development|test|shipping>] [--texture-dim <px>] [--texture-quality <fast|normal|slow>] [--texture-format <auto|bc|bc1|bc7|astc4x4|astc6x6|astc8x8>] [--lods <1.0,0.75,0.5,0.25>] [--validate-orm] [--provenance] [--strict] [--pack-atlas <name>] [--scene <file.aether>] [--cache-dir <dir>] [--cache-mb <N>] [--no-cache] [--force] [--threads <N>] [--compress <none|lz4>] [--key-hex <64hex> | --key-env <VAR> | --key-file <path>] [--ffmpeg]\n\
+        "usage: aether-cook --input <file_or_dir> --output <out_dir> [--target <platform|server>] [--config <debug|development|test|shipping>] [--texture-dim <px>] [--texture-quality <fast|normal|slow>] [--texture-format <auto|bc|bc1|bc7|etc2|astc4x4|astc6x6|astc8x8>] [--lods <1.0,0.75,0.5,0.25>] [--validate-orm] [--provenance] [--strict] [--pack-atlas <name>] [--scene <file.aether>] [--cache-dir <dir>] [--cache-mb <N>] [--no-cache] [--force] [--threads <N>] [--compress <none|lz4>] [--key-hex <64hex> | --key-env <VAR> | --key-file <path>] [--ffmpeg]\n\
          subcommands:\n  \
          aether-cook package --target <t> --input <dir> --output <dir> [--name <Game>] [--bin-dir <dir>] [--zip] [--encrypt] [--smoke] [cook flags]\n  \
          aether-cook patch --base <base.apak> --new <new.apak> --output <patch.apak> [--key-hex <64hex>]\n  \
@@ -962,6 +967,7 @@ enum FormatChoice {
     Bc1,
     Bc7,
     Astc(u8, u8),
+    Etc2,
 }
 
 fn parse_texture_format(v: &str) -> Result<FormatChoice, String> {
@@ -971,6 +977,7 @@ fn parse_texture_format(v: &str) -> Result<FormatChoice, String> {
         "bc" => Ok(FormatChoice::Bc),
         "bc1" => Ok(FormatChoice::Bc1),
         "bc7" => Ok(FormatChoice::Bc7),
+        "etc2" => Ok(FormatChoice::Etc2),
         _ => match TexFormat::from_ext(&l) {
             Some(TexFormat::Astc { bx, by }) => Ok(FormatChoice::Astc(bx, by)),
             _ => Err(format!("invalid --texture-format '{v}' (auto, bc, bc1, bc7, astc4x4, astc6x6, astc8x8, ...)")),
@@ -982,6 +989,7 @@ fn parse_texture_format(v: &str) -> Result<FormatChoice, String> {
 fn pick_format(cfg: &CookCliConfig, target: &TargetSpec, normal: bool, wants_bc1: bool) -> Result<TexFormat, String> {
     let choice = match parse_texture_format(&cfg.texture_format)? {
         FormatChoice::Auto if target.astc => FormatChoice::Astc(6, 6),
+        FormatChoice::Auto if target.etc2 => FormatChoice::Etc2,
         FormatChoice::Auto if wants_bc1 => FormatChoice::Bc1,
         FormatChoice::Auto | FormatChoice::Bc | FormatChoice::Bc7 => FormatChoice::Bc7,
         other => other,
@@ -989,6 +997,8 @@ fn pick_format(cfg: &CookCliConfig, target: &TargetSpec, normal: bool, wants_bc1
     Ok(match (choice, normal) {
         // Normals: BC5 (BC family) or luminance+alpha ASTC always at 4x4 for the best precision.
         (FormatChoice::Astc(..), true) => TexFormat::AstcNormal { bx: 4, by: 4 },
+        (FormatChoice::Etc2, true) => TexFormat::EacRg,
+        (FormatChoice::Etc2, false) => TexFormat::Etc2Rgba,
         (FormatChoice::Astc(bx, by), false) => TexFormat::Astc { bx, by },
         (_, true) => TexFormat::Bc5,
         (FormatChoice::Bc1, false) => TexFormat::Bc1,
@@ -998,6 +1008,15 @@ fn pick_format(cfg: &CookCliConfig, target: &TargetSpec, normal: bool, wants_bc1
 
 /// Block-compress one mip level, splitting block rows across threads. Blocks are independent, so
 /// a band of whole block rows encodes to exactly the bytes a single call would.
+/// ETC2 RGBA8 carries an alpha plane; opaque images use the half-size RGB8 form.
+fn opaque_downgrade(fmt: TexFormat, rgba: &[u8]) -> TexFormat {
+    if fmt == TexFormat::Etc2Rgba && rgba.chunks_exact(4).all(|p| p[3] == 255) {
+        TexFormat::Etc2Rgb
+    } else {
+        fmt
+    }
+}
+
 fn compress_level(fmt: TexFormat, quality: TexQuality, w: u32, h: u32, rgba: &[u8]) -> Vec<u8> {
     const BAND_ROWS: usize = 96; // texels; a multiple of every block height used (4, 6, 8, 12)
     // Benchmark baseline only: the pre-wp/tex mode-6-only encoder (`AETHER_COOK_LEGACY_BC7=1`).
@@ -1172,7 +1191,7 @@ fn cook_mesh(job: &Job, cfg: &CookCliConfig, target: &TargetSpec) -> Result<Cook
             let (w, h, rgba) =
                 downscale_to_cap(img.width, img.height, img.rgba.clone(), target.max_texture_dim);
             let is_normal = scene.parts.iter().any(|p| p.normal == Some(img_idx));
-            let fmt = pick_format(cfg, target, is_normal, false)?;
+            let fmt = opaque_downgrade(pick_format(cfg, target, is_normal, false)?, &rgba);
             let (blob, mips) = encode_tex_mips(w, h, &rgba, !is_linear, fmt, cfg.texture_quality)?;
             tex_meta.push(json!({
                 "entry_idx": entries.len(),
@@ -1216,6 +1235,12 @@ fn ktx2_vk_format(vk: u32) -> Option<(TexFormat, bool)> {
         141 => Some((TexFormat::Bc5, false)),
         145 => Some((TexFormat::Bc7, false)),
         146 => Some((TexFormat::Bc7, true)),
+        147 => Some((TexFormat::Etc2Rgb, false)),
+        148 => Some((TexFormat::Etc2Rgb, true)),
+        151 => Some((TexFormat::Etc2Rgba, false)),
+        152 => Some((TexFormat::Etc2Rgba, true)),
+        153 => Some((TexFormat::EacR, false)),
+        155 => Some((TexFormat::EacRg, false)),
         157 => astc(4, 4, false),
         158 => astc(4, 4, true),
         159 => astc(5, 4, false),
@@ -1254,7 +1279,8 @@ fn ktx2_passthrough(job: &Job, target: &TargetSpec) -> Result<Option<CookedAsset
     }
     let Some((fmt, srgb)) = h.format.and_then(|f| ktx2_vk_format(f.value())) else { return Ok(None) };
     let is_astc = matches!(fmt, TexFormat::Astc { .. });
-    if is_astc != target.astc {
+    let is_etc = matches!(fmt, TexFormat::Etc2Rgb | TexFormat::Etc2Rgba | TexFormat::EacR | TexFormat::EacRg);
+    if is_astc != target.astc || is_etc != target.etc2 {
         return Ok(None);
     }
     let levels: Vec<&[u8]> = reader.levels().map(|l| l.data).collect();
@@ -1310,6 +1336,7 @@ fn cook_texture(job: &Job, cfg: &CookCliConfig, target: &TargetSpec) -> Result<C
     let wants_bc1 = lower_stem.split(['_', '-', '.']).any(|tok| tok == "bc1");
     let fmt = pick_format(cfg, target, is_normal, wants_bc1)?;
     let (w, h, rgba) = downscale_to_cap(img.width, img.height, img.rgba, target.max_texture_dim);
+    let fmt = opaque_downgrade(fmt, &rgba);
     let (blob, mips) = encode_tex_mips(w, h, &rgba, !is_linear, fmt, cfg.texture_quality)?;
     Ok(CookedAsset {
         entries: vec![CookedEntry {
