@@ -23,6 +23,27 @@ Scope: every tool name an agent can call through the Aether agent surface, taken
 
 After the removal in this change, 239 aether-agent tools (237 stub, 2 scorecard) no longer exist, leaving 396 distinct names. Of those, 393 are exposed through the MCP schema list (`spark_path`, `verse_latch` and `verse_seal` are dispatchable in process but not in `NATIVE_DONE`). The host tests that asserted at least 550 tools now assert at least 390 (393 are exposed).
 
+## Added later: quest, flag and Director tools (12, aether-host, real)
+
+Handled by `crates/aether-host/src/quest_tools.rs` over `aether_core::quest_world`. They act on the session's own quest world and a simulated query world (listed players on flat ground among box occluders). They do not read scene entities, and their state is not covered by `unified_undo`, `world_hash` or project files; `quest_save`/`quest_restore` persist it. Behaviour tests: `crates/aether-host/tests/quest_tools_tests.rs`.
+
+| Tool | What it does |
+|---|---|
+| `quest_load` | loads quest packs and Director tuning (inline or project-relative files) into the session quest world, validated together |
+| `quest_reload` | re-reads watched definition files; takes a change only when all of it is valid |
+| `quest_inspect` | quest instances, objective progress, players, definition of one quest |
+| `quest_advance` | applies gameplay events to a simulated world and advances quests and Director; not scene entities |
+| `quest_control` | start/complete objective/skip step/fail/reset on a quest instance |
+| `world_flags` | typed flags and counters: read, write, replication delta |
+| `director_inspect` | Director groups, tension, events, tracked agents |
+| `director_control` | request an encounter, set tier, difficulty or tension |
+| `quest_save` | writes flags, quests and Director state to a .questsave file inside the project folder |
+| `quest_restore` | restores a quest_save file (project-relative) into the loaded definitions |
+| `quest_snapshot` | whole live quest world, with definitions and edit schema on request |
+| `quest_edit` | one live edit to flags, quests, Director or definitions; optional save of definitions to files |
+
+The totals above this section were taken before these twelve were added; with them the distinct exposed names go from 393 to 405.
+
 ## Real tools by area
 
 Area is assigned from the tool name; a tool appears once. `real` means the result depends on engine state, not that the feature is complete.

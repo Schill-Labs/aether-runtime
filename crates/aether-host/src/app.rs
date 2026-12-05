@@ -551,9 +551,15 @@ pub struct NativeAgentSession {
     session_seed: u64,
     greybox_brushes: Vec<aether_core::GreyboxBrush>,
     eyes: Box<crate::agent_eyes::AgentEyesState>,
+    quests: Box<crate::quest_tools::QuestToolState>, // QUEST HOOK
 }
 
 impl NativeAgentSession {
+    /// QUEST HOOK: the quest world behind the quest tools.
+    pub fn quest_tools(&mut self) -> &mut crate::quest_tools::QuestToolState {
+        &mut self.quests
+    }
+
     pub fn open(config: AppConfig) -> Result<Self, String> {
         Self::open_boxed(config).map(|boxed| *boxed)
     }
@@ -697,6 +703,7 @@ impl NativeAgentSession {
             session_seed: crate::crash_capture::DEFAULT_SEED,
             greybox_brushes: Vec::new(),
             eyes: Box::new(crate::agent_eyes::AgentEyesState::new(config.backend)),
+            quests: Box::default(), // QUEST HOOK
         });
         let _ = session.sync_scene();
         session.sync_crash_context();
@@ -1660,6 +1667,8 @@ impl NativeAgentSession {
             "narrative_get_state" => Ok(self.narrative_get_state_cmd()),
             "native_narrative" => self.narrative_cmd(&args),
             "native_quest" => self.quest_cmd(&args),
+            // QUEST HOOK: see quest_tools.rs
+            t if crate::quest_tools::TOOLS.contains(&t) => self.quests.call(t, &args),
             "native_locale" => self.locale_cmd(&args),
             "native_vo_generate" => self.vo_generate_cmd(&args),
             "native_crash_test" => {

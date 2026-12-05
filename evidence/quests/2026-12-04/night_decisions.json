@@ -1,0 +1,2611 @@
+{
+  "decisions": [
+    {
+      "start": "birds",
+      "t": 120.0,
+      "tension": 3.0
+    },
+    {
+      "ended": "birds",
+      "outcome": "cleared",
+      "t": 150.0
+    },
+    {
+      "start": "skirmish",
+      "t": 150.0,
+      "tension": 8.0
+    },
+    {
+      "agent": 1,
+      "checks": [
+        {
+          "distance_m": 36.28706359863281,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 32.2251091003418,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 32.2251091003418,
+      "position": [
+        16.004236221313477,
+        0.0,
+        31.67142105102539
+      ],
+      "spawn": "grunt",
+      "t": 150.0
+    },
+    {
+      "agent": 2,
+      "checks": [
+        {
+          "distance_m": 36.236305236816406,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 32.11275863647461,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 32.11275863647461,
+      "position": [
+        17.60573387145996,
+        0.0,
+        30.6611385345459
+      ],
+      "spawn": "grunt",
+      "t": 150.0
+    },
+    {
+      "agent": 3,
+      "checks": [
+        {
+          "distance_m": 37.713016510009766,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 33.592552185058594,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 33.592552185058594,
+      "position": [
+        18.28194236755371,
+        0.0,
+        31.980175018310547
+      ],
+      "spawn": "grunt",
+      "t": 150.0
+    },
+    {
+      "agent": 4,
+      "checks": [
+        {
+          "distance_m": 39.06311798095703,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 34.96440887451172,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 34.96440887451172,
+      "position": [
+        18.329959869384766,
+        0.0,
+        33.53304672241211
+      ],
+      "spawn": "grunt",
+      "t": 150.0
+    },
+    {
+      "agent": 5,
+      "checks": [
+        {
+          "distance_m": 38.577632904052734,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 34.53567123413086,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 34.53567123413086,
+      "position": [
+        16.577444076538086,
+        0.0,
+        33.96953201293945
+      ],
+      "spawn": "grunt",
+      "t": 150.0
+    },
+    {
+      "agent": 6,
+      "checks": [
+        {
+          "distance_m": 35.23115921020508,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 31.176536560058594,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 31.176536560058594,
+      "position": [
+        15.333731651306152,
+        0.0,
+        30.836069107055664
+      ],
+      "spawn": "grunt",
+      "t": 150.0
+    },
+    {
+      "ended": "skirmish",
+      "outcome": "cleared",
+      "t": 183.0
+    },
+    {
+      "start": "skirmish",
+      "t": 345.0,
+      "tension": 6.5
+    },
+    {
+      "agent": 7,
+      "checks": [
+        {
+          "distance_m": 32.785457611083984,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 30.751005172729492,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 30.751005172729492,
+      "position": [
+        -1.4441499710083008,
+        0.0,
+        31.94020652770996
+      ],
+      "spawn": "grunt",
+      "t": 345.0
+    },
+    {
+      "agent": 8,
+      "checks": [
+        {
+          "distance_m": 33.139076232910156,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 31.334314346313477,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 31.334314346313477,
+      "position": [
+        -3.4358110427856445,
+        0.0,
+        31.78143310546875
+      ],
+      "spawn": "grunt",
+      "t": 345.0
+    },
+    {
+      "agent": 9,
+      "checks": [
+        {
+          "distance_m": 36.34945297241211,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 34.4168815612793,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 34.4168815612793,
+      "position": [
+        -3.384014129638672,
+        0.0,
+        35.12995529174805
+      ],
+      "spawn": "grunt",
+      "t": 345.0
+    },
+    {
+      "agent": 10,
+      "checks": [
+        {
+          "distance_m": 33.941383361816406,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 31.906572341918945,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 31.906572341918945,
+      "position": [
+        -1.7679136991500854,
+        0.0,
+        33.05168533325195
+      ],
+      "spawn": "grunt",
+      "t": 345.0
+    },
+    {
+      "agent": 11,
+      "checks": [
+        {
+          "distance_m": 33.77229309082031,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 31.61280632019043,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 31.61280632019043,
+      "position": [
+        -0.637632429599762,
+        0.0,
+        33.12308883666992
+      ],
+      "spawn": "grunt",
+      "t": 345.0
+    },
+    {
+      "agent": 12,
+      "checks": [
+        {
+          "distance_m": 36.2443962097168,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 34.062835693359375,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 34.062835693359375,
+      "position": [
+        -1.0465683937072754,
+        0.0,
+        35.56220245361328
+      ],
+      "spawn": "grunt",
+      "t": 345.0
+    },
+    {
+      "ended": "skirmish",
+      "outcome": "cleared",
+      "t": 378.0
+    },
+    {
+      "start": "birds",
+      "t": 528.0,
+      "tension": 3.0
+    },
+    {
+      "start": "skirmish",
+      "t": 555.0,
+      "tension": 7.5
+    },
+    {
+      "agent": 13,
+      "checks": [
+        {
+          "distance_m": 31.0833683013916,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 31.634811401367188,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 31.0833683013916,
+      "position": [
+        -21.46680450439453,
+        0.0,
+        20.55364227294922
+      ],
+      "spawn": "grunt",
+      "t": 555.0
+    },
+    {
+      "agent": 14,
+      "checks": [
+        {
+          "distance_m": 33.726837158203125,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 34.5400390625,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 33.726837158203125,
+      "position": [
+        -24.917842864990234,
+        0.0,
+        20.516441345214844
+      ],
+      "spawn": "grunt",
+      "t": 555.0
+    },
+    {
+      "agent": 15,
+      "checks": [
+        {
+          "distance_m": 31.516998291015625,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 31.846824645996094,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 31.516998291015625,
+      "position": [
+        -20.67507553100586,
+        0.0,
+        22.04299545288086
+      ],
+      "spawn": "grunt",
+      "t": 555.0
+    },
+    {
+      "agent": 16,
+      "checks": [
+        {
+          "distance_m": 30.011159896850586,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 30.256755828857422,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 30.011159896850586,
+      "position": [
+        -19.101808547973633,
+        0.0,
+        21.48595428466797
+      ],
+      "spawn": "grunt",
+      "t": 555.0
+    },
+    {
+      "agent": 17,
+      "checks": [
+        {
+          "distance_m": 30.178478240966797,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 31.017602920532227,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 30.178478240966797,
+      "position": [
+        -22.085824966430664,
+        0.0,
+        18.37839126586914
+      ],
+      "spawn": "grunt",
+      "t": 555.0
+    },
+    {
+      "agent": 18,
+      "checks": [
+        {
+          "distance_m": 32.56074142456055,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 32.98377990722656,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 32.56074142456055,
+      "position": [
+        -21.969213485717773,
+        0.0,
+        22.19900131225586
+      ],
+      "spawn": "grunt",
+      "t": 555.0
+    },
+    {
+      "ended": "birds",
+      "outcome": "cleared",
+      "t": 558.0
+    },
+    {
+      "ended": "skirmish",
+      "outcome": "cleared",
+      "t": 588.0
+    },
+    {
+      "start": "birds",
+      "t": 642.0,
+      "tension": 5.0
+    },
+    {
+      "ended": "birds",
+      "outcome": "cleared",
+      "t": 672.0
+    },
+    {
+      "start": "birds",
+      "t": 735.0,
+      "tension": 3.5
+    },
+    {
+      "ended": "birds",
+      "outcome": "cleared",
+      "t": 765.0
+    },
+    {
+      "start": "tunnel",
+      "t": 858.0,
+      "tension": 7.0
+    },
+    {
+      "agent": 19,
+      "checks": [
+        {
+          "distance_m": 39.13737869262695,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 37.49130630493164,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 37.49130630493164,
+      "position": [
+        42.61872863769531,
+        0.0,
+        -12.92042350769043
+      ],
+      "spawn": "runner",
+      "t": 864.0
+    },
+    {
+      "agent": 20,
+      "checks": [
+        {
+          "distance_m": 38.48752975463867,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 36.76388931274414,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 36.76388931274414,
+      "position": [
+        42.2565803527832,
+        0.0,
+        -11.96326732635498
+      ],
+      "spawn": "runner",
+      "t": 864.0
+    },
+    {
+      "agent": 21,
+      "checks": [
+        {
+          "distance_m": 41.1584358215332,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 39.58118438720703,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 39.58118438720703,
+      "position": [
+        44.251033782958984,
+        0.0,
+        -14.350981712341309
+      ],
+      "spawn": "runner",
+      "t": 864.0
+    },
+    {
+      "agent": 22,
+      "checks": [
+        {
+          "distance_m": 40.98230743408203,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 39.54971694946289,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 39.54971694946289,
+      "position": [
+        43.552555084228516,
+        0.0,
+        -15.648757934570312
+      ],
+      "spawn": "runner",
+      "t": 864.0
+    },
+    {
+      "agent": 23,
+      "checks": [
+        {
+          "distance_m": 36.26566696166992,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 34.59796142578125,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 34.59796142578125,
+      "position": [
+        40.01983642578125,
+        0.0,
+        -11.647729873657227
+      ],
+      "spawn": "runner",
+      "t": 864.0
+    },
+    {
+      "agent": 24,
+      "checks": [
+        {
+          "distance_m": 37.2779426574707,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 35.93255615234375,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 35.93255615234375,
+      "position": [
+        39.8902587890625,
+        0.0,
+        -14.798648834228516
+      ],
+      "spawn": "runner",
+      "t": 864.0
+    },
+    {
+      "agent": 25,
+      "checks": [
+        {
+          "distance_m": 38.55604934692383,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 37.23638916015625,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 37.23638916015625,
+      "position": [
+        40.93807601928711,
+        0.0,
+        -15.592456817626953
+      ],
+      "spawn": "runner",
+      "t": 864.0
+    },
+    {
+      "agent": 26,
+      "checks": [
+        {
+          "distance_m": 40.17558670043945,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 38.5745735168457,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 38.5745735168457,
+      "position": [
+        43.42866516113281,
+        0.0,
+        -13.73976993560791
+      ],
+      "spawn": "runner",
+      "t": 864.0
+    },
+    {
+      "ended": "tunnel",
+      "outcome": "cleared",
+      "t": 903.0
+    },
+    {
+      "start": "birds",
+      "t": 933.0,
+      "tension": 2.5
+    },
+    {
+      "ended": "birds",
+      "outcome": "cleared",
+      "t": 963.0
+    },
+    {
+      "start": "tunnel",
+      "t": 1167.0,
+      "tension": 7.5
+    },
+    {
+      "agent": 27,
+      "checks": [
+        {
+          "distance_m": 42.05223846435547,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 41.28633499145508,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 41.28633499145508,
+      "position": [
+        40.726051330566406,
+        0.0,
+        -22.123844146728516
+      ],
+      "spawn": "runner",
+      "t": 1173.0
+    },
+    {
+      "agent": 28,
+      "checks": [
+        {
+          "distance_m": 44.12854766845703,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 43.6663818359375,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 43.6663818359375,
+      "position": [
+        40.66473388671875,
+        0.0,
+        -25.938087463378906
+      ],
+      "spawn": "runner",
+      "t": 1173.0
+    },
+    {
+      "agent": 29,
+      "checks": [
+        {
+          "distance_m": 43.193443298339844,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 42.389713287353516,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 42.389713287353516,
+      "position": [
+        41.86990737915039,
+        0.0,
+        -22.44160270690918
+      ],
+      "spawn": "runner",
+      "t": 1173.0
+    },
+    {
+      "agent": 30,
+      "checks": [
+        {
+          "distance_m": 45.24188995361328,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 44.44923400878906,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 44.44923400878906,
+      "position": [
+        43.50586700439453,
+        0.0,
+        -23.69284439086914
+      ],
+      "spawn": "runner",
+      "t": 1173.0
+    },
+    {
+      "agent": 31,
+      "checks": [
+        {
+          "distance_m": 42.098907470703125,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 41.66556930541992,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 41.66556930541992,
+      "position": [
+        38.91132354736328,
+        0.0,
+        -24.897689819335938
+      ],
+      "spawn": "runner",
+      "t": 1173.0
+    },
+    {
+      "agent": 32,
+      "checks": [
+        {
+          "distance_m": 40.6591796875,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 39.833961486816406,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 39.833961486816406,
+      "position": [
+        39.875648498535156,
+        0.0,
+        -20.840911865234375
+      ],
+      "spawn": "runner",
+      "t": 1173.0
+    },
+    {
+      "agent": 33,
+      "checks": [
+        {
+          "distance_m": 39.53399658203125,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 39.0597038269043,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 39.0597038269043,
+      "position": [
+        37.142974853515625,
+        0.0,
+        -22.96624755859375
+      ],
+      "spawn": "runner",
+      "t": 1173.0
+    },
+    {
+      "agent": 34,
+      "checks": [
+        {
+          "distance_m": 44.101619720458984,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 43.366397857666016,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 43.366397857666016,
+      "position": [
+        42.243892669677734,
+        0.0,
+        -23.561840057373047
+      ],
+      "spawn": "runner",
+      "t": 1173.0
+    },
+    {
+      "ended": "tunnel",
+      "outcome": "cleared",
+      "t": 1212.0
+    },
+    {
+      "start": "birds",
+      "t": 1242.0,
+      "tension": 3.0
+    },
+    {
+      "start": "skirmish",
+      "t": 1266.0,
+      "tension": 7.0
+    },
+    {
+      "agent": 35,
+      "checks": [
+        {
+          "distance_m": 36.790061950683594,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 32.71238708496094,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 32.71238708496094,
+      "position": [
+        12.761734962463379,
+        0.0,
+        31.890254974365234
+      ],
+      "spawn": "grunt",
+      "t": 1266.0
+    },
+    {
+      "agent": 36,
+      "checks": [
+        {
+          "distance_m": 37.279579162597656,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 33.10896301269531,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 33.10896301269531,
+      "position": [
+        15.823143005371094,
+        0.0,
+        30.521377563476562
+      ],
+      "spawn": "grunt",
+      "t": 1266.0
+    },
+    {
+      "agent": 37,
+      "checks": [
+        {
+          "distance_m": 35.93941116333008,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 31.922483444213867,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 31.922483444213867,
+      "position": [
+        10.927173614501953,
+        0.0,
+        31.922771453857422
+      ],
+      "spawn": "grunt",
+      "t": 1266.0
+    },
+    {
+      "agent": 38,
+      "checks": [
+        {
+          "distance_m": 37.19837188720703,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 33.15592575073242,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 33.15592575073242,
+      "position": [
+        12.080611228942871,
+        0.0,
+        32.73719787597656
+      ],
+      "spawn": "grunt",
+      "t": 1266.0
+    },
+    {
+      "agent": 39,
+      "checks": [
+        {
+          "distance_m": 38.72899627685547,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 34.71242904663086,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 34.71242904663086,
+      "position": [
+        12.150217056274414,
+        0.0,
+        34.43075180053711
+      ],
+      "spawn": "grunt",
+      "t": 1266.0
+    },
+    {
+      "agent": 40,
+      "checks": [
+        {
+          "distance_m": 34.391326904296875,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 30.316848754882812,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 30.316848754882812,
+      "position": [
+        11.524765968322754,
+        0.0,
+        29.834476470947266
+      ],
+      "spawn": "grunt",
+      "t": 1266.0
+    },
+    {
+      "ended": "birds",
+      "outcome": "cleared",
+      "t": 1272.0
+    },
+    {
+      "ended": "skirmish",
+      "outcome": "cleared",
+      "t": 1299.0
+    },
+    {
+      "start": "birds",
+      "t": 1338.0,
+      "tension": 2.0
+    },
+    {
+      "ended": "birds",
+      "outcome": "cleared",
+      "t": 1368.0
+    },
+    {
+      "start": "birds",
+      "t": 1458.0,
+      "tension": 5.0
+    },
+    {
+      "start": "skirmish",
+      "t": 1479.0,
+      "tension": 8.5
+    },
+    {
+      "agent": 41,
+      "checks": [
+        {
+          "distance_m": 44.11866760253906,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 43.16753005981445,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 43.16753005981445,
+      "position": [
+        39.16120910644531,
+        0.0,
+        -21.62085723876953
+      ],
+      "spawn": "grunt",
+      "t": 1479.0
+    },
+    {
+      "agent": 42,
+      "checks": [
+        {
+          "distance_m": 42.59914016723633,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 41.7538948059082,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 41.7538948059082,
+      "position": [
+        37.33355712890625,
+        0.0,
+        -21.74686050415039
+      ],
+      "spawn": "grunt",
+      "t": 1479.0
+    },
+    {
+      "agent": 43,
+      "checks": [
+        {
+          "distance_m": 42.604732513427734,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 41.86781692504883,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 41.86781692504883,
+      "position": [
+        36.76538848876953,
+        0.0,
+        -22.687076568603516
+      ],
+      "spawn": "grunt",
+      "t": 1479.0
+    },
+    {
+      "agent": 44,
+      "checks": [
+        {
+          "distance_m": 45.71645736694336,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 44.47137451171875,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 44.47137451171875,
+      "position": [
+        42.00959777832031,
+        0.0,
+        -19.590839385986328
+      ],
+      "spawn": "grunt",
+      "t": 1479.0
+    },
+    {
+      "agent": 45,
+      "checks": [
+        {
+          "distance_m": 40.85684585571289,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 40.134151458740234,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 40.134151458740234,
+      "position": [
+        35.258575439453125,
+        0.0,
+        -21.799745559692383
+      ],
+      "spawn": "grunt",
+      "t": 1479.0
+    },
+    {
+      "agent": 46,
+      "checks": [
+        {
+          "distance_m": 45.29228973388672,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 44.47080993652344,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 44.47080993652344,
+      "position": [
+        39.449058532714844,
+        0.0,
+        -23.455778121948242
+      ],
+      "spawn": "grunt",
+      "t": 1479.0
+    },
+    {
+      "ended": "birds",
+      "outcome": "cleared",
+      "t": 1488.0
+    },
+    {
+      "ended": "skirmish",
+      "outcome": "cleared",
+      "t": 1512.0
+    },
+    {
+      "start": "tunnel",
+      "t": 1581.0,
+      "tension": 8.5
+    },
+    {
+      "agent": 47,
+      "checks": [
+        {
+          "distance_m": 49.88654327392578,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 46.4505729675293,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 46.4505729675293,
+      "position": [
+        5.081559658050537,
+        0.0,
+        49.04520034790039
+      ],
+      "spawn": "runner",
+      "t": 1587.0
+    },
+    {
+      "agent": 48,
+      "checks": [
+        {
+          "distance_m": 46.058921813964844,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 42.653785705566406,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 42.653785705566406,
+      "position": [
+        3.943173408508301,
+        0.0,
+        45.361488342285156
+      ],
+      "spawn": "runner",
+      "t": 1587.0
+    },
+    {
+      "agent": 49,
+      "checks": [
+        {
+          "distance_m": 48.04277801513672,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 44.786766052246094,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 44.786766052246094,
+      "position": [
+        1.6266987323760986,
+        0.0,
+        47.70719909667969
+      ],
+      "spawn": "runner",
+      "t": 1587.0
+    },
+    {
+      "agent": 50,
+      "checks": [
+        {
+          "distance_m": 52.49455261230469,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 49.085060119628906,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 49.085060119628906,
+      "position": [
+        4.9644775390625,
+        0.0,
+        51.7161979675293
+      ],
+      "spawn": "runner",
+      "t": 1587.0
+    },
+    {
+      "agent": 51,
+      "checks": [
+        {
+          "distance_m": 53.093528747558594,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 49.73591995239258,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 49.73591995239258,
+      "position": [
+        4.024465560913086,
+        0.0,
+        52.47721481323242
+      ],
+      "spawn": "runner",
+      "t": 1587.0
+    },
+    {
+      "agent": 52,
+      "checks": [
+        {
+          "distance_m": 49.67794418334961,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 46.33779525756836,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 46.33779525756836,
+      "position": [
+        3.2728867530822754,
+        0.0,
+        49.136478424072266
+      ],
+      "spawn": "runner",
+      "t": 1587.0
+    },
+    {
+      "agent": 53,
+      "checks": [
+        {
+          "distance_m": 48.34928512573242,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 44.92756271362305,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 44.92756271362305,
+      "position": [
+        4.5781121253967285,
+        0.0,
+        47.574684143066406
+      ],
+      "spawn": "runner",
+      "t": 1587.0
+    },
+    {
+      "agent": 54,
+      "checks": [
+        {
+          "distance_m": 50.70564651489258,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 47.336212158203125,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 47.336212158203125,
+      "position": [
+        3.9427478313446045,
+        0.0,
+        50.07304382324219
+      ],
+      "spawn": "runner",
+      "t": 1587.0
+    },
+    {
+      "ended": "tunnel",
+      "outcome": "cleared",
+      "t": 1626.0
+    },
+    {
+      "start": "skirmish",
+      "t": 1674.0,
+      "tension": 7.0
+    },
+    {
+      "agent": 55,
+      "checks": [
+        {
+          "distance_m": 43.42744445800781,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 39.723995208740234,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 39.723995208740234,
+      "position": [
+        47.252967834472656,
+        0.0,
+        12.838021278381348
+      ],
+      "spawn": "grunt",
+      "t": 1674.0
+    },
+    {
+      "agent": 56,
+      "checks": [
+        {
+          "distance_m": 44.33379364013672,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 40.682960510253906,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 40.682960510253906,
+      "position": [
+        48.42511749267578,
+        0.0,
+        12.071725845336914
+      ],
+      "spawn": "grunt",
+      "t": 1674.0
+    },
+    {
+      "agent": 57,
+      "checks": [
+        {
+          "distance_m": 45.090057373046875,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 41.37566375732422,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 41.37566375732422,
+      "position": [
+        48.7852668762207,
+        0.0,
+        13.509173393249512
+      ],
+      "spawn": "grunt",
+      "t": 1674.0
+    },
+    {
+      "agent": 58,
+      "checks": [
+        {
+          "distance_m": 45.853519439697266,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 42.097434997558594,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 42.097434997558594,
+      "position": [
+        49.23786163330078,
+        0.0,
+        14.587142944335938
+      ],
+      "spawn": "grunt",
+      "t": 1674.0
+    },
+    {
+      "agent": 59,
+      "checks": [
+        {
+          "distance_m": 46.62949752807617,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 42.82368850708008,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 42.82368850708008,
+      "position": [
+        49.59835433959961,
+        0.0,
+        15.908409118652344
+      ],
+      "spawn": "grunt",
+      "t": 1674.0
+    },
+    {
+      "agent": 60,
+      "checks": [
+        {
+          "distance_m": 41.35240173339844,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 37.60050964355469,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 37.60050964355469,
+      "position": [
+        44.964942932128906,
+        0.0,
+        13.172030448913574
+      ],
+      "spawn": "grunt",
+      "t": 1674.0
+    },
+    {
+      "ended": "skirmish",
+      "outcome": "cleared",
+      "t": 1707.0
+    },
+    {
+      "start": "birds",
+      "t": 1746.0,
+      "tension": 2.0
+    },
+    {
+      "ended": "birds",
+      "outcome": "cleared",
+      "t": 1776.0
+    },
+    {
+      "start": "birds",
+      "t": 1848.0,
+      "tension": 2.0
+    },
+    {
+      "ended": "birds",
+      "outcome": "cleared",
+      "t": 1878.0
+    },
+    {
+      "start": "skirmish",
+      "t": 1878.0,
+      "tension": 7.0
+    },
+    {
+      "agent": 61,
+      "checks": [
+        {
+          "distance_m": 40.620304107666016,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 39.546871185302734,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 39.546871185302734,
+      "position": [
+        -20.092870712280273,
+        0.0,
+        36.053924560546875
+      ],
+      "spawn": "grunt",
+      "t": 1878.0
+    },
+    {
+      "agent": 62,
+      "checks": [
+        {
+          "distance_m": 42.818458557128906,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 41.919036865234375,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 41.919036865234375,
+      "position": [
+        -22.77161979675293,
+        0.0,
+        37.0927734375
+      ],
+      "spawn": "grunt",
+      "t": 1878.0
+    },
+    {
+      "agent": 63,
+      "checks": [
+        {
+          "distance_m": 43.852073669433594,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 42.76492691040039,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 42.76492691040039,
+      "position": [
+        -21.599952697753906,
+        0.0,
+        38.912845611572266
+      ],
+      "spawn": "grunt",
+      "t": 1878.0
+    },
+    {
+      "agent": 64,
+      "checks": [
+        {
+          "distance_m": 39.8893928527832,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 38.73513412475586,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 38.73513412475586,
+      "position": [
+        -19.02899932861328,
+        0.0,
+        35.773197174072266
+      ],
+      "spawn": "grunt",
+      "t": 1878.0
+    },
+    {
+      "agent": 65,
+      "checks": [
+        {
+          "distance_m": 37.27201843261719,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 36.084869384765625,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 36.084869384765625,
+      "position": [
+        -17.482017517089844,
+        0.0,
+        33.615020751953125
+      ],
+      "spawn": "grunt",
+      "t": 1878.0
+    },
+    {
+      "agent": 66,
+      "checks": [
+        {
+          "distance_m": 37.90602493286133,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 37.0333366394043,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 37.0333366394043,
+      "position": [
+        -20.318315505981445,
+        0.0,
+        32.83679962158203
+      ],
+      "spawn": "grunt",
+      "t": 1878.0
+    },
+    {
+      "ended": "skirmish",
+      "outcome": "cleared",
+      "t": 1911.0
+    },
+    {
+      "start": "birds",
+      "t": 1956.0,
+      "tension": 3.0
+    },
+    {
+      "start": "tunnel",
+      "t": 1980.0,
+      "tension": 7.0
+    },
+    {
+      "ended": "birds",
+      "outcome": "cleared",
+      "t": 1986.0
+    },
+    {
+      "agent": 67,
+      "checks": [
+        {
+          "distance_m": 37.235694885253906,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 38.327537536621094,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 37.235694885253906,
+      "position": [
+        24.922874450683594,
+        0.0,
+        -31.150348663330078
+      ],
+      "spawn": "runner",
+      "t": 1986.0
+    },
+    {
+      "agent": 68,
+      "checks": [
+        {
+          "distance_m": 38.2173957824707,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 39.15544128417969,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 38.2173957824707,
+      "position": [
+        26.613025665283203,
+        0.0,
+        -31.18657112121582
+      ],
+      "spawn": "runner",
+      "t": 1986.0
+    },
+    {
+      "agent": 69,
+      "checks": [
+        {
+          "distance_m": 35.07371139526367,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 36.27798843383789,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 35.07371139526367,
+      "position": [
+        23.008686065673828,
+        0.0,
+        -29.806819915771484
+      ],
+      "spawn": "runner",
+      "t": 1986.0
+    },
+    {
+      "agent": 70,
+      "checks": [
+        {
+          "distance_m": 38.66680908203125,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 39.71050262451172,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 38.66680908203125,
+      "position": [
+        26.025848388671875,
+        0.0,
+        -32.13645553588867
+      ],
+      "spawn": "runner",
+      "t": 1986.0
+    },
+    {
+      "agent": 71,
+      "checks": [
+        {
+          "distance_m": 40.780338287353516,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 41.785072326660156,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 40.780338287353516,
+      "position": [
+        27.43347930908203,
+        0.0,
+        -33.736454010009766
+      ],
+      "spawn": "runner",
+      "t": 1986.0
+    },
+    {
+      "agent": 72,
+      "checks": [
+        {
+          "distance_m": 37.026206970214844,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 37.90081024169922,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 37.026206970214844,
+      "position": [
+        26.442222595214844,
+        0.0,
+        -29.841075897216797
+      ],
+      "spawn": "runner",
+      "t": 1986.0
+    },
+    {
+      "agent": 73,
+      "checks": [
+        {
+          "distance_m": 39.29035568237305,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 40.20513153076172,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 39.29035568237305,
+      "position": [
+        27.368682861328125,
+        0.0,
+        -31.965747833251953
+      ],
+      "spawn": "runner",
+      "t": 1986.0
+    },
+    {
+      "agent": 74,
+      "checks": [
+        {
+          "distance_m": 40.11663055419922,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 40.926753997802734,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 40.11663055419922,
+      "position": [
+        28.63918685913086,
+        0.0,
+        -32.05863571166992
+      ],
+      "spawn": "runner",
+      "t": 1986.0
+    },
+    {
+      "ended": "tunnel",
+      "outcome": "cleared",
+      "t": 2025.0
+    },
+    {
+      "start": "birds",
+      "t": 2067.0,
+      "tension": 4.5
+    },
+    {
+      "ended": "birds",
+      "outcome": "cleared",
+      "t": 2097.0
+    },
+    {
+      "start": "skirmish",
+      "t": 2187.0,
+      "tension": 7.5
+    },
+    {
+      "agent": 75,
+      "checks": [
+        {
+          "distance_m": 45.71410369873047,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 49.95212173461914,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 45.71410369873047,
+      "position": [
+        -26.868515014648438,
+        0.0,
+        -33.86386489868164
+      ],
+      "spawn": "grunt",
+      "t": 2187.0
+    },
+    {
+      "agent": 76,
+      "checks": [
+        {
+          "distance_m": 45.94348907470703,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 50.1713752746582,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 45.94348907470703,
+      "position": [
+        -25.69481658935547,
+        0.0,
+        -35.19224166870117
+      ],
+      "spawn": "grunt",
+      "t": 2187.0
+    },
+    {
+      "agent": 77,
+      "checks": [
+        {
+          "distance_m": 48.25864028930664,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 52.495460510253906,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 48.25864028930664,
+      "position": [
+        -28.36931800842285,
+        0.0,
+        -35.93675994873047
+      ],
+      "spawn": "grunt",
+      "t": 2187.0
+    },
+    {
+      "agent": 78,
+      "checks": [
+        {
+          "distance_m": 44.35457229614258,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 48.57938766479492,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 44.35457229614258,
+      "position": [
+        -24.37352752685547,
+        0.0,
+        -34.22455596923828
+      ],
+      "spawn": "grunt",
+      "t": 2187.0
+    },
+    {
+      "agent": 79,
+      "checks": [
+        {
+          "distance_m": 49.35582733154297,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 53.587379455566406,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 49.35582733154297,
+      "position": [
+        -28.33342742919922,
+        0.0,
+        -37.4281005859375
+      ],
+      "spawn": "grunt",
+      "t": 2187.0
+    },
+    {
+      "agent": 80,
+      "checks": [
+        {
+          "distance_m": 43.58287811279297,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 47.81423568725586,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 43.58287811279297,
+      "position": [
+        -24.535484313964844,
+        0.0,
+        -33.08012008666992
+      ],
+      "spawn": "grunt",
+      "t": 2187.0
+    },
+    {
+      "ended": "skirmish",
+      "outcome": "cleared",
+      "t": 2220.0
+    },
+    {
+      "start": "birds",
+      "t": 2274.0,
+      "tension": 5.0
+    },
+    {
+      "ended": "birds",
+      "outcome": "cleared",
+      "t": 2304.0
+    },
+    {
+      "start": "skirmish",
+      "t": 2391.0,
+      "tension": 7.5
+    },
+    {
+      "agent": 81,
+      "checks": [
+        {
+          "distance_m": 42.96485900878906,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 43.94644546508789,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 42.96485900878906,
+      "position": [
+        19.827011108398438,
+        0.0,
+        -35.46767044067383
+      ],
+      "spawn": "grunt",
+      "t": 2391.0
+    },
+    {
+      "agent": 82,
+      "checks": [
+        {
+          "distance_m": 45.27776336669922,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 46.34918212890625,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 45.27776336669922,
+      "position": [
+        20.208314895629883,
+        0.0,
+        -37.99229049682617
+      ],
+      "spawn": "grunt",
+      "t": 2391.0
+    },
+    {
+      "agent": 83,
+      "checks": [
+        {
+          "distance_m": 43.93525695800781,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 44.851295471191406,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 43.93525695800781,
+      "position": [
+        20.915536880493164,
+        0.0,
+        -35.89299011230469
+      ],
+      "spawn": "grunt",
+      "t": 2391.0
+    },
+    {
+      "agent": 84,
+      "checks": [
+        {
+          "distance_m": 42.548187255859375,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 43.35970687866211,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 42.548187255859375,
+      "position": [
+        21.044010162353516,
+        0.0,
+        -34.08549880981445
+      ],
+      "spawn": "grunt",
+      "t": 2391.0
+    },
+    {
+      "agent": 85,
+      "checks": [
+        {
+          "distance_m": 40.82122039794922,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 41.482513427734375,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 40.82122039794922,
+      "position": [
+        21.247167587280273,
+        0.0,
+        -31.740453720092773
+      ],
+      "spawn": "grunt",
+      "t": 2391.0
+    },
+    {
+      "agent": 86,
+      "checks": [
+        {
+          "distance_m": 46.63330841064453,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 47.54642105102539,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 46.63330841064453,
+      "position": [
+        22.395645141601562,
+        0.0,
+        -38.15061569213867
+      ],
+      "spawn": "grunt",
+      "t": 2391.0
+    },
+    {
+      "ended": "skirmish",
+      "outcome": "cleared",
+      "t": 2424.0
+    },
+    {
+      "start": "birds",
+      "t": 2460.0,
+      "tension": 2.0
+    },
+    {
+      "ended": "birds",
+      "outcome": "cleared",
+      "t": 2490.0
+    },
+    {
+      "start": "tunnel",
+      "t": 2499.0,
+      "tension": 8.5
+    },
+    {
+      "agent": 87,
+      "checks": [
+        {
+          "distance_m": 39.08659744262695,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 40.31053161621094,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 39.08659744262695,
+      "position": [
+        26.038679122924805,
+        0.0,
+        -33.43735885620117
+      ],
+      "spawn": "runner",
+      "t": 2505.0
+    },
+    {
+      "agent": 88,
+      "checks": [
+        {
+          "distance_m": 42.19169998168945,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 43.426048278808594,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 42.19169998168945,
+      "position": [
+        27.416091918945312,
+        0.0,
+        -36.23225784301758
+      ],
+      "spawn": "runner",
+      "t": 2505.0
+    },
+    {
+      "agent": 89,
+      "checks": [
+        {
+          "distance_m": 38.589813232421875,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 40.03281784057617,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 38.589813232421875,
+      "position": [
+        23.945079803466797,
+        0.0,
+        -34.05641174316406
+      ],
+      "spawn": "runner",
+      "t": 2505.0
+    },
+    {
+      "agent": 90,
+      "checks": [
+        {
+          "distance_m": 36.3132438659668,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 37.71009826660156,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 36.3132438659668,
+      "position": [
+        23.352304458618164,
+        0.0,
+        -31.788061141967773
+      ],
+      "spawn": "runner",
+      "t": 2505.0
+    },
+    {
+      "agent": 91,
+      "checks": [
+        {
+          "distance_m": 39.55113983154297,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 41.01783752441406,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 39.55113983154297,
+      "position": [
+        24.142009735107422,
+        0.0,
+        -35.03957748413086
+      ],
+      "spawn": "runner",
+      "t": 2505.0
+    },
+    {
+      "agent": 92,
+      "checks": [
+        {
+          "distance_m": 39.456382751464844,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 40.50885009765625,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 39.456382751464844,
+      "position": [
+        27.633811950683594,
+        0.0,
+        -32.86308288574219
+      ],
+      "spawn": "runner",
+      "t": 2505.0
+    },
+    {
+      "agent": 93,
+      "checks": [
+        {
+          "distance_m": 40.252540588378906,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 41.19120788574219,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 40.252540588378906,
+      "position": [
+        28.969785690307617,
+        0.0,
+        -32.91371536254883
+      ],
+      "spawn": "runner",
+      "t": 2505.0
+    },
+    {
+      "agent": 94,
+      "checks": [
+        {
+          "distance_m": 37.98908615112305,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 38.97515869140625,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 37.98908615112305,
+      "position": [
+        27.398761749267578,
+        0.0,
+        -31.249906539916992
+      ],
+      "spawn": "runner",
+      "t": 2505.0
+    },
+    {
+      "ended": "tunnel",
+      "outcome": "cleared",
+      "t": 2544.0
+    },
+    {
+      "start": "birds",
+      "t": 2568.0,
+      "tension": 3.0
+    },
+    {
+      "start": "skirmish",
+      "t": 2586.0,
+      "tension": 6.0
+    },
+    {
+      "agent": 95,
+      "checks": [
+        {
+          "distance_m": 36.63698959350586,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 35.41327667236328,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 35.41327667236328,
+      "position": [
+        29.909244537353516,
+        0.0,
+        -15.501261711120605
+      ],
+      "spawn": "grunt",
+      "t": 2586.0
+    },
+    {
+      "agent": 96,
+      "checks": [
+        {
+          "distance_m": 33.69126510620117,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 32.64322280883789,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 32.64322280883789,
+      "position": [
+        26.686019897460938,
+        0.0,
+        -15.386001586914062
+      ],
+      "spawn": "grunt",
+      "t": 2586.0
+    },
+    {
+      "agent": 97,
+      "checks": [
+        {
+          "distance_m": 37.106407165527344,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 36.13106155395508,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 36.13106155395508,
+      "position": [
+        29.323318481445312,
+        0.0,
+        -17.70488739013672
+      ],
+      "spawn": "grunt",
+      "t": 2586.0
+    },
+    {
+      "agent": 98,
+      "checks": [
+        {
+          "distance_m": 35.74769973754883,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 34.42313766479492,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 34.42313766479492,
+      "position": [
+        29.484569549560547,
+        0.0,
+        -14.280501365661621
+      ],
+      "spawn": "grunt",
+      "t": 2586.0
+    },
+    {
+      "agent": 99,
+      "checks": [
+        {
+          "distance_m": 35.16911697387695,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 34.19044494628906,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 34.19044494628906,
+      "position": [
+        27.686128616333008,
+        0.0,
+        -16.659591674804688
+      ],
+      "spawn": "grunt",
+      "t": 2586.0
+    },
+    {
+      "agent": 100,
+      "checks": [
+        {
+          "distance_m": 34.16017532348633,
+          "player": 1,
+          "visible": false
+        },
+        {
+          "distance_m": 32.837188720703125,
+          "player": 2,
+          "visible": false
+        }
+      ],
+      "nearest_player_m": 32.837188720703125,
+      "position": [
+        28.060420989990234,
+        0.0,
+        -13.57448959350586
+      ],
+      "spawn": "grunt",
+      "t": 2586.0
+    },
+    {
+      "ended": "birds",
+      "outcome": "cleared",
+      "t": 2598.0
+    },
+    {
+      "ended": "skirmish",
+      "outcome": "cleared",
+      "t": 2619.0
+    }
+  ],
+  "events": 30,
+  "relax_periods": 26,
+  "seed": 4242,
+  "simulated_s": 2700,
+  "spawns": 100,
+  "tick_s": 3.0,
+  "visible_control_probes": 896
+}

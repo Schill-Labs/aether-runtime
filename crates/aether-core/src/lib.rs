@@ -41,6 +41,7 @@ pub mod platform_export;
 pub mod playtest;
 pub mod plugin_abi;
 pub mod profiler;
+pub mod quest_world; // QUEST HOOK: flags, quests, encounter Director
 pub mod save_game;
 pub mod scene;
 pub mod scripting;

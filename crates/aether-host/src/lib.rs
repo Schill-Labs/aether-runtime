@@ -18,6 +18,7 @@ pub mod orb_rush;
 pub mod profiler;
 pub mod project_porter;
 pub mod ptex_import;
+pub mod quest_tools; // QUEST HOOK: flag, quest and Director agent tools
 pub mod studio;
 pub mod unified_bridge;
 pub mod unreal_suite_tools;

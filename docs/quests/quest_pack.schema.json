@@ -1,0 +1,1084 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "AreaDef": {
+      "additionalProperties": false,
+      "description": "A named sphere in world space.",
+      "properties": {
+        "center": {
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "id": {
+          "type": "string"
+        },
+        "radius": {
+          "format": "float",
+          "type": "number"
+        }
+      },
+      "required": [
+        "center",
+        "id",
+        "radius"
+      ],
+      "type": "object"
+    },
+    "Branch": {
+      "additionalProperties": false,
+      "properties": {
+        "next": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "when": {
+          "items": {
+            "$ref": "#/definitions/Condition"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "when"
+      ],
+      "type": "object"
+    },
+    "CompareOp": {
+      "enum": [
+        "eq",
+        "ne",
+        "gt",
+        "ge",
+        "lt",
+        "le"
+      ],
+      "type": "string"
+    },
+    "CompleteWhen": {
+      "oneOf": [
+        {
+          "description": "Every non-optional objective.",
+          "enum": [
+            "all"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Any one non-optional objective.",
+          "enum": [
+            "any"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "Condition": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "test": {
+              "$ref": "#/definitions/FlagTest"
+            },
+            "type": {
+              "enum": [
+                "flag"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "test",
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "State of another quest, seen from this instance's scope.",
+          "properties": {
+            "quest": {
+              "type": "string"
+            },
+            "state": {
+              "$ref": "#/definitions/QuestState"
+            },
+            "type": {
+              "enum": [
+                "quest"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "quest",
+            "state",
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "timer": {
+              "type": "string"
+            },
+            "type": {
+              "enum": [
+                "timer_elapsed"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "timer",
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Seconds spent in the current step.",
+          "properties": {
+            "seconds": {
+              "format": "float",
+              "type": "number"
+            },
+            "type": {
+              "enum": [
+                "step_time"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "seconds",
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A custom event arrived during the current step.",
+          "properties": {
+            "count": {
+              "default": 1,
+              "format": "uint32",
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "name": {
+              "type": "string"
+            },
+            "type": {
+              "enum": [
+                "event_seen"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "There is at least one connected player in scope and every one is downed.",
+          "properties": {
+            "type": {
+              "enum": [
+                "all_players_down"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "objective": {
+              "type": "string"
+            },
+            "type": {
+              "enum": [
+                "objective_done"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "objective",
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "condition": {
+              "$ref": "#/definitions/Condition"
+            },
+            "type": {
+              "enum": [
+                "not"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "condition",
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "conditions": {
+              "items": {
+                "$ref": "#/definitions/Condition"
+              },
+              "type": "array"
+            },
+            "type": {
+              "enum": [
+                "any"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "conditions",
+            "type"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Credit": {
+      "oneOf": [
+        {
+          "description": "Everyone in the quest's scope adds to one total.",
+          "enum": [
+            "shared"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Every connected player in scope must reach the target themselves.",
+          "enum": [
+            "each_player"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "FailOutcome": {
+      "oneOf": [
+        {
+          "enum": [
+            "fail_quest"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Clear objective progress and timers started by the step, then run `on_enter` again.",
+          "enum": [
+            "restart_step"
+          ],
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "goto": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "goto"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "FailRule": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "outcome": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/FailOutcome"
+            }
+          ],
+          "default": "fail_quest"
+        },
+        "when": {
+          "description": "All must hold.",
+          "items": {
+            "$ref": "#/definitions/Condition"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "when"
+      ],
+      "type": "object"
+    },
+    "FlagDecl": {
+      "additionalProperties": false,
+      "description": "Declared type, scope and default of one flag id (comes from definition files).",
+      "properties": {
+        "default": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/StateValue"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "scope": {
+          "$ref": "#/definitions/ScopeKind"
+        },
+        "type": {
+          "$ref": "#/definitions/ValueType"
+        }
+      },
+      "required": [
+        "id",
+        "scope",
+        "type"
+      ],
+      "type": "object"
+    },
+    "FlagTest": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "op": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/CompareOp"
+            }
+          ],
+          "default": "eq"
+        },
+        "scope": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/ScopeKind"
+            }
+          ],
+          "default": "world",
+          "description": "Resolved against the quest instance: its party or player."
+        },
+        "value": {
+          "$ref": "#/definitions/StateValue"
+        }
+      },
+      "required": [
+        "id",
+        "value"
+      ],
+      "type": "object"
+    },
+    "Goal": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "area": {
+              "type": "string"
+            },
+            "type": {
+              "enum": [
+                "reach_area"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "area",
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "count": {
+              "default": 1,
+              "format": "uint32",
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "distinct": {
+              "default": true,
+              "description": "Count each entity once.",
+              "type": "boolean"
+            },
+            "tag": {
+              "type": "string"
+            },
+            "type": {
+              "enum": [
+                "interact"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "tag",
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "count": {
+              "format": "uint32",
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "count_held": {
+              "default": false,
+              "description": "Progress is what players hold now (asked from the game), not what they pick up.",
+              "type": "boolean"
+            },
+            "item": {
+              "type": "string"
+            },
+            "type": {
+              "enum": [
+                "collect"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "count",
+            "item",
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "count": {
+              "default": 1,
+              "format": "uint32",
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "piece": {
+              "type": "string"
+            },
+            "type": {
+              "enum": [
+                "build"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "piece",
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Time in this step during which the player (or, shared, anyone) is not downed.",
+          "properties": {
+            "seconds": {
+              "format": "float",
+              "type": "number"
+            },
+            "type": {
+              "enum": [
+                "survive"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "seconds",
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A timer started by a reward has run out.",
+          "properties": {
+            "timer": {
+              "type": "string"
+            },
+            "type": {
+              "enum": [
+                "timer"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "timer",
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "archetype": {
+              "type": "string"
+            },
+            "count": {
+              "default": 1,
+              "format": "uint32",
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "type": {
+              "enum": [
+                "kill"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "archetype",
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "count": {
+              "default": 1,
+              "format": "uint32",
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "name": {
+              "type": "string"
+            },
+            "type": {
+              "enum": [
+                "event"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "test": {
+              "$ref": "#/definitions/FlagTest"
+            },
+            "type": {
+              "enum": [
+                "flag"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "test",
+            "type"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ObjectiveDef": {
+      "additionalProperties": false,
+      "properties": {
+        "credit": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/Credit"
+            }
+          ],
+          "default": "shared"
+        },
+        "goal": {
+          "$ref": "#/definitions/Goal"
+        },
+        "id": {
+          "type": "string"
+        },
+        "optional": {
+          "default": false,
+          "type": "boolean"
+        },
+        "title": {
+          "default": "",
+          "type": "string"
+        }
+      },
+      "required": [
+        "goal",
+        "id"
+      ],
+      "type": "object"
+    },
+    "QuestDef": {
+      "additionalProperties": false,
+      "properties": {
+        "autostart": {
+          "default": false,
+          "description": "Start by itself as soon as the prerequisites hold.",
+          "type": "boolean"
+        },
+        "fail_when": {
+          "description": "Checked in every step.",
+          "items": {
+            "$ref": "#/definitions/FailRule"
+          },
+          "type": "array"
+        },
+        "id": {
+          "type": "string"
+        },
+        "on_complete": {
+          "items": {
+            "$ref": "#/definitions/Reward"
+          },
+          "type": "array"
+        },
+        "on_fail": {
+          "items": {
+            "$ref": "#/definitions/Reward"
+          },
+          "type": "array"
+        },
+        "prerequisites": {
+          "description": "All must hold before the quest can start.",
+          "items": {
+            "$ref": "#/definitions/Condition"
+          },
+          "type": "array"
+        },
+        "scope": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/ScopeKind"
+            }
+          ],
+          "default": "party",
+          "description": "One instance for the whole world, per party, or per player."
+        },
+        "start_step": {
+          "type": "string"
+        },
+        "steps": {
+          "items": {
+            "$ref": "#/definitions/StepDef"
+          },
+          "type": "array"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "start_step",
+        "steps",
+        "title"
+      ],
+      "type": "object"
+    },
+    "QuestState": {
+      "enum": [
+        "not_started",
+        "active",
+        "completed",
+        "failed"
+      ],
+      "type": "string"
+    },
+    "Reward": {
+      "description": "What a quest does when something happens. Items, experience and `emit` are handed to the game.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "scope": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ScopeKind"
+                }
+              ],
+              "default": "world"
+            },
+            "type": {
+              "enum": [
+                "set_flag"
+              ],
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/definitions/StateValue"
+            }
+          },
+          "required": [
+            "id",
+            "type",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "amount": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "id": {
+              "type": "string"
+            },
+            "scope": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ScopeKind"
+                }
+              ],
+              "default": "world"
+            },
+            "type": {
+              "enum": [
+                "add_counter"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "amount",
+            "id",
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "seconds": {
+              "format": "float",
+              "type": "number"
+            },
+            "timer": {
+              "type": "string"
+            },
+            "type": {
+              "enum": [
+                "start_timer"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "seconds",
+            "timer",
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "timer": {
+              "type": "string"
+            },
+            "type": {
+              "enum": [
+                "cancel_timer"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "timer",
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Starts when that quest's prerequisites hold (at once if they already do).",
+          "properties": {
+            "quest": {
+              "type": "string"
+            },
+            "type": {
+              "enum": [
+                "start_quest"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "quest",
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "count": {
+              "default": 1,
+              "format": "uint32",
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "item": {
+              "type": "string"
+            },
+            "type": {
+              "enum": [
+                "grant_item"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "item",
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "amount": {
+              "format": "uint32",
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "type": {
+              "enum": [
+                "grant_xp"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "amount",
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "params": {
+              "additionalProperties": true,
+              "default": {},
+              "type": "object"
+            },
+            "type": {
+              "enum": [
+                "emit"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Ask the Director to run one of its events for this instance's players.",
+          "properties": {
+            "event": {
+              "type": "string"
+            },
+            "type": {
+              "enum": [
+                "encounter"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "event",
+            "type"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ScopeKind": {
+      "enum": [
+        "world",
+        "party",
+        "player"
+      ],
+      "type": "string"
+    },
+    "StateValue": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "format": "int64",
+          "type": "integer"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "description": "A typed value. A flag never silently turns into a counter or text."
+    },
+    "StepDef": {
+      "additionalProperties": false,
+      "properties": {
+        "branches": {
+          "description": "Checked in order when the step completes; the first whose conditions all hold wins.",
+          "items": {
+            "$ref": "#/definitions/Branch"
+          },
+          "type": "array"
+        },
+        "complete_when": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/CompleteWhen"
+            }
+          ],
+          "default": "all"
+        },
+        "fail_when": {
+          "items": {
+            "$ref": "#/definitions/FailRule"
+          },
+          "type": "array"
+        },
+        "id": {
+          "type": "string"
+        },
+        "next": {
+          "description": "Step that follows. Absent: the quest completes.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "objectives": {
+          "items": {
+            "$ref": "#/definitions/ObjectiveDef"
+          },
+          "type": "array"
+        },
+        "on_complete": {
+          "items": {
+            "$ref": "#/definitions/Reward"
+          },
+          "type": "array"
+        },
+        "on_enter": {
+          "items": {
+            "$ref": "#/definitions/Reward"
+          },
+          "type": "array"
+        },
+        "title": {
+          "default": "",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "objectives"
+      ],
+      "type": "object"
+    },
+    "ValueType": {
+      "enum": [
+        "flag",
+        "counter",
+        "text"
+      ],
+      "type": "string"
+    }
+  },
+  "properties": {
+    "areas": {
+      "items": {
+        "$ref": "#/definitions/AreaDef"
+      },
+      "type": "array"
+    },
+    "flags": {
+      "items": {
+        "$ref": "#/definitions/FlagDecl"
+      },
+      "type": "array"
+    },
+    "quests": {
+      "default": [],
+      "items": {
+        "$ref": "#/definitions/QuestDef"
+      },
+      "type": "array"
+    },
+    "schema_version": {
+      "format": "uint32",
+      "minimum": 0.0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "schema_version"
+  ],
+  "title": "QuestPack",
+  "type": "object"
+}
