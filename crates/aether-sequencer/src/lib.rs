@@ -1,10 +1,16 @@
 //! Headless cinematic timeline evaluation. See `docs/cinematics/sequencer.md`.
 
 mod curve;
+mod model;
+mod playback;
 mod time;
+mod timeline;
 
 pub use curve::{Curve, CurveKey, Interpolation, Tangent};
+pub use model::*;
+pub use playback::{Playback, PlaybackStep};
 pub use time::{Rate, Tick, TimeRange, TICKS_PER_SECOND};
+pub use timeline::*;
 
 use aether_diag::{CodeInfo, Diagnostic};
 use std::fmt;
@@ -20,6 +26,14 @@ impl Error {
 
     pub fn diagnostic(&self) -> &Diagnostic {
         &self.0
+    }
+
+    fn in_sequence(self, id: &str) -> Self {
+        Self(Box::new(self.0.with_asset(id)))
+    }
+
+    fn at_track(self, index: usize) -> Self {
+        Self(Box::new(self.0.with_span(format!("tracks[{index}]"))))
     }
 }
 

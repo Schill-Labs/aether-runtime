@@ -22,6 +22,18 @@ impl TimeRange {
     pub fn contains(self, tick: Tick) -> bool {
         self.start <= tick && tick < self.end
     }
+
+    pub(crate) fn fits(self, end: Tick) -> bool {
+        0 <= self.start && self.start < self.end && self.end <= end
+    }
+
+    pub(crate) fn len(self) -> Tick {
+        self.end - self.start
+    }
+
+    pub(crate) fn intersection(self, other: Self) -> Self {
+        Self::new(self.start.max(other.start), self.end.min(other.end))
+    }
 }
 
 /// Positive rational playback multiplier or output frames per second.
@@ -40,4 +52,31 @@ impl Rate {
             denominator,
         }
     }
+
+    pub(crate) fn is_positive(self) -> bool {
+        self.numerator != 0 && self.denominator != 0
+    }
+
+    pub(crate) fn as_f64(self) -> f64 {
+        f64::from(self.numerator) / f64::from(self.denominator)
+    }
+
+    pub(crate) fn scale_floor(self, offset: Tick) -> i128 {
+        (i128::from(offset) * i128::from(self.numerator)) / i128::from(self.denominator)
+    }
+
+    pub(crate) fn scale_ceil(self, offset: Tick) -> i128 {
+        ceil_div(
+            i128::from(offset) * i128::from(self.numerator),
+            i128::from(self.denominator),
+        )
+    }
+
+    pub(crate) fn inverse(self) -> Self {
+        Self::new(self.denominator, self.numerator)
+    }
+}
+
+pub(crate) fn ceil_div(nonnegative: i128, positive: i128) -> i128 {
+    (nonnegative + positive - 1) / positive
 }
