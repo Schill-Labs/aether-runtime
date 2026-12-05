@@ -223,9 +223,9 @@ pub fn call(tool: &str, args: &Value) -> Result<Value, String> {
             let a: AssetCookArgs = parse(args)?;
             cook(&root, &a)
         }
-        other => Err(Diagnostic::new(&codes::TOOL_FAILED, format!("unknown pipeline tool {other}"))),
+        other => Err(Box::new(Diagnostic::new(&codes::TOOL_FAILED, format!("unknown pipeline tool {other}")))),
     };
-    result.map_err(|diag| envelope_from(tool, Report::single(diag)))
+    result.map_err(|diag| envelope_from(tool, Report::single(*diag)))
 }
 
 fn parse<T: for<'de> Deserialize<'de>>(args: &Value) -> Result<T, String> {
@@ -277,12 +277,12 @@ fn asset_cli(
     command: &str,
     path: &Path,
     extra: &[String],
-) -> Result<Value, Diagnostic> {
+) -> Result<Value, Box<Diagnostic>> {
     let mut argv = vec![command.to_string(), path.display().to_string(), "--json".to_string()];
     argv.extend(extra.iter().cloned());
     let output = assetkit::run_in(root, &argv);
     let doc: Value = serde_json::from_str(&output.body).map_err(|e| {
-        Diagnostic::new(&codes::TOOL_FAILED, format!("{command} produced no JSON: {e}"))
+        Box::new(Diagnostic::new(&codes::TOOL_FAILED, format!("{command} produced no JSON: {e}")))
     })?;
     if output.code == EXIT_USAGE {
         let message = doc["error"].as_str().unwrap_or("usage error").to_string();
@@ -291,7 +291,7 @@ fn asset_cli(
         } else {
             codes::TOOL_ARGS
         };
-        return Err(Diagnostic::new(&info, message).with_asset(rel_of(root, path)));
+        return Err(Box::new(Diagnostic::new(&info, message).with_asset(rel_of(root, path))));
     }
     Ok(doc)
 }
@@ -300,7 +300,7 @@ fn asset_cli(
 // Cook
 // ---------------------------------------------------------------------------------------------
 
-fn cook_binary() -> Result<PathBuf, Diagnostic> {
+fn cook_binary() -> Result<PathBuf, Box<Diagnostic>> {
     let exe_name = if cfg!(windows) { "aether-cook.exe" } else { "aether-cook" };
     if let Some(explicit) = std::env::var_os("AETHER_COOK_BIN") {
         let path = PathBuf::from(explicit);
@@ -317,10 +317,10 @@ fn cook_binary() -> Result<PathBuf, Diagnostic> {
             }
         }
     }
-    Err(Diagnostic::new(
+    Err(Box::new(Diagnostic::new(
         &codes::COOK_BINARY_MISSING,
         format!("{exe_name} was not found next to the host; build it with `cargo build -p aether-host --bin aether-cook` or set AETHER_COOK_BIN"),
-    ))
+    )))
 }
 
 /// Map the cooker's own error line onto a registered code.
@@ -365,18 +365,20 @@ fn run_cooker(bin: &Path, args: &[String]) -> Result<Value, String> {
     serde_json::from_slice(&out.stdout).map_err(|e| format!("aether-cook printed no JSON: {e}"))
 }
 
-fn cook(root: &Path, a: &AssetCookArgs) -> Result<Value, Diagnostic> {
+fn cook(root: &Path, a: &AssetCookArgs) -> Result<Value, Box<Diagnostic>> {
     let input_raw = a.input.as_deref().unwrap_or(".");
     let output_raw = a.output.as_deref().unwrap_or("cooked");
-    let input = confine(root, input_raw).map_err(diag_from_envelope)?;
-    let output = confine(root, output_raw).map_err(diag_from_envelope)?;
+    let input = confine(root, input_raw).map_err(|e| Box::new(diag_from_envelope(e)))?;
+    let output = confine(root, output_raw).map_err(|e| Box::new(diag_from_envelope(e)))?;
     let input_rel = rel_of(root, &input);
     if !input.exists() {
-        return Err(Diagnostic::new(
-            &codes::COOK_INPUT_MISSING,
-            format!("cook input '{input_raw}' does not exist"),
-        )
-        .with_asset(input_raw));
+        return Err(Box::new(
+            Diagnostic::new(
+                &codes::COOK_INPUT_MISSING,
+                format!("cook input '{input_raw}' does not exist"),
+            )
+            .with_asset(input_raw),
+        ));
     }
     let bin = cook_binary()?;
     let target = a.target.clone().unwrap_or_else(|| "windows".to_string());
@@ -404,12 +406,15 @@ fn cook(root: &Path, a: &AssetCookArgs) -> Result<Value, Diagnostic> {
     }
     let summary = run_cooker(&bin, &argv).map_err(|msg| {
         let info = classify_cook_error(&msg);
-        Diagnostic::new(&info, msg).with_asset(input_rel.clone())
+        Box::new(Diagnostic::new(&info, msg).with_asset(input_rel.clone()))
     })?;
     let apak = summary["apak_path"].as_str().unwrap_or_default().to_string();
     let verified = if a.verify.unwrap_or(true) {
         let v = run_cooker(&bin, &["verify".to_string(), apak.clone()]).map_err(|msg| {
-            Diagnostic::new(&codes::COOK_VERIFY_FAILED, msg).with_asset(rel_of(root, Path::new(&apak)))
+            Box::new(
+                Diagnostic::new(&codes::COOK_VERIFY_FAILED, msg)
+                    .with_asset(rel_of(root, Path::new(&apak))),
+            )
         })?;
         Some(json!({ "ok": v["ok"], "entries": v["entries"], "layers": v["layers"] }))
     } else {

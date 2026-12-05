@@ -28,7 +28,7 @@ pub fn run(
         schema: SCHEMA,
         command: "validate",
         ok: report.ok,
-        project: rel_json(&project),
+        project: rel_json(project),
         report: report.clone(),
     };
     let code = code_for(&report);
@@ -57,7 +57,7 @@ pub(crate) fn validate(
     if !project.exists() {
         return Err(UsageError::new(format!(
             "path does not exist: {}",
-            rel_json(&project)
+            rel_json(project)
         )));
     }
     let opts = ValidateOptions {

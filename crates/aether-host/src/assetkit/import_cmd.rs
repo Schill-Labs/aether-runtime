@@ -29,7 +29,7 @@ pub fn run(
     if !src.is_file() {
         return Err(UsageError::new(format!(
             "asset path does not exist: {}",
-            rel_json(&src)
+            rel_json(src)
         )));
     }
     let doc = if dry_run {
@@ -40,7 +40,7 @@ pub fn run(
     let code = code_for(&doc.report);
     let text = format!(
         "import {} dry_run={} id={} hash={}\n",
-        rel_json(&src),
+        rel_json(src),
         doc.dry_run,
         doc.asset_id.as_deref().unwrap_or("-"),
         doc.source_hash.as_deref().unwrap_or("-"),
@@ -84,7 +84,7 @@ fn dry(src: &Path, preset: Option<&str>) -> Result<ImportDoc, UsageError> {
         ok: !diagnostics
             .iter()
             .any(|d| d.severity == aether_diag::Severity::Error),
-        asset: rel_json(&src),
+        asset: rel_json(src),
         dry_run: true,
         preset: preset.map(str::to_string),
         asset_id: None,
@@ -103,7 +103,7 @@ fn commit(src: &Path, preset: Option<&str>) -> Result<ImportDoc, UsageError> {
             schema: SCHEMA,
             command: "import",
             ok: false,
-            asset: rel_json(&src),
+            asset: rel_json(src),
             dry_run: false,
             preset: preset.map(str::to_string),
             asset_id: None,
@@ -125,7 +125,7 @@ fn commit(src: &Path, preset: Option<&str>) -> Result<ImportDoc, UsageError> {
             }
             let info = classify_import_error(&err);
             let report = Report::single(
-                Diagnostic::new(&info, one_line(&err)).with_asset(rel_json(&src)),
+                Diagnostic::new(&info, one_line(&err)).with_asset(rel_json(src)),
             );
             let key = settings::resolve(src)
                 .map(|r| r.derived_key)
@@ -134,7 +134,7 @@ fn commit(src: &Path, preset: Option<&str>) -> Result<ImportDoc, UsageError> {
                 schema: SCHEMA,
                 command: "import",
                 ok: false,
-                asset: rel_json(&src),
+                asset: rel_json(src),
                 dry_run: false,
                 preset: preset.map(str::to_string),
                 asset_id: None,
@@ -160,7 +160,7 @@ fn doc_from_meta(
         schema: SCHEMA,
         command: "import",
         ok: report.ok,
-        asset: rel_json(&src),
+        asset: rel_json(src),
         dry_run: false,
         preset: preset.map(str::to_string),
         asset_id: Some(meta.asset_id.to_string()),
@@ -177,10 +177,10 @@ fn unknown_ext(path: &Path) -> Diagnostic {
         format!(
             "unsupported extension '.{}' for {}",
             ext_of(path),
-            rel_json(&path)
+            rel_json(path)
         ),
     )
-    .with_asset(rel_json(&path))
+    .with_asset(rel_json(path))
 }
 
 fn sidecar_if_any(path: &Path) -> Option<String> {

@@ -193,7 +193,7 @@ pub fn run(
     if !path.is_file() {
         return Err(UsageError::new(format!(
             "asset path does not exist: {}",
-            rel_json(&path)
+            rel_json(path)
         )));
     }
     let class = class.unwrap_or("prop");
@@ -204,7 +204,7 @@ pub fn run(
         return Err(UsageError::new(format!("unknown class {class}")));
     }
     let mut asset = load_asset(path).map_err(UsageError::new)?;
-    asset.name = rel_json(&path);
+    asset.name = rel_json(path);
     let report = gameready(&mut asset, class, apply);
     if apply {
         write_apply(path, &asset).map_err(UsageError::new)?;
@@ -213,14 +213,14 @@ pub fn run(
         schema: SCHEMA,
         command: "gameready",
         ok: report.ok,
-        asset: rel_json(&path),
+        asset: rel_json(path),
         class,
         apply,
         report: report.clone(),
     };
     let text = format!(
         "gameready {} class={class} ok={} lod={} hulls={}\n",
-        rel_json(&path),
+        rel_json(path),
         doc.ok,
         doc.report.stats["lod_triangles"],
         doc.report.stats["hulls"],
@@ -235,10 +235,10 @@ pub fn run(
 fn load_asset(path: &Path) -> Result<GameAsset, String> {
     if ext_of(path) == "obj" {
         let bytes = fs::read(path).map_err(|err| format!("read {}: {err}", path.display()))?;
-        return read_obj(&rel_json(&path), &bytes);
+        return read_obj(&rel_json(path), &bytes);
     }
     let scene = import_asset(path, &ImportOptions::default())?;
-    let mut asset = GameAsset::new(rel_json(&path));
+    let mut asset = GameAsset::new(rel_json(path));
     for joint in &scene.skeleton_joints {
         asset.bones.push(joint.name.clone());
     }

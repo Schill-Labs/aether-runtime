@@ -212,7 +212,7 @@ fn preset_values(
     kind: &str,
 ) -> (BTreeMap<String, Value>, Vec<Diagnostic>) {
     let mut diagnostics = Vec::new();
-    let asset = rel_json(&path);
+    let asset = rel_json(path);
     if let Some(root) = find_preset_root(path) {
         let file = root.join("presets/import").join(format!("{name}.json"));
         if file.is_file() {
@@ -259,7 +259,7 @@ fn preset_values(
 }
 
 fn faults(path: &Path, parsed: &import_preset::ParsedSettings) -> Vec<Diagnostic> {
-    let asset = rel_json(&path);
+    let asset = rel_json(path);
     parsed
         .faults
         .iter()

@@ -23,7 +23,7 @@ pub fn run(path: &Path, json: bool) -> Result<Output, UsageError> {
     if !path.is_file() {
         return Err(UsageError::new(format!(
             "asset path does not exist: {}",
-            rel_json(&path)
+            rel_json(path)
         )));
     }
     let doc = inspect_doc(path)?;
@@ -34,7 +34,7 @@ pub fn run(path: &Path, json: bool) -> Result<Output, UsageError> {
     };
     let text = format!(
         "inspect {} type={} triangles={} vertices={}\n",
-        rel_json(&path),
+        rel_json(path),
         doc.kind,
         fmt_opt(doc.triangles),
         fmt_opt(doc.vertices),
@@ -103,7 +103,7 @@ fn inspect_doc(path: &Path) -> Result<InspectDoc, UsageError> {
         schema: SCHEMA,
         command: "inspect",
         ok,
-        asset: rel_json(&path),
+        asset: rel_json(path),
         kind: resolved.kind,
         triangles: measured.triangles,
         vertices: measured.vertices,
@@ -208,7 +208,7 @@ fn measure_image(path: &Path, diagnostics: &mut Vec<Diagnostic>) -> Measured {
 
 fn push_import_error(path: &Path, err: &str, diagnostics: &mut Vec<Diagnostic>) {
     let info = classify_import_error(err);
-    diagnostics.push(Diagnostic::new(&info, one_line(err)).with_asset(rel_json(&path)));
+    diagnostics.push(Diagnostic::new(&info, one_line(err)).with_asset(rel_json(path)));
 }
 
 fn empty_measured() -> Measured {

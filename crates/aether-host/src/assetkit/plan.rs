@@ -17,7 +17,7 @@ pub fn run(project: &Path, rules: Option<&Path>, json: bool) -> Result<Output, U
     if !project.is_dir() {
         return Err(UsageError::new(format!(
             "project is not a directory: {}",
-            rel_json(&project)
+            rel_json(project)
         )));
     }
     let report = validate_cmd::validate(project, rules, None)?;
@@ -101,7 +101,7 @@ pub fn run(project: &Path, rules: Option<&Path>, json: bool) -> Result<Output, U
         schema: SCHEMA,
         command: "plan",
         ok: report.ok,
-        project: rel_json(&project),
+        project: rel_json(project),
         actions,
         report: report.clone(),
     };
