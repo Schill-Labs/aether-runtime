@@ -662,7 +662,7 @@ mod tests {
         assert!(!tel.active_backend.is_empty());
     }
 
-    #[cfg(windows)]
+    #[cfg(all(windows, feature = "vendor-upscalers"))]
     fn assert_rgba16f_has_nonzero_finite_pixels(bytes: &[u8], label: &str) {
         assert!(!bytes.is_empty(), "{label}: empty output buffer");
         let mut nonzero = 0usize;
@@ -678,7 +678,7 @@ mod tests {
         assert!(nonzero > 0, "{label}: expected non-zero HDR pixels");
     }
 
-    #[cfg(windows)]
+    #[cfg(all(windows, feature = "vendor-upscalers"))]
     #[test]
     fn native_fsr_dx12_live_dll_dispatch() {
         let caps = UpscalerCapabilities::detect();
@@ -732,7 +732,7 @@ mod tests {
         println!("LIVE GPU PASS: AMD FSR provider={}", fsr.provider());
     }
 
-    #[cfg(windows)]
+    #[cfg(all(windows, feature = "vendor-upscalers"))]
     #[test]
     fn native_xess_dx12_live_dll_dispatch() {
         let caps = UpscalerCapabilities::detect();
@@ -779,7 +779,7 @@ mod tests {
         println!("LIVE GPU PASS: Intel XeSS version={:?}", xess.version());
     }
 
-    #[cfg(windows)]
+    #[cfg(all(windows, feature = "vendor-upscalers"))]
     #[test]
     fn native_dlss_streamline_dx12_live_dll_dispatch() {
         let caps = UpscalerCapabilities::detect();

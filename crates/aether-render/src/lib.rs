@@ -20256,7 +20256,7 @@ mod tests {
         #[cfg(windows)]
         let backends = wgpu::Backends::DX12;
         #[cfg(not(windows))]
-        let backends = wgpu::Backends::VULKAN;
+        let backends = wgpu::Backends::PRIMARY;
         let instance = wgpu::Instance::new(preferred_instance_descriptor(backends));
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::HighPerformance,
@@ -20334,7 +20334,7 @@ mod tests {
         #[cfg(windows)]
         let backends = wgpu::Backends::DX12;
         #[cfg(not(windows))]
-        let backends = wgpu::Backends::VULKAN;
+        let backends = wgpu::Backends::PRIMARY;
         let instance = wgpu::Instance::new(preferred_instance_descriptor(backends));
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::HighPerformance,

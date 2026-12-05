@@ -22,7 +22,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
         with:
           toolchain: "1.99.1"
-          components: clippy, rustfmt
+          components: clippy
       - name: Install Mesa lavapipe software Vulkan driver (intentionally without ALSA headers)
         run: |
           sudo apt-get update -qq
@@ -102,6 +102,12 @@ jobs:
           if printf '%s\n' "$direct" | grep -Eq "(^|[[:space:]])ash v"; then
             echo "ERROR: 'ash' must not be a direct dependency of aether-render --no-default-features"
             printf '%s\n' "$direct"
+            exit 1
+          fi
+          win_direct="$(cargo tree --locked -p aether-render --no-default-features --target x86_64-pc-windows-msvc -e normal --depth 1)"
+          if printf '%s\n' "$win_direct" | grep -Eq "(^|[[:space:]])windows-core v"; then
+            echo "ERROR: 'windows-core' must not be a direct dependency of aether-render --no-default-features on Windows"
+            printf '%s\n' "$win_direct"
             exit 1
           fi
           echo "OK: aether-render --no-default-features dependency tree is clean"
