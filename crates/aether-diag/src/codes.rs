@@ -27,7 +27,7 @@ pub struct CodeInfo {
 }
 
 impl CodeInfo {
-    /// `IMP`, `VAL`, `COOK`, `GEN`, or `REF`.
+    /// The registered diagnostic area.
     pub fn area(self) -> &'static str {
         match self.code.split('-').nth(1) {
             Some("IMP") => "IMP",
@@ -35,6 +35,7 @@ impl CodeInfo {
             Some("COOK") => "COOK",
             Some("GEN") => "GEN",
             Some("REF") => "REF",
+            Some("FR") => "FR",
             _ => "UNK",
         }
     }
@@ -253,7 +254,16 @@ codes! {
     (REF_UNKNOWN, "AE-REF-0009", Severity::Error, "The asset id or path is not in the graph.", Some("check_path"), false, false),
 }
 
-/// Every registered code: the shared table, presets, binary FBX, game-ready, then the asset graph.
+codes! {
+    FRACTURE_CODES;
+    (FR_MESH, "AE-FR-0001", Severity::Error, "A fracture mesh has invalid geometry, attributes, or topology.", None, false, false),
+    (FR_SETTINGS, "AE-FR-0002", Severity::Error, "A fracture pattern or destruction setting is invalid.", None, false, false),
+    (FR_CUT, "AE-FR-0003", Severity::Error, "A fracture cut could not produce a valid solid within its numeric tolerances.", None, false, false),
+    (FR_ASSET, "AE-FR-0004", Severity::Error, "A fracture asset has an unsupported format or invalid data.", None, false, false),
+    (FR_LIMIT, "AE-FR-0005", Severity::Error, "Fracture exceeded an authoring or asset size limit.", None, false, false),
+}
+
+/// Every registered code, in catalog order.
 pub fn iter_codes() -> impl Iterator<Item = &'static CodeInfo> {
     CODES
         .iter()
@@ -261,6 +271,7 @@ pub fn iter_codes() -> impl Iterator<Item = &'static CodeInfo> {
         .chain(FBX_BINARY_CODES.iter())
         .chain(GAMEREADY_CODES.iter())
         .chain(REF_CODES.iter())
+        .chain(FRACTURE_CODES.iter())
 }
 
 /// Look up `code`.
