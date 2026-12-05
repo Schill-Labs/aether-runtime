@@ -244,6 +244,32 @@ fn entry_json(e: &ContentEntry) -> Value {
     })
 }
 
+/// The argument of each host command that names a file or folder.
+const PATH_ARGUMENTS: [(&str, &str); 5] = [
+    ("scene_open", "path"),
+    ("scene_save", "path"),
+    ("project_open", "path"),
+    ("asset_import", "source"),
+    ("game_export", "folder"),
+];
+
+/// `args` with a caller's paths confined to the project root. Commands a person gives through the
+/// editor's own interface skip this.
+pub(crate) fn confine_paths(name: &str, args: &Value) -> Result<Value, String> {
+    let mut args = args.clone();
+    for (command, field) in PATH_ARGUMENTS {
+        if command != name {
+            continue;
+        }
+        if let Some(raw) = text(&args, field).map(str::to_string) {
+            let tool = format!("{TOOL_PREFIX}{name}");
+            let path = crate::agent_eyes::confine_to_project(&raw, field, &tool)?;
+            args[field] = json!(path);
+        }
+    }
+    Ok(args)
+}
+
 fn text<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
     args.get(key).and_then(Value::as_str)
 }

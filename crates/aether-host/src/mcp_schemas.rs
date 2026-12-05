@@ -2798,12 +2798,12 @@ impl McpDispatcher {
         );
         push(
             "unified_undo",
-            "Undo the last committed UnifiedScene transaction and resync editor, runtime, and GPU.",
+            "Deprecated: use ed_undo, the editor history that covers every editor command. This older stack only holds begin_tx/commit transactions, with their lights, sky and GPU state.",
             strict_schema_for::<EmptyArgs>(true),
         );
         push(
             "unified_redo",
-            "Redo the previously undone UnifiedScene transaction and resync editor, runtime, and GPU.",
+            "Deprecated: use ed_redo. Redoes the last unified_undo of the older transaction stack.",
             strict_schema_for::<EmptyArgs>(true),
         );
 
@@ -2898,7 +2898,7 @@ impl McpDispatcher {
         );
         push(
             "undo",
-            "Restore the previous runtime world undo checkpoint.",
+            "Restore the previous runtime world undo checkpoint. Not the editor history; scene edits are undone with ed_undo.",
             strict_schema_for::<EmptyArgs>(true),
         );
         push(

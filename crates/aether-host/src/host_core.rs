@@ -105,6 +105,16 @@ impl HostCore {
         self.session.call_tool(tool, args)
     }
 
+    /// Run an editor command that a person gave through the editor's interface. Unlike
+    /// [`HostCore::call_tool`], which agents use, its paths may point anywhere the person chose.
+    pub fn user_editor_command(&mut self, name: &str, args: Value) -> Result<Value, String> {
+        self.session.set_trusted_paths(true);
+        let tool = format!("{}{name}", crate::editor_commands::TOOL_PREFIX);
+        let result = self.session.call_tool(&tool, args);
+        self.session.set_trusted_paths(false);
+        result
+    }
+
     /// Begin a transactional edit over `UnifiedScene` + host/GPU auxiliary state.
     pub fn begin_tx(&mut self, label: &str) -> Result<u64, String> {
         // Anything written before this transaction is its own undo step.
@@ -139,12 +149,16 @@ impl HostCore {
         bridge.editor.absorb_external(&bridge.scene, label);
     }
 
-    /// Undo the most recent committed scene operation.
+    /// Undo the most recent committed transaction of the older transaction stack.
+    ///
+    /// Deprecated for editing: use `call_tool("ed_undo", ..)`, which covers every editor command.
+    /// Kept because only this stack restores the lights, sky and mesh state of a transaction; the
+    /// editor history sees the scene change it makes and records it as one more step.
     pub fn undo(&mut self) -> Result<Value, String> {
         self.session.call_tool("unified_undo", json!({}))
     }
 
-    /// Redo the most recently undone scene operation.
+    /// Redo the most recently undone transaction. Deprecated for editing: use `ed_redo`.
     pub fn redo(&mut self) -> Result<Value, String> {
         self.session.call_tool("unified_redo", json!({}))
     }

@@ -510,6 +510,45 @@ fn normalize_lexical(path: &Path) -> Result<PathBuf, &'static str> {
     Ok(out)
 }
 
+/// Resolve a path an agent gave an editor tool. It must be relative to the project root, with no
+/// `..`, and must stay inside the root once links are followed.
+pub(crate) fn confine_to_project(raw: &str, field: &str, tool: &str) -> Result<PathBuf, String> {
+    let refuse = |why: &str| {
+        Err(format_eyes_error(
+            tool,
+            field,
+            "a path relative to the project root, without '..'",
+            &format!("{why}: '{raw}'"),
+        ))
+    };
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.contains('\0') {
+        return refuse("empty or malformed path");
+    }
+    if trimmed.starts_with(['/', '\\']) || Path::new(trimmed).is_absolute() {
+        return refuse("absolute, UNC and device paths are refused");
+    }
+    // Checked as text so that the verdict is the same on every platform.
+    if trimmed.split(['/', '\\']).any(|part| part == "..") {
+        return refuse("'..' is refused");
+    }
+    if trimmed.contains(':') {
+        return refuse("drive letters and stream names are refused");
+    }
+    let root = project_root().map_err(|e| format_eyes_error(tool, field, "a project root", &e))?;
+    let normalized = normalize_lexical(&root.join(trimmed))
+        .map_err(|e| format_eyes_error(tool, field, "a path inside the project folder", e))?;
+    if let Some(existing) = normalized.ancestors().find(|a| a.exists()) {
+        let canonical = fs::canonicalize(existing)
+            .map(|c| strip_windows_verbatim(&c))
+            .map_err(|e| format!("{tool}: cannot resolve '{trimmed}': {e}"))?;
+        if !canonical.starts_with(&root) {
+            return refuse("a link leads outside the project folder");
+        }
+    }
+    Ok(normalized)
+}
+
 /// Strictly resolve a caller-supplied path:
 /// - Reads (`must_exist == true`) must resolve strictly inside `project_root()`.
 /// - Writes (`must_exist == false`) must resolve strictly inside `<project_root>/evidence/agent/eyes/`

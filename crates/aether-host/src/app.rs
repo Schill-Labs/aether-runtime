@@ -489,6 +489,8 @@ impl Drop for LiveAudioController {
 pub struct NativeAgentSession {
     runtime: Box<ToolRuntime>,
     renderer: Box<Renderer>,
+    /// Set while a person's own editor command runs; their paths are not confined.
+    trusted_paths: bool,
     adapter_info: Option<wgpu::AdapterInfo>,
     studio: Option<StudioScene>,
     studio_mode: bool,
@@ -637,6 +639,7 @@ impl NativeAgentSession {
         let mut session = Box::new(Self {
             runtime: Box::new(ToolRuntime::new()),
             renderer,
+            trusted_paths: false,
             adapter_info,
             studio: None,
             studio_mode: false,
@@ -2243,7 +2246,18 @@ impl NativeAgentSession {
     }
 
     /// Run one editor command (the `ed_<name>` tools) and refresh what depends on the scene.
+    pub(crate) fn set_trusted_paths(&mut self, trusted: bool) {
+        self.trusted_paths = trusted;
+    }
+
     pub fn editor_command(&mut self, name: &str, args: &Value) -> Result<Value, String> {
+        let confined;
+        let args = if self.trusted_paths {
+            args
+        } else {
+            confined = crate::editor_commands::confine_paths(name, args)?;
+            &confined
+        };
         let weather = self.unified.scene.weather.clone();
         let out = crate::editor_commands::execute(&mut self.unified, &mut self.renderer, name, args)?;
         if matches!(name, "scene_new" | "scene_open") {

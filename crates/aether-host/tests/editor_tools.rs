@@ -17,6 +17,18 @@ fn session() -> Box<NativeAgentSession> {
     .expect("open session")
 }
 
+/// A scratch folder inside the project root, which is where agent paths must lie. Returns its
+/// full path and the same path relative to the root.
+fn scratch(tag: &str) -> (PathBuf, String) {
+    let relative = format!("target/{tag}_{}", std::process::id());
+    let full = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join(&relative);
+    let _ = fs::remove_dir_all(&full);
+    fs::create_dir_all(&full).unwrap();
+    (full, relative)
+}
+
 fn call(s: &mut NativeAgentSession, tool: &str, args: Value) -> Value {
     s.call_tool(tool, args.clone())
         .unwrap_or_else(|e| panic!("{tool} {args}: {e}"))
@@ -77,13 +89,12 @@ fn mean_abs_difference(a: &Path, b: &Path) -> f64 {
 /// Catches: editor tools that report success without changing the scene, the files or the picture.
 #[test]
 fn editor_tools_build_save_and_reopen_a_level() {
-    let dir: PathBuf = std::env::temp_dir().join(format!("aether_ed_tools_{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
+    let (dir, rel) = scratch("ed_tools");
     let asset = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../public/scenes/photoreal-studio/Lantern.glb");
+    fs::copy(asset, dir.join("Lantern.glb")).unwrap();
     let mut s = session();
-    let project = dir.join("project");
+    let project = format!("{rel}/project");
     call(&mut s, "ed_project_open", json!({"path": project}));
     call(&mut s, "ed_scene_new", json!({"discard": true}));
     let floor = call(
@@ -134,7 +145,11 @@ fn editor_tools_build_save_and_reopen_a_level() {
         "the edit is not visible"
     );
 
-    let imported = call(&mut s, "ed_asset_import", json!({"source": asset}));
+    let imported = call(
+        &mut s,
+        "ed_asset_import",
+        json!({"source": format!("{rel}/Lantern.glb")}),
+    );
     assert_eq!(imported["parts"], 3);
     let found = call(&mut s, "ed_asset_search", json!({"query": "lant"}));
     assert_eq!(found["assets"].as_array().unwrap().len(), 1);
@@ -149,18 +164,21 @@ fn editor_tools_build_save_and_reopen_a_level() {
 
     let unsaved = s.call_tool("ed_scene_new", json!({}));
     assert!(unsaved.unwrap_err().contains("unsaved"));
-    let outside = s.call_tool("ed_scene_save", json!({"path": dir.join("outside.aether")}));
+    let outside = s.call_tool(
+        "ed_scene_save",
+        json!({"path": format!("{rel}/outside.aether")}),
+    );
     assert!(
         outside.is_err(),
         "a scene that would lose its content was saved"
     );
-    let scene = project.join("level.aether");
+    let scene = format!("{project}/level.aether");
     call(&mut s, "ed_scene_save", json!({"path": scene}));
     // The exported package carries the imported geometry, not a stand-in.
     let exported = call(
         &mut s,
         "ed_game_export",
-        json!({"folder": dir.join("export")}),
+        json!({"folder": format!("{rel}/export")}),
     );
     assert_eq!(exported["missing_assets"], json!([]));
     let bytes = fs::read(dir.join("export/game.apak")).unwrap();
@@ -224,10 +242,9 @@ fn editor_tools_build_save_and_reopen_a_level() {
 #[test]
 fn editor_commands_hold_against_the_older_tools() {
     let mut s = session();
-    let dir = std::env::temp_dir().join(format!("aether_ed_older_{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
+    let (dir, rel) = scratch("ed_older");
     let file = dir.join("level.aether");
+    let agent_file = format!("{rel}/level.aether");
     call(&mut s, "ed_scene_new", json!({"discard": true}));
 
     call(&mut s, "spawn", json!({"kind": "orb", "x": 1.0}));
@@ -257,7 +274,7 @@ fn editor_commands_hold_against_the_older_tools() {
     );
     call(&mut s, "native_save_aether", json!({"path": file}));
     call(&mut s, "ed_scene_new", json!({"discard": true}));
-    call(&mut s, "ed_scene_open", json!({"path": file}));
+    call(&mut s, "ed_scene_open", json!({"path": agent_file}));
     let hour = call(&mut s, "native_set_weather", json!({}))["hour"]
         .as_f64()
         .unwrap();
@@ -266,4 +283,69 @@ fn editor_commands_hold_against_the_older_tools() {
         "the save lost the weather edit: {hour}"
     );
     let _ = fs::remove_dir_all(&dir);
+}
+
+/// Catches: an agent reading or writing outside the project root through the editor tools.
+#[test]
+fn editor_tools_refuse_paths_outside_the_project() {
+    let mut s = session();
+    let (dir, rel) = scratch("ed_confine");
+    call(&mut s, "ed_scene_new", json!({"discard": true}));
+    let outside = std::env::temp_dir().join(format!("aether_outside_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&outside);
+    let backslash = char::from(92);
+    let refused = [
+        outside.to_string_lossy().into_owned(),
+        "../outside".to_string(),
+        format!("{rel}/../../outside"),
+        format!("{rel}{backslash}..{backslash}outside"),
+        "/outside".to_string(),
+        format!("C:{backslash}outside"),
+        "C:outside".to_string(),
+        format!("{backslash}{backslash}server{backslash}share"),
+    ];
+    for path in &refused {
+        for (tool, field) in [
+            ("ed_project_open", "path"),
+            ("ed_scene_save", "path"),
+            ("ed_scene_open", "path"),
+            ("ed_game_export", "folder"),
+            ("ed_asset_import", "source"),
+        ] {
+            let error = s
+                .call_tool(tool, json!({field: path}))
+                .expect_err(&format!("{tool} accepted {path}"));
+            assert!(error.contains("refused"), "{tool} {path}: {error}");
+        }
+    }
+    assert!(!outside.exists(), "a refused project_open created a folder");
+    // Inside the root is allowed.
+    call(
+        &mut s,
+        "ed_scene_save",
+        json!({"path": format!("{rel}/ok.aether")}),
+    );
+    assert!(dir.join("ok.aether").is_file());
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// Catches: the deprecated transaction undo changing the scene behind the editor history, so that
+/// `ed_undo` can no longer bring its work back.
+#[test]
+fn the_old_undo_is_a_step_in_the_editor_history() {
+    let mut s = session();
+    let tx = call(&mut s, "begin_tx", json!({"label": "old"}))["tx_id"].clone();
+    call(&mut s, "spawn", json!({"kind": "orb", "x": 1.0}));
+    call(&mut s, "commit", json!({"tx_id": tx}));
+    let orbs = |s: &mut NativeAgentSession| {
+        call(s, "ed_find", json!({"name": "orb"}))["entities"]
+            .as_array()
+            .map_or(0, Vec::len)
+    };
+    let made = orbs(&mut s);
+    assert!(made > 0);
+    call(&mut s, "unified_undo", json!({}));
+    assert_eq!(orbs(&mut s), 0);
+    call(&mut s, "ed_undo", json!({}));
+    assert_eq!(orbs(&mut s), made);
 }

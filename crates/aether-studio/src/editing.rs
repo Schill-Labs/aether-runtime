@@ -74,7 +74,7 @@ impl StudioApp {
         }
         self.push_selection();
         self.record_panel_edits();
-        let result = self.host.call_tool(&format!("ed_{name}"), args);
+        let result = self.host.user_editor_command(name, args);
         // The command (an undo, say) may have changed the weather; that is not a new change
         // made through the session.
         self.forget_session_weather();
