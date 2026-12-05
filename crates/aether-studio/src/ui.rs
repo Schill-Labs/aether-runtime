@@ -112,6 +112,9 @@ pub struct StudioLayout {
     pub inspector: Rect,
     pub asset_browser: Rect,
     pub status_bar: Rect,
+    /// Panels that are closed (or hidden by focus mode); their rectangles are empty.
+    #[serde(default)]
+    pub hidden: Vec<PanelId>,
 }
 
 impl StudioLayout {
@@ -148,7 +151,14 @@ impl StudioLayout {
             inspector: Rect::new(left_w + mid_w, body_y, right_w, upper_h),
             asset_browser: Rect::new(0.0, body_y + upper_h, w, bottom_h),
             status_bar: Rect::new(0.0, body_y + body_h, w, status_h),
+            hidden: Vec::new(),
         }
+    }
+
+    /// The share of the window the 3D viewport takes, from 0 to 1.
+    pub fn viewport_fraction(&self) -> f32 {
+        let window = self.screen_width.max(320) as f32 * self.screen_height.max(240) as f32;
+        self.viewport.w * self.viewport.h / window
     }
 
     pub fn panels(&self) -> [(PanelId, Rect); 6] {
@@ -179,6 +189,9 @@ impl StudioLayout {
         let sw = self.screen_width as f32;
         let sh = self.screen_height as f32;
         for (id, r) in &panels {
+            if self.hidden.contains(id) {
+                continue;
+            }
             if !r.is_non_empty() {
                 return Err(format!("panel {id:?} has empty rect {r:?}"));
             }
@@ -190,6 +203,9 @@ impl StudioLayout {
             for j in (i + 1)..panels.len() {
                 let (id_a, ra) = panels[i];
                 let (id_b, rb) = panels[j];
+                if self.hidden.contains(&id_a) || self.hidden.contains(&id_b) {
+                    continue;
+                }
                 if ra.intersects(&rb) {
                     return Err(format!("panel {id_a:?} {ra:?} overlaps {id_b:?} {rb:?}"));
                 }
@@ -274,6 +290,8 @@ pub struct UiBuilder {
     pub clicked_id: Option<String>,
     pub hovered_id: Option<String>,
     pub ui_scale: f32,
+    /// Focus mode: leave the viewport edge undrawn.
+    pub hide_viewport_border: bool,
     panel_rects: [Option<Rect>; 6],
     screen_size: (u32, u32),
 }
@@ -294,6 +312,7 @@ impl UiBuilder {
             clicked_id: None,
             hovered_id: None,
             ui_scale: ui_scale.clamp(0.75, 2.5),
+            hide_viewport_border: false,
             panel_rects: [None; 6],
             screen_size: (0, 0),
         }
@@ -328,7 +347,7 @@ impl UiBuilder {
                 1.0,
                 0.0,
             );
-        } else {
+        } else if !self.hide_viewport_border {
             // Transparent interior so 3D swapchain renders through; draw crisp border only
             self.draw.push_rect(
                 [rect.x, rect.y, rect.w, rect.h],

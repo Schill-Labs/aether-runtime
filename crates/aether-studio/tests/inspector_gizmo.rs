@@ -72,6 +72,7 @@ fn inspector_sync_gpu_picking_and_gizmo_transactions() {
         backend: BackendPreference::Dx12,
         workspace_dir: dir.clone(),
         offline: true,
+        open_panels: vec!["all".to_string()],
         ..Default::default()
     };
     let mut app = StudioApp::new_with_paths(

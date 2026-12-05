@@ -15,6 +15,7 @@ use serde_json::{json, Value};
 use std::path::Path;
 
 const VK_ESCAPE: u32 = 0x1B;
+const VK_F11: u32 = 0x7A;
 const VK_DELETE: u32 = 0x2E;
 const VK_CONTROL: u32 = 0x11;
 const VK_SHIFT: u32 = 0x10;
@@ -180,7 +181,7 @@ impl StudioApp {
         }
     }
 
-    fn focus_selection(&mut self) {
+    pub(crate) fn focus_selection(&mut self) {
         let Some(id) = self.outliner.primary_selection else {
             return;
         };
@@ -210,6 +211,8 @@ impl StudioApp {
     fn escape(&mut self) {
         if self.palette.open {
             self.palette.close();
+        } else if self.chrome.focus {
+            self.chrome.set_focus(false);
         } else if self.content.typing {
             self.content.typing = false;
         } else if self.details.is_typing() {
@@ -233,7 +236,13 @@ impl StudioApp {
         }
         let ctrl = input.ctrl || input.pressed_keys.contains(&VK_CONTROL);
         let shift = input.shift || input.pressed_keys.contains(&VK_SHIFT);
-        if ctrl && input.just_pressed_keys.contains(&key('P')) && !self.pie.active {
+        if input.just_pressed_keys.contains(&VK_F11) {
+            self.run_ui_action(crate::chrome::UiAction::ToggleFocus);
+            return;
+        }
+        let palette_key = input.just_pressed_keys.contains(&key('P'))
+            || input.just_pressed_keys.contains(&key('K'));
+        if ctrl && palette_key && !self.pie.active {
             self.details.cancel();
             self.palette.show();
             return;

@@ -136,6 +136,12 @@ fn rtx5060ti_dx12_and_vulkan_4k_swapchain_picking_gizmos_diagnostics_and_tabs() 
             picked.is_some() || app.outliner.primary_selection == Some(hero_id),
             "picking or selection must target valid entity"
         );
+        // The larger viewport puts the gizmo under the click, which starts a drag; end it.
+        if app.gizmo.dragging {
+            app.gizmo
+                .cancel_drag_esc(&mut app.host)
+                .expect("cancel gizmo drag");
+        }
 
         app.gizmo.set_mode(GizmoMode::Translate);
         let before_tx = app.host.unified().scene.get(hero_id).unwrap().transform.translation;
