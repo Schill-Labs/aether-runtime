@@ -131,6 +131,7 @@ dependencies = [
  "aether-editor",
  "aether-pak",
  "aether-render",
+ "aether-usd",
  "basisu",
  "bytemuck",
  "cpal",
@@ -242,6 +243,14 @@ dependencies = [
  "serde_json",
  "wgpu",
  "windows",
+]
+
+[[package]]
+name = "aether-usd"
+version = "0.1.0"
+dependencies = [
+ "glam 0.33.12",
+ "lz4_flex",
 ]
 
 [[package]]

@@ -687,7 +687,8 @@ fn triangulate_polygon(pts: &[Vec3]) -> Vec<[usize; 3]> {
         guard -= 1;
         let m = remaining.len();
         let mut clipped = false;
-        for i in 0..m {
+        for offset in 0..m {
+            let i = (offset + 1) % m;
             let prev = remaining[(i + m - 1) % m];
             let curr = remaining[i];
             let next = remaining[(i + 1) % m];
