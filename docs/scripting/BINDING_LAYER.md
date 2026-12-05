@@ -49,3 +49,27 @@ reference-valued keys.
 `script_api::test_world::TestWorld` provides deterministic sphere queries, an explicit tick/pump
 sequence, and definition catalogs for tests. It is a fixture for the contract and uses simple
 spherical collision geometry.
+
+## The live implementation
+
+`aether_core::script_api::SimScriptWorld` implements this contract over `UnifiedScene`,
+`ParryPhysicsWorld` and `SimRuntimeState`. The player, the host and playtests all reach it through
+`sim::step_sim_tick`; `GameplayRuntime` (`script_api/gameplay.rs`) owns the `LuauRuntime`, attaches
+scripts to entities, and drives the lifecycle. Where it makes a choice the contract leaves open:
+
+- `despawn` is deferred. The entity reads as missing to scripts immediately, `on_destroy` runs while
+  its data is still readable, and the entity, its children and its physics bodies are removed (or
+  returned to the pool) when the runtime next settles. A hook calling `despawn` on itself finishes
+  normally.
+- `raycast` skips non-solid bodies and reports entity id `0` for geometry with no entity. `overlap`
+  considers entity bodies and the player's virtual box.
+- `emit` queues deliveries in ascending subscriber id order. At most 8 delivery rounds run per tick.
+- Timers count simulation ticks of the script world (one per `step_sim_tick`).
+- `input_action` reads the local player's input for every entity.
+- `read_field` and `write_field` expose `health.current`, `health.max`, `entity.visible`,
+  `entity.name`, `light.intensity`, `audio.volume`, `audio.pitch`, `audio.looping` and
+  `vars.<name>`.
+- Timers, listeners and queued events are not part of `PersistedSimState`: loading a saved game
+  re-attaches scripts and runs `on_start` again.
+
+Systems written in Rust use the same world through `SystemContext::world()`; see `SYSTEMS.md`.
