@@ -551,6 +551,46 @@
       "summary": "A project import preset file could not be read. The built-in preset was used."
     },
     {
+      "area": "IMP",
+      "code": "AE-IMP-0610",
+      "docs": "docs/diag/codes.json#AE-IMP-0610",
+      "fix_auto": false,
+      "fix_kind": "reexport_mesh",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A binary FBX file ended before its node table was complete."
+    },
+    {
+      "area": "IMP",
+      "code": "AE-IMP-0611",
+      "docs": "docs/diag/codes.json#AE-IMP-0611",
+      "fix_auto": false,
+      "fix_kind": "reexport_mesh",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A binary FBX node record or array is inconsistent."
+    },
+    {
+      "area": "IMP",
+      "code": "AE-IMP-0612",
+      "docs": "docs/diag/codes.json#AE-IMP-0612",
+      "fix_auto": false,
+      "fix_kind": "install_blender",
+      "reserved": false,
+      "severity": "error",
+      "summary": "This binary FBX version is outside 7.1 through 7.7. Import falls back to Blender."
+    },
+    {
+      "area": "IMP",
+      "code": "AE-IMP-0613",
+      "docs": "docs/diag/codes.json#AE-IMP-0613",
+      "fix_auto": false,
+      "fix_kind": "reexport_mesh",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A zlib-compressed FBX array could not be inflated."
+    },
+    {
       "area": "GEN",
       "code": "AE-GEN-0101",
       "docs": "docs/diag/codes.json#AE-GEN-0101",

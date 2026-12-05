@@ -433,6 +433,12 @@
 - branch cursor/obj-connect-6527 base GltfLatch #61; obj_export/obj_connect → GltfLatch; agent_obj_connect; not Unity/UE docks; no merge
 
 
+## 2026-12-05 (native binary FBX)
+- crates/aether-fbx reads FBX 7.1–7.7 (32/64-bit offsets, zlib arrays). Mesh-local metres, Y-up from UnitScaleFactor and UpAxis.
+- asset_import tries it first; Blender only on FbxError::Unsupported. Codes AE-IMP-0610..0613 in FBX_BINARY_CODES.
+- flate2 rust_backend already in the lock. No copyrighted fixtures; tests write binary FBX.
+- Branch cursor/native-fbx-import-1ffd against claude/engine-systems (bcb6ab18).
+
 ## 2026-12-01 (QuickpeekLatch Wave 4)
 - Invented QuickpeekLatch: quickpeek_latch seals id + side + duration → FNV quickpeek_hash
 - Append-only wins_at/scorecard axis agent_quickpeek_latch; tip beats_all; LOSES_AT=[]

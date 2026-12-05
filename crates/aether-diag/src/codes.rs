@@ -231,6 +231,15 @@ codes! {
     (GEN_ZERO_WEIGHT, "AE-GEN-0603", Severity::Warning, "A rig has vertices with zero skin weights.", Some("paint_weights"), false, false),
 }
 
+// Native binary FBX (7.1–7.7). Own block so these rows stay out of BASE_CODES.
+codes! {
+    FBX_BINARY_CODES;
+    (FBX_TRUNCATED, "AE-IMP-0610", Severity::Error, "A binary FBX file ended before its node table was complete.", Some("reexport_mesh"), false, false),
+    (FBX_CORRUPT, "AE-IMP-0611", Severity::Error, "A binary FBX node record or array is inconsistent.", Some("reexport_mesh"), false, false),
+    (FBX_UNSUPPORTED, "AE-IMP-0612", Severity::Error, "This binary FBX version is outside 7.1 through 7.7. Import falls back to Blender.", Some("install_blender"), false, false),
+    (FBX_INFLATE, "AE-IMP-0613", Severity::Error, "A zlib-compressed FBX array could not be inflated.", Some("reexport_mesh"), false, false),
+}
+
 // Asset graph. AE-REF-0001 stays in BASE_CODES; this block is the rest of the area.
 codes! {
     REF_CODES;
@@ -244,11 +253,12 @@ codes! {
     (REF_UNKNOWN, "AE-REF-0009", Severity::Error, "The asset id or path is not in the graph.", Some("check_path"), false, false),
 }
 
-/// Every registered code: the shared table, C4 presets, C5 game-ready, then the asset-graph block.
+/// Every registered code: the shared table, presets, binary FBX, game-ready, then the asset graph.
 pub fn iter_codes() -> impl Iterator<Item = &'static CodeInfo> {
     CODES
         .iter()
         .chain(IMPORT_PRESET_CODES.iter())
+        .chain(FBX_BINARY_CODES.iter())
         .chain(GAMEREADY_CODES.iter())
         .chain(REF_CODES.iter())
 }
