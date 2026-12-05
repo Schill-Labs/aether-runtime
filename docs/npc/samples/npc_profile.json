@@ -1,0 +1,156 @@
+{
+  "schema": "aether.npc.profile.v1",
+  "name": "courtyard_guard",
+  "perception": {
+    "sight": {
+      "enabled": true,
+      "range": 18.0,
+      "lose_sight_range": 22.0,
+      "fov_deg": 90.0,
+      "peripheral_fov_deg": 140.0,
+      "peripheral_gain_scale": 0.35,
+      "gain_rate": 2.0,
+      "max_age_secs": 3.5,
+      "affiliation": {
+        "detect_enemies": true,
+        "detect_neutrals": false,
+        "detect_friendlies": false
+      }
+    },
+    "hearing": {
+      "enabled": true,
+      "range": 16.0,
+      "min_audibility": 0.08,
+      "falloff": { "kind": "linear" },
+      "awareness_scale": 0.75,
+      "max_age_secs": 3.0,
+      "affiliation": {
+        "detect_enemies": true,
+        "detect_neutrals": true,
+        "detect_friendlies": false
+      }
+    },
+    "damage": {
+      "enabled": true,
+      "awareness_gain": 1.0,
+      "max_age_secs": 8.0,
+      "affiliation": {
+        "detect_enemies": true,
+        "detect_neutrals": true,
+        "detect_friendlies": false
+      }
+    },
+    "touch": {
+      "enabled": true,
+      "proximity_radius": 1.0,
+      "awareness_gain": 0.9,
+      "max_age_secs": 4.0,
+      "affiliation": {
+        "detect_enemies": true,
+        "detect_neutrals": false,
+        "detect_friendlies": false
+      }
+    },
+    "awareness": {
+      "suspicious_threshold": 0.25,
+      "alerted_threshold": 0.85,
+      "alerted_drop_threshold": 0.5,
+      "decay_delay_secs": 0.6,
+      "decay_rate_per_sec": 0.28,
+      "forget_after_secs": 8.0
+    }
+  },
+  "behavior_tree": {
+    "schema": "aether.npc.bt.v1",
+    "name": "courtyard_guard_bt",
+    "blackboard": [
+      {
+        "key": "perception.awareness_level",
+        "type": "string",
+        "default": { "type": "string", "value": "unaware" }
+      }
+    ],
+    "root": {
+      "type": "selector",
+      "name": "Root",
+      "children": [
+        {
+          "type": "blackboard_guard",
+          "name": "ChaseGuard",
+          "condition": {
+            "op": "eq",
+            "key": "perception.awareness_level",
+            "value": { "type": "string", "value": "alerted" }
+          },
+          "abort": "both",
+          "child": {
+            "type": "action",
+            "name": "Chase",
+            "action": "chase_target"
+          }
+        },
+        {
+          "type": "blackboard_guard",
+          "name": "InvestigateGuard",
+          "condition": {
+            "op": "eq",
+            "key": "perception.awareness_level",
+            "value": { "type": "string", "value": "suspicious" }
+          },
+          "abort": "both",
+          "child": {
+            "type": "action",
+            "name": "Investigate",
+            "action": "investigate_lkp"
+          }
+        },
+        {
+          "type": "action",
+          "name": "Patrol",
+          "action": "patrol_waypoint"
+        }
+      ]
+    }
+  },
+  "utility_set": {
+    "schema": "aether.npc.utility.v1",
+    "name": "courtyard_guard_utility",
+    "policy": {
+      "mode": "weighted_random",
+      "top_k": 2,
+      "temperature": 0.75,
+      "min_score": 0.1
+    },
+    "use_compensation": true,
+    "actions": [
+      {
+        "id": "flank_left",
+        "weight": 1.0,
+        "inertia_bonus": 0.1,
+        "min_commitment_secs": 1.0,
+        "considerations": [
+          {
+            "input_key": "perception.target_visible",
+            "min": 0.0,
+            "max": 1.0,
+            "curve": { "kind": "linear" }
+          }
+        ]
+      },
+      {
+        "id": "suppress_fire",
+        "weight": 0.95,
+        "inertia_bonus": 0.1,
+        "min_commitment_secs": 1.0,
+        "considerations": [
+          {
+            "input_key": "perception.target_visible",
+            "min": 0.0,
+            "max": 1.0,
+            "curve": { "kind": "linear" }
+          }
+        ]
+      }
+    ]
+  }
+}
