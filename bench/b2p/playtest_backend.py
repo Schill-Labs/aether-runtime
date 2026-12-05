@@ -574,21 +574,16 @@ class CurrentHostBackend(PlaytestBackend):
             return list(self.host.stderr_lines)
 
 
+#: Canonical fixed simulation timestep matching `aether_core::sim::FIXED_DT` (60 Hz).
+PLAYTEST_FIXED_DT: float = 1.0 / 60.0
+
+
 def _steps_to_playtest_timeline(
     steps: list[dict[str, Any]],
 ) -> tuple[list[dict[str, Any]], int, float]:
-    """Convert B2P scripted `steps` into `(inputs, total_ticks, dt)` for `playtest_run`."""
-    # Use 1/64 s when all sim_step durations align to 1/64 (exact for 0.0625 / 0.03125),
-    # otherwise fall back to 1/60 s.
-    sim_durations = [
-        float(s.get("seconds", 1.0 / 60.0))
-        for s in steps
-        if str(s.get("op", "")) == "sim_step"
-    ]
-    use_64 = bool(sim_durations) and all(
-        abs(d * 64.0 - round(d * 64.0)) < 1e-3 for d in sim_durations
-    )
-    dt = (1.0 / 64.0) if use_64 else (1.0 / 60.0)
+    """Convert B2P scripted `steps` into `(inputs, total_ticks, dt)` for `playtest_run`
+    using the engine's canonical fixed tick (`PLAYTEST_FIXED_DT = 1/60 s`)."""
+    dt = PLAYTEST_FIXED_DT
 
     held_keys: set[str] = set()
     yaw_deg: float | None = None

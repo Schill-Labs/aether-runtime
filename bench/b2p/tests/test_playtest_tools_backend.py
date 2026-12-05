@@ -7,7 +7,11 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from bench.b2p.playtest_backend import PlaytestToolsBackend, _steps_to_playtest_timeline
+from bench.b2p.playtest_backend import (
+    PLAYTEST_FIXED_DT,
+    PlaytestToolsBackend,
+    _steps_to_playtest_timeline,
+)
 
 
 class _FakeHost:
@@ -25,7 +29,7 @@ class _FakeHost:
 
 
 class PlaytestToolsBackendTests(unittest.TestCase):
-    def test_steps_to_playtest_timeline_uses_exact_64hz_for_brief1_steps(self) -> None:
+    def test_steps_to_playtest_timeline_uses_engine_fixed_dt(self) -> None:
         steps = [
             {"op": "set_camera", "yaw": 0.0},
             {"op": "inject_key", "key": "KeyW", "down": True},
@@ -33,11 +37,12 @@ class PlaytestToolsBackendTests(unittest.TestCase):
             {"op": "inject_key", "key": "KeyW", "down": False},
         ]
         inputs, ticks, dt = _steps_to_playtest_timeline(steps)
-        self.assertAlmostEqual(dt, 1.0 / 64.0, places=6)
-        self.assertEqual(ticks, 32)
+        expected_ticks = int(round((0.0625 * 8) / PLAYTEST_FIXED_DT))
+        self.assertAlmostEqual(dt, PLAYTEST_FIXED_DT, places=6)
+        self.assertEqual(ticks, expected_ticks)
         self.assertEqual(len(inputs), 1)
         self.assertEqual(inputs[0]["start_tick"], 0)
-        self.assertEqual(inputs[0]["end_tick"], 32)
+        self.assertEqual(inputs[0]["end_tick"], expected_ticks)
         self.assertEqual(inputs[0]["keys"], ["KeyW"])
 
     def test_run_scripted_input_delegates_to_playtest_run_and_computes_deltas(self) -> None:
