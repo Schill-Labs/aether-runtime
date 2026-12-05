@@ -422,6 +422,89 @@ impl StudioApp {
         }
     }
 
+    /// Jiggle chains, colliders and wind over the viewport (the "Show jiggle" preference).
+    pub(crate) fn draw_jiggle(&mut self, layout: &StudioLayout, dt: f32) {
+        if !self.prefs.show_jiggle || !layout.viewport.is_non_empty() {
+            return;
+        }
+        let cam = self.view_camera();
+        let vp = cam.view_proj();
+        let eye = Vec3::from_array(cam.eye);
+        let forward = (Vec3::from_array(cam.target) - eye).normalize_or_zero();
+        let right = forward.cross(Vec3::from_array(cam.up)).normalize_or_zero();
+        let scene = &self.host.unified().scene;
+        self.jiggle_overlay.update(scene, dt.clamp(0.0, 0.1), eye);
+        let weather = &scene.weather;
+        let wind = (weather.wind_speed > 1.0e-3).then(|| {
+            Vec3::new(
+                weather.wind_direction_xz[0] * weather.wind_speed,
+                0.0,
+                weather.wind_direction_xz[1] * weather.wind_speed,
+            )
+        });
+        let project = |p: Vec3| -> Option<[f32; 2]> {
+            let c: Vec4 = vp * p.extend(1.0);
+            if c.w <= cam.znear * 0.5 {
+                return None;
+            }
+            Some([(c.x / c.w * 0.5 + 0.5) * cam.width, (0.5 - c.y / c.w * 0.5) * cam.height])
+        };
+        // (start, end, colour) in world space; rings as many short segments
+        let mut segments: Vec<(Vec3, Vec3, [f32; 4])> = Vec::new();
+        const CHAIN: [f32; 4] = [1.0, 0.62, 0.2, 0.95];
+        const COLLIDER: [f32; 4] = [0.3, 0.85, 1.0, 0.85];
+        const WIND: [f32; 4] = [0.6, 1.0, 0.6, 0.9];
+        let up = right.cross(forward).normalize_or_zero();
+        let ring = |out: &mut Vec<(Vec3, Vec3, [f32; 4])>, c: Vec3, r: f32| {
+            let mut prev = c + right * r;
+            for i in 1..=24 {
+                let a = i as f32 / 24.0 * std::f32::consts::TAU;
+                let p = c + right * (r * a.cos()) + up * (r * a.sin());
+                out.push((prev, p, COLLIDER));
+                prev = p;
+            }
+        };
+        self.jiggle_overlay.for_each_prims(|_, prims| {
+            let mut first_line = None;
+            for prim in prims {
+                match *prim {
+                    aether_core::jiggle::JiggleDebugPrim::Line { a, b } => {
+                        first_line.get_or_insert(a);
+                        segments.push((a, b, CHAIN));
+                    }
+                    aether_core::jiggle::JiggleDebugPrim::Sphere { center, radius } => ring(&mut segments, center, radius),
+                    aether_core::jiggle::JiggleDebugPrim::Capsule { a, b, radius } => {
+                        ring(&mut segments, a, radius);
+                        ring(&mut segments, b, radius);
+                        segments.push((a + right * radius, b + right * radius, COLLIDER));
+                        segments.push((a - right * radius, b - right * radius, COLLIDER));
+                    }
+                    aether_core::jiggle::JiggleDebugPrim::Plane { point, normal } => {
+                        segments.push((point, point + normal * 0.2, COLLIDER));
+                    }
+                }
+            }
+            if let (Some(w), Some(root)) = (wind, first_line) {
+                let tip = root + w.clamp_length_max(1.2) * 0.25;
+                segments.push((root, tip, WIND));
+            }
+        });
+        let vp_rect = layout.viewport;
+        self.ui.draw.set_clip(Some(vp_rect.clip_u32()));
+        for (a, b, c) in segments {
+            let (Some(pa), Some(pb)) = (project(a), project(b)) else { continue };
+            let len = (pb[0] - pa[0]).hypot(pb[1] - pa[1]);
+            let n = ((len / 3.0).ceil() as usize).clamp(1, 240);
+            for i in 0..=n {
+                let t = i as f32 / n as f32;
+                let (sx, sy) = (pa[0] + (pb[0] - pa[0]) * t, pa[1] + (pb[1] - pa[1]) * t);
+                if vp_rect.contains(sx, sy) {
+                    self.ui.draw.push_rect([sx - 1.25, sy - 1.25, 2.5, 2.5], c, color::CLEAR, 0.0, 1.25);
+                }
+            }
+        }
+    }
+
     /// The snap settings window under the toolbar's snap button.
     pub(crate) fn render_snap_menu(&mut self, layout: &StudioLayout) {
         if !self.snap_menu_open || !layout.viewport.is_non_empty() {

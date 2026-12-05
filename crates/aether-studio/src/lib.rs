@@ -18,6 +18,7 @@ pub mod gizmo_ctrl;
 pub mod guard;
 pub mod input_bridge;
 pub mod inspector;
+pub mod jiggle_overlay;
 pub mod material_editor;
 pub mod os_integration;
 pub mod outliner;

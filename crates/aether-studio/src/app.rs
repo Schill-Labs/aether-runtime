@@ -154,6 +154,7 @@ pub struct StudioApp {
     pub(crate) autosave_clock: f32,
     pub(crate) autosaved_serial: Option<u64>,
     pub prefs: crate::prefs_panel::Prefs,
+    pub(crate) jiggle_overlay: crate::jiggle_overlay::JiggleOverlay,
     pub(crate) prefs_applied: crate::prefs_panel::Prefs,
     pub(crate) prefs_saved: crate::prefs_panel::Prefs,
     pub prefs_path: Option<PathBuf>,
@@ -355,6 +356,7 @@ impl StudioApp {
             autosave_clock: 0.0,
             autosaved_serial: None,
             prefs: crate::prefs_panel::Prefs::default(),
+            jiggle_overlay: crate::jiggle_overlay::JiggleOverlay::default(),
             prefs_applied: crate::prefs_panel::Prefs::default(),
             prefs_saved: crate::prefs_panel::Prefs::default(),
             prefs_path: None,
@@ -1140,6 +1142,7 @@ impl StudioApp {
 
         // 1. Top toolbar (slim) and, at the bottom, the strip of panel and tool toggles
         self.draw_grid(&layout);
+        self.draw_jiggle(&layout, dt_sec);
         self.render_toolbar(&layout);
         self.render_strip(&layout);
 
@@ -1827,7 +1830,7 @@ impl StudioApp {
         let run_started = Instant::now();
         // How often each thing kept the editor awake: events, resize, camera, resync, play,
         // tear-offs, buttons, keys, scene edits.
-        let mut wake_counts = [0u64; 9];
+        let mut wake_counts = [0u64; 10];
         let mut caret_clock = 0.0f32;
 
         while !self.should_quit {
@@ -2015,6 +2018,7 @@ impl StudioApp {
                 self.camera_dirty,
                 self.force_resync,
                 self.pie.active,
+                self.prefs.show_jiggle && self.jiggle_overlay.active(),
                 !self.viewport.tear_offs.is_empty(),
                 self.input_state.left_down || self.input_state.right_down,
                 !self.input_state.pressed_keys.is_empty(),

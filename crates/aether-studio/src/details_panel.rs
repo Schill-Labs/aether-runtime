@@ -84,6 +84,11 @@ struct Scrub {
     value: f64,
 }
 
+/// `n` of a jiggle field path such as `jiggle.chain.3.name` when it ends in `suffix`.
+fn jiggle_row_index(path: &str, suffix: &str, prefix: &str) -> Option<usize> {
+    path.strip_prefix(prefix)?.strip_suffix(suffix)?.parse().ok()
+}
+
 /// The value as text a person can type back.
 pub fn format_value(value: &Value) -> String {
     fn number(n: f64) -> String {
@@ -319,6 +324,33 @@ impl DetailsPanel {
                     ));
                 }
                 rows.push(row);
+            }
+            if let Some(n) = jiggle_row_index(&path, ".name", "jiggle.chain.") {
+                let mut row = heading(format!("chain {n}"));
+                row.button = Some((
+                    format!("details.jiggle.remove_chain.{n}"),
+                    "remove chain",
+                    PanelCommand {
+                        name: "jiggle_remove_chain",
+                        args: json!({"ids": selection, "chain": n}),
+                    },
+                ));
+                rows.push(row);
+            }
+            if let Some(n) = jiggle_row_index(&path, ".bone", "jiggle.collider.") {
+                let mut row = heading(format!("collider {n}"));
+                row.button = Some((
+                    format!("details.jiggle.remove_collider.{n}"),
+                    "remove collider",
+                    PanelCommand {
+                        name: "jiggle_remove_collider",
+                        args: json!({"ids": selection, "collider": n}),
+                    },
+                ));
+                rows.push(row);
+            }
+            if path == "jiggle.document" {
+                continue;
             }
             let mut row = Self::field_row(false, &path, spec, value);
             row.mixed = mixed.contains(&path);
@@ -1281,6 +1313,13 @@ pub fn default_for(path: &str, weather: bool) -> Option<Value> {
         "visible" => return Some(json!(true)),
         _ => {}
     }
+    if let Some(rest) = path.strip_prefix("jiggle.chain.") {
+        let field = rest.split_once('.')?.1;
+        return aether_core::jiggle::EDITOR_PARAMS
+            .iter()
+            .find(|p| p.field == field)
+            .map(|p| json!(p.default));
+    }
     let (component, field) = path.split_once('.')?;
     // Identity and asset links have no sensible default to go back to.
     if matches!(field, "id" | "name" | "preset" | "asset_path" | "asset_id" | "bounds_min" | "bounds_max")
@@ -1300,6 +1339,7 @@ pub fn default_for(path: &str, weather: bool) -> Option<Value> {
         "nav" => serde_json::to_value(NavAgentRef::default()),
         "audio" => serde_json::to_value(AudioSourceRef::default()),
         "network" => serde_json::to_value(NetworkReplicationComponent::default()),
+        "jiggle" => serde_json::to_value(aether_core::jiggle_runtime::JiggleComponent::default()),
         "material" => serde_json::to_value(MaterialGraphDef::default()),
         _ => return None,
     }
@@ -1355,4 +1395,45 @@ fn fit_end(text: &str, scale: f32, width: f32) -> String {
         }
     }
     String::new()
+}
+
+#[cfg(test)]
+mod jiggle_tests {
+    use super::*;
+    use aether_core::jiggle_demo_rig::{demo_scene, DEMO_CHARACTER};
+
+    #[test]
+    fn jiggle_section_lists_chain_fields_buttons_and_add_boxes() {
+        let scene = demo_scene();
+        let rows = DetailsPanel::rows(&scene, &[DEMO_CHARACTER], Some(DEMO_CHARACTER), false);
+        let ids: Vec<&str> = rows.iter().map(|r| r.id.as_str()).collect();
+        for want in [
+            "details.field.jiggle.enabled",
+            "details.field.jiggle.wind",
+            "details.field.jiggle.chain.0.preset",
+            "details.field.jiggle.chain.0.stiffness",
+            "details.field.jiggle.chain.0.damping",
+            "details.field.jiggle.chain.0.angle_limit_deg",
+            "details.field.jiggle.collider.2.radius",
+            "details.field.jiggle.new_chain",
+            "details.field.jiggle.new_collider",
+        ] {
+            assert!(ids.contains(&want), "missing row {want}");
+        }
+        assert!(!ids.contains(&"details.field.jiggle.document"), "the raw document is not a panel row");
+        let buttons: Vec<(&str, &PanelCommand)> = rows
+            .iter()
+            .filter_map(|r| r.button.as_ref().map(|b| (b.0.as_str(), &b.2)))
+            .collect();
+        let remove_chain = buttons
+            .iter()
+            .find(|b| b.0 == "details.jiggle.remove_chain.0")
+            .expect("remove chain button");
+        assert_eq!(remove_chain.1.name, "jiggle_remove_chain");
+        assert_eq!(remove_chain.1.args["chain"], 0);
+        assert!(buttons.iter().any(|b| b.0 == "details.jiggle.remove_collider.2"));
+        assert!(buttons.iter().any(|b| b.0 == "details.remove.jiggle"), "the section can be removed");
+        assert_eq!(default_for("jiggle.chain.0.stiffness", false), Some(json!(0.55f32)));
+        assert_eq!(default_for("jiggle.time_scale", false), Some(json!(1.0f32)));
+    }
 }

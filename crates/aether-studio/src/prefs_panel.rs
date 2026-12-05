@@ -22,6 +22,8 @@ pub struct Prefs {
     /// Older copies of a scene kept when it is saved.
     pub backups_keep: u32,
     pub show_grid: bool,
+    /// Draw jiggle chains, colliders and wind in the viewport.
+    pub show_jiggle: bool,
     pub snap_enabled: bool,
     pub snap_translate_m: f32,
     pub snap_rotate_deg: f32,
@@ -40,6 +42,7 @@ impl Default for Prefs {
             autosave_secs: 120,
             backups_keep: 3,
             show_grid: false,
+            show_jiggle: false,
             snap_enabled: false,
             snap_translate_m: 0.25,
             snap_rotate_deg: 15.0,
@@ -325,6 +328,7 @@ impl PrefsPanel {
         );
         check!("prefs.render_on_demand", "Draw only when something changes", "saves the GPU when idle", prefs.render_on_demand);
         check!("prefs.show_grid", "Show the grid", "", prefs.show_grid);
+        check!("prefs.show_jiggle", "Show jiggle", "chains, colliders and wind in the viewport", prefs.show_jiggle);
         check!("prefs.snap", "Snap while moving, turning and scaling", "", prefs.snap_enabled);
         stepper!(
             "prefs.snap_move",
