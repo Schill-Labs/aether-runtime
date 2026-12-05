@@ -13,6 +13,9 @@ const W2: [i32; 4] = [0, 21, 43, 64];
 const W3: [i32; 8] = [0, 9, 18, 27, 37, 46, 55, 64];
 const W4: [i32; 16] = [0, 4, 9, 13, 17, 21, 26, 30, 34, 38, 43, 47, 51, 55, 60, 64];
 
+#[path = "bc7_simd.rs"]
+pub mod simd;
+
 #[derive(Clone, Copy)]
 struct ModeInfo {
     subsets: u8,
@@ -562,49 +565,11 @@ fn encode_subset(px: &[Px], cfg: Cfg, refine: u32, full_p: bool) -> SubsetFit {
     best
 }
 
-/// 16-level (mode 6) index assignment: project each texel on the palette line, then look at the
-/// guessed entry and its two neighbours.
+/// 16-level (mode 6) index assignment: the nearest of all 16 palette entries for every texel
+/// (scalar, SSE2 or AVX2, all bit-identical; see `simd`).
+#[inline]
 fn assign16(px: &[Px], q0: &[i32; 4], q1: &[i32; 4], bail: u32) -> (u32, [u8; 16]) {
-    let d = [q1[0] - q0[0], q1[1] - q0[1], q1[2] - q0[2], q1[3] - q0[3]];
-    let mut pal = [[0i32; 4]; 16];
-    for (k, entry) in pal.iter_mut().enumerate() {
-        let w = W4[k];
-        for c in 0..4 {
-            entry[c] = (q0[c] * 64 + 32 + w * d[c]) >> 6;
-        }
-    }
-    let al2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2] + d[3] * d[3];
-    let scale = if al2 == 0 { 0.0 } else { 15.0 / al2 as f32 };
-    // A short palette line rounds to few distinct integer entries, so the best entry can sit
-    // further from the projection guess: widen the window there.
-    let win = if al2 < 32 * 32 { 2 } else { 1 };
-    let mut idx = [0u8; 16];
-    let mut total = 0u32;
-    for (i, p) in px.iter().enumerate() {
-        let g = if al2 == 0 {
-            0
-        } else {
-            let dot = (p[0] - q0[0]) * d[0] + (p[1] - q0[1]) * d[1] + (p[2] - q0[2]) * d[2] + (p[3] - q0[3]) * d[3];
-            ((dot as f32 * scale + 0.5).floor() as i32).clamp(0, 15) as usize
-        };
-        let (klo, khi) = if al2 == 0 { (0, 0) } else { (g.saturating_sub(win), (g + win).min(15)) };
-        let mut be = u32::MAX;
-        let mut bk = 0u8;
-        for (k, pe) in pal.iter().enumerate().take(khi + 1).skip(klo) {
-            let (a, b, c, e) = (p[0] - pe[0], p[1] - pe[1], p[2] - pe[2], p[3] - pe[3]);
-            let err = (a * a + b * b + c * c + e * e) as u32;
-            if err < be {
-                be = err;
-                bk = k as u8;
-            }
-        }
-        idx[i] = bk;
-        total += be;
-        if total >= bail {
-            return (u32::MAX, idx);
-        }
-    }
-    (total, idx)
+    simd::assign16(px, q0, q1, bail)
 }
 
 /// Pick the nearest palette entry for every texel. Returns the summed squared error and the indices.
@@ -805,23 +770,9 @@ fn mode6_endpoints(px: &[Px; 16], passes: u32) -> ([f32; 4], [f32; 4]) {
 }
 
 /// Error of coding `px` with the given indices under the endpoints `q0`/`q1` (no re-assignment).
+#[inline]
 fn error_fixed16(px: &[Px; 16], idx: &[u8; 16], q0: &[i32; 4], q1: &[i32; 4], bail: u32) -> u32 {
-    let d = [q1[0] - q0[0], q1[1] - q0[1], q1[2] - q0[2], q1[3] - q0[3]];
-    let mut total = 0u32;
-    for (p, &k) in px.iter().zip(idx) {
-        let w = W4[k as usize];
-        let mut e = 0i32;
-        for c in 0..4 {
-            let v = (q0[c] * 64 + 32 + w * d[c]) >> 6;
-            let df = p[c] - v;
-            e += df * df;
-        }
-        total += e as u32;
-        if total >= bail {
-            return u32::MAX;
-        }
-    }
-    total
+    simd::error_fixed16(px, idx, q0, q1, bail)
 }
 
 fn encode_mode6(px: &[Px; 16], pr: &Preset) -> Cand {

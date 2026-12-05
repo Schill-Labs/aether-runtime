@@ -46,6 +46,40 @@ fn main() {
         }
         return;
     }
+    if std::env::args().any(|a| a == "--bench") {
+        // Quiet micro-benchmark: one thread, fixed data, blocks per second, 5 runs.
+        let size = 256usize;
+        let imgs = test_images(size);
+        let blocks = imgs.len() * (size / 4) * (size / 4);
+        println!("fixed set: {} images of {size}x{size} = {blocks} blocks, single thread, 5 runs", imgs.len());
+        let run = |label: &str, f: &dyn Fn(&[u8]) -> usize| {
+            let mut rates: Vec<f64> = (0..5)
+                .map(|_| {
+                    let t = Instant::now();
+                    let mut sink = 0usize;
+                    for (_, img) in &imgs {
+                        sink = sink.wrapping_add(f(img));
+                    }
+                    std::hint::black_box(sink);
+                    blocks as f64 / t.elapsed().as_secs_f64()
+                })
+                .collect();
+            rates.sort_by(|a, b| a.total_cmp(b));
+            println!(
+                "{label:<10} median {:>8.0} blocks/s  (min {:.0}, max {:.0}, spread {:.1}%)",
+                rates[2],
+                rates[0],
+                rates[4],
+                (rates[4] - rates[0]) / rates[2] * 100.0
+            );
+        };
+        let s32 = size as u32;
+        run("legacy", &|img| compress_rgba_to_bc7_mode6(s32, s32, img).len());
+        for q in [TexQuality::Fast, TexQuality::Normal, TexQuality::Slow] {
+            run(&format!("{q:?}").to_lowercase(), &|img| encode_level(TexFormat::Bc7, q, s32, s32, img).len());
+        }
+        return;
+    }
     let size = 512usize;
     let imgs = test_images(size);
     let mb = (size * size * 4) as f64 / 1e6;

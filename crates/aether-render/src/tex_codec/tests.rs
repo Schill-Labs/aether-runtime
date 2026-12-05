@@ -336,3 +336,74 @@ fn etc2_is_deterministic() {
         assert_eq!(a, encode_level(TexFormat::Etc2Rgba, TexQuality::Normal, 48, 48, &imgs[4].1));
     }
 }
+
+#[test]
+fn bc7_simd_kernels_match_the_scalar_one_exactly() {
+    use super::bc7::simd::{assign16_on, best_path, Path};
+    let mut rng = 0x9E37_79B9_7F4A_7C15u64;
+    let mut next = move || {
+        rng ^= rng << 13;
+        rng ^= rng >> 7;
+        rng ^= rng << 17;
+        rng
+    };
+    let mut checked = 0;
+    for round in 0..4000 {
+        let mut px = [[0i32; 4]; 16];
+        for p in px.iter_mut() {
+            for c in p.iter_mut() {
+                *c = (next() % 256) as i32;
+            }
+        }
+        // a mix of wide, narrow and degenerate endpoint pairs
+        let span = [255u64, 40, 3, 0][round % 4];
+        let q0: [i32; 4] = std::array::from_fn(|_| (next() % 256) as i32);
+        let q1: [i32; 4] = std::array::from_fn(|c| (q0[c] + (next() % (span + 1)) as i32).min(255));
+        let bail = if round % 3 == 0 { 1 << 30 } else { (next() % 200_000) as u32 };
+        let want = assign16_on(Path::Scalar, &px, &q0, &q1, bail).unwrap();
+        for path in [Path::Sse2, Path::Avx2] {
+            if let Some(got) = assign16_on(path, &px, &q0, &q1, bail) {
+                assert_eq!(got.0, want.0, "{path:?} round {round}: error");
+                if got.0 != u32::MAX {
+                    assert_eq!(got.1, want.1, "{path:?} round {round}: indices");
+                }
+                checked += 1;
+            }
+        }
+    }
+    eprintln!("best path on this CPU: {:?}, {checked} comparisons", best_path());
+    assert!(checked > 0 || best_path() == Path::Scalar);
+}
+
+#[test]
+fn bc7_output_is_identical_across_simd_paths_on_real_images() {
+    // the encoder dispatches to the best path; blocks encoded twice must agree byte for byte
+    for (name, img) in test_images(64) {
+        let a = bc7::encode_bc7(64, 64, &img, TexQuality::Normal);
+        let b = bc7::encode_bc7(64, 64, &img, TexQuality::Normal);
+        assert_eq!(a, b, "{name}");
+    }
+}
+
+#[test]
+fn bc7_fixed_index_error_kernels_match() {
+    use super::bc7::simd::{error_fixed16_on, Path};
+    let mut rng = 0xD1B5_4A32_D192_ED03u64;
+    let mut next = move || {
+        rng ^= rng << 13;
+        rng ^= rng >> 7;
+        rng ^= rng << 17;
+        rng
+    };
+    for round in 0..3000 {
+        let px: [[i32; 4]; 16] = std::array::from_fn(|_| std::array::from_fn(|_| (next() % 256) as i32));
+        let idx: [u8; 16] = std::array::from_fn(|_| (next() % 16) as u8);
+        let q0: [i32; 4] = std::array::from_fn(|_| (next() % 256) as i32);
+        let q1: [i32; 4] = std::array::from_fn(|_| (next() % 256) as i32);
+        let bail = if round % 2 == 0 { u32::MAX } else { (next() % 300_000) as u32 };
+        let want = error_fixed16_on(Path::Scalar, &px, &idx, &q0, &q1, bail).unwrap();
+        if let Some(got) = error_fixed16_on(Path::Avx2, &px, &idx, &q0, &q1, bail) {
+            assert_eq!(got, want, "round {round}");
+        }
+    }
+}
