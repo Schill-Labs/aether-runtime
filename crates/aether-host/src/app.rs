@@ -760,6 +760,27 @@ impl NativeAgentSession {
         &mut self.eyes
     }
 
+    pub(crate) fn imported_mesh_tris_for_playtest(&self) -> &[[Vec3; 3]] {
+        if self.imported_scene.is_some() {
+            self.imported_mesh_tris.as_slice()
+        } else {
+            &[]
+        }
+    }
+
+    fn primary_script_index(scene: &aether_core::world_doc::UnifiedScene) -> Option<usize> {
+        scene
+            .scripts
+            .iter()
+            .position(|s| s.id == "main" && s.enabled && !s.source.trim().is_empty())
+            .or_else(|| {
+                scene
+                    .scripts
+                    .iter()
+                    .position(|s| s.enabled && !s.source.trim().is_empty())
+            })
+    }
+
     pub(crate) fn sync_secondary_renderer_pub(
         &mut self,
         target: &mut Renderer,
@@ -2111,8 +2132,7 @@ impl NativeAgentSession {
             }
             "sim_step" => {
                 let secs = (args["seconds"].as_f64().unwrap_or(1.0 / 60.0) as f32).clamp(0.0, 2.0);
-                // Keep scene.logic_graph & script vars aligned with live host state before ticking.
-                self.unified.scene.logic_graph = self.editor.blueprint.clone();
+                // Keep declared player_speed aligned with live runtime state before ticking.
                 self.unified.scene.player_speed = self.runtime.player_speed;
 
                 let input = aether_core::sim::SimInput {
@@ -2126,6 +2146,7 @@ impl NativeAgentSession {
                         .possess_id()
                         .and_then(|id| u64::try_from(id).ok())
                         .map(aether_core::world_doc::EntityId),
+                    stamina_allows: self.runtime.stamina_allows(),
                     damage_targets: Vec::new(),
                     heal_targets: Vec::new(),
                     custom_events: Vec::new(),
@@ -2136,19 +2157,149 @@ impl NativeAgentSession {
                 } else {
                     &[]
                 };
-                let rep = aether_core::sim::step_sim_duration(
+                let mut total_sub_checks: u32 = 0;
+                let mut all_jobs_ran: Vec<Value> = Vec::new();
+                let runtime = &mut self.runtime;
+                let root_entity_id = self.unified.root_entity_id;
+
+                let rep = aether_core::sim::step_sim_duration_with_hook(
                     &mut self.unified.scene,
                     &mut self.parry_world,
                     extra_tris,
                     &mut self.sim_state,
                     &input,
                     secs,
+                    |scene, parry, rt, fixed_dt| {
+                        // Project authoritative UnifiedScene -> ToolRuntime::world for this fixed tick
+                        let mut live_ids = std::collections::BTreeSet::new();
+                        for ent in scene.entities.values() {
+                            if ent.id == root_entity_id {
+                                continue;
+                            }
+                            let Ok(rid) = i32::try_from(ent.id.0) else {
+                                continue;
+                            };
+                            live_ids.insert(rid);
+                            let (yaw, _, _) = Quat::from_array(ent.transform.rotation)
+                                .normalize()
+                                .to_euler(EulerRot::YXZ);
+                            let scale = ((ent.transform.scale[0]
+                                + ent.transform.scale[1]
+                                + ent.transform.scale[2])
+                                / 3.0)
+                                .max(0.05);
+                            runtime.world.upsert_with_id(aether_agent::Entity {
+                                id: rid,
+                                name: ent.name.clone(),
+                                x: ent.transform.translation[0],
+                                y: ent.transform.translation[1],
+                                z: ent.transform.translation[2],
+                                yaw,
+                                scale,
+                                tags: ent.tags.clone(),
+                            });
+                        }
+                        runtime.world.retain_ids(&live_ids);
+                        runtime.elapsed = rt.elapsed;
+                        for (k, v) in &scene.game_vars {
+                            runtime.blackboard_mut().insert(k.clone(), v.to_json());
+                        }
+
+                        // Snapshot poses & blackboard before ticking ToolRuntime subsystems
+                        let before_poses: std::collections::BTreeMap<i32, (f32, f32, f32, f32)> =
+                            runtime
+                                .world
+                                .values()
+                                .map(|e| (e.id, (e.x, e.y, e.z, e.yaw)))
+                                .collect();
+                        let before_bb = runtime.blackboard().clone();
+
+                        let (sub_checks, jobs_ran) = runtime.tick_subsystems_fixed_step(fixed_dt);
+                        total_sub_checks = total_sub_checks.saturating_add(sub_checks);
+                        all_jobs_ran.extend(jobs_ran);
+
+                        // Reconcile any entity transforms/spawns/despawns mutated by ToolRuntime subsystems
+                        let mut after_ids = std::collections::BTreeSet::new();
+                        for ent in runtime.world.values() {
+                            after_ids.insert(ent.id);
+                            let eid = aether_core::world_doc::EntityId(ent.id as u64);
+                            if let Some(&(bx, by, bz, byaw)) = before_poses.get(&ent.id) {
+                                let moved = (ent.x - bx).abs() > 1e-5
+                                    || (ent.y - by).abs() > 1e-5
+                                    || (ent.z - bz).abs() > 1e-5
+                                    || (ent.yaw - byaw).abs() > 1e-5;
+                                if moved {
+                                    if let Some(ue) = scene.get_mut(eid) {
+                                        ue.transform = aether_core::world_doc::Transform::from_trs(
+                                            Vec3::new(ent.x, ent.y, ent.z),
+                                            Quat::from_rotation_y(ent.yaw),
+                                            Vec3::from_array(ue.transform.scale),
+                                        );
+                                        parry.set_entity_position(eid.0, [ent.x, ent.y, ent.z]);
+                                    }
+                                }
+                            } else {
+                                // Spawned by a scheduled job or runtime script
+                                let new_id = scene.spawn(&ent.name);
+                                if let Some(ue) = scene.get_mut(new_id) {
+                                    ue.parent = Some(root_entity_id);
+                                    for t in &ent.tags {
+                                        ue.tags.insert(t.clone());
+                                    }
+                                    ue.transform = aether_core::world_doc::Transform::from_trs(
+                                        Vec3::new(ent.x, ent.y, ent.z),
+                                        Quat::from_rotation_y(ent.yaw),
+                                        Vec3::splat(ent.scale.max(0.05)),
+                                    );
+                                }
+                                rt.parry_dirty = true;
+                            }
+                        }
+                        let mut removed_any = false;
+                        for &bid in before_poses.keys() {
+                            if !after_ids.contains(&bid) {
+                                scene.delete(aether_core::world_doc::EntityId(bid as u64));
+                                removed_any = true;
+                            }
+                        }
+                        if removed_any {
+                            rt.parry_dirty = true;
+                        }
+
+                        // Propagate any blackboard keys written by subsystems (collect/timer/arena/respawn/life/hold/etc.)
+                        for (k, v) in runtime.blackboard() {
+                            if before_bb.get(k) != Some(v) {
+                                if let Some(gv) = aether_core::world_doc::GameVarValue::from_json(v) {
+                                    scene.game_vars.insert(k.clone(), gv);
+                                }
+                                if k == "playable.won" && v.as_bool() == Some(true) {
+                                    scene.game_vars.insert(
+                                        "won".to_string(),
+                                        aether_core::world_doc::GameVarValue::Bool(true),
+                                    );
+                                    if rt.outcome == aether_core::playtest::PlaytestOutcome::Playing {
+                                        rt.outcome = aether_core::playtest::PlaytestOutcome::Won;
+                                    }
+                                } else if k == "playable.lost" && v.as_bool() == Some(true) {
+                                    scene.game_vars.insert(
+                                        "lost".to_string(),
+                                        aether_core::world_doc::GameVarValue::Bool(true),
+                                    );
+                                    if rt.outcome == aether_core::playtest::PlaytestOutcome::Playing {
+                                        rt.outcome = aether_core::playtest::PlaytestOutcome::Lost;
+                                    }
+                                }
+                            }
+                        }
+                        scene.propagate_transforms();
+                        Ok(())
+                    },
                 )?;
 
-                // Sync live script VM vars back into self.script_vm for `native_script(inspect)`
-                if let Some(main_sc) = self.unified.scene.scripts.iter().find(|s| s.id == "main") {
+                // Sync live primary script VM vars back into self.script_vm for `native_script(inspect)`
+                if let Some(sc_idx) = Self::primary_script_index(&self.unified.scene) {
                     if let Some(vm) = &mut self.script_vm {
-                        for (k, v) in &main_sc.vars {
+                        for (k, v) in &self.unified.scene.scripts[sc_idx].vars {
                             vm.vm.vars.insert(k.clone(), *v);
                         }
                     }
@@ -2156,6 +2307,7 @@ impl NativeAgentSession {
                 self.sync_game_vars_to_blackboard();
                 self.runtime.elapsed = rep.elapsed;
                 self.runtime.player_speed = self.unified.scene.player_speed;
+                self.unified.scene.sim_state = Some(self.sim_state.to_persisted());
                 if let Some(ppos) = rep.player_pos {
                     self.runtime.world.camera.x = ppos[0];
                     self.runtime.world.camera.y = ppos[1] + 1.7;
@@ -2190,14 +2342,17 @@ impl NativeAgentSession {
                     "elapsed": (rep.elapsed * 1000.0).round() / 1000.0,
                     "stepped": (secs * 1000.0).round() / 1000.0,
                     "ticks": rep.ticks,
-                    "contact_checks": rep.contacts,
+                    "accumulator": (self.sim_state.accumulator * 10000.0).round() / 10000.0,
+                    "contact_checks": rep.contacts + (total_sub_checks as usize),
                     "physics": self.parry_world.body_count(),
+                    "path_followers": self.runtime.active_path_followers(),
                     "scripts_executed": rep.scripts_executed,
                     "logic_graph_nodes_executed": rep.logic_graph_nodes_executed,
                     "mode": self.runtime.control_mode(),
                     "player_speed": self.unified.scene.player_speed,
                     "outcome": rep.outcome.as_str(),
                     "driven": driven,
+                    "jobs_ran": all_jobs_ran,
                     "world_hash": self.unified.deterministic_scene_hash(),
                 }))
             }
@@ -2212,7 +2367,6 @@ impl NativeAgentSession {
                         | "undo"
                         | "load_scene"
                         | "load_world"
-                        | "sim_step"
                         | "burst_spawn"
                         | "set_camera"
                         | "run_plan"
@@ -2283,16 +2437,6 @@ impl NativeAgentSession {
                         let _ = self.unified.commit_with_aux(tx, aux_after);
                     }
                     self.sync_crash_context();
-                    if tool == "sim_step" {
-                        let cam = self.runtime.world.camera;
-                        crate::crash_capture::record_telemetry_event(
-                            "sim_step",
-                            cam.x,
-                            cam.y,
-                            cam.z,
-                            None,
-                        );
-                    }
                 }
                 Ok(res)
             }
@@ -11390,7 +11534,8 @@ impl NativeAgentSession {
             .ok_or("native_save_aether requires string 'path'")?;
         // Flush live session state into authoritative UnifiedScene before writing .aether.
         if let Some(compiled) = &self.script_vm {
-            if let Some(sc) = self.unified.scene.scripts.iter_mut().find(|s| s.id == "main") {
+            if let Some(sc_idx) = Self::primary_script_index(&self.unified.scene) {
+                let sc = &mut self.unified.scene.scripts[sc_idx];
                 sc.vars = compiled
                     .vm
                     .vars
@@ -11399,9 +11544,18 @@ impl NativeAgentSession {
                     .collect();
             }
         }
-        self.unified.scene.logic_graph = self.editor.blueprint.clone();
         self.sync_blackboard_to_game_vars();
         self.unified.scene.player_speed = self.runtime.player_speed;
+        self.unified.scene.sim_state = if self.sim_state.tick > 0
+            || self.sim_state.accumulator > 0.0
+            || self.sim_state.logic_begin_play_ran
+            || !self.sim_state.collected_pickups.is_empty()
+            || self.sim_state.outcome != aether_core::playtest::PlaytestOutcome::Playing
+        {
+            Some(self.sim_state.to_persisted())
+        } else {
+            None
+        };
         self.unified.scene.camera_override = self.camera_override.map(|c| {
             aether_core::world_doc::SceneCameraOverride {
                 eye: c.eye,
@@ -11424,7 +11578,12 @@ impl NativeAgentSession {
             .unified
             .load_aether_file(Path::new(path), &mut self.renderer)?;
         *self.runtime = ToolRuntime::new();
-        self.sim_state.reset(self.session_seed);
+        if let Some(ps) = &self.unified.scene.sim_state {
+            self.sim_state = aether_core::sim::SimRuntimeState::from_persisted(ps);
+            self.runtime.elapsed = self.sim_state.elapsed;
+        } else {
+            self.sim_state.reset(self.session_seed);
+        }
         self.studio_mode = false;
         self.imported_scene = None;
         self.rerecast_nav = None;
@@ -11471,13 +11630,8 @@ impl NativeAgentSession {
         self.sync_game_vars_to_blackboard();
 
         // 3. Hydrate ScriptVm from UnifiedScene::scripts (recompiling bytecode & restoring live vars)
-        if let Some(main_sc) = self
-            .unified
-            .scene
-            .scripts
-            .iter()
-            .find(|s| s.enabled && !s.source.trim().is_empty())
-        {
+        if let Some(sc_idx) = Self::primary_script_index(&self.unified.scene) {
+            let main_sc = &self.unified.scene.scripts[sc_idx];
             if let Ok(mut compiled) = aether_core::scripting::CompiledScript::from_source(&main_sc.source) {
                 for (k, v) in &main_sc.vars {
                     compiled.vm.vars.insert(k.clone(), *v);
@@ -18119,7 +18273,7 @@ End Actor"#,
 
     #[test]
     fn oneworld_sim_step_and_playtest_deterministic_same_seed_and_inputs() {
-        let run_once = || -> (String, [f32; 3]) {
+        let setup_scene = || -> NativeAgentSession {
             let mut s = open_oneworld_stub_session();
             s.call("spawn", json!({ "kind": "monolith", "tag": "player", "x": 0.0, "y": 0.0, "z": 4.0 }))
                 .unwrap();
@@ -18134,24 +18288,68 @@ End Actor"#,
             )
             .unwrap();
             s.call("set_control_mode", json!({ "mode": "character", "speed": 6.0 })).unwrap();
-            s.call("inject_key", json!({ "code": "KeyW", "down": true })).unwrap();
-            let step = s.call("sim_step", json!({ "seconds": 0.75 })).unwrap();
-            s.call("inject_key", json!({ "code": "KeyW", "down": false })).unwrap();
-            let h = s.call("world_hash", json!({})).unwrap()["hash"]
-                .as_str()
-                .unwrap()
-                .to_string();
-            let pos = [
-                step["driven"]["x"].as_f64().unwrap() as f32,
-                step["driven"]["y"].as_f64().unwrap() as f32,
-                step["driven"]["z"].as_f64().unwrap() as f32,
-            ];
-            (h, pos)
+            s
         };
-        let (h1, p1) = run_once();
-        let (h2, p2) = run_once();
-        assert_eq!(h1, h2, "identical seed + inputs must produce identical world_hash");
-        assert_eq!(p1, p2);
+
+        // Run via `playtest_run` (45 fixed ticks = 0.75s at 1/60s, seed = session_seed)
+        // `playtest_run` clones the live scene without mutating `s`, so running `sim_step`
+        // right afterward on the same session tests the exact same initial state & seed.
+        let mut s = setup_scene();
+        let seed = s.session_seed;
+        let pt_res = s
+            .call(
+                "playtest_run",
+                json!({
+                    "scene": "current",
+                    "ticks": 45,
+                    "dt": 1.0 / 60.0,
+                    "seed": seed,
+                    "player_speed": 6.0,
+                    "inputs": [{
+                        "start_tick": 0,
+                        "end_tick": 45,
+                        "keys": ["KeyW"],
+                        "yaw_deg": 0.0
+                    }],
+                    "assertions": [
+                        { "kind": "outcome", "expected": "playing" }
+                    ]
+                }),
+            )
+            .unwrap();
+        assert_eq!(pt_res["passed"], true, "playtest_run must pass: {pt_res}");
+        assert_eq!(pt_res["game_vars"]["keys_collected"], 1.0);
+        let pt_scene_hash = pt_res["scene_world_hash"].as_str().unwrap().to_string();
+        let pt_player = pt_res["final_entities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["is_player"] == true)
+            .unwrap();
+        let pt_pos = [
+            pt_player["position"][0].as_f64().unwrap() as f32,
+            pt_player["position"][1].as_f64().unwrap() as f32,
+            pt_player["position"][2].as_f64().unwrap() as f32,
+        ];
+
+        // Run via `sim_step` with exact same 45 * (1/60) = 0.75s and inputs
+        s.call("inject_key", json!({ "code": "KeyW", "down": true })).unwrap();
+        let step = s.call("sim_step", json!({ "seconds": 0.75 })).unwrap();
+        s.call("inject_key", json!({ "code": "KeyW", "down": false })).unwrap();
+        let sim_scene_hash = s.unified.deterministic_scene_hash();
+        let sim_pos = [
+            step["driven"]["x"].as_f64().unwrap() as f32,
+            step["driven"]["y"].as_f64().unwrap() as f32,
+            step["driven"]["z"].as_f64().unwrap() as f32,
+        ];
+
+        assert_eq!(
+            pt_scene_hash, sim_scene_hash,
+            "playtest_run and sim_step must integrate identically and produce the same scene world_hash"
+        );
+        assert!((pt_pos[0] - sim_pos[0]).abs() < 1e-3);
+        assert!((pt_pos[1] - sim_pos[1]).abs() < 1e-3);
+        assert!((pt_pos[2] - sim_pos[2]).abs() < 1e-3);
     }
 
     #[test]
@@ -18237,14 +18435,35 @@ on tick {
         let dz = diag["driven"]["z"].as_f64().unwrap();
         assert!(dx > -5.7 && dx < 5.7 && dz > -5.7 && dz < 5.7, "angled wall walk escaped room: ({dx}, {dz})");
 
-        // Challenger 2: High speed (50 m/s) + large timestep (0.5s => 25m raw step) -> must NOT tunnel!
+        // Challenger 2a: High speed (120 m/s => 2.0m raw displacement per FIXED_DT tick, 5x wall thickness)
         s.call("set_transform", json!({ "id": pid, "x": 0.0, "y": 0.0, "z": 0.0 })).unwrap();
-        s.call("set_control_mode", json!({ "mode": "character", "speed": 50.0 })).unwrap();
+        s.call("set_control_mode", json!({ "mode": "character", "speed": 120.0 })).unwrap();
         s.call("inject_key", json!({ "code": "KeyD", "down": true })).unwrap();
         let fast = s.call("sim_step", json!({ "seconds": 0.5 })).unwrap();
         s.call("inject_key", json!({ "code": "KeyD", "down": false })).unwrap();
         let fx = fast["driven"]["x"].as_f64().unwrap();
-        assert!(fx < 5.7, "high-speed large-dt tunneled through east wall: x={fx}");
+        assert!(fx < 5.7, "high-speed tick (2.0m/tick) tunneled through east wall: x={fx}");
+
+        // Challenger 2b: Genuine single large tick (dt = 0.5s at 50 m/s => 25m in ONE tick) -> must NOT tunnel!
+        s.call("set_transform", json!({ "id": pid, "x": 0.0, "y": 0.0, "z": 0.0 })).unwrap();
+        s.unified.scene.player_speed = 50.0;
+        let big_input = aether_core::sim::SimInput {
+            control_mode: "character".to_string(),
+            keys: ["KeyD".to_string()].into_iter().collect(),
+            yaw_rad: Some(0.0),
+            ..Default::default()
+        };
+        let big_rep = aether_core::sim::step_sim_tick(
+            &mut s.unified.scene,
+            &mut s.parry_world,
+            &[],
+            &mut s.sim_state,
+            &big_input,
+            0.5,
+        )
+        .unwrap();
+        let big_x = big_rep.player_pos.unwrap()[0];
+        assert!(big_x < 5.7, "genuine large-dt single tick (25m) tunneled through east wall: x={big_x}");
 
         // Challenger 3: Cannot collect same key twice (staying at key position across multiple ticks)
         // Reset cleanly for deterministic key-count checks
@@ -18292,6 +18511,216 @@ on tick {
         s_reload.call("set_transform", json!({ "id": pid2, "x": 0.0, "y": 0.0, "z": -7.2 })).unwrap();
         s_reload.call("sim_step", json!({ "seconds": 0.05 })).unwrap();
         assert_eq!(s_reload.call("bb_get", json!({ "key": "won" })).unwrap()["value"], true);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn oneworld_sim_step_ticks_paths_flow_and_joints() {
+        let mut s = open_oneworld_stub_session();
+        let mover_id = s
+            .call("spawn", json!({ "kind": "orb", "tag": "mover", "x": 0.0, "y": 0.5, "z": 0.0 }))
+            .unwrap()["id"]
+            .as_i64()
+            .unwrap();
+        let flow_id = s
+            .call("spawn", json!({ "kind": "orb", "tag": "follower", "x": 0.0, "y": 0.5, "z": 4.0 }))
+            .unwrap()["id"]
+            .as_i64()
+            .unwrap();
+
+        // 1. Path follower advances under sim_step
+        s.call(
+            "path_follow",
+            json!({ "id": mover_id, "points": [[0.0, 0.0], [6.0, 0.0]], "speed": 4.0 }),
+        )
+        .unwrap();
+        // 2. Flow field follower advances under sim_step
+        s.call("flow_build", json!({ "x": 0.0, "z": 0.0 })).unwrap();
+        s.call("flow_follow", json!({ "ids": [flow_id], "speed": 4.0 })).unwrap();
+
+        s.call("sim_step", json!({ "seconds": 0.5 })).unwrap();
+
+        let mover = s
+            .unified
+            .scene
+            .get(aether_core::world_doc::EntityId(mover_id as u64))
+            .unwrap();
+        assert!(
+            mover.transform.translation[0] > 0.2,
+            "path_follow must advance entity under sim_step, got x={}",
+            mover.transform.translation[0]
+        );
+        let follower = s
+            .unified
+            .scene
+            .get(aether_core::world_doc::EntityId(flow_id as u64))
+            .unwrap();
+        assert!(
+            follower.transform.translation[2] < 3.5,
+            "flow_follow must advance entity under sim_step, got z={}",
+            follower.transform.translation[2]
+        );
+    }
+
+    #[test]
+    fn oneworld_sim_step_ticks_stamina_collect_timer_arena_respawn_life_and_hold() {
+        let mut s = open_oneworld_stub_session();
+        s.call("spawn", json!({ "kind": "monolith", "tag": "player", "x": 0.0, "y": 0.0, "z": 0.0 }))
+            .unwrap();
+        s.call("spawn", json!({ "kind": "orb", "tag": "coin", "x": 0.0, "y": 0.0, "z": 0.0 }))
+            .unwrap();
+
+        // Timer expires under sim_step -> sets playable.timeup in blackboard & game_vars
+        s.call("timer_latch", json!({ "id": "t1", "secs": 1 })).unwrap();
+        // Collect subsystem collects nearby coin -> sets playable.won
+        s.call("collect_latch", json!({ "id": "c1", "tag": "coin", "need": 1 }))
+            .unwrap();
+        // Stamina drains while character moves
+        s.call("stamina_latch", json!({ "id": "s1", "n": 5 })).unwrap();
+        s.call("set_control_mode", json!({ "mode": "character", "speed": 6.0 })).unwrap();
+        s.call("inject_key", json!({ "code": "KeyW", "down": true })).unwrap();
+
+        s.call("sim_step", json!({ "seconds": 1.2 })).unwrap();
+        s.call("inject_key", json!({ "code": "KeyW", "down": false })).unwrap();
+
+        assert_eq!(
+            s.call("bb_get", json!({ "key": "playable.timeup" })).unwrap()["value"],
+            true,
+            "timer subsystem must tick and set playable.timeup under sim_step"
+        );
+        assert_eq!(
+            s.call("bb_get", json!({ "key": "playable.won" })).unwrap()["value"],
+            true,
+            "collect subsystem must tick and set playable.won under sim_step"
+        );
+    }
+
+    #[test]
+    fn oneworld_sim_step_ticks_runtime_scripts_patrols_and_jobs() {
+        let mut s = open_oneworld_stub_session();
+        let guard_id = s
+            .call("spawn", json!({ "kind": "monolith", "tag": "guard", "x": 0.0, "y": 0.0, "z": 0.0 }))
+            .unwrap()["id"]
+            .as_i64()
+            .unwrap();
+        let spinner_id = s
+            .call("spawn", json!({ "kind": "orb", "tag": "spinner", "x": 3.0, "y": 1.0, "z": 0.0 }))
+            .unwrap()["id"]
+            .as_i64()
+            .unwrap();
+
+        // 1. Runtime script (`attach_script`) advances entity under sim_step
+        s.call(
+            "attach_script",
+            json!({ "id": spinner_id, "name": "spin_y" }),
+        )
+        .unwrap();
+        // 2. Patrol (`attach_patrol`) advances guard under sim_step
+        s.call(
+            "attach_patrol",
+            json!({ "id": guard_id, "ax": 0.0, "az": 0.0, "bx": 5.0, "bz": 0.0, "wait": 0.0 }),
+        )
+        .unwrap();
+        // 3. Scheduled job (`schedule_job`) runs after 5 frames under sim_step
+        s.call(
+            "schedule_job",
+            json!({
+                "name": "mark_job_done",
+                "in_frames": 5,
+                "tool": "bb_set",
+                "args": { "key": "job_fired", "value": true }
+            }),
+        )
+        .unwrap();
+
+        let step = s.call("sim_step", json!({ "seconds": 0.5 })).unwrap();
+
+        let jobs_ran = step["jobs_ran"].as_array().unwrap();
+        assert!(!jobs_ran.is_empty(), "scheduled job must execute under sim_step");
+        assert_eq!(
+            s.call("bb_get", json!({ "key": "job_fired" })).unwrap()["value"],
+            true,
+            "scheduled job side-effect must propagate to blackboard/game_vars"
+        );
+        let guard = s
+            .unified
+            .scene
+            .get(aether_core::world_doc::EntityId(guard_id as u64))
+            .unwrap();
+        assert!(
+            guard.transform.translation[0] > 0.2,
+            "patrol must advance guard under sim_step, got x={}",
+            guard.transform.translation[0]
+        );
+        let spinner = s
+            .unified
+            .scene
+            .get(aether_core::world_doc::EntityId(spinner_id as u64))
+            .unwrap();
+        let (syaw, _, _) = Quat::from_array(spinner.transform.rotation)
+            .normalize()
+            .to_euler(EulerRot::YXZ);
+        assert!(
+            syaw.abs() > 0.1,
+            "attach_script(spin) must rotate entity under sim_step, got yaw={syaw}"
+        );
+    }
+
+    #[test]
+    fn oneworld_mid_game_save_matches_uninterrupted_run_hash() {
+        let dir = std::env::temp_dir().join(format!(
+            "aether_oneworld_faithful_mid_{}",
+            std::process::id()
+        ));
+        let _ = fs::create_dir_all(&dir);
+        let save_path = dir.join("faithful_mid.aether");
+
+        let build = || -> NativeAgentSession {
+            let mut s = open_oneworld_stub_session();
+            s.call("spawn", json!({ "kind": "monolith", "tag": "player", "x": 0.0, "y": 0.0, "z": 4.0 }))
+                .unwrap();
+            s.call(
+                "native_script",
+                json!({
+                    "action": "compile_and_reload",
+                    "source": "var r = 0; var n = 0; on begin_play { set_var(\"init\", 1); } on tick { r = rand(); n = n + 1; set_var(\"r\", r); set_var(\"n\", n); }"
+                }),
+            )
+            .unwrap();
+            s.call("set_control_mode", json!({ "mode": "character", "speed": 6.0 })).unwrap();
+            s
+        };
+
+        // Uninterrupted run: 15 ticks + 15 ticks = 30 ticks (0.50s)
+        let mut s_full = build();
+        s_full.call("inject_key", json!({ "code": "KeyW", "down": true })).unwrap();
+        s_full.call("sim_step", json!({ "seconds": 0.25 })).unwrap();
+        s_full.call("sim_step", json!({ "seconds": 0.25 })).unwrap();
+        s_full.call("inject_key", json!({ "code": "KeyW", "down": false })).unwrap();
+        let hash_full = s_full.unified.deterministic_scene_hash();
+        let r_full = s_full.call("bb_get", json!({ "key": "r" })).unwrap()["value"].clone();
+
+        // Interrupted run: 15 ticks -> save -> fresh session load -> 15 ticks
+        let mut s_part1 = build();
+        s_part1.call("inject_key", json!({ "code": "KeyW", "down": true })).unwrap();
+        s_part1.call("sim_step", json!({ "seconds": 0.25 })).unwrap();
+        s_part1.call("native_save_aether", json!({ "path": save_path.display().to_string() })).unwrap();
+
+        let mut s_part2 = open_oneworld_stub_session();
+        s_part2.call("native_load_aether", json!({ "path": save_path.display().to_string() })).unwrap();
+        s_part2.call("set_control_mode", json!({ "mode": "character", "speed": 6.0 })).unwrap();
+        s_part2.call("inject_key", json!({ "code": "KeyW", "down": true })).unwrap();
+        s_part2.call("sim_step", json!({ "seconds": 0.25 })).unwrap();
+        s_part2.call("inject_key", json!({ "code": "KeyW", "down": false })).unwrap();
+        let hash_split = s_part2.unified.deterministic_scene_hash();
+        let r_split = s_part2.call("bb_get", json!({ "key": "r" })).unwrap()["value"].clone();
+
+        assert_eq!(r_full, r_split, "mid-game save/reload must preserve SimRng state identically");
+        assert_eq!(
+            hash_full, hash_split,
+            "mid-game save/reload + continue must match uninterrupted run world_hash"
+        );
 
         let _ = fs::remove_dir_all(&dir);
     }

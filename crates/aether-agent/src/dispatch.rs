@@ -1222,6 +1222,85 @@ impl ToolRuntime {
         self.assets.materials.remove(&id);
     }
 
+    pub fn stamina_allows(&self) -> bool {
+        self.stamina.allows()
+    }
+
+    pub fn active_path_followers(&self) -> usize {
+        self.paths.active()
+    }
+
+    /// Tick all `ToolRuntime` gameplay, navigation, script, patrol, and scheduled-job
+    /// subsystems for one canonical fixed simulation tick (`dt = FIXED_DT`).
+    ///
+    /// Called from `aether-host`'s unified fixed-tick `sim_step` loop so every
+    /// `ToolRuntime` subsystem advances cleanly alongside `aether_core::sim::step_sim_tick`.
+    pub fn tick_subsystems_fixed_step(&mut self, dt: f32) -> (u32, Vec<Value>) {
+        let trying = ["KeyW", "KeyA", "KeyS", "KeyD"]
+            .iter()
+            .any(|k| self.keys.contains(*k));
+        let allow = self.stamina.allows();
+        if self.control_mode == "character" {
+            self.stamina.tick(trying && allow, !trying, dt);
+        }
+
+        let checks = self.tick_sim(dt);
+        self.sleep.tick(&mut self.blackboard, dt);
+        self.fish.tick(&mut self.world, &mut self.blackboard, dt);
+        self.lockpick.tick(&mut self.world, &mut self.blackboard, dt);
+        self.toss.tick(&mut self.world, &mut self.blackboard, dt);
+        self.ride.tick(&mut self.world);
+        self.hook.tick(&mut self.world, &mut self.blackboard, dt);
+        self.grow.tick(&mut self.world, &mut self.blackboard, dt);
+        if self.hold.tick(&self.world, dt) {
+            self.blackboard.insert("playable.won".into(), json!(true));
+        }
+        if self.arena.tick(&self.world) {
+            self.blackboard.insert("playable.lost".into(), json!(true));
+        }
+        if self.respawn.tick(&mut self.world) {
+            self.blackboard.insert("playable.lost".into(), json!(true));
+        }
+        if self.timer.tick(dt) {
+            self.blackboard.insert("playable.timeup".into(), json!(true));
+        }
+        if self.life.tick(&self.world) {
+            self.blackboard.insert("playable.lost".into(), json!(true));
+        }
+        if self.collect.tick(&mut self.world) {
+            self.blackboard.insert("playable.won".into(), json!(true));
+        }
+        self.scripts.tick(dt, self.elapsed, &mut self.world);
+        self.tick_patrols(dt);
+
+        let due = self.jobs.advance(1);
+        let mut jobs_ran = Vec::new();
+        for job in due {
+            let ok = self.dispatch(&job.tool, job.args.clone());
+            self.command_seq = self.command_seq.saturating_add(1);
+            self.command_log.push(json!({
+                "seq": self.command_seq,
+                "t": round3(self.elapsed),
+                "tool": job.tool,
+                "ok": ok.is_ok(),
+                "ms": null,
+            }));
+            if self.command_log.len() > 512 {
+                self.command_log.remove(0);
+            }
+            match ok {
+                Ok(_) => jobs_ran.push(json!({ "id": job.id, "name": job.name, "ok": true })),
+                Err(err) => jobs_ran.push(json!({
+                    "id": job.id,
+                    "name": job.name,
+                    "ok": false,
+                    "error": err,
+                })),
+            }
+        }
+        (checks, jobs_ran)
+    }
+
     pub fn call(&mut self, tool: &str, args: Value) -> Result<Value, String> {
         self.call_depth += 1;
         let t0 = Instant::now();

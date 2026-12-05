@@ -22,7 +22,7 @@
 
 ## 2. Single Deterministic Tick (`aether_core::sim::step_sim_tick`)
 
-Both `sim_step` (in `aether-host`) and `playtest_run` / `playtest_replay` (in `aether-core::playtest` and `aether-host::agent_playtest`) execute the **exact same function**: `aether_core::sim::step_sim_tick` (with `step_sim_duration` subdividing durations into fixed `FIXED_DT = 1.0 / 60.0` substeps).
+`sim_step` (in `aether-host`), `playtest_run` / `playtest_replay` (in `aether-core::playtest` and `aether-host::agent_playtest`), and `aether-player` interactive/smoke playback all execute the **exact same function**: `aether_core::sim::step_sim_tick` driven by a fixed-timestep accumulator (`SimRuntimeState.accumulator`, `FIXED_DT = 1.0 / 60.0` s) that runs whole `FIXED_DT` ticks and carries any sub-tick remainder across calls (with `aether-player` interpolating render transforms between ticks using `accumulator / FIXED_DT`).
 
 ### Fixed Execution Order per Tick
 1. **Input**: Resolve active player entity (possessed entity, explicit override, or `player` tag), capture held keys (`BTreeSet<String>`), movement axis, yaw, jump, control mode, and any timeline events. Ensure `ParryPhysicsWorld` is synchronized with `UnifiedScene`.

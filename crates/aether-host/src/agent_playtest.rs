@@ -6,7 +6,7 @@ use crate::agent_eyes::{format_eyes_error, relative_display_path, resolve_projec
 use crate::app::NativeAgentSession;
 use aether_agent::{get_scene, list_scene_names, SceneDoc};
 use aether_core::playtest::{
-    extract_sim_entities, replay_playtest, run_playtest_scene, InputTimelineEntry,
+    extract_sim_entities, replay_playtest, run_playtest_scene_with_extra_tris, InputTimelineEntry,
     PlaytestAssertion, PlaytestConfig, PlaytestRecording, MAX_PLAYTEST_INPUTS, MAX_PLAYTEST_TICKS,
 };
 
@@ -270,7 +270,16 @@ pub(crate) fn playtest_run_cmd(
         assertions,
     };
 
-    let report = run_playtest_scene(&scene, config)
+    let is_current_scene = args["scene"]
+        .as_str()
+        .map(|s| s.trim().eq_ignore_ascii_case("current"))
+        .unwrap_or(true);
+    let extra_tris = if is_current_scene {
+        session.imported_mesh_tris_for_playtest()
+    } else {
+        &[]
+    };
+    let report = run_playtest_scene_with_extra_tris(&scene, config, extra_tris)
         .map_err(|e| format_eyes_error(TOOL, "config", "valid playtest parameters", &e))?;
 
     let mut written_record_path: Option<String> = None;
@@ -328,6 +337,7 @@ pub(crate) fn playtest_run_cmd(
         "seed": report.seed,
         "outcome": report.outcome,
         "world_hash": report.world_hash,
+        "scene_world_hash": report.scene_world_hash,
         "game_vars": game_vars_json,
         "assertions": report.assertions,
         "events": report.events,

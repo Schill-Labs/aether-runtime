@@ -206,8 +206,8 @@ pub struct PlaytestRunArgs {
     pub player_speed: Option<f32>,
     /// Scripted input timeline entries.
     pub inputs: Option<Vec<PlaytestInputArg>>,
-    /// Assertions evaluated at the end of the playtest.
-    pub assertions: Option<Vec<PlaytestAssertionArg>>,
+    /// Assertions evaluated at the end of the playtest (required; non-empty).
+    pub assertions: Vec<PlaytestAssertionArg>,
     /// Optional path inside the project folder to save the replay recording JSON.
     pub record_path: Option<String>,
 }

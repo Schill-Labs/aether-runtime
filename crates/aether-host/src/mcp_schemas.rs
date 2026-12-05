@@ -2925,7 +2925,7 @@ impl McpDispatcher {
         );
         push(
             "sim_step",
-            "Advance the unified simulation by N seconds using deterministic fixed sub-steps (input -> scripts & logic graph -> character controller & ParryPhysicsWorld -> gameplay state -> renderer sync).",
+            "Advance the unified simulation by N seconds using a fixed-timestep accumulator (FIXED_DT = 1/60 s, carrying remainder between calls; input -> scripts & logic graph -> character controller & ParryPhysicsWorld -> gameplay state & ToolRuntime subsystems -> renderer sync).",
             strict_schema_for::<SimStepArgs>(false),
         );
         push(
