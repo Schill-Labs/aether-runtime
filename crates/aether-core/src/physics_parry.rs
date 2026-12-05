@@ -457,7 +457,13 @@ impl ParryPhysicsWorld {
             entity_id,
             label: label.into(),
             solid,
-            owner: ParryBodyOwner::External,
+            // Entity-bound bodies belong to the scene, so a scene rebuild replaces them
+            // instead of leaving a duplicate or a ghost collider behind.
+            owner: if entity_id.is_some() {
+                ParryBodyOwner::Scene
+            } else {
+                ParryBodyOwner::External
+            },
             dynamic,
             position,
             velocity: [0.0; 3],
@@ -509,7 +515,13 @@ impl ParryPhysicsWorld {
             entity_id,
             label: label.into(),
             solid,
-            owner: ParryBodyOwner::External,
+            // Entity-bound bodies belong to the scene, so a scene rebuild replaces them
+            // instead of leaving a duplicate or a ghost collider behind.
+            owner: if entity_id.is_some() {
+                ParryBodyOwner::Scene
+            } else {
+                ParryBodyOwner::External
+            },
             dynamic,
             position,
             velocity: [0.0; 3],
@@ -555,7 +567,13 @@ impl ParryPhysicsWorld {
             entity_id,
             label: label.into(),
             solid,
-            owner: ParryBodyOwner::External,
+            // Entity-bound bodies belong to the scene, so a scene rebuild replaces them
+            // instead of leaving a duplicate or a ghost collider behind.
+            owner: if entity_id.is_some() {
+                ParryBodyOwner::Scene
+            } else {
+                ParryBodyOwner::External
+            },
             dynamic: false,
             position: [0.0; 3],
             velocity: [0.0; 3],
@@ -1245,6 +1263,20 @@ mod tests {
         let (pos, grounded, _) = w.resolve_character_sweep([0.0, 0.2, 0.0], [0.0, -0.5, 0.0], [0.35, 0.9, 0.35], None);
         assert!(grounded, "ignore_entity=None must still collide with entity_id=None terrain");
         assert!(pos[1].abs() < 0.05, "expected landing on terrain top y=0, got {}", pos[1]);
+    }
+
+    #[test]
+    fn entity_bound_bodies_default_to_scene_ownership() {
+        let mut w = ParryPhysicsWorld::default();
+        w.add_entity_sphere(Some(7), "ball", [0.0, 2.0, 0.0], 1.0, 0.5, true).unwrap();
+        w.add_entity_box(Some(8), "crate", [2.0, 1.0, 0.0], [0.5, 0.5, 0.5], 1.0, true).unwrap();
+        w.add_entity_sphere(None, "probe", [4.0, 2.0, 0.0], 1.0, 0.5, true).unwrap();
+        w.clear_scene_bodies();
+        assert_eq!(
+            w.body_count(),
+            1,
+            "entity-bound bodies must be cleared by a scene rebuild; only the unbound one stays"
+        );
     }
 
     #[test]

@@ -688,6 +688,17 @@ fn validate_config(config: &PlaytestConfig) -> Result<(), String> {
     if !config.dt.is_finite() || config.dt <= 0.0 || config.dt > 0.5 {
         return Err(format!("dt must be finite and in (0.0, 0.5], got {}", config.dt));
     }
+    // One-shot inputs (damage, heal, events) attach to one playtest step. With a step that is
+    // not exactly one sim tick they would be dropped (0 ticks) or repeated (N ticks).
+    let has_one_shots = config.inputs.iter().any(|e| {
+        e.damage_target.is_some() || e.heal_target.is_some() || e.emit_event.is_some()
+    });
+    if has_one_shots && (config.dt - crate::sim::FIXED_DT).abs() > 1.0e-6 {
+        return Err(format!(
+            "inputs with damage, heal or emit_event need dt = 1/60 (one sim tick), got {}",
+            config.dt
+        ));
+    }
     if !config.goal_radius.is_finite() || config.goal_radius <= 0.0 {
         return Err(format!("goal_radius must be > 0, got {}", config.goal_radius));
     }
