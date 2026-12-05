@@ -377,3 +377,26 @@ fn unsaved_work_is_guarded() {
     assert_eq!(position(app, a), [0.0, 1.0, 0.0]);
     assert!(app.request_quit(), "a clean scene closes at once");
 }
+
+/// Catches: outliner buttons editing the scene behind the command system's back (no named undo
+/// step, or no undo at all).
+#[test]
+fn outliner_buttons_run_the_same_commands() {
+    let mut s = studio("outliner");
+    let before = s.app.host.unified().scene.len();
+    click(&mut s.app, "outliner.spawn_cube");
+    assert_eq!(s.app.host.unified().scene.len(), before + 1);
+    let id = s.app.outliner.primary_selection.unwrap();
+    click(&mut s.app, "outliner.duplicate");
+    assert_eq!(s.app.host.unified().scene.len(), before + 2);
+    click(&mut s.app, &format!("outliner.vis.{}", id.0));
+    assert!(!s.app.host.unified().scene.get(id).unwrap().visible);
+    click(&mut s.app, "outliner.delete");
+    assert_eq!(s.app.host.unified().scene.len(), before + 1);
+    let history = &s.app.host.unified().editor.history;
+    assert_eq!(history.undo_len(), 4, "one step per button");
+    for _ in 0..4 {
+        assert!(s.app.undo().unwrap());
+    }
+    assert_eq!(s.app.host.unified().scene.len(), before);
+}

@@ -1248,6 +1248,9 @@ impl StudioApp {
             layout.outliner,
             self.pie.active,
         );
+        for (name, args) in std::mem::take(&mut self.outliner.requests) {
+            self.command(name, args);
+        }
 
         // 3. Center: 3D Viewport frame (and M4.2.2 subsystem update + active tab / overlay rendering)
         let _vp_inner = self
