@@ -184,6 +184,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "aether-ik"
+version = "0.1.0"
+dependencies = [
+ "glam 0.33.12",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "aether-pak"
 version = "0.1.0"
 dependencies = [
