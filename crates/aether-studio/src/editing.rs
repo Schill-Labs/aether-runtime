@@ -1,0 +1,340 @@
+//! The Studio's side of the one command system: selection hand-over, running commands, recording
+//! what older panels write directly, keyboard shortcuts and box selection.
+
+use crate::app::StudioApp;
+use crate::ui::{Rect, UiInputState};
+use aether_core::world_doc::EntityId;
+use aether_editor::Space;
+use aether_render::GizmoMode;
+use serde_json::{json, Value};
+
+const VK_ESCAPE: u32 = 0x1B;
+const VK_DELETE: u32 = 0x2E;
+const VK_CONTROL: u32 = 0x11;
+const VK_SHIFT: u32 = 0x10;
+const BOX_THRESHOLD_PX: f32 = 4.0;
+
+const fn key(c: char) -> u32 {
+    c as u32
+}
+
+impl StudioApp {
+    /// Make the editor session's selection match the outliner's, primary last.
+    pub(crate) fn push_selection(&mut self) {
+        let mut selection: Vec<EntityId> = self.outliner.selection.clone();
+        if let Some(primary) = self.outliner.primary_selection {
+            selection.retain(|&id| id != primary);
+            selection.push(primary);
+        }
+        let bridge = self.host.unified_mut();
+        selection.retain(|id| bridge.scene.entities.contains_key(id));
+        bridge.editor.selection = selection;
+    }
+
+    pub(crate) fn pull_selection(&mut self) {
+        let bridge = self.host.unified_mut();
+        bridge.editor.prune_selection(&bridge.scene);
+        let selection = bridge.editor.selection.clone();
+        bridge.selected_entity = selection.last().copied();
+        self.outliner.primary_selection = selection.last().copied();
+        self.outliner.selection = selection;
+    }
+
+    /// Turn writes that went around the command system into an undo entry.
+    pub fn record_panel_edits(&mut self) -> bool {
+        if self.pie.active {
+            return false;
+        }
+        let bridge = self.host.unified_mut();
+        bridge.editor.track_external(&bridge.scene);
+        bridge.editor.has_unseen_changes(&bridge.scene)
+            && bridge.editor.absorb_external(&bridge.scene, "panel edit")
+    }
+
+    /// Run an editor command by name, exactly as an agent's `ed_<name>` tool would.
+    pub fn run_command(&mut self, name: &str, args: Value) -> Result<Value, String> {
+        if self.pie.active {
+            return Err("stop play-in-editor before editing".into());
+        }
+        if self.gizmo.dragging {
+            return Err("finish the drag first".into());
+        }
+        self.push_selection();
+        self.record_panel_edits();
+        let result = self.host.call_tool(&format!("ed_{name}"), args);
+        self.pull_selection();
+        self.outliner.sync_from_host(&self.host);
+        self.current_scene_path = match name {
+            "scene_new" | "scene_open" | "scene_save" if result.is_ok() => {
+                self.host.unified().scene_path.clone()
+            }
+            _ => self.current_scene_path.take(),
+        };
+        self.mark_force_resync();
+        result
+    }
+
+    /// [`StudioApp::run_command`] for interactive use: the outcome goes to the status bar.
+    pub fn command(&mut self, name: &str, args: Value) -> bool {
+        match self.run_command(name, args) {
+            Ok(_) => {
+                self.status_message = aether_host::editor_commands::find(name)
+                    .map_or_else(|| name.to_string(), |c| c.title.to_string());
+                true
+            }
+            Err(e) => {
+                self.status_message = e;
+                false
+            }
+        }
+    }
+
+    fn history_step(&mut self, name: &str, label: &str) -> Result<bool, String> {
+        if self.pie.active {
+            self.status_message = format!("{label} disabled during PIE");
+            return Ok(false);
+        }
+        if self.gizmo.dragging {
+            return Ok(false);
+        }
+        let out = self.run_command(name, json!({}))?;
+        let changed = out["applied"].as_u64().unwrap_or(0) > 0;
+        if changed {
+            self.status_message = label.to_string();
+        }
+        Ok(changed)
+    }
+
+    pub fn undo(&mut self) -> Result<bool, String> {
+        self.history_step("undo", "Undo")
+    }
+
+    pub fn redo(&mut self) -> Result<bool, String> {
+        self.history_step("redo", "Redo")
+    }
+
+    /// `true` the second time the same destructive request is made with unsaved changes.
+    pub(crate) fn confirm_discard(&mut self, what: &'static str) -> bool {
+        self.record_panel_edits();
+        if !self.host.unified().editor.is_dirty() || self.discard_armed == Some(what) {
+            self.discard_armed = None;
+            return true;
+        }
+        self.discard_armed = Some(what);
+        self.status_message = format!("Unsaved changes. Choose {what} again to discard them.");
+        false
+    }
+
+    /// Close the program. With unsaved changes the first request writes a recovery copy and asks
+    /// again.
+    pub fn request_quit(&mut self) -> bool {
+        self.record_panel_edits();
+        if self.host.unified().editor.is_dirty() && self.discard_armed != Some("Close") {
+            let path = self.recovery_path();
+            let saved = self.host.unified().save_aether_file(&path);
+            self.discard_armed = Some("Close");
+            self.status_message = match saved {
+                Ok(_) => format!(
+                    "Unsaved changes (recovery copy: {}). Close again to quit.",
+                    path.display()
+                ),
+                Err(e) => format!("Unsaved changes and no recovery copy ({e}). Close again."),
+            };
+            return false;
+        }
+        self.should_quit = true;
+        true
+    }
+
+    pub fn recovery_path(&self) -> std::path::PathBuf {
+        match &self.current_scene_path {
+            Some(p) => p.with_extension("recovery.aether"),
+            None => self.config.workspace_dir.join("unsaved.recovery.aether"),
+        }
+    }
+
+    pub(crate) fn save_scene_shortcut(&mut self) {
+        if self.current_scene_path.is_some() {
+            let path = self.current_scene_path.clone();
+            self.command("scene_save", json!({"path": path}));
+        } else if let Err(e) = self.save_aether_dialog() {
+            self.status_message = e;
+        }
+    }
+
+    fn focus_selection(&mut self) {
+        let Some(id) = self.outliner.primary_selection else {
+            return;
+        };
+        let scene = &self.host.unified().scene;
+        if let Some(entity) = scene.get(id) {
+            let m = entity.world_matrix;
+            let radius = entity
+                .transform
+                .scale
+                .iter()
+                .fold(0.5f32, |a, b| a.max(b.abs()));
+            self.viewport
+                .camera
+                .focus_on_point([m[3][0], m[3][1], m[3][2]], radius * 1.5);
+            self.mark_camera_dirty();
+        }
+    }
+
+    pub fn toggle_space(&mut self) {
+        self.gizmo.space = match self.gizmo.space {
+            Space::World => Space::Local,
+            Space::Local => Space::World,
+        };
+        self.status_message = format!("Gizmo space: {:?}", self.gizmo.space);
+    }
+
+    fn escape(&mut self) {
+        if self.palette.open {
+            self.palette.close();
+        } else if self.details.is_typing() {
+            self.details.cancel();
+        } else if self.pie.active {
+            let _ = self.exit_pie();
+        } else if self.gizmo.dragging {
+            let _ = self.gizmo.cancel_drag_esc(&mut self.host);
+            self.status_message = "Drag cancelled".to_string();
+            self.mark_force_resync();
+        } else if self.box_select.take().is_none() {
+            self.outliner.select_single(&mut self.host, None);
+        }
+    }
+
+    /// Keyboard shortcuts for the keys that went down this frame.
+    pub(crate) fn handle_shortcuts(&mut self, input: &UiInputState) {
+        if input.just_pressed_keys.contains(&VK_ESCAPE) {
+            self.escape();
+            return;
+        }
+        let ctrl = input.ctrl || input.pressed_keys.contains(&VK_CONTROL);
+        let shift = input.shift || input.pressed_keys.contains(&VK_SHIFT);
+        if ctrl && input.just_pressed_keys.contains(&key('P')) && !self.pie.active {
+            self.details.cancel();
+            self.palette.show();
+            return;
+        }
+        if self.pie.active
+            || self.palette.open
+            || self.details.is_typing()
+            || self.text_input_focused
+        {
+            return;
+        }
+        let pressed: Vec<u32> = input.just_pressed_keys.iter().copied().collect();
+        for vk in pressed {
+            if ctrl {
+                match vk {
+                    v if v == key('Z') && shift => {
+                        let _ = self.redo();
+                    }
+                    v if v == key('Z') => {
+                        let _ = self.undo();
+                    }
+                    v if v == key('Y') => {
+                        let _ = self.redo();
+                    }
+                    v if v == key('D') => {
+                        self.command("duplicate", json!({}));
+                    }
+                    v if v == key('C') => {
+                        self.command("copy", json!({}));
+                    }
+                    v if v == key('X') => {
+                        self.command("cut", json!({}));
+                    }
+                    v if v == key('V') => {
+                        self.command("paste", json!({}));
+                    }
+                    v if v == key('G') && shift => {
+                        self.command("ungroup", json!({}));
+                    }
+                    v if v == key('G') => {
+                        self.command("group", json!({}));
+                    }
+                    v if v == key('A') => {
+                        self.command("select_all", json!({}));
+                    }
+                    v if v == key('S') => self.save_scene_shortcut(),
+                    v if v == key('N') && self.confirm_discard("New") => {
+                        self.command("scene_new", json!({"discard": true}));
+                    }
+                    _ => {}
+                }
+            } else if !input.right_down {
+                // With the right button held, W, A, S and D fly the camera instead.
+                match vk {
+                    VK_DELETE => {
+                        self.command("delete", json!({}));
+                    }
+                    v if v == key('W') => self.gizmo.set_mode(GizmoMode::Translate),
+                    v if v == key('E') => self.gizmo.set_mode(GizmoMode::Rotate),
+                    v if v == key('R') => self.gizmo.set_mode(GizmoMode::Scale),
+                    v if v == key('X') => self.toggle_space(),
+                    v if v == key('F') => self.focus_selection(),
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    pub(crate) fn fly_camera(&mut self, input: &UiInputState, dt: f32) {
+        if !input.right_down || self.pie.active {
+            return;
+        }
+        let held = |c: char| f32::from(u8::from(input.pressed_keys.contains(&key(c))));
+        let forward = held('W') - held('S');
+        let right = held('D') - held('A');
+        let up = held('E') - held('Q');
+        if forward != 0.0 || right != 0.0 || up != 0.0 {
+            let sprint = input.pressed_keys.contains(&VK_SHIFT);
+            self.viewport
+                .camera
+                .fly_step(dt, forward, right, up, sprint);
+            self.mark_camera_dirty();
+        }
+    }
+
+    /// The box being dragged, if it has grown past a click.
+    pub fn box_rect(&self, mouse: [f32; 2]) -> Option<Rect> {
+        let start = self.box_select?;
+        let (x0, x1) = (start[0].min(mouse[0]), start[0].max(mouse[0]));
+        let (y0, y1) = (start[1].min(mouse[1]), start[1].max(mouse[1]));
+        (x1 - x0 > BOX_THRESHOLD_PX || y1 - y0 > BOX_THRESHOLD_PX)
+            .then(|| Rect::new(x0, y0, x1 - x0, y1 - y0))
+    }
+
+    /// Finish a box drag at `mouse` in window pixels.
+    pub(crate) fn finish_box(&mut self, mouse: [f32; 2], extend: bool) {
+        let rect = self.box_rect(mouse);
+        self.box_select = None;
+        let Some(rect) = rect else {
+            return;
+        };
+        let (width, height) = self.viewport.current_size;
+        let camera = self.viewport.camera.to_render_camera();
+        {
+            let view = &mut self.host.unified_mut().editor.view;
+            view.eye = camera.eye;
+            view.target = camera.target;
+            view.up = camera.up;
+            view.fovy_deg = camera.fovy_deg;
+            view.znear = camera.znear;
+            view.zfar = camera.zfar;
+            view.width = width as f32;
+            view.height = height as f32;
+        }
+        self.command(
+            "select_box",
+            json!({
+                "x0": rect.x, "y0": rect.y, "x1": rect.right(), "y1": rect.bottom(),
+                "mode": if extend { "add" } else { "replace" },
+            }),
+        );
+        self.status_message = format!("Selected {}", self.outliner.selection.len());
+    }
+}

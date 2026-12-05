@@ -35,6 +35,8 @@ use crate::win32_shell::{MouseButton, Win32Window, WindowEvent};
 use crate::world_vfx_panel::WorldVfxPanel;
 use aether_core::world_doc::EntityId;
 use aether_host::{AppConfig, HostCore};
+use crate::command_palette::CommandPalette;
+use crate::details_panel::DetailsPanel;
 use crate::shipped_view::ShippedView;
 use aether_core::world_doc::WeatherState;
 use aether_render::{GizmoMode, GraphicsPreset, HdrEnvironment, Renderer};
@@ -129,20 +131,25 @@ pub struct StudioApp {
     pub bottom_ratio: f32,
     pub status_message: String,
     pub shipped_view: ShippedView,
+    pub details: DetailsPanel,
+    pub palette: CommandPalette,
+    /// Start of a box selection drag, window pixels.
+    pub box_select: Option<[f32; 2]>,
+    pub(crate) discard_armed: Option<&'static str>,
     session_weather: Option<WeatherState>,
     pub frame_count: u64,
     pub last_frame_ms: f64,
     last_synced_revision: u64,
     last_synced_hdr_sig: Option<(u32, u32, usize, u32)>,
     pre_pie_camera: Option<ViewportCamera>,
-    camera_dirty: bool,
+    pub(crate) camera_dirty: bool,
     force_resync: bool,
     input_state: UiInputState,
-    text_input_focused: bool,
+    pub(crate) text_input_focused: bool,
     prev_mouse_pos: [f32; 2],
     rmb_orbiting: bool,
     mmb_panning: bool,
-    should_quit: bool,
+    pub(crate) should_quit: bool,
 }
 
 impl StudioApp {
@@ -299,6 +306,10 @@ impl StudioApp {
             bottom_ratio: 0.23,
             status_message: "Studio ready".to_string(),
             shipped_view: ShippedView::new(),
+            details: DetailsPanel::default(),
+            palette: CommandPalette::default(),
+            box_select: None,
+            discard_armed: None,
             session_weather: None,
             frame_count: 0,
             last_frame_ms: 0.0,
@@ -461,6 +472,10 @@ impl StudioApp {
         self.step_headless_frame(UiInputState::default(), dt_sec)
     }
 
+    pub fn should_quit(&self) -> bool {
+        self.should_quit
+    }
+
     pub fn layout_for(&self, width: u32, height: u32) -> StudioLayout {
         StudioLayout::compute(
             width,
@@ -598,8 +613,8 @@ impl StudioApp {
         if self.pie.active {
             return Err("Cannot save scene while PIE is active".to_string());
         }
-        self.host.unified().save_aether_file(path)?;
-        self.current_scene_path = Some(path.to_path_buf());
+        aether_host::editor_commands::save_scene(self.host.unified_mut(), Some(path))?;
+        self.current_scene_path = self.host.unified().scene_path.clone();
         self.status_message = format!("Saved {}", path.display());
         Ok(())
     }
@@ -778,34 +793,74 @@ impl StudioApp {
         results
     }
 
-    pub fn undo(&mut self) -> Result<bool, String> {
-        if self.pie.active {
-            self.status_message = "Undo disabled during PIE".to_string();
-            return Ok(false);
-        }
-        let res = self.host.undo()?;
-        let changed = res["applied"].as_bool().unwrap_or(false);
-        if changed {
-            self.outliner.sync_from_host(&self.host);
-            self.force_resync = true;
-            self.status_message = "Undo".to_string();
-        }
-        Ok(changed)
+    /// Whether no button drawn so far this frame touches `rect`.
+    fn is_free(&self, rect: Rect) -> bool {
+        !self
+            .ui
+            .hit_regions
+            .iter()
+            .any(|r| r.rect.intersect(&rect).is_some())
     }
 
-    pub fn redo(&mut self) -> Result<bool, String> {
-        if self.pie.active {
-            self.status_message = "Redo disabled during PIE".to_string();
-            return Ok(false);
+    fn render_overlays(&mut self, layout: &StudioLayout, mouse: [f32; 2]) {
+        if let Some(r) = self.box_rect(mouse) {
+            self.ui.draw.set_clip(Some(layout.viewport.clip_u32()));
+            self.ui.draw.push_rect(
+                [r.x, r.y, r.w, r.h],
+                [0.2, 0.7, 1.0, 0.12],
+                self.ui.palette.accent_cyan,
+                1.0,
+                0.0,
+            );
         }
-        let res = self.host.redo()?;
-        let changed = res["applied"].as_bool().unwrap_or(false);
-        if changed {
-            self.outliner.sync_from_host(&self.host);
-            self.force_resync = true;
-            self.status_message = "Redo".to_string();
+        if self.active_tab == StudioTab::SceneViewport && !self.pie.active {
+            // The viewport's own clip again: tool panels may have changed it.
+            self.ui.draw.set_clip(Some(layout.viewport.clip_u32()));
+            let right = layout.viewport.right() - 6.0;
+            let y = layout.viewport.y + 4.0;
+            let space = format!("{:?}(X)", self.gizmo.space);
+            // On a narrow viewport the play controls need the room; the keys still work.
+            let space_rect = Rect::new(right - 190.0, y, 80.0, 20.0);
+            let palette_rect = Rect::new(right - 104.0, y, 104.0, 20.0);
+            if self.is_free(space_rect)
+                && self.ui.button(
+                    PanelId::Viewport,
+                    "vp.space",
+                    space_rect,
+                    &space,
+                    self.gizmo.space == aether_editor::Space::Local,
+                )
+            {
+                self.toggle_space();
+            }
+            if self.is_free(palette_rect)
+                && self.ui.button(
+                    PanelId::Viewport,
+                    "vp.palette",
+                    palette_rect,
+                    "Commands ^P",
+                    self.palette.open,
+                )
+            {
+                self.palette.show();
+            }
+            if let Some((name, args)) = self.palette.render(&mut self.ui, layout.viewport) {
+                match self.run_command(name, args) {
+                    Ok(out) => {
+                        self.palette.close();
+                        let mut text = out.to_string();
+                        text.truncate(120);
+                        self.status_message = format!("{name}: {text}");
+                    }
+                    Err(e) => {
+                        self.palette.error = Some(e.clone());
+                        self.status_message = e;
+                    }
+                }
+            }
+            self.text_input_focused |= self.palette.open;
         }
-        Ok(changed)
+        self.record_panel_edits();
     }
 
     pub fn handle_viewport_left_down(
@@ -825,9 +880,11 @@ impl StudioApp {
         if !layout.viewport.contains(mx, my) {
             return Ok(None);
         }
-        if self.ui.hit_test(mx, my).is_some() {
+        if self.palette.open || self.ui.hit_test(mx, my).is_some() || self.ui.draw.covers(mx, my) {
             return Ok(None);
         }
+        self.push_selection();
+        self.record_panel_edits();
         let Some([ox, oy]) =
             window_to_output_pixel(mx, my, layout.viewport, (sw, sh), (sw, sh))
         else {
@@ -857,8 +914,12 @@ impl StudioApp {
                 self.outliner.select_single(&mut self.host, Some(id));
             }
             self.status_message = format!("Picked entity #{}", id.0);
-        } else if !shift {
-            self.outliner.select_single(&mut self.host, None);
+        } else {
+            // A press on empty space may become a box.
+            self.box_select = Some([mx, my]);
+            if !shift {
+                self.outliner.select_single(&mut self.host, None);
+            }
         }
         Ok(picked)
     }
@@ -872,8 +933,15 @@ impl StudioApp {
     ) -> StudioLayout {
         let layout = self.layout_for(width, height);
         let (effective_input, gamepad) = self.input_bridge.effective_ui_input(&input);
-        if self.pie.active && effective_input.just_pressed_keys.contains(&0x1B) {
-            let _ = self.exit_pie();
+        self.record_panel_edits();
+        let mouse = [effective_input.mouse_x, effective_input.mouse_y];
+        if effective_input.left_released {
+            self.finish_box(mouse, effective_input.shift);
+        }
+        self.handle_shortcuts(&effective_input);
+        self.fly_camera(&effective_input, dt_sec);
+        if effective_input.wheel_delta != 0.0 && layout.inspector.contains(mouse[0], mouse[1]) {
+            self.details.wheel(effective_input.wheel_delta);
         }
         self.ui.begin_frame(effective_input.clone());
         self.ui.set_screen_size(width, height);
@@ -1436,14 +1504,23 @@ impl StudioApp {
             }
         }
 
-        // 4. Right: Inspector (locked during active PIE)
-        self.inspector.render_panel_with_lock(
+        // 4. Right: details of the selection (read only during active PIE)
+        self.push_selection();
+        let details_command = self.details.render(
             &mut self.ui,
-            &mut self.host,
-            &mut self.outliner,
+            &self.host.unified().scene,
+            &self.outliner.selection,
+            self.outliner.primary_selection,
             layout.inspector,
             self.pie.active,
         );
+        self.text_input_focused |= self.details.is_typing();
+        if let Some(run) = details_command {
+            if let Err(e) = self.run_command(run.name, run.args) {
+                self.details.error = Some(e.clone());
+                self.status_message = e;
+            }
+        }
 
         // 5. Bottom: Asset Browser (mutations locked during active PIE)
         let mut fallback: Option<Box<Renderer>> = None;
@@ -1471,6 +1548,8 @@ impl StudioApp {
             }
         }
 
+        self.render_overlays(&layout, mouse);
+
         // 6. Status Bar
         let sb = self
             .ui
@@ -1482,8 +1561,8 @@ impl StudioApp {
             self.viewport.look_label(),
             self.status_message,
             self.host.unified().scene.len(),
-            self.host.unified().scene.undo_len(),
-            self.host.unified().scene.redo_len(),
+            self.host.unified().editor.history.undo_len(),
+            self.host.unified().editor.history.redo_len(),
             self.viewport
                 .negotiation
                 .as_ref()
@@ -1587,7 +1666,7 @@ impl StudioApp {
             for ev in events {
                 match ev {
                     WindowEvent::CloseRequested => {
-                        self.should_quit = true;
+                        self.request_quit();
                     }
                     WindowEvent::Resized { width, height } => {
                         if width > 0 && height > 0 {
@@ -1671,8 +1750,14 @@ impl StudioApp {
                     WindowEvent::MouseWheel { delta } => {
                         frame_input.wheel_delta += delta;
                         if !self.pie.active {
-                            self.viewport.camera.zoom(delta);
-                            self.camera_dirty = true;
+                            let (sw, sh) = self.viewport.current_size;
+                            let (mx, my) = (self.input_state.mouse_x, self.input_state.mouse_y);
+                            if self.layout_for(sw, sh).viewport.contains(mx, my)
+                                && !self.ui.draw.covers(mx, my)
+                            {
+                                self.viewport.camera.zoom(delta);
+                                self.camera_dirty = true;
+                            }
                         }
                     }
                     WindowEvent::Char { ch } => {
@@ -1690,47 +1775,6 @@ impl StudioApp {
                                 frame_input.backspace = true;
                             } else if vk == 0x0D {
                                 frame_input.enter = true;
-                            }
-
-                            if vk == 0x1B {
-                                // VK_ESCAPE
-                                if self.pie.active {
-                                    let _ = self.exit_pie();
-                                } else if self.gizmo.dragging {
-                                    let _ = self.gizmo.cancel_drag_esc(&mut self.host);
-                                    self.status_message = "Gizmo drag rolled back".to_string();
-                                } else if !self.text_input_focused {
-                                    self.should_quit = true;
-                                }
-                            } else if !self.pie.active && !self.text_input_focused {
-                                match vk {
-                                    0x57 => self.gizmo.set_mode(GizmoMode::Translate), // W
-                                    0x45 => self.gizmo.set_mode(GizmoMode::Rotate),    // E
-                                    0x52 => self.gizmo.set_mode(GizmoMode::Scale),     // R
-                                    0x46 => {
-                                        // F -> Focus selected
-                                        if let Some(sel) = self.outliner.primary_selection {
-                                            if let Some(ent) = self.host.unified().scene.get(sel) {
-                                                self.viewport.camera.focus_on_point(
-                                                    [
-                                                        ent.world_matrix[3][0],
-                                                        ent.world_matrix[3][1],
-                                                        ent.world_matrix[3][2],
-                                                    ],
-                                                    1.5,
-                                                );
-                                                self.camera_dirty = true;
-                                            }
-                                        }
-                                    }
-                                    0x5A if ctrl => {
-                                        let _ = self.undo();
-                                    }
-                                    0x59 if ctrl => {
-                                        let _ = self.redo();
-                                    }
-                                    _ => {}
-                                }
                             }
                         } else {
                             self.input_state.pressed_keys.remove(&vk);

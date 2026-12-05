@@ -342,6 +342,20 @@ impl UiDrawList {
         });
     }
 
+    /// A filled rectangle of panel size lies under the point.
+    pub fn covers(&self, x: f32, y: f32) -> bool {
+        self.instances.iter().any(|i| {
+            let [rx, ry, w, h] = i.rect;
+            i.params[2] == 0.0
+                && i.color[3] > 0.3
+                && w * h > 1600.0
+                && x >= rx
+                && x < rx + w
+                && y >= ry
+                && y < ry + h
+        })
+    }
+
     pub fn push_icon(&mut self, rect: [f32; 4], color: [f32; 4], icon: UiIcon) {
         if rect[2] <= 0.0 || rect[3] <= 0.0 {
             return;

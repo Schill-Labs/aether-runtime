@@ -21,6 +21,48 @@ fn temp_test_dir(name: &str) -> PathBuf {
     dir
 }
 
+/// Scroll the details panel until the row shows, then click it.
+fn click_details(app: &mut StudioApp, id: &str) {
+    app.step_headless_frame(UiInputState::default(), 1.0 / 60.0)
+        .expect("frame");
+    let mut scroll = 0;
+    let rect = loop {
+        if let Some(r) = app.ui.hit_regions.iter().find(|r| r.id == id) {
+            break r.rect;
+        }
+        scroll += 4;
+        assert!(scroll < 400, "details row {id} never shows");
+        app.details.scroll = scroll;
+        app.step_headless_frame(UiInputState::default(), 1.0 / 60.0)
+            .expect("frame");
+    };
+    app.step_headless_frame(
+        UiInputState {
+            mouse_x: rect.x + 5.0,
+            mouse_y: rect.y + 5.0,
+            left_clicked: true,
+            left_down: true,
+            ..Default::default()
+        },
+        1.0 / 60.0,
+    )
+    .unwrap_or_else(|e| panic!("click {id}: {e}"));
+}
+
+fn type_into_details(app: &mut StudioApp, id: &str, text: &str) {
+    click_details(app, id);
+    app.step_headless_frame(
+        UiInputState {
+            typed_chars: text.chars().collect(),
+            enter: true,
+            ..Default::default()
+        },
+        1.0 / 60.0,
+    )
+    .expect("type a value");
+    assert_eq!(app.details.error, None, "{id} = {text}");
+}
+
 #[test]
 fn inspector_sync_gpu_picking_and_gizmo_transactions() {
     let dir = temp_test_dir("inspector_gizmo");
@@ -271,57 +313,22 @@ fn inspector_sync_gpu_picking_and_gizmo_transactions() {
     app.outliner.toggle_multi_select(&mut app.host, right_id);
     assert_eq!(app.outliner.selection.len(), 2);
 
-    app.step_headless_frame(UiInputState::default(), 1.0 / 60.0)
-        .expect("populate inspector hit regions");
-    let metal_rect = app
-        .ui
-        .hit_regions
-        .iter()
-        .find(|r| r.id == "insp.mat.metal_toggle")
-        .expect("missing insp.mat.metal_toggle")
-        .rect;
-    app.step_headless_frame(
-        UiInputState {
-            mouse_x: metal_rect.x + 5.0,
-            mouse_y: metal_rect.y + 5.0,
-            left_clicked: true,
-            left_down: true,
-            ..Default::default()
-        },
-        1.0 / 60.0,
-    )
-    .expect("click insp.mat.metal_toggle");
-
+    type_into_details(&mut app, "details.field.material.metallic", "1");
     {
         let lm_id = app.host.unified().scene.get(left_id).unwrap().material.unwrap();
         let rm_id = app.host.unified().scene.get(right_id).unwrap().material.unwrap();
         let lm = app.host.unified().scene.materials.get(&lm_id).unwrap();
         let rm = app.host.unified().scene.materials.get(&rm_id).unwrap();
         assert!((lm.metallic - 1.0).abs() < 1e-4 && (rm.metallic - 1.0).abs() < 1e-4);
-        assert_eq!(lm.base_color, [1.0, 0.0, 0.0, 1.0], "left base_color must be preserved on metal_toggle");
-        assert_eq!(rm.base_color, [0.0, 0.0, 1.0, 1.0], "right base_color must be preserved on metal_toggle");
-        assert!((lm.roughness - 0.2).abs() < 1e-4, "left roughness must be preserved on metal_toggle");
+        assert_eq!(lm.base_color, [1.0, 0.0, 0.0, 1.0], "left base_color must be preserved on a metallic edit");
+        assert_eq!(rm.base_color, [0.0, 0.0, 1.0, 1.0], "right base_color must be preserved on a metallic edit");
+        assert!((lm.roughness - 0.2).abs() < 1e-4, "left roughness must be preserved on a metallic edit");
     }
 
-    for btn_id in ["insp.mat.rough_step", "insp.mat.model_cycle"] {
-        let rect = app
-            .ui
-            .hit_regions
-            .iter()
-            .find(|r| r.id == btn_id)
-            .unwrap_or_else(|| panic!("missing inspector button {btn_id}"))
-            .rect;
-        app.step_headless_frame(
-            UiInputState {
-                mouse_x: rect.x + 5.0,
-                mouse_y: rect.y + 5.0,
-                left_clicked: true,
-                left_down: true,
-                ..Default::default()
-            },
-            1.0 / 60.0,
-        )
-        .unwrap_or_else(|e| panic!("click {btn_id}: {e}"));
+    type_into_details(&mut app, "details.field.material.roughness", "0.65");
+    // An enum field advances to the next value on click.
+    for _ in 0..5 {
+        click_details(&mut app, "details.field.material.shader_model");
     }
 
     let lm_id = app.host.unified().scene.get(left_id).unwrap().material.unwrap();

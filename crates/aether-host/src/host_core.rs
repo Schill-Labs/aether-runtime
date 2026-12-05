@@ -14,13 +14,18 @@ use std::path::Path;
 /// in-process embedders.
 pub struct HostCore {
     session: NativeAgentSession,
+    /// Labels of the open transactions, innermost last.
+    tx_labels: Vec<String>,
 }
 
 impl HostCore {
     /// Open a native host session using default OS vault/cache paths.
     pub fn open(config: AppConfig) -> Result<Self, String> {
         let session = NativeAgentSession::open(config)?;
-        Ok(Self { session })
+        Ok(Self {
+            session,
+            tx_labels: Vec::new(),
+        })
     }
 
     /// Open a native host session using isolated `vault_path` and `cache_dir` (recommended for tests).
@@ -35,7 +40,10 @@ impl HostCore {
             cache_dir.as_ref().to_path_buf(),
             true,
         );
-        Ok(Self { session })
+        Ok(Self {
+            session,
+            tx_labels: Vec::new(),
+        })
     }
 
     /// Open an offline-only host session with isolated `vault_path` and `cache_dir`.
@@ -50,7 +58,10 @@ impl HostCore {
             cache_dir.as_ref().to_path_buf(),
             false,
         );
-        Ok(Self { session })
+        Ok(Self {
+            session,
+            tx_labels: Vec::new(),
+        })
     }
 
     pub fn session(&self) -> &NativeAgentSession {
@@ -96,20 +107,36 @@ impl HostCore {
 
     /// Begin a transactional edit over `UnifiedScene` + host/GPU auxiliary state.
     pub fn begin_tx(&mut self, label: &str) -> Result<u64, String> {
+        // Anything written before this transaction is its own undo step.
+        self.record_edits("edit");
         let res = self.session.call_tool("begin_tx", json!({ "label": label }))?;
-        res["tx_id"]
+        let id = res["tx_id"]
             .as_u64()
-            .ok_or_else(|| "begin_tx response missing integer tx_id".to_string())
+            .ok_or_else(|| "begin_tx response missing integer tx_id".to_string())?;
+        self.tx_labels.push(label.to_string());
+        Ok(id)
     }
 
     /// Commit an active transaction into a single undo entry.
     pub fn commit_tx(&mut self, tx_id: u64) -> Result<Value, String> {
-        self.session.call_tool("commit", json!({ "tx_id": tx_id }))
+        let result = self.session.call_tool("commit", json!({ "tx_id": tx_id }))?;
+        let label = self.tx_labels.pop().unwrap_or_else(|| "edit".to_string());
+        self.record_edits(&label);
+        Ok(result)
     }
 
     /// Roll back an active transaction, restoring `UnifiedScene` and GPU state.
     pub fn rollback_tx(&mut self, tx_id: u64) -> Result<Value, String> {
-        self.session.call_tool("rollback", json!({ "tx_id": tx_id }))
+        let result = self.session.call_tool("rollback", json!({ "tx_id": tx_id }))?;
+        self.tx_labels.pop();
+        Ok(result)
+    }
+
+    /// Record writes made to the scene outside the editor commands as one entry in the editor's
+    /// undo history. Does nothing inside a transaction.
+    fn record_edits(&mut self, label: &str) {
+        let bridge = self.session.unified_bridge_mut();
+        bridge.editor.absorb_external(&bridge.scene, label);
     }
 
     /// Undo the most recent committed scene operation.
