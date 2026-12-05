@@ -1,0 +1,1035 @@
+aether_scene v1 "SmartAnimSandboxGym" next_entity_id=22 next_material_id=14 active_camera=none
+weather {
+  preset = "Clear"
+  time_of_day_hour = 10.5
+  latitude_deg = 37.7
+  day_of_year = 172
+  cloud_coverage = 0.12
+  cloud_density = 0.35
+  fog_density = 0.002
+  fog_height_falloff = 0.12
+  fog_color = [0.68, 0.78, 0.92]
+  rain_intensity = 0
+  snow_intensity = 0
+  wind_direction_xz = [0.8, 0.6]
+  wind_speed = 3
+  gust_strength = 1.5
+  surface_wetness = 0
+  puddle_level = 0
+  snow_coverage = 0
+  temperature_c = 22
+  humidity = 0.35
+}
+material 1 "DarkSlateFloor" {
+  preset = "DarkSlateFloor"
+  shader_model = StandardPbr
+  base_color = [0.14, 0.16, 0.19, 1]
+  metallic = 0.05
+  roughness = 0.82
+  emissive = [0, 0, 0]
+  ior = 1.5
+  sss_color = [1, 0.35, 0.25]
+  sss_strength = 0
+  sss_wrap = 0.35
+  clearcoat = 0
+  clearcoat_roughness = 0.1
+  hair_strength = 0
+  hair_primary_shift = -0.08
+  hair_secondary_shift = 0.12
+  hair_scatter = 0.35
+  sheen_strength = 0
+  water_strength = 0
+  water_wave_scale = 1
+  water_wave_speed = 1
+  water_absorption = 0.35
+  detail_bump = 0
+  alpha_cutoff = 0.5
+  double_sided = false
+  alpha_blend = false
+}
+material 2 "GymConcrete" {
+  preset = "GymConcrete"
+  shader_model = StandardPbr
+  base_color = [0.46, 0.48, 0.5, 1]
+  metallic = 0.02
+  roughness = 0.86
+  emissive = [0, 0, 0]
+  ior = 1.5
+  sss_color = [1, 0.35, 0.25]
+  sss_strength = 0
+  sss_wrap = 0.35
+  clearcoat = 0
+  clearcoat_roughness = 0.1
+  hair_strength = 0
+  hair_primary_shift = -0.08
+  hair_secondary_shift = 0.12
+  hair_scatter = 0.35
+  sheen_strength = 0
+  water_strength = 0
+  water_wave_scale = 1
+  water_wave_speed = 1
+  water_absorption = 0.35
+  detail_bump = 0
+  alpha_cutoff = 0.5
+  double_sided = false
+  alpha_blend = false
+}
+material 3 "RampGripSlate" {
+  preset = "RampGripSlate"
+  shader_model = StandardPbr
+  base_color = [0.28, 0.33, 0.39, 1]
+  metallic = 0.08
+  roughness = 0.74
+  emissive = [0, 0, 0]
+  ior = 1.5
+  sss_color = [1, 0.35, 0.25]
+  sss_strength = 0
+  sss_wrap = 0.35
+  clearcoat = 0
+  clearcoat_roughness = 0.1
+  hair_strength = 0
+  hair_primary_shift = -0.08
+  hair_secondary_shift = 0.12
+  hair_scatter = 0.35
+  sheen_strength = 0
+  water_strength = 0
+  water_wave_scale = 1
+  water_wave_speed = 1
+  water_absorption = 0.35
+  detail_bump = 0
+  alpha_cutoff = 0.5
+  double_sided = false
+  alpha_blend = false
+}
+material 4 "TacticalCoverBlock" {
+  preset = "TacticalCoverBlock"
+  shader_model = StandardPbr
+  base_color = [0.34, 0.39, 0.44, 1]
+  metallic = 0.1
+  roughness = 0.72
+  emissive = [0, 0, 0]
+  ior = 1.5
+  sss_color = [1, 0.35, 0.25]
+  sss_strength = 0
+  sss_wrap = 0.35
+  clearcoat = 0
+  clearcoat_roughness = 0.1
+  hair_strength = 0
+  hair_primary_shift = -0.08
+  hair_secondary_shift = 0.12
+  hair_scatter = 0.35
+  sheen_strength = 0
+  water_strength = 0
+  water_wave_scale = 1
+  water_wave_speed = 1
+  water_absorption = 0.35
+  detail_bump = 0
+  alpha_cutoff = 0.5
+  double_sided = false
+  alpha_blend = false
+}
+material 5 "MantleLedgeAmber" {
+  preset = "MantleLedgeAmber"
+  shader_model = StandardPbr
+  base_color = [0.56, 0.45, 0.24, 1]
+  metallic = 0.06
+  roughness = 0.68
+  emissive = [0, 0, 0]
+  ior = 1.5
+  sss_color = [1, 0.35, 0.25]
+  sss_strength = 0
+  sss_wrap = 0.35
+  clearcoat = 0
+  clearcoat_roughness = 0.1
+  hair_strength = 0
+  hair_primary_shift = -0.08
+  hair_secondary_shift = 0.12
+  hair_scatter = 0.35
+  sheen_strength = 0
+  water_strength = 0
+  water_wave_scale = 1
+  water_wave_speed = 1
+  water_absorption = 0.35
+  detail_bump = 0
+  alpha_cutoff = 0.5
+  double_sided = false
+  alpha_blend = false
+}
+material 6 "GearTableSteel" {
+  preset = "GearTableSteel"
+  shader_model = StandardPbr
+  base_color = [0.22, 0.24, 0.27, 1]
+  metallic = 0.45
+  roughness = 0.52
+  emissive = [0, 0, 0]
+  ior = 1.5
+  sss_color = [1, 0.35, 0.25]
+  sss_strength = 0
+  sss_wrap = 0.35
+  clearcoat = 0
+  clearcoat_roughness = 0.1
+  hair_strength = 0
+  hair_primary_shift = -0.08
+  hair_secondary_shift = 0.12
+  hair_scatter = 0.35
+  sheen_strength = 0
+  water_strength = 0
+  water_wave_scale = 1
+  water_wave_speed = 1
+  water_absorption = 0.35
+  detail_bump = 0
+  alpha_cutoff = 0.5
+  double_sided = false
+  alpha_blend = false
+}
+material 7 "DarkGunmetal" {
+  preset = "DarkGunmetal"
+  shader_model = StandardPbr
+  base_color = [0.16, 0.17, 0.19, 1]
+  metallic = 0.82
+  roughness = 0.34
+  emissive = [0, 0, 0]
+  ior = 1.5
+  sss_color = [1, 0.35, 0.25]
+  sss_strength = 0
+  sss_wrap = 0.35
+  clearcoat = 0
+  clearcoat_roughness = 0.1
+  hair_strength = 0
+  hair_primary_shift = -0.08
+  hair_secondary_shift = 0.12
+  hair_scatter = 0.35
+  sheen_strength = 0
+  water_strength = 0
+  water_wave_scale = 1
+  water_wave_speed = 1
+  water_absorption = 0.35
+  detail_bump = 0
+  alpha_cutoff = 0.5
+  double_sided = false
+  alpha_blend = false
+}
+material 8 "MatteSteel" {
+  preset = "MatteSteel"
+  shader_model = StandardPbr
+  base_color = [0.44, 0.46, 0.49, 1]
+  metallic = 0.78
+  roughness = 0.4
+  emissive = [0, 0, 0]
+  ior = 1.5
+  sss_color = [1, 0.35, 0.25]
+  sss_strength = 0
+  sss_wrap = 0.35
+  clearcoat = 0
+  clearcoat_roughness = 0.1
+  hair_strength = 0
+  hair_primary_shift = -0.08
+  hair_secondary_shift = 0.12
+  hair_scatter = 0.35
+  sheen_strength = 0
+  water_strength = 0
+  water_wave_scale = 1
+  water_wave_speed = 1
+  water_absorption = 0.35
+  detail_bump = 0
+  alpha_cutoff = 0.5
+  double_sided = false
+  alpha_blend = false
+}
+material 9 "SledgeSteelWood" {
+  preset = "SledgeSteelWood"
+  shader_model = StandardPbr
+  base_color = [0.38, 0.28, 0.19, 1]
+  metallic = 0.35
+  roughness = 0.56
+  emissive = [0, 0, 0]
+  ior = 1.5
+  sss_color = [1, 0.35, 0.25]
+  sss_strength = 0
+  sss_wrap = 0.35
+  clearcoat = 0
+  clearcoat_roughness = 0.1
+  hair_strength = 0
+  hair_primary_shift = -0.08
+  hair_secondary_shift = 0.12
+  hair_scatter = 0.35
+  sheen_strength = 0
+  water_strength = 0
+  water_wave_scale = 1
+  water_wave_speed = 1
+  water_absorption = 0.35
+  detail_bump = 0
+  alpha_cutoff = 0.5
+  double_sided = false
+  alpha_blend = false
+}
+material 10 "WarmCrateWood" {
+  preset = "WarmCrateWood"
+  shader_model = StandardPbr
+  base_color = [0.58, 0.41, 0.23, 1]
+  metallic = 0.04
+  roughness = 0.78
+  emissive = [0, 0, 0]
+  ior = 1.5
+  sss_color = [1, 0.35, 0.25]
+  sss_strength = 0
+  sss_wrap = 0.35
+  clearcoat = 0
+  clearcoat_roughness = 0.1
+  hair_strength = 0
+  hair_primary_shift = -0.08
+  hair_secondary_shift = 0.12
+  hair_scatter = 0.35
+  sheen_strength = 0
+  water_strength = 0
+  water_wave_scale = 1
+  water_wave_speed = 1
+  water_absorption = 0.35
+  detail_bump = 0
+  alpha_cutoff = 0.5
+  double_sided = false
+  alpha_blend = false
+}
+material 11 "TacticalSlateHero" {
+  preset = "TacticalSlateHero"
+  shader_model = StandardPbr
+  base_color = [0.24, 0.29, 0.36, 1]
+  metallic = 0.22
+  roughness = 0.58
+  emissive = [0, 0, 0]
+  ior = 1.5
+  sss_color = [1, 0.35, 0.25]
+  sss_strength = 0
+  sss_wrap = 0.35
+  clearcoat = 0
+  clearcoat_roughness = 0.1
+  hair_strength = 0
+  hair_primary_shift = -0.08
+  hair_secondary_shift = 0.12
+  hair_scatter = 0.35
+  sheen_strength = 0
+  water_strength = 0
+  water_wave_scale = 1
+  water_wave_speed = 1
+  water_absorption = 0.35
+  detail_bump = 0
+  alpha_cutoff = 0.5
+  double_sided = false
+  alpha_blend = false
+}
+material 12 "ScoutHoundCoat" {
+  preset = "ScoutHoundCoat"
+  shader_model = StandardPbr
+  base_color = [0.42, 0.34, 0.26, 1]
+  metallic = 0.08
+  roughness = 0.72
+  emissive = [0, 0, 0]
+  ior = 1.5
+  sss_color = [1, 0.35, 0.25]
+  sss_strength = 0
+  sss_wrap = 0.35
+  clearcoat = 0
+  clearcoat_roughness = 0.1
+  hair_strength = 0
+  hair_primary_shift = -0.08
+  hair_secondary_shift = 0.12
+  hair_scatter = 0.35
+  sheen_strength = 0
+  water_strength = 0
+  water_wave_scale = 1
+  water_wave_speed = 1
+  water_absorption = 0.35
+  detail_bump = 0
+  alpha_cutoff = 0.5
+  double_sided = false
+  alpha_blend = false
+}
+material 13 "SentinelMechArmor" {
+  preset = "SentinelMechArmor"
+  shader_model = StandardPbr
+  base_color = [0.3, 0.35, 0.33, 1]
+  metallic = 0.72
+  roughness = 0.38
+  emissive = [0, 0, 0]
+  ior = 1.5
+  sss_color = [1, 0.35, 0.25]
+  sss_strength = 0
+  sss_wrap = 0.35
+  clearcoat = 0
+  clearcoat_roughness = 0.1
+  hair_strength = 0
+  hair_primary_shift = -0.08
+  hair_secondary_shift = 0.12
+  hair_scatter = 0.35
+  sheen_strength = 0
+  water_strength = 0
+  water_wave_scale = 1
+  water_wave_speed = 1
+  water_absorption = 0.35
+  detail_bump = 0
+  alpha_cutoff = 0.5
+  double_sided = false
+  alpha_blend = false
+}
+entity 1 "GroundPlane" {
+  parent = none
+  visible = true
+  t = [0, -0.2, 0]
+  r = [0, 0, 0, 1]
+  s = [30, 0.4, 30]
+  tags = ["ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+  physics {
+    body_type = "Static"
+    collider_shape = "Box"
+    half_extents = [15, 0.2, 15]
+    radius = 15
+    mass = 0
+    restitution = 0.15
+    friction = 0.85
+    is_trigger = false
+  }
+}
+entity 2 "StairStep_0" {
+  parent = none
+  visible = true
+  t = [0, 0.09, 2.18]
+  r = [0, 0, 0, 1]
+  s = [2, 0.18, 0.36]
+  tags = ["stairs"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+  physics {
+    body_type = "Static"
+    collider_shape = "Box"
+    half_extents = [1, 0.09, 0.18]
+    radius = 1
+    mass = 0
+    restitution = 0.15
+    friction = 0.82
+    is_trigger = false
+  }
+}
+entity 3 "StairStep_1" {
+  parent = none
+  visible = true
+  t = [0, 0.18, 2.54]
+  r = [0, 0, 0, 1]
+  s = [2, 0.36, 0.36]
+  tags = ["stairs"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+  physics {
+    body_type = "Static"
+    collider_shape = "Box"
+    half_extents = [1, 0.18, 0.18]
+    radius = 1
+    mass = 0
+    restitution = 0.15
+    friction = 0.82
+    is_trigger = false
+  }
+}
+entity 4 "StairStep_2" {
+  parent = none
+  visible = true
+  t = [0, 0.27, 2.9]
+  r = [0, 0, 0, 1]
+  s = [2, 0.54, 0.36]
+  tags = ["stairs"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+  physics {
+    body_type = "Static"
+    collider_shape = "Box"
+    half_extents = [1, 0.27, 0.18]
+    radius = 1
+    mass = 0
+    restitution = 0.15
+    friction = 0.82
+    is_trigger = false
+  }
+}
+entity 5 "StairStep_3" {
+  parent = none
+  visible = true
+  t = [0, 0.36, 3.26]
+  r = [0, 0, 0, 1]
+  s = [2, 0.72, 0.36]
+  tags = ["stairs"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+  physics {
+    body_type = "Static"
+    collider_shape = "Box"
+    half_extents = [1, 0.36, 0.18]
+    radius = 1
+    mass = 0
+    restitution = 0.15
+    friction = 0.82
+    is_trigger = false
+  }
+}
+entity 6 "StairStep_4" {
+  parent = none
+  visible = true
+  t = [0, 0.45000002, 3.6200001]
+  r = [0, 0, 0, 1]
+  s = [2, 0.90000004, 0.36]
+  tags = ["stairs"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+  physics {
+    body_type = "Static"
+    collider_shape = "Box"
+    half_extents = [1, 0.45000002, 0.18]
+    radius = 1
+    mass = 0
+    restitution = 0.15
+    friction = 0.82
+    is_trigger = false
+  }
+}
+entity 7 "StairStep_5" {
+  parent = none
+  visible = true
+  t = [0, 0.54, 3.98]
+  r = [0, 0, 0, 1]
+  s = [2, 1.08, 0.36]
+  tags = ["stairs"]
+  material = 2
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+  physics {
+    body_type = "Static"
+    collider_shape = "Box"
+    half_extents = [1, 0.54, 0.18]
+    radius = 1
+    mass = 0
+    restitution = 0.15
+    friction = 0.82
+    is_trigger = false
+  }
+}
+entity 8 "WalkRamp" {
+  parent = none
+  visible = true
+  t = [-4, 0.55, 3.5]
+  r = [-0.15643448, 0, 0, 0.98768836]
+  s = [2.4, 0.2, 4.2]
+  tags = ["ramp"]
+  material = 3
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+  physics {
+    body_type = "Static"
+    collider_shape = "Box"
+    half_extents = [1.2, 0.1, 2.1]
+    radius = 2.1
+    mass = 0
+    restitution = 0.15
+    friction = 0.85
+    is_trigger = false
+  }
+}
+entity 9 "CoverWall" {
+  parent = none
+  visible = true
+  t = [3.5, 0.575, 2.2]
+  r = [0, 0, 0, 1]
+  s = [3.2, 1.15, 0.35]
+  tags = ["cover"]
+  material = 4
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+  physics {
+    body_type = "Static"
+    collider_shape = "Box"
+    half_extents = [1.6, 0.575, 0.175]
+    radius = 1.6
+    mass = 0
+    restitution = 0.15
+    friction = 0.75
+    is_trigger = false
+  }
+}
+entity 10 "MantleLedge" {
+  parent = none
+  visible = true
+  t = [3.5, 0.675, 5.2]
+  r = [0, 0, 0, 1]
+  s = [2.6, 1.35, 0.85]
+  tags = ["mantle"]
+  material = 5
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+  physics {
+    body_type = "Static"
+    collider_shape = "Box"
+    half_extents = [1.3, 0.675, 0.425]
+    radius = 1.3
+    mass = 0
+    restitution = 0.15
+    friction = 0.78
+    is_trigger = false
+  }
+}
+entity 11 "GearTable" {
+  parent = none
+  visible = true
+  t = [0, 0.42, 0.8]
+  r = [0, 0, 0, 1]
+  s = [1.8, 0.84, 0.72]
+  tags = ["prop"]
+  material = 6
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+  physics {
+    body_type = "Static"
+    collider_shape = "Box"
+    half_extents = [0.9, 0.42, 0.36]
+    radius = 0.9
+    mass = 0
+    restitution = 0.15
+    friction = 0.7
+    is_trigger = false
+  }
+}
+entity 12 "TacticalRifle" {
+  parent = none
+  visible = true
+  t = [-0.55, 0.92, 0.8]
+  r = [0, 0, 0, 1]
+  s = [0.06, 0.1, 0.76]
+  tags = ["pickup", "weapon"]
+  material = 7
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+  physics {
+    body_type = "Dynamic"
+    collider_shape = "Box"
+    half_extents = [0.03, 0.05, 0.38]
+    radius = 0.38
+    mass = 3.8
+    restitution = 0.18
+    friction = 0.65
+    is_trigger = false
+  }
+}
+entity 13 "ServicePistol" {
+  parent = none
+  visible = true
+  t = [-0.15, 0.92, 0.8]
+  r = [0, 0, 0, 1]
+  s = [0.04, 0.13, 0.22]
+  tags = ["pickup", "weapon"]
+  material = 8
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+  physics {
+    body_type = "Dynamic"
+    collider_shape = "Box"
+    half_extents = [0.02, 0.065, 0.11]
+    radius = 0.11
+    mass = 1.1
+    restitution = 0.18
+    friction = 0.65
+    is_trigger = false
+  }
+}
+entity 14 "SledgeHammer" {
+  parent = none
+  visible = true
+  t = [0.25, 0.92, 0.8]
+  r = [0, 0, 0, 1]
+  s = [0.08, 0.44, 0.14]
+  tags = ["pickup", "tool"]
+  material = 9
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+  physics {
+    body_type = "Dynamic"
+    collider_shape = "Box"
+    half_extents = [0.04, 0.22, 0.07]
+    radius = 0.22
+    mass = 5.5
+    restitution = 0.18
+    friction = 0.65
+    is_trigger = false
+  }
+}
+entity 15 "HeavyCrate" {
+  parent = none
+  visible = true
+  t = [1.25, 0.19, 0.8]
+  r = [0, 0, 0, 1]
+  s = [0.42, 0.38, 0.42]
+  tags = ["crate", "pickup"]
+  material = 10
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+  physics {
+    body_type = "Dynamic"
+    collider_shape = "Box"
+    half_extents = [0.21, 0.19, 0.21]
+    radius = 0.21
+    mass = 18
+    restitution = 0.18
+    friction = 0.65
+    is_trigger = false
+  }
+}
+entity 16 "PlayerHero" {
+  parent = none
+  visible = true
+  t = [0, 0, -1.8]
+  r = [0, 0, 0, 1]
+  s = [1, 1, 1]
+  tags = ["player"]
+  material = 11
+  mesh {
+    asset_path = "primitive:skinned_biped_shooter"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+  skeleton_pose {
+    skeleton_asset = "biped_shooter"
+    active_clip = "Idle"
+    clip_time = 0.016666668
+    bone_count = 22
+    bone[0] = [0.99999964, -0.00049090764, -0.0006545436, 0, 0.0004909065, 0.9999999, -0.0000019279332, 0, 0.0006545444, 0.0000016066128, 0.99999976, 0, 0.00034691158, 0.009363532, 0.0000018508158, 1]
+    bone[1] = [0.99999994, -0.0001617627, -0.00016213837, 0, 0.00016188606, 0.9999997, 0.00076095655, 0, 0.0001620152, -0.0007609828, 0.99999964, 0, 0.00070883404, 0.009363651, -0.00083732215, 1]
+    bone[2] = [1.0001671, -0.00016178975, -0.0001621655, 0, 0.00015416314, 0.9989496, -0.04582299, 0, 0.00016940881, 0.045830626, 0.9991166, 0, 0.0007190283, 0.010749698, 0.060653485, 1]
+    bone[3] = [1.0001671, -0.00016178975, -0.0001621655, 0, 0.00015416314, 0.9989496, -0.04582299, 0, 0.00016940881, 0.045830626, 0.9991166, 0, 0.00071902823, 0.010749698, 0.060653485, 1]
+    bone[4] = [1.0001671, -0.00016178975, -0.0001621655, 0, 0.00015416314, 0.9989496, -0.04582299, 0, 0.00016940881, 0.045830626, 0.9991166, 0, 0.00071902823, 0.010749817, 0.060653485, 1]
+    bone[5] = [1.0001671, -0.00016178975, -0.0001621655, 0, 0.00015416314, 0.9989496, -0.04582299, 0, 0.00016940881, 0.045830626, 0.9991166, 0, 0.00071902573, 0.010749698, 0.06065349, 1]
+    bone[6] = [0.8093526, 0.3538282, -0.46908563, 0, -0.5817319, 0.3698671, -0.7246147, 0, -0.0828898, 0.859072, 0.50519884, 0, 0.78883433, 0.97484493, 0.9307531, 1]
+    bone[7] = [0.8291669, 0.3491918, -0.43684804, 0, -0.556142, 0.4318697, -0.71025133, 0, -0.059352577, 0.8315975, 0.55230457, 0, 0.7635503, 0.90369135, 0.92052895, 1]
+    bone[8] = [0.8291669, 0.3491918, -0.43684804, 0, -0.556142, 0.4318697, -0.71025133, 0, -0.059352577, 0.8315975, 0.55230457, 0, 0.7635503, 0.9036914, 0.920529, 1]
+    bone[9] = [1.0001671, -0.00016178975, -0.0001621655, 0, 0.00015416314, 0.9989496, -0.04582299, 0, 0.00016940881, 0.045830626, 0.9991166, 0, 0.00071902573, 0.010749817, 0.060653485, 1]
+    bone[10] = [0.90517306, 0.42317188, -0.043143604, 0, -0.4238678, 0.8883337, -0.1768212, 0, -0.036499836, 0.17829652, 0.9834666, 0, 0.62182903, 0.08315754, 0.25526726, 1]
+    bone[11] = [0.6520933, -0.018895537, 0.75812316, 0, 0.75284696, 0.136444, -0.6441503, 0, -0.091269776, 0.9904679, 0.103214726, 0, -0.6628529, 1.0213233, 0.6293489, 1]
+    bone[12] = [0.6520933, -0.018895537, 0.75812316, 0, 0.75284696, 0.136444, -0.6441503, 0, -0.091269776, 0.9904679, 0.103214726, 0, -0.6628529, 1.0213232, 0.6293488, 1]
+    bone[13] = [0.6520933, -0.018895537, 0.75812316, 0, 0.75284696, 0.136444, -0.6441503, 0, -0.091269776, 0.9904679, 0.103214726, 0, -0.6628529, 1.0213233, 0.6293489, 1]
+    bone[14] = [0.9999996, -0.00056578696, -0.00064827723, 0, 0.0004780489, 0.99175537, -0.12814493, 0, 0.0007154351, 0.12814458, 0.99175525, 0, 0.00035873055, 0.016940236, 0.117894106, 1]
+    bone[15] = [0.99999964, -0.00040566135, -0.0006432243, 0, 0.0004806734, 0.9926191, 0.12127362, 0, 0.0005892805, -0.121273905, 0.9926189, 0, 0.00035747886, 0.01654327, -0.0018262416, 1]
+    bone[16] = [0.99999964, -0.00040566135, -0.0006432243, 0, 0.0004806734, 0.9926191, 0.12127362, 0, 0.0005892805, -0.121273905, 0.9926189, 0, 0.0003574714, 0.016543247, -0.0018262435, 1]
+    bone[17] = [0.99999964, -0.00040566135, -0.0006432243, 0, 0.0004806734, 0.9926191, 0.12127362, 0, 0.0005892805, -0.121273905, 0.9926189, 0, 0.0003574714, 0.016543247, -0.0018262416, 1]
+    bone[18] = [0.9999996, -0.00056600035, -0.0006482498, 0, 0.00047808271, 0.9917228, -0.12839636, 0, 0.00071555644, 0.128396, 0.9917227, 0, 0.00035871565, 0.016986728, 0.11812404, 1]
+    bone[19] = [0.99999964, -0.0004055921, -0.00064318953, 0, 0.00048074935, 0.9925884, 0.121524446, 0, 0.0005891329, -0.12152473, 0.9925882, 0, 0.0003574267, 0.016553551, -0.0018385015, 1]
+    bone[20] = [0.99999964, -0.0004055921, -0.00064318953, 0, 0.00048074935, 0.9925884, 0.121524446, 0, 0.0005891329, -0.12152473, 0.9925882, 0, 0.0003574267, 0.01655354, -0.0018385034, 1]
+    bone[21] = [0.99999964, -0.0004055921, -0.00064318953, 0, 0.00048074935, 0.9925884, 0.121524446, 0, 0.0005891329, -0.12152473, 0.9925882, 0, 0.0003574267, 0.016553538, -0.0018385053, 1]
+    morphs = [0, 0, 0.022499999, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.0325, 0.0325, 0, 0, 0.0023413943, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+  }
+  smart_anim {
+    enabled = true
+    preset = "biped_shooter"
+    archetype = "auto"
+    motion_matching = true
+    stride_warping = true
+    orientation_warping = true
+    foot_ik = true
+    foot_locking = true
+    pelvis_adjustment = true
+    environmental_awareness = true
+    living_autonomy = true
+    physics_reactions = true
+    responsiveness = 0.12
+    max_pelvis_drop = 0.38
+    held_item = "rifle"
+  }
+}
+entity 17 "ScoutHound" {
+  parent = none
+  visible = true
+  t = [-3.2, 0, -0.5]
+  r = [0, 0, 0, 1]
+  s = [1, 1, 1]
+  tags = ["ai", "quadruped"]
+  material = 12
+  mesh {
+    asset_path = "primitive:skinned_quadruped_creature"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+  skeleton_pose {
+    skeleton_asset = "quadruped_creature"
+    active_clip = "Idle"
+    clip_time = 0.016666668
+    bone_count = 18
+    bone[0] = [0.99999726, 0.002329366, 0.0000043907485, 0, -0.0023293684, 0.9999971, 0.0006283066, 0, -0.0000029271798, -0.0006283151, 0.9999998, 0, 0.0018158829, -0.06190878, -0.000490129, 1]
+    bone[1] = [0.9982224, 0.002363291, -0.059551455, 0, -0.0022834118, 0.9999964, 0.0014093654, 0, 0.059554573, -0.0012708795, 0.99822426, 0, 0.008329983, -0.061978877, -0.001318112, 1]
+    bone[2] = [0.9930876, 0.002434978, -0.11876713, 0, -0.0024401231, 0.999997, 0.00009863544, 0, 0.11876701, 0.00019185292, 0.9930906, 0, 0.0007624356, -0.06216955, 0.00043717027, 1]
+    bone[3] = [0.98451036, 0.002418993, -0.17626107, 0, -0.0030380993, 0.9999901, -0.0032455921, 0, 0.17625147, 0.003729682, 0.98450804, 0, -0.01999854, -0.06347263, 0.0064553022, 1]
+    bone[4] = [0.98451036, 0.002418993, -0.17626107, 0, -0.0031495627, 0.99998754, -0.0038682085, 0, 0.17624952, 0.004362089, 0.98450583, 0, -0.019884892, -0.06381786, 0.007085383, 1]
+    bone[5] = [0.98451036, 0.002418993, -0.17626107, 0, -0.0037579075, 0.9999665, -0.007266422, 0, 0.1762376, 0.007813738, 0.98448664, 0, -0.019200683, -0.06638324, 0.010871768, 1]
+    bone[6] = [0.98451036, 0.002418993, -0.17626107, 0, -0.0037579075, 0.9999665, -0.007266422, 0, 0.1762376, 0.007813738, 0.98448664, 0, -0.019200683, -0.06638324, 0.010871828, 1]
+    bone[7] = [0.9999714, 0.0038971298, -0.0064783627, 0, -0.0040710196, 0.99962586, -0.027048802, 0, 0.006370525, 0.027074404, 0.9996131, 0, 0.006587133, -0.0469293, 0.021446586, 1]
+    bone[8] = [0.9982011, -0.0031126654, 0.059873812, 0, 0.007003275, 0.99786854, -0.06488058, 0, -0.059544243, 0.06518318, 0.9960952, 0, -0.05005785, -0.01775688, 0.04800892, 1]
+    bone[9] = [0.9898094, -0.0043365895, 0.14233214, 0, 0.025478275, 0.98880017, -0.14705478, 0, -0.14010033, 0.14918259, 0.97883415, 0, -0.13883126, 0.067163825, 0.0935868, 1]
+    bone[10] = [0.98451036, 0.002418993, -0.17626107, 0, 0.057321005, 0.9411734, 0.33308443, 0, 0.16669768, -0.33791542, 0.92645633, 0, -0.060334697, 0.11270511, -0.21642542, 1]
+    bone[11] = [0.98451036, 0.0024189947, -0.17626107, 0, -0.03265801, 0.98509824, -0.16889265, 0, 0.17322607, 0.1719755, 0.9699185, 0, -0.02958855, -0.102404505, -0.047644198, 1]
+    bone[12] = [0.98451036, 0.002418993, -0.17626107, 0, 0.05690019, 0.9420231, 0.33074564, 0, 0.16684179, -0.3355394, 0.9272939, 0, -0.060083702, 0.11115825, -0.21504477, 1]
+    bone[13] = [0.98451036, 0.002418993, -0.17626107, 0, -0.03268064, 0.9850758, -0.1690194, 0, 0.1732218, 0.17210427, 0.96989644, 0, -0.029427022, -0.1027523, -0.04674676, 1]
+    bone[14] = [0.99999726, 0.002329366, 0.0000043907485, 0, -0.0022254623, 0.9548313, 0.29713988, 0, 0.0006879551, -0.29713908, 0.9548339, 0, 0.0020008534, -0.14090508, -0.21882936, 1]
+    bone[15] = [0.99999726, 0.002329366, 0.0000043907207, 0, -0.002303183, 0.98903525, -0.14766097, 0, -0.00034829904, 0.14766058, 0.989038, 0, 0.0016024262, 0.029833466, -0.05357343, 1]
+    bone[16] = [0.99999726, 0.002329366, 0.0000043907485, 0, -0.0022190067, 0.95204324, 0.30595532, 0, 0.0007085017, -0.3059545, 0.95204586, 0, 0.0020040572, -0.14227086, -0.22585543, 1]
+    bone[17] = [0.99999726, 0.002329366, 0.0000043907485, 0, -0.0023040143, 0.9893876, -0.14528155, 0, -0.00034275802, 0.14528114, 0.9893904, 0, 0.0016019493, 0.030038685, -0.05712369, 1]
+    morphs = [0, 0, 0.022499999, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.0325, 0.0325, 0, 0, 0.0023413943, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+  }
+  nav {
+    radius = 0.4
+    height = 1.8
+    max_speed = 4.5
+    carves_navmesh = false
+    target = [-3.2, 0, 4]
+  }
+  smart_anim {
+    enabled = true
+    preset = "quadruped_creature"
+    archetype = "quadruped"
+    motion_matching = true
+    stride_warping = true
+    orientation_warping = true
+    foot_ik = true
+    foot_locking = true
+    pelvis_adjustment = true
+    environmental_awareness = true
+    living_autonomy = true
+    physics_reactions = true
+    responsiveness = 0.12
+    max_pelvis_drop = 0.38
+  }
+}
+entity 18 "SentinelMech" {
+  parent = none
+  visible = true
+  t = [4.2, 0, -1.5]
+  r = [0, 0, 0, 1]
+  s = [1, 1, 1]
+  tags = ["ai", "mech"]
+  material = 13
+  mesh {
+    asset_path = "primitive:skinned_mech_biped"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+  skeleton_pose {
+    skeleton_asset = "mech_biped"
+    active_clip = "Idle"
+    clip_time = 0.016666668
+    bone_count = 14
+    bone[0] = [0.99939454, 0.0347922, -0.00018649196, 0, -0.034790657, 0.9993796, 0.005485038, 0, 0.0003772128, -0.005475229, 0.9999849, 0, 0.06475095, -0.04466331, -0.01014732, 1]
+    bone[1] = [1.0001227, -0.009347439, -0.0013517893, 0, 0.009335164, 0.9999266, -0.007723022, 0, 0.0014238807, 0.0077113514, 1.0001364, 0, -0.036738444, -0.045921326, 0.020231217, 1]
+    bone[2] = [1.0001227, -0.009347439, -0.0013517893, 0, 0.009335164, 0.9999266, -0.007723022, 0, 0.0014238807, 0.0077113514, 1.0001364, 0, -0.036738444, -0.045921326, 0.020231215, 1]
+    bone[3] = [1.0001227, -0.009347439, -0.0013517893, 0, 0.009335164, 0.9999266, -0.007723022, 0, 0.0014238807, 0.0077113514, 1.0001364, 0, -0.036738455, -0.045921564, 0.020231247, 1]
+    bone[4] = [1.0001227, -0.009347439, -0.0013517893, 0, 0.009335164, 0.9999266, -0.007723022, 0, 0.0014238807, 0.0077113514, 1.0001364, 0, -0.036738455, -0.045921564, 0.020231217, 1]
+    bone[5] = [0.9972163, 0.07304138, -0.014985398, 0, -0.07438355, 0.9605951, -0.26781374, 0, -0.0051665884, 0.26818293, 0.9633542, 0, 0.13107866, 0.038482428, 0.4478011, 1]
+    bone[6] = [0.99987113, -0.004718066, 0.015341841, 0, 0.00065089506, 0.966955, 0.2549463, 0, -0.016037716, -0.25490347, 0.9668336, 0, 0.05317968, -0.13843364, -0.06907737, 1]
+    bone[7] = [0.99987113, -0.004718066, 0.015341841, 0, 0.00039226306, 0.96272004, 0.27049968, 0, -0.016046125, -0.27045885, 0.9625979, 0, 0.0532676, -0.1369937, -0.07436553, 1]
+    bone[8] = [0.99987113, -0.004718066, 0.01534184, 0, 0.00039226306, 0.96272004, 0.27049968, 0, -0.016046125, -0.27045885, 0.9625979, 0, 0.053267628, -0.1369937, -0.07436553, 1]
+    bone[9] = [0.9998232, -0.011817583, 0.01462173, 0, 0.015478045, 0.95887935, -0.28339165, 0, -0.010671471, 0.28356788, 0.95889276, 0, -0.02089876, 0.045161605, 0.47427937, 1]
+    bone[10] = [0.99763733, 0.067234546, -0.014113405, 0, -0.0601412, 0.95402324, 0.293637, 0, 0.033207063, -0.2920945, 0.9558128, 0, 0.068317324, -0.13411748, -0.10040493, 1]
+    bone[11] = [0.99763733, 0.067234546, -0.014113405, 0, -0.060094338, 0.95361066, 0.29498374, 0, 0.033291787, -0.29343873, 0.955398, 0, 0.06830141, -0.13397712, -0.100862816, 1]
+    bone[12] = [0.99763733, 0.067234546, -0.014113406, 0, -0.060094338, 0.95361066, 0.29498374, 0, 0.033291787, -0.29343873, 0.955398, 0, 0.06830144, -0.13397709, -0.100862816, 1]
+    bone[13] = [1.0001227, -0.009347439, -0.0013517893, 0, 0.009335164, 0.9999266, -0.007723022, 0, 0.0014238807, 0.0077113514, 1.0001364, 0, -0.036738444, -0.045921326, 0.020231217, 1]
+    morphs = [0, 0, 0.022499999, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.0325, 0.0325, 0, 0, 0.0023413943, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+  }
+  smart_anim {
+    enabled = true
+    preset = "mech_biped"
+    archetype = "mech"
+    motion_matching = true
+    stride_warping = true
+    orientation_warping = true
+    foot_ik = true
+    foot_locking = true
+    pelvis_adjustment = true
+    environmental_awareness = true
+    living_autonomy = true
+    physics_reactions = true
+    responsiveness = 0.12
+    max_pelvis_drop = 0.38
+  }
+}
+entity 19 "StudioKeyLight" {
+  parent = none
+  visible = true
+  t = [6, 11, -6]
+  r = [-0.39098036, 0.25180724, 0.112111814, 0.87815624]
+  s = [1, 1, 1]
+  tags = ["light"]
+  light {
+    kind = Directional
+    color = [1, 0.94, 0.84]
+    intensity = 3.4
+    radius = 40
+    inner_cone_deg = 25
+    outer_cone_deg = 45
+    cast_shadows = true
+    temperature_kelvin = 5600
+    area_extent = [1, 1]
+  }
+}
+entity 20 "StudioFillLight" {
+  parent = none
+  visible = true
+  t = [-7.5, 6, -4.5]
+  r = [0, 0, 0, 1]
+  s = [1, 1, 1]
+  tags = ["light"]
+  light {
+    kind = Point
+    color = [0.68, 0.82, 1]
+    intensity = 14
+    radius = 24
+    inner_cone_deg = 25
+    outer_cone_deg = 45
+    cast_shadows = false
+    temperature_kelvin = 8200
+    area_extent = [1, 1]
+  }
+}
+entity 21 "StudioAccentLight" {
+  parent = none
+  visible = true
+  t = [6.5, 5, 6]
+  r = [-0.09042398, -0.909576, -0.2867882, 0.28678823]
+  s = [1, 1, 1]
+  tags = ["light"]
+  light {
+    kind = Spot
+    color = [1, 0.78, 0.45]
+    intensity = 16
+    radius = 18
+    inner_cone_deg = 22
+    outer_cone_deg = 48
+    cast_shadows = false
+    temperature_kelvin = 3800
+    area_extent = [1, 1]
+  }
+}
