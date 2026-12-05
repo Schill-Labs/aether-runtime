@@ -62,6 +62,7 @@ fn run_main() -> i32 {
 }
 
 fn run_player(cfg: &CliConfig) -> Result<(), String> {
+    aether_core::net_sim::set_default_net_profile(cfg.net_profile);
     if let Some(world_dir) = &cfg.open_world_dir {
         return open_world_mode::run_open_world(
             cfg,
@@ -117,12 +118,15 @@ fn run_player(cfg: &CliConfig) -> Result<(), String> {
             cfg.report_json.as_deref(),
         )?;
         println!(
-            "aether-player dedicated-server ok addr={} ticks={} entities={} tick_us_mean={:.1} tick_us_p95={:.1} hash={}",
+            "aether-player dedicated-server ok addr={} ticks={} entities={} tick_us_mean={:.1} tick_us_p95={:.1} sim_us_mean={:.1} boot_ms={:.1} rss_mb={:.1} hash={}",
             report.local_addr,
             report.ticks_executed,
             report.spawned_entities,
             report.tick_cost_us_mean,
             report.tick_cost_us_p95,
+            report.sim_cost_us_mean,
+            report.boot_ms,
+            report.rss_bytes as f64 / 1_048_576.0,
             report.world_hash_hex
         );
         return Ok(());
@@ -827,6 +831,13 @@ fn run_interactive(cfg: &CliConfig, pak: Option<&LoadedPak>) -> Result<(), Strin
             )? {
                 last_net_report = Some(rep);
             }
+            if hook.take_avatar_change() && scene_chars.is_some() {
+                // A remote character joined or left: rebuild the animated-character system so
+                // its skinned mesh and animation state exist for the new `EtasActor_*` entity.
+                scene_chars = Some(character_system::SceneAnimatedCharacterSystem::from_scene(
+                    &runtime.scene,
+                )?);
+            }
             if frozen_at_tick {
                 if frozen_frames.is_multiple_of(4) {
                     hook.resend_actor_snapshots();
@@ -1273,6 +1284,7 @@ mod tests {
             insecure_friends_coop: false,
             allow_client_world_rpcs: false,
             freeze_at_tick: None,
+            net_profile: None,
             dedicated_server: None,
             host_addr: None,
             connect_addr: None,
@@ -1388,8 +1400,17 @@ mod tests {
                 assert!(client_report.connected);
                 assert_ne!(client_report.local_entity_id, host_report.local_entity_id);
                 assert_eq!(avatar.world_matrix[3][0], avatar.transform.translation[0]);
-                let snapshot = runtime.build_render_snapshot();
-                assert!(snapshot.entities.iter().any(|entity| entity.id == avatar.id.0));
+                // The remote player is a real animated character, not a placeholder primitive:
+                // the animated-character system picks the avatar up and adds a skinned mesh.
+                assert!(avatar.smart_anim.is_some(), "avatar carries an animation preset");
+                assert!(client.take_avatar_change(), "the player is told to rebuild its characters");
+                let chars = character_system::SceneAnimatedCharacterSystem::from_scene(&runtime.scene)
+                    .expect("character system");
+                assert!(!chars.is_empty(), "the remote avatar becomes an animated character");
+                let mut snapshot = runtime.build_render_snapshot();
+                let before = snapshot.entities.len();
+                chars.augment_snapshot(&mut snapshot);
+                assert!(snapshot.entities.len() > before, "skinned avatar mesh is rendered");
                 client.disconnect();
                 return;
             }
