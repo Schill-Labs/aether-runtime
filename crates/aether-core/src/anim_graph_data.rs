@@ -492,6 +492,7 @@ impl InertialPoseBlender {
         const MAX_POS_VEL: f32 = 1.5;
         const MAX_ROT_VEL: f32 = 2.5;
 
+        #[allow(clippy::needless_range_loop)]
         for i in 0..n {
             let dst = target_pose[i];
             let cur = prev_pose.get(i).copied().unwrap_or(dst);

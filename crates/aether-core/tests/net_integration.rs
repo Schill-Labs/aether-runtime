@@ -193,6 +193,7 @@ fn dedicated_server_four_clients_150ms_5pct_loss_world_hash_match() {
     });
 
     for batch in 0..25u64 {
+        #[allow(clippy::needless_range_loop)]
         for c_idx in 0..4usize {
             for k in 0..10u64 {
                 let obj_id = 10_000 + batch * 40 + (c_idx as u64) * 10 + k + 1;
@@ -237,6 +238,7 @@ fn dedicated_server_four_clients_150ms_5pct_loss_world_hash_match() {
     }
 
     for batch in 0..10u64 {
+        #[allow(clippy::needless_range_loop)]
         for c_idx in 0..4usize {
             for k in 0..10u64 {
                 let obj_id = 10_000 + batch * 40 + (c_idx as u64) * 10 + k + 1;
