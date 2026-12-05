@@ -4,7 +4,7 @@
 use crate::pipeline_bridge::{
     HarnessAction, PipelineAction, PipelineBridgeState, VramProfile,
 };
-use crate::templates::{apply_template, GameTemplate};
+use crate::templates::GameTemplate;
 use crate::ui::{PanelId, Rect, UiBuilder};
 use aether_core::world_doc::{EntityId, NetworkReplicationComponent};
 use aether_host::HostCore;
@@ -178,6 +178,8 @@ pub fn export_standalone_game(
 }
 
 pub struct ShipPorterPanel {
+    /// A template the user picked; the app asks about unsaved work before loading it.
+    pub pending_template: Option<GameTemplate>,
     pub active_template: GameTemplate,
     pub export_dir: PathBuf,
     pub game_name: String,
@@ -192,6 +194,7 @@ impl Default for ShipPorterPanel {
     fn default() -> Self {
         Self {
             active_template: GameTemplate::PhotorealShowcase,
+            pending_template: None,
             export_dir: std::env::temp_dir().join("AetherStandaloneExport"),
             game_name: "MyAetherGame".to_string(),
             encrypt_pak: true,
@@ -251,10 +254,8 @@ impl ShipPorterPanel {
                 tmpl.label(),
                 self.active_template == tmpl,
             ) {
-                apply_template(host, tmpl);
+                self.pending_template = Some(tmpl);
                 self.active_template = tmpl;
-                self.status = format!("Loaded template: {}", tmpl.label());
-                scene_changed = true;
             }
             tx += bw + 4.0;
         }
@@ -353,12 +354,12 @@ impl ShipPorterPanel {
                 PanelId::Viewport,
                 "ship.net.mp_pie",
                 Rect::new(ex, y, 150.0, 26.0),
-                "MP PIE (1S + 2C)",
+                "Show MP command",
                 false,
             )
         {
             self.status = format!(
-                "MP PIE ready: aether-player --dedicated-server 127.0.0.1:7777 + {} clients",
+                "This button only shows the command; run it in a terminal: aether-player --dedicated-server 127.0.0.1:7777, then start {} clients",
                 self.multiplayer_clients
             );
         }

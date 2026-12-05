@@ -28,6 +28,10 @@ fn run_main() -> i32 {
         }
     };
 
+    if !matches!(config.mode, CliMode::Help) {
+        // The Console panel shows what the engine and the graphics layer report.
+        aether_studio::console::capture_process_logs();
+    }
     match config.mode {
         CliMode::Help => {
             println!("{}", StudioConfig::usage_text());

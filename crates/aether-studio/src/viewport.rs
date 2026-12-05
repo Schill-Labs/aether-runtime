@@ -28,6 +28,13 @@ pub struct ViewportCamera {
     pub fovy_deg: f32,
     pub znear: f32,
     pub zfar: f32,
+    /// Fly speed in metres per second (a preference).
+    #[serde(default = "default_fly_speed")]
+    pub fly_speed: f32,
+}
+
+fn default_fly_speed() -> f32 {
+    6.0
 }
 
 impl Default for ViewportCamera {
@@ -40,6 +47,7 @@ impl Default for ViewportCamera {
             fovy_deg: 50.0,
             znear: 0.1,
             zfar: 500.0,
+            fly_speed: default_fly_speed(),
         }
     }
 }
@@ -88,13 +96,26 @@ impl ViewportCamera {
     }
 
     pub fn fly_step(&mut self, dt_sec: f32, fwd_in: f32, right_in: f32, up_in: f32, sprint: bool) {
-        let speed = if sprint { 16.0 } else { 6.0 } * dt_sec;
+        let speed = if sprint { self.fly_speed * 2.7 } else { self.fly_speed } * dt_sec;
         let eye = self.eye();
         let target = Vec3::from_array(self.target);
         let fwd = (target - eye).normalize_or_zero();
         let right = fwd.cross(Vec3::Y).normalize_or_zero();
         let delta = fwd * (fwd_in * speed) + right * (right_in * speed) + Vec3::Y * (up_in * speed);
         self.target = (target + delta).to_array();
+    }
+
+    /// Aim the camera: look from `eye` at `target`.
+    pub fn set_eye_target(&mut self, eye: [f32; 3], target: [f32; 3]) {
+        let offset = Vec3::from_array(eye) - Vec3::from_array(target);
+        let distance = offset.length();
+        if !distance.is_finite() || distance < 1e-4 {
+            return;
+        }
+        self.target = target;
+        self.distance = distance.clamp(0.05, 500.0);
+        self.pitch_rad = (offset.y / distance).clamp(-1.0, 1.0).asin().clamp(-1.45, 1.45);
+        self.yaw_rad = offset.x.atan2(offset.z);
     }
 
     pub fn focus_on_point(&mut self, center: [f32; 3], radius: f32) {

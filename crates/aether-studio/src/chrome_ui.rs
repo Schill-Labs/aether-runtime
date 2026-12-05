@@ -6,7 +6,6 @@ use crate::chrome::{ChromeState, Drawer, UiAction, STRIP_H};
 use crate::console::{self, log, LogLevel};
 use crate::os_integration::enumerate_monitors;
 use crate::subsystems::{StudioTab, WorkspaceTool};
-use crate::templates::apply_template;
 use crate::ui::UiInputState;
 use crate::ui::{PanelId, Rect, StudioLayout};
 use crate::theme::{color, control_info, space, type_scale, ButtonKind, Icon};
@@ -77,6 +76,7 @@ impl StudioApp {
                 ("tb.rot", !pie && self.gizmo.mode == GizmoMode::Rotate),
                 ("tb.scale", !pie && self.gizmo.mode == GizmoMode::Scale),
                 ("tb.snap", !pie && self.gizmo.snap_enabled),
+                ("tb.snap_menu", self.snap_menu_open),
                 ("tb.tearoff", !self.viewport.tear_offs.is_empty()),
             ],
         ];
@@ -233,7 +233,7 @@ impl StudioApp {
         }
         match id {
             "tb.open" => {
-                if self.confirm_discard("Open") {
+                if self.ask_unsaved(crate::guard::Pending::OpenDialog) {
                     let _ = self.open_aether_dialog();
                 }
             }
@@ -252,6 +252,7 @@ impl StudioApp {
             "tb.move" => self.gizmo.set_mode(GizmoMode::Translate),
             "tb.rot" => self.gizmo.set_mode(GizmoMode::Rotate),
             "tb.scale" => self.gizmo.set_mode(GizmoMode::Scale),
+            "tb.snap_menu" => self.snap_menu_open = !self.snap_menu_open,
             "tb.snap" => {
                 self.gizmo.toggle_snap();
             }
@@ -429,14 +430,33 @@ impl StudioApp {
         }
         x += iw + space::MD;
 
+        // Only things that are true right now: each part is read from live state.
+        let editor = &self.host.unified().editor;
+        let snap = if self.gizmo.snap_enabled {
+            format!(
+                "snap on ({} m, {} deg)",
+                trim_num(self.gizmo.translate_snap),
+                trim_num(self.gizmo.rotate_snap_deg)
+            )
+        } else {
+            "snap off".to_string()
+        };
+        let frame = if self.quiet_secs > 1.5 && self.prefs.render_on_demand {
+            "idle, not drawing".to_string()
+        } else {
+            format!("{:.1} ms/frame", self.last_frame_ms)
+        };
         let line = format!(
-            "{} | {} entities | undo {}/{} | {} | {}",
+            "{} | {} objects, {} selected | undo {}/{}{} | {} | {} | {}",
             self.status_message,
             self.host.unified().scene.len(),
-            self.host.unified().editor.history.undo_len(),
-            self.host.unified().editor.history.redo_len(),
+            self.outliner.selection.len(),
+            editor.history.undo_len(),
+            editor.history.redo_len(),
+            if editor.is_dirty() { " | unsaved changes" } else { "" },
+            snap,
+            frame,
             self.viewport.look_label(),
-            self.host.license().effective_tier().display_name(),
         );
         let room = sb.right() - x - 6.0;
         if room > 40.0 {
@@ -736,6 +756,50 @@ impl StudioApp {
         }
     }
 
+    /// Read the saved preferences (if any) and put them to use.
+    pub fn load_prefs(&mut self) {
+        if let Some(path) = self.prefs_path.clone() {
+            self.prefs = crate::prefs_panel::Prefs::load(&path);
+        }
+        self.prefs_saved = self.prefs.clone();
+        self.apply_prefs();
+    }
+
+    /// Write the preferences when they changed.
+    pub(crate) fn persist_prefs(&mut self) {
+        // The toolbar's snap and the like change the live controls; follow them.
+        if self.prefs == self.prefs_applied {
+            self.sync_prefs_from_controls();
+        }
+        let Some(path) = self.prefs_path.clone() else {
+            return;
+        };
+        if self.prefs == self.prefs_saved {
+            return;
+        }
+        if let Err(e) = self.prefs.save(&path) {
+            self.status_message = format!("Preferences not saved: {e}");
+        }
+        self.prefs_saved = self.prefs.clone();
+    }
+
+    /// The preferences window.
+    pub(crate) fn render_prefs(&mut self, layout: &StudioLayout, input: UiInputState) {
+        let window = Rect::new(0.0, 0.0, layout.screen_width as f32, layout.screen_height as f32);
+        let area = if layout.viewport.is_non_empty() { layout.viewport } else { window };
+        self.ui.input = input;
+        let mut prefs = self.prefs.clone();
+        let mut keymap = self.keymap.clone();
+        let changed = self
+            .prefs_panel
+            .render(&mut self.ui, window, area, &mut prefs, &mut keymap);
+        self.text_input_focused = true;
+        if changed {
+            prefs.bindings = keymap.overrides().clone();
+            self.prefs = prefs;
+        }
+    }
+
     /// Draw the welcome screen or the hint overlay and act on what was picked.
     pub(crate) fn render_onboarding(&mut self, layout: &StudioLayout, input: UiInputState) {
         if self.pie.active {
@@ -772,11 +836,7 @@ impl StudioApp {
                 self.command("scene_new", serde_json::json!({"discard": true}));
             }
             W::Template(t) => {
-                apply_template(&mut self.host, t);
-                self.outliner.sync_from_host(&self.host);
-                self.mark_force_resync();
-                self.shipped_view.mark_dirty();
-                self.status_message = format!("Started from the {} template", t.label());
+                self.load_template_asked(t);
             }
             W::OpenProject => {
                 self.content_action(layout, crate::content_browser::BrowserAction::OpenProject);
@@ -789,4 +849,9 @@ impl StudioApp {
         self.chrome.welcome_done = true;
         self.hint_step = 0;
     }
+}
+
+fn trim_num(v: f32) -> String {
+    let s = format!("{v:.3}");
+    s.trim_end_matches('0').trim_end_matches('.').to_string()
 }

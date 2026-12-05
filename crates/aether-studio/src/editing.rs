@@ -15,9 +15,6 @@ use serde_json::{json, Value};
 use std::path::Path;
 
 const VK_ESCAPE: u32 = 0x1B;
-const VK_F11: u32 = 0x7A;
-const VK_DELETE: u32 = 0x2E;
-const VK_CONTROL: u32 = 0x11;
 const VK_SHIFT: u32 = 0x10;
 const BOX_THRESHOLD_PX: f32 = 4.0;
 /// How far in front of the camera an asset lands when the pointer is not over the ground.
@@ -74,11 +71,23 @@ impl StudioApp {
             return Err("finish the drag first".into());
         }
         self.push_selection();
+        self.push_view();
         self.record_panel_edits();
+        if name == "scene_save" {
+            let target = args
+                .get("path")
+                .and_then(|p| p.as_str())
+                .map(std::path::PathBuf::from)
+                .or_else(|| self.current_scene_path.clone());
+            if let Some(target) = target {
+                crate::guard::rotate_backups(&target, self.prefs.backups_keep);
+            }
+        }
         let opened = (name == "project_open")
             .then(|| args.get("path").and_then(|p| p.as_str()).map(str::to_string))
             .flatten();
         let result = self.host.user_editor_command(name, args);
+        self.pull_view();
         // The command (an undo, say) may have changed the weather; that is not a new change
         // made through the session.
         self.forget_session_weather();
@@ -87,12 +96,22 @@ impl StudioApp {
         if let (Some(path), true) = (opened, result.is_ok()) {
             self.chrome.remember_project(&path);
         }
+        if result.is_ok() && matches!(name, "scene_save" | "scene_new") {
+            self.clear_recovery_files();
+        }
         self.current_scene_path = match name {
             "scene_new" | "scene_open" | "scene_save" if result.is_ok() => {
                 self.host.unified().scene_path.clone()
             }
             _ => self.current_scene_path.take(),
         };
+        if result.is_ok() {
+            match name {
+                "scene_save" => self.save_bookmarks(),
+                "scene_open" | "scene_new" => self.load_bookmarks(),
+                _ => {}
+            }
+        }
         self.mark_force_resync();
         result
     }
@@ -136,37 +155,13 @@ impl StudioApp {
         self.history_step("redo", "Redo")
     }
 
-    /// `true` the second time the same destructive request is made with unsaved changes.
-    pub(crate) fn confirm_discard(&mut self, what: &'static str) -> bool {
-        self.record_panel_edits();
-        let armed = Some((what, self.host.unified().editor.change_serial));
-        if !self.host.unified().editor.is_dirty() || self.discard_armed == armed {
-            self.discard_armed = None;
-            return true;
-        }
-        self.discard_armed = armed;
-        self.status_message = format!("Unsaved changes. Choose {what} again to discard them.");
-        false
-    }
-
-    /// Close the program. With unsaved changes the first request writes a recovery copy and asks
-    /// again.
+    /// Close the program. With unsaved work this opens the Save / Don't save / Cancel prompt
+    /// (and keeps a recovery copy) and returns false; the close happens when it is answered.
     pub fn request_quit(&mut self) -> bool {
-        self.record_panel_edits();
-        let armed = Some(("Close", self.host.unified().editor.change_serial));
-        if self.host.unified().editor.is_dirty() && self.discard_armed != armed {
-            let path = self.recovery_path();
-            let saved = self.host.unified().save_aether_file(&path);
-            self.discard_armed = armed;
-            self.status_message = match saved {
-                Ok(_) => format!(
-                    "Unsaved changes (recovery copy: {}). Close again to quit.",
-                    path.display()
-                ),
-                Err(e) => format!("Unsaved changes and no recovery copy ({e}). Close again."),
-            };
+        if !self.ask_unsaved(crate::guard::Pending::Quit) {
             return false;
         }
+        self.clear_recovery_files();
         self.should_quit = true;
         true
     }
@@ -215,9 +210,7 @@ impl StudioApp {
     }
 
     fn escape(&mut self) {
-        if self.welcome_open() {
-            self.chrome.welcome_done = true;
-        } else if self.palette.open {
+        if self.palette.open {
             self.palette.close();
         } else if self.chrome.focus {
             self.chrome.set_focus(false);
@@ -225,6 +218,7 @@ impl StudioApp {
             self.content.typing = false;
         } else if self.details.is_typing() {
             self.details.cancel();
+        } else if self.outliner.rename.take().is_some() || self.outliner.drag.take().is_some() {
         } else if self.pie.active {
             let _ = self.exit_pie();
         } else if self.gizmo.dragging {
@@ -236,84 +230,126 @@ impl StudioApp {
         }
     }
 
-    /// Keyboard shortcuts for the keys that went down this frame.
+    /// Keyboard shortcuts for the keys that went down this frame, through the binding table.
     pub(crate) fn handle_shortcuts(&mut self, input: &UiInputState) {
-        if input.just_pressed_keys.contains(&VK_ESCAPE) {
+        use crate::keymap::{vk_name, Chord, When, VK_CONTROL, VK_MENU, VK_SHIFT};
+        let recording = self.prefs_panel.recording.is_some();
+        if input.just_pressed_keys.contains(&VK_ESCAPE) && !recording {
             self.escape();
+            return;
+        }
+        if self.prefs_panel.open && self.prefs_panel.capture(input, &mut self.keymap) {
+            self.prefs.bindings = self.keymap.overrides().clone();
+            return;
+        }
+        if self.modal_open() {
             return;
         }
         let ctrl = input.ctrl || input.pressed_keys.contains(&VK_CONTROL);
         let shift = input.shift || input.pressed_keys.contains(&VK_SHIFT);
-        if input.just_pressed_keys.contains(&VK_F11) {
-            self.run_ui_action(crate::chrome::UiAction::ToggleFocus);
-            return;
-        }
-        let palette_key = input.just_pressed_keys.contains(&key('P'))
-            || input.just_pressed_keys.contains(&key('K'));
-        if ctrl && palette_key && !self.pie.active {
-            self.details.cancel();
-            self.palette.show();
-            return;
-        }
-        if self.pie.active
-            || self.palette.open
-            || self.details.is_typing()
-            || self.text_input_focused
-        {
-            return;
-        }
+        let alt = input.alt || input.pressed_keys.contains(&VK_MENU);
         let pressed: Vec<u32> = input.just_pressed_keys.iter().copied().collect();
         for vk in pressed {
-            if ctrl {
-                match vk {
-                    v if v == key('Z') && shift => {
-                        let _ = self.redo();
+            if matches!(vk, VK_CONTROL | VK_SHIFT | VK_MENU) || vk_name(vk).is_none() {
+                continue;
+            }
+            let chord = Chord::new(ctrl, shift, alt, vk);
+            let Some(def) = self.keymap.action_for(chord) else {
+                continue;
+            };
+            match def.when {
+                When::Always => {
+                    if self.pie.active && def.id.starts_with("palette") {
+                        continue;
                     }
-                    v if v == key('Z') => {
-                        let _ = self.undo();
-                    }
-                    v if v == key('Y') => {
-                        let _ = self.redo();
-                    }
-                    v if v == key('D') => {
-                        self.command("duplicate", json!({}));
-                    }
-                    v if v == key('C') => {
-                        self.command("copy", json!({}));
-                    }
-                    v if v == key('X') => {
-                        self.command("cut", json!({}));
-                    }
-                    v if v == key('V') => {
-                        self.command("paste", json!({}));
-                    }
-                    v if v == key('G') && shift => {
-                        self.command("ungroup", json!({}));
-                    }
-                    v if v == key('G') => {
-                        self.command("group", json!({}));
-                    }
-                    v if v == key('A') => {
-                        self.command("select_all", json!({}));
-                    }
-                    v if v == key('S') => self.save_scene_shortcut(),
-                    v if v == key('N') && self.confirm_discard("New") => {
-                        self.command("scene_new", json!({"discard": true}));
-                    }
-                    _ => {}
                 }
-            } else if !input.right_down {
-                // With the right button held, W, A, S and D fly the camera instead.
-                match vk {
-                    VK_DELETE => {
-                        self.command("delete", json!({}));
+                When::Editing => {
+                    if self.pie.active
+                        || self.palette.open
+                        || self.details.is_typing()
+                        || self.text_input_focused
+                    {
+                        continue;
                     }
-                    v if v == key('W') => self.gizmo.set_mode(GizmoMode::Translate),
-                    v if v == key('E') => self.gizmo.set_mode(GizmoMode::Rotate),
-                    v if v == key('R') => self.gizmo.set_mode(GizmoMode::Scale),
-                    v if v == key('X') => self.toggle_space(),
-                    v if v == key('F') => self.focus_selection(),
-                    _ => {}
+                    // With the right button held, W, A, S and D fly the camera instead.
+                    if !chord.ctrl && input.right_down {
+                        continue;
+                    }
+                }
+            }
+            self.run_action(def.id);
+        }
+    }
+
+    /// Copy the fields of the primary selection (the section last worked in, or all).
+    pub fn copy_properties(&mut self) {
+        let n = self
+            .details
+            .copy_properties(&self.host.unified().scene, self.outliner.primary_selection);
+        self.status_message = if n == 0 {
+            "Select an object to copy properties from".to_string()
+        } else {
+            format!("Copied {n} properties")
+        };
+    }
+
+    /// Write the copied properties onto the selection as one undo step.
+    pub fn paste_properties(&mut self) {
+        let selection = self.outliner.selection.clone();
+        let command = self
+            .details
+            .paste_command(&self.host.unified().scene, &selection);
+        match command {
+            Some(c) => {
+                self.command(c.name, c.args);
+            }
+            None => self.status_message = "No copied properties for this selection".to_string(),
+        }
+    }
+
+    /// Run a shortcut action by id.
+    pub fn run_action(&mut self, id: &str) {
+        use crate::guard::Pending;
+        match id {
+            "undo" => {
+                let _ = self.undo();
+            }
+            "redo" | "redo_alt" => {
+                let _ = self.redo();
+            }
+            "duplicate" | "copy" | "cut" | "paste" | "group" | "ungroup" | "select_all" | "delete" => {
+                self.command(id, json!({}));
+            }
+            "save" => self.save_scene_shortcut(),
+            "new" => {
+                if self.ask_unsaved(Pending::New) {
+                    self.command("scene_new", json!({"discard": true}));
+                }
+            }
+            "tool_move" => self.gizmo.set_mode(GizmoMode::Translate),
+            "tool_rotate" => self.gizmo.set_mode(GizmoMode::Rotate),
+            "tool_scale" => self.gizmo.set_mode(GizmoMode::Scale),
+            "toggle_space" => self.toggle_space(),
+            "toggle_snap" => self.toggle_snap(),
+            "toggle_grid" => self.toggle_grid(),
+            "focus_selection" => self.focus_selection(),
+            "rename" => self.outliner.begin_rename(&self.host),
+            "drop_to_floor" => self.drop_to_floor(false),
+            "pilot_camera" => self.pilot_toggle(),
+            "copy_properties" => self.copy_properties(),
+            "paste_properties" => self.paste_properties(),
+            "palette" | "palette_alt" => {
+                self.details.cancel();
+                self.palette.show();
+            }
+            "focus_mode" => self.run_ui_action(crate::chrome::UiAction::ToggleFocus),
+            "preferences" => self.prefs_panel.show(crate::prefs_panel::PrefsTab::General),
+            "shortcuts" => self.prefs_panel.show(crate::prefs_panel::PrefsTab::Shortcuts),
+            other => {
+                if let Some(n) = other.strip_prefix("bookmark_set_").and_then(|n| n.parse().ok()) {
+                    self.bookmark_set(n);
+                } else if let Some(n) = other.strip_prefix("bookmark_goto_").and_then(|n| n.parse().ok()) {
+                    self.bookmark_goto(n);
                 }
             }
         }
