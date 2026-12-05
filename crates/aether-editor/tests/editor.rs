@@ -774,3 +774,73 @@ fn scatter_is_deterministic_and_respects_spacing() {
     assert_eq!(place(3), place(3));
     assert_ne!(place(3), place(4));
 }
+
+// Catches: a huge number becoming infinity as f32, which saves as `null` and will not reopen.
+#[test]
+fn numbers_that_would_overflow_are_refused() {
+    let (mut scene, mut s) = new_scene();
+    let a = spawn(&mut s, &mut scene, "cube", [0.0, 0.5, 0.0]);
+    let before = state(&scene);
+    for (name, args) in [
+        (
+            "spawn",
+            json!({"kind": "cube", "position": [1e39, 0.0, 0.0]}),
+        ),
+        ("translate", json!({"ids": [a], "delta": [0.0, 1e300, 0.0]})),
+        (
+            "duplicate",
+            json!({"ids": [a], "offset": [1e38, 0.0, 0.0], "count": 100}),
+        ),
+        (
+            "scatter",
+            json!({"ids": [a], "count": 3, "radius": 5.0, "center": [1e39, 0.0, 0.0]}),
+        ),
+        (
+            "batch",
+            json!({"commands": [{"name": "spawn", "args": {"kind": "cube", "position": [0.0, 1e39, 0.0]}}]}),
+        ),
+    ] {
+        assert!(
+            s.execute(&mut scene, name, &args).is_err(),
+            "{name} {args} was accepted"
+        );
+        assert_close(&before, &state(&scene), name);
+    }
+}
+
+// Catches: one command or batch creating entities without bound and hanging the editor.
+#[test]
+fn creation_is_capped_per_step() {
+    let (mut scene, mut s) = new_scene();
+    let a = spawn(&mut s, &mut scene, "cube", [0.0, 0.5, 0.0]);
+    let mut ids = vec![a];
+    ids.extend(
+        run(
+            &mut s,
+            &mut scene,
+            "duplicate",
+            json!({"ids": [a], "count": 9}),
+        )["ids"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_u64().unwrap()),
+    );
+    run(&mut s, &mut scene, "group", json!({"ids": ids}));
+    let group = s.selection[0].0;
+    let count = scene.entities.len();
+    // 11 nodes x 20000 copies is over the scatter cap.
+    assert!(s
+        .execute(
+            &mut scene,
+            "scatter",
+            &json!({"ids": [group], "count": 20000, "radius": 50.0})
+        )
+        .is_err());
+    // Each duplicate is allowed alone; together they pass the per-step cap.
+    let one = json!({"name": "duplicate", "args": {"ids": [group], "count": 8000}});
+    assert!(s
+        .execute(&mut scene, "batch", &json!({"commands": [one, one, one]}))
+        .is_err());
+    assert_eq!(scene.entities.len(), count);
+}

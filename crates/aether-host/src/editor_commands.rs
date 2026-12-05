@@ -309,7 +309,13 @@ pub fn save_scene(bridge: &mut UnifiedBridge, path: Option<&Path>) -> Result<Val
     Ok(out)
 }
 
-fn guard_unsaved(bridge: &UnifiedBridge, args: &Value) -> Result<(), String> {
+/// Whether the scene may be replaced: no open transaction, and edits made by other tools count
+/// as unsaved work too.
+fn guard_replace(bridge: &mut UnifiedBridge, args: &Value) -> Result<(), String> {
+    if bridge.scene.active_tx_depth() > 0 {
+        return Err("a scene transaction is open; commit or roll it back first".into());
+    }
+    bridge.editor.absorb_external(&bridge.scene, "agent edit");
     if bridge.editor.is_dirty() && args["discard"].as_bool() != Some(true) {
         return Err("there are unsaved changes; save first or pass discard=true".into());
     }
@@ -324,16 +330,18 @@ fn run_host(
 ) -> Result<Value, String> {
     match name {
         "scene_new" => {
-            guard_unsaved(bridge, args)?;
+            guard_replace(bridge, args)?;
             bridge.reset_to_empty(renderer);
             bridge.scene_path = None;
+            bridge.editor.track_external(&bridge.scene);
             Ok(json!({"entities": bridge.scene.len()}))
         }
         "scene_open" => {
-            guard_unsaved(bridge, args)?;
+            guard_replace(bridge, args)?;
             let path = PathBuf::from(text(args, "path").unwrap_or_default());
             let out = bridge.load_aether_file(&path, renderer)?;
             bridge.scene_path = Some(std::path::absolute(&path).map_err(|e| e.to_string())?);
+            bridge.editor.track_external(&bridge.scene);
             Ok(out)
         }
         "scene_save" => save_scene(bridge, text(args, "path").map(Path::new)),

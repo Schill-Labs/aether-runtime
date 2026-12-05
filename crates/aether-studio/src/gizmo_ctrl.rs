@@ -22,6 +22,8 @@ pub struct GizmoController {
     drag_frame: Option<(Vec3, Quat)>,
     drag_start_pixel: [f32; 2],
     drag_start_ray: ([f32; 3], [f32; 3]),
+    /// The editor snap settings as of the last drag; a difference means a command changed them.
+    seen_snap: SnapSettings,
 }
 
 impl Default for GizmoController {
@@ -39,6 +41,7 @@ impl Default for GizmoController {
             drag_frame: None,
             drag_start_pixel: [0.0, 0.0],
             drag_start_ray: ([0.0; 3], [0.0, 0.0, -1.0]),
+            seen_snap: SnapSettings::default(),
         }
     }
 }
@@ -198,6 +201,13 @@ impl GizmoController {
         if self.dragging {
             self.cancel_drag_esc(host)?;
         }
+        let set = host.unified().editor.snap;
+        if set != self.seen_snap {
+            self.snap_enabled = set.enabled;
+            self.translate_snap = set.translate_m;
+            self.rotate_snap_deg = set.rotate_deg;
+            self.scale_snap = set.scale;
+        }
         let snapping = SnapSettings {
             enabled: self.snap_enabled,
             translate_m: self.translate_snap,
@@ -221,6 +231,7 @@ impl GizmoController {
         ids.push(entity_id);
         bridge.editor.selection = ids.clone();
         bridge.editor.snap = snapping;
+        self.seen_snap = snapping;
         bridge.editor.begin_drag(&bridge.scene, &ids, &label)?;
 
         self.dragging = true;

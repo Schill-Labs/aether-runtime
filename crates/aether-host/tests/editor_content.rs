@@ -334,3 +334,81 @@ fn placing_after_reopening_a_project_loads_the_asset() {
     .unwrap();
     assert!(fresh.has_mesh_asset(&key));
 }
+
+/// Catches: a second project reusing an asset id and being shown the first project's geometry
+/// from the shared caches.
+#[test]
+fn switching_projects_reloads_assets_with_the_same_id() {
+    let tmp = Temp::new("switch");
+    let make = |dir: &str, side: u32| {
+        let source = tmp.0.join(dir).join("shape.obj");
+        fs::create_dir_all(source.parent().unwrap()).unwrap();
+        let text = [
+            "v 0 0 0".into(),
+            format!("v {side} 0 0"),
+            format!("v 0 {side} 0"),
+            "f 1 2 3".into(),
+        ];
+        fs::write(&source, text.join("\n")).unwrap();
+        source
+    };
+    let (one, two) = (make("a", 1), make("b", 5));
+    let mut bridge = UnifiedBridge::new(BTreeMap::new());
+    bridge.content.open(&tmp.0.join("project_two")).unwrap();
+    let id = import(&mut bridge, &two).id;
+    bridge.content.open(&tmp.0.join("project_one")).unwrap();
+    assert_eq!(import(&mut bridge, &one).id, id, "test needs a shared id");
+    let widest = |bridge: &UnifiedBridge| {
+        let mesh = bridge.mesh_asset(&content::mesh_key(&id, 0)).unwrap();
+        mesh.vertices
+            .iter()
+            .map(|v| v.position[0])
+            .fold(f32::MIN, f32::max)
+            - mesh
+                .vertices
+                .iter()
+                .map(|v| v.position[0])
+                .fold(f32::MAX, f32::min)
+    };
+    let narrow = widest(&bridge);
+    bridge.content.open(&tmp.0.join("project_two")).unwrap();
+    let mut lib = std::mem::take(&mut bridge.content);
+    lib.ensure_loaded(&mut bridge, &id).unwrap();
+    bridge.content = lib;
+    assert!(
+        widest(&bridge) > narrow * 3.0,
+        "stale geometry from the other project"
+    );
+}
+
+/// Catches: reopening the same project while an import runs handing its id out twice, and a
+/// texture name with spaces being left behind.
+#[test]
+fn reservations_survive_reopening_and_spaced_texture_names_are_copied() {
+    let tmp = Temp::new("reserve");
+    let source = tmp.0.join("box.obj");
+    let obj = [
+        "mtllib box.mtl",
+        "usemtl m",
+        "v 0 0 0",
+        "v 1 0 0",
+        "v 0 1 0",
+        "f 1 2 3",
+    ];
+    fs::write(&source, obj.join("\n")).unwrap();
+    fs::write(
+        tmp.0.join("box.mtl"),
+        ["newmtl m", "map_Kd old wood.png"].join("\n"),
+    )
+    .unwrap();
+    fs::write(tmp.0.join("old wood.png"), b"x").unwrap();
+    assert!(content::referenced_files(&source).contains(&"old wood.png".to_string()));
+    let mut bridge = project(&tmp.0);
+    let first = bridge.content.plan(&source).unwrap();
+    bridge.content.open(&tmp.0.join("project")).unwrap();
+    assert!(
+        bridge.content.plan(&source).is_err(),
+        "{} was handed out twice",
+        first.id
+    );
+}

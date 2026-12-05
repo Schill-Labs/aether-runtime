@@ -13,7 +13,7 @@ use crate::os_integration::{
     OsDialogBridge, Win32ComDialogBridge,
 };
 use crate::outliner::OutlinerState;
-use crate::pie::PieSubsystem;
+use crate::pie::{PieSubsystem, PlaySession, PlayStart};
 use crate::ship_porter::ShipPorterPanel;
 use crate::subsystems::{
     AiAssistantPanelState, BlueprintEditorState, EditorSubsystem, GameUiEditorState, PieCommand,
@@ -137,7 +137,7 @@ pub struct StudioApp {
     pub content: ContentBrowser,
     /// Start of a box selection drag, window pixels.
     pub box_select: Option<[f32; 2]>,
-    pub(crate) discard_armed: Option<&'static str>,
+    pub(crate) discard_armed: Option<(&'static str, u64)>,
     session_weather: Option<WeatherState>,
     pub frame_count: u64,
     pub last_frame_ms: f64,
@@ -398,6 +398,12 @@ impl StudioApp {
         self.input_bridge.set_synthetic_override(ov);
     }
 
+    /// The runtime behind play-in-editor.
+    fn play_session(&mut self) -> Option<&mut dyn PlaySession> {
+        self.subsystem_mut::<PieSubsystem>()
+            .map(|p| p as &mut dyn PlaySession)
+    }
+
     pub fn enter_pie(&mut self) -> Result<(), String> {
         if self.pie.active {
             return Ok(());
@@ -416,8 +422,12 @@ impl StudioApp {
         let headless = self.viewport.surface_renderer.is_none();
         let bp_src = self.blueprint.source_buffer.clone();
         let scene_clone = self.host.unified().scene.clone();
-        if let Some(pie_sub) = self.subsystem_mut::<PieSubsystem>() {
-            pie_sub.start_runtime(&scene_clone, headless, Some(&bp_src));
+        if let Some(play) = self.play_session() {
+            play.begin(PlayStart {
+                scene: &scene_clone,
+                headless,
+                blueprint_source: &bp_src,
+            });
         }
         for sub in &mut self.subsystems {
             sub.on_pie_state_changed(true);
@@ -432,6 +442,9 @@ impl StudioApp {
     pub fn exit_pie(&mut self) -> Result<(), String> {
         if !self.pie.active {
             return Ok(());
+        }
+        if let Some(play) = self.play_session() {
+            play.end();
         }
         for sub in &mut self.subsystems {
             sub.on_pie_state_changed(false);
@@ -469,8 +482,8 @@ impl StudioApp {
         if !self.pie.active {
             return Err("PIE is not active".to_string());
         }
-        if let Some(pie_sub) = self.subsystem_mut::<PieSubsystem>() {
-            pie_sub.step_once_requested = true;
+        if let Some(play) = self.play_session() {
+            play.step_once();
         }
         self.step_headless_frame(UiInputState::default(), dt_sec)
     }
@@ -524,8 +537,19 @@ impl StudioApp {
             // A weather change made through the session becomes the scene's weather.
             let session_weather = WeatherState::from_weather_system(&weather);
             if self.session_weather.as_ref() != Some(&session_weather) {
-                if self.session_weather.is_some() {
-                    self.host.unified_mut().scene.weather = session_weather.clone();
+                if let Some(previous) = self.session_weather.clone() {
+                    let bridge = self.host.unified_mut();
+                    let next = session_weather.clone();
+                    // The session tool has already written the new value; put the old one back
+                    // so that the edit below records the change.
+                    bridge.scene.weather = previous;
+                    // As an edit, so that it can be undone and counts as unsaved work.
+                    let _ = bridge
+                        .editor
+                        .edit(&mut bridge.scene, "weather", |tx, _| {
+                            tx.scene_meta(|s| s.weather = next);
+                            Ok(())
+                        });
                     self.shipped_view.mark_dirty();
                 }
                 self.session_weather = Some(session_weather);
@@ -610,6 +634,19 @@ impl StudioApp {
             sub.on_scene_reloaded(&self.host.unified().scene);
         }
         Ok(())
+    }
+
+    /// [`StudioApp::open_aether_path`] for a request made in the UI: unsaved changes are only
+    /// discarded when the same request is made twice.
+    pub fn open_aether_asked(&mut self, path: &Path) -> Result<(), String> {
+        if !self.pie.active && !self.confirm_discard("Open") {
+            return Err(self.status_message.clone());
+        }
+        self.open_aether_path(path)
+    }
+
+    pub(crate) fn forget_session_weather(&mut self) {
+        self.session_weather = None;
     }
 
     pub fn save_aether_path(&mut self, path: &Path) -> Result<(), String> {
@@ -733,7 +770,7 @@ impl StudioApp {
                 continue;
             }
             let res = match kind {
-                DroppedAssetKind::AetherScene => match self.open_aether_path(&path) {
+                DroppedAssetKind::AetherScene => match self.open_aether_asked(&path) {
                     Ok(()) => DropDispatchResult {
                         path: path.display().to_string(),
                         kind,
@@ -814,7 +851,7 @@ impl StudioApp {
             .any(|r| r.rect.intersect(&rect).is_some())
     }
 
-    fn render_overlays(&mut self, layout: &StudioLayout, mouse: [f32; 2]) {
+    fn render_overlays(&mut self, layout: &StudioLayout, mouse: [f32; 2], input: UiInputState) {
         if let Some(r) = self.box_rect(mouse) {
             self.ui.draw.set_clip(Some(layout.viewport.clip_u32()));
             self.ui.draw.push_rect(
@@ -869,6 +906,10 @@ impl StudioApp {
             {
                 self.palette.show();
             }
+        }
+        if self.palette.open && !self.pie.active {
+            self.ui.input = input;
+            self.ui.draw.set_clip(None);
             if let Some((name, args)) = self.palette.render(&mut self.ui, layout.viewport) {
                 match self.run_command(name, args) {
                     Ok(out) => {
@@ -976,6 +1017,21 @@ impl StudioApp {
         if effective_input.wheel_delta != 0.0 && layout.inspector.contains(mouse[0], mouse[1]) {
             self.details.wheel(effective_input.wheel_delta);
         }
+        // The command palette is modal: nothing under it may see the pointer or the typing.
+        let unmasked = effective_input.clone();
+        let mut effective_input = effective_input;
+        if self.palette.open {
+            effective_input.mouse_x = -1.0;
+            effective_input.mouse_y = -1.0;
+            effective_input.left_down = false;
+            effective_input.left_clicked = false;
+            effective_input.left_released = false;
+            effective_input.right_clicked = false;
+            effective_input.wheel_delta = 0.0;
+            effective_input.typed_chars.clear();
+            effective_input.backspace = false;
+            effective_input.enter = false;
+        }
         self.ui.begin_frame(effective_input.clone());
         self.ui.set_screen_size(width, height);
         self.text_input_focused = false;
@@ -1038,7 +1094,9 @@ impl StudioApp {
                         self.status_message = "Editor actions disabled during PIE".to_string();
                     }
                     "tb.open" => {
-                        let _ = self.open_aether_dialog();
+                        if self.confirm_discard("Open") {
+                            let _ = self.open_aether_dialog();
+                        }
                     }
                     "tb.save" => {
                         let _ = self.save_aether_dialog();
@@ -1592,7 +1650,7 @@ impl StudioApp {
             };
             if !self.pie.active {
                 if let Some(aether_path) = open_req {
-                    let _ = self.open_aether_path(&aether_path);
+                    let _ = self.open_aether_asked(&aether_path);
                 }
             }
             let tab = Rect::new(
@@ -1612,7 +1670,7 @@ impl StudioApp {
             }
         }
 
-        self.render_overlays(&layout, mouse);
+        self.render_overlays(&layout, mouse, unmasked);
 
         // 6. Status Bar
         let sb = self

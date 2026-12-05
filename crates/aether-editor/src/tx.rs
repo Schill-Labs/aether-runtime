@@ -12,6 +12,7 @@ pub(crate) struct Images {
     materials: BTreeMap<MaterialId, Option<Box<MaterialGraphDef>>>,
     prefabs: BTreeMap<String, Option<PrefabDef>>,
     meta: Option<Box<SceneMeta>>,
+    created: usize,
 }
 
 pub struct Tx<'a> {
@@ -43,6 +44,25 @@ impl<'a> Tx<'a> {
         self.scene
     }
 
+    /// Entities spawned by this transaction so far.
+    pub(crate) fn created(&self) -> usize {
+        self.images.created
+    }
+
+    /// `false` when any entity this transaction touched now holds a non-finite transform.
+    pub(crate) fn transforms_finite(&self) -> bool {
+        self.images.entities.keys().all(|id| {
+            self.scene.entities.get(id).is_none_or(|e| {
+                let t = &e.transform;
+                t.translation
+                    .iter()
+                    .chain(&t.rotation)
+                    .chain(&t.scale)
+                    .all(|v| v.is_finite())
+            })
+        })
+    }
+
     pub fn touch(&mut self, id: EntityId) {
         let scene = &*self.scene;
         self.images
@@ -61,6 +81,7 @@ impl<'a> Tx<'a> {
     pub fn spawn(&mut self, name: &str) -> EntityId {
         let id = self.scene.spawn(name);
         self.images.entities.entry(id).or_insert(None);
+        self.images.created += 1;
         id
     }
 

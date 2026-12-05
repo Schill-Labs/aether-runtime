@@ -176,7 +176,9 @@ impl ContentBrowser {
                     self.failed.remove(&pending.source);
                 }
                 Err(_) => {
-                    bridge.content.release(&done.id);
+                    if same_project {
+                        bridge.content.release(&done.id);
+                    }
                     self.failed
                         .insert(pending.source.clone(), stamp(&pending.source));
                 }

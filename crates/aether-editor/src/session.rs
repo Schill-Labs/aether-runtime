@@ -488,7 +488,14 @@ impl EditorSession {
         let before = self.selection.clone();
         let mut selection = before.clone();
         let mut tx = Tx::new(scene);
-        match f(&mut tx, &mut selection) {
+        let result = f(&mut tx, &mut selection).and_then(|value| {
+            if tx.transforms_finite() {
+                Ok(value)
+            } else {
+                Err("that would leave a transform that is not a finite number".into())
+            }
+        });
+        match result {
             Ok(value) => {
                 let changes = tx.commit();
                 self.selection = selection;

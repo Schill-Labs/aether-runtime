@@ -1299,6 +1299,8 @@ impl NativeAgentSession {
     pub(crate) fn call_validated(&mut self, tool: &str, args: Value) -> Result<Value, String> {
         if !tool.starts_with(crate::editor_commands::TOOL_PREFIX) {
             self.flush_scene_sync()?;
+            // So that what this tool changes is known as unsaved work to the editor.
+            self.unified.editor.track_external(&self.unified.scene);
         }
         match tool {
             "native_list_tools" => Ok(json!({
@@ -2242,8 +2244,21 @@ impl NativeAgentSession {
 
     /// Run one editor command (the `ed_<name>` tools) and refresh what depends on the scene.
     pub fn editor_command(&mut self, name: &str, args: &Value) -> Result<Value, String> {
+        let weather = self.unified.scene.weather.clone();
         let out = crate::editor_commands::execute(&mut self.unified, &mut self.renderer, name, args)?;
+        if matches!(name, "scene_new" | "scene_open") {
+            // The runtime mirrors the scene that was just replaced.
+            *self.runtime = ToolRuntime::new();
+            self.weather = self.unified.scene.weather.to_weather_system();
+        } else if self.unified.scene.weather != weather {
+            // The host steps its own weather and writes it into saves, so it must follow.
+            self.unified
+                .scene
+                .weather
+                .apply_to_weather_system(&mut self.weather);
+        }
         if crate::editor_commands::changes_scene(name) {
+            self.unified.unmap_deleted_runtime();
             self.unified.sync_editor_from_unified(&mut self.editor);
             self.unified.sync_runtime_from_unified(&mut self.runtime);
             // Giving the renderer the scene copies every cached texture, so a run of edits pays

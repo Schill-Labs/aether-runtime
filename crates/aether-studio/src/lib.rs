@@ -54,7 +54,7 @@ pub use os_integration::{
     MockDialogBridge, MonitorInfo, OsDialogBridge, Win32ComDialogBridge,
 };
 pub use outliner::{OutlinerRow, OutlinerState, PrimitiveKind};
-pub use pie::{PieSubsystem, PieTelemetry};
+pub use pie::{PieSubsystem, PieTelemetry, PlaySession, PlayStart};
 pub use pipeline_bridge::{
     HarnessAction, PipelineAction, PipelineBridgeState, PipelinePaths, ToolManifestSummary,
     VramProfile,

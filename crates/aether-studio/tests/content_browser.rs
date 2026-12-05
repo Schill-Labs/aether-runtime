@@ -233,8 +233,10 @@ fn dragging_into_the_viewport_places_and_textures() {
     idle(&mut s.app);
     let before = s.app.host.unified().scene.len();
     let layout = s.app.layout_for(1280, 720);
-    let v = layout.viewport;
-    let target = [v.x + v.w * 0.5, v.y + v.h * 0.5];
+    // The picture covers the window, so the window's centre looks at the camera target; the
+    // viewport panel's centre is somewhere else.
+    let target = [640.0, 360.0];
+    assert!(layout.viewport.contains(target[0], target[1]));
     let from = centre(&s.app, &format!("content.item.{id}"));
     press_at(&mut s.app, from);
     release_at(&mut s.app, target);

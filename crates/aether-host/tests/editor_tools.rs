@@ -157,7 +157,11 @@ fn editor_tools_build_save_and_reopen_a_level() {
     let scene = project.join("level.aether");
     call(&mut s, "ed_scene_save", json!({"path": scene}));
     // The exported package carries the imported geometry, not a stand-in.
-    let exported = call(&mut s, "ed_game_export", json!({"folder": dir.join("export")}));
+    let exported = call(
+        &mut s,
+        "ed_game_export",
+        json!({"folder": dir.join("export")}),
+    );
     assert_eq!(exported["missing_assets"], json!([]));
     let bytes = fs::read(dir.join("export/game.apak")).unwrap();
     let pak = aether_render::ApakReader::open(&bytes).unwrap();
@@ -211,5 +215,55 @@ fn editor_tools_build_save_and_reopen_a_level() {
             json!({"ids": [cube], "field": "material.roughness", "value": 7})
         )
         .is_err());
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// Catches: an entity deleted by an editor command being respawned by the runtime that mirrors
+/// it, editor weather being overwritten at save, and other tools' edits being thrown away by
+/// `ed_scene_new` without asking.
+#[test]
+fn editor_commands_hold_against_the_older_tools() {
+    let mut s = session();
+    let dir = std::env::temp_dir().join(format!("aether_ed_older_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("level.aether");
+    call(&mut s, "ed_scene_new", json!({"discard": true}));
+
+    call(&mut s, "spawn", json!({"kind": "orb", "x": 1.0}));
+    call(&mut s, "native_save_aether", json!({"path": file}));
+    let named = |s: &mut NativeAgentSession| {
+        call(s, "ed_find", json!({"name": "orb"}))["entities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["id"].as_u64().unwrap())
+            .collect::<Vec<_>>()
+    };
+    let ids = named(&mut s);
+    assert_eq!(ids.len(), 1, "the runtime spawn is not in the scene");
+    assert!(
+        s.call_tool("ed_scene_new", json!({})).is_err(),
+        "unsaved work from another tool was discarded"
+    );
+    call(&mut s, "ed_delete", json!({"ids": ids}));
+    call(&mut s, "native_save_aether", json!({"path": file}));
+    assert!(named(&mut s).is_empty(), "the deleted entity came back");
+
+    call(
+        &mut s,
+        "ed_weather_set",
+        json!({"field": "time_of_day_hour", "value": 4.5}),
+    );
+    call(&mut s, "native_save_aether", json!({"path": file}));
+    call(&mut s, "ed_scene_new", json!({"discard": true}));
+    call(&mut s, "ed_scene_open", json!({"path": file}));
+    let hour = call(&mut s, "native_set_weather", json!({}))["hour"]
+        .as_f64()
+        .unwrap();
+    assert!(
+        (hour - 4.5).abs() < 1e-3,
+        "the save lost the weather edit: {hour}"
+    );
     let _ = fs::remove_dir_all(&dir);
 }

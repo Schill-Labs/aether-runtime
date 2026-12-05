@@ -400,3 +400,126 @@ fn outliner_buttons_run_the_same_commands() {
     }
     assert_eq!(s.app.host.unified().scene.len(), before);
 }
+
+/// Catches: a discard request staying armed after more work, and a dropped or browsed scene file
+/// replacing unsaved work without asking.
+#[test]
+fn discard_must_be_asked_again_after_more_work() {
+    let mut s = studio("rearm");
+    let saved = s.dir.join("saved.aether");
+    let app = &mut s.app;
+    app.save_aether_path(&saved).unwrap();
+    let a = spawn(app, [0.0, 1.0, 0.0]);
+    press(app, u32::from(b'N'), true);
+    let b = spawn(app, [2.0, 1.0, 0.0]);
+    press(app, u32::from(b'N'), true);
+    assert!(app.host.unified().scene.get(b).is_some(), "stale arming");
+
+    spawn(app, [4.0, 1.0, 0.0]);
+    app.drop_queue.push(saved.clone());
+    let first = app.process_drop_queue();
+    assert!(!first[0].ok);
+    assert!(
+        app.host.unified().scene.get(a).is_some(),
+        "dropped over work"
+    );
+    app.drop_queue.push(saved);
+    assert!(app.process_drop_queue()[0].ok, "second drop discards");
+    assert!(app.host.unified().scene.get(a).is_none());
+}
+
+/// Catches: the open command palette letting clicks reach the panels beneath it, or not being
+/// drawn at all outside the viewport tab.
+#[test]
+fn the_palette_is_modal() {
+    let mut s = studio("modal");
+    let app = &mut s.app;
+    frame(app, UiInputState::default());
+    let under = app
+        .ui
+        .hit_regions
+        .iter()
+        .find(|r| r.id == "outliner.spawn_cube")
+        .unwrap()
+        .rect;
+    let before = app.host.unified().scene.len();
+    press(app, u32::from(b'P'), true);
+    frame(
+        app,
+        UiInputState {
+            mouse_x: under.x + 3.0,
+            mouse_y: under.y + 3.0,
+            left_clicked: true,
+            left_down: true,
+            ..Default::default()
+        },
+    );
+    assert_eq!(app.host.unified().scene.len(), before, "click went through");
+    app.active_tab = aether_studio::StudioTab::Profiler;
+    type_enter(app, "place actor");
+    assert_eq!(app.palette.arguments_for, Some("spawn"));
+}
+
+/// Catches: a playing sequence filling the undo history with one entry per frame, and snap values
+/// set by command being overwritten by the gizmo's own.
+#[test]
+fn playback_is_not_history_and_snap_commands_reach_the_gizmo() {
+    let mut s = studio("playback");
+    let app = &mut s.app;
+    let id = spawn(app, [0.0, 1.0, 0.0]);
+    app.outliner.select_single(&mut app.host, Some(id));
+    let depth = app.host.unified().editor.history.undo_len();
+    app.anim_sequencer.playing = true;
+    for i in 0..20 {
+        let bridge = app.host.unified_mut();
+        bridge.scene.get_mut(id).unwrap().transform.translation[1] = i as f32;
+        frame(app, UiInputState::default());
+    }
+    assert_eq!(app.host.unified().editor.history.undo_len(), depth);
+    app.anim_sequencer.playing = false;
+    frame(app, UiInputState::default());
+    assert_eq!(app.host.unified().editor.history.undo_len(), depth + 1);
+
+    app.run_command(
+        "snap_set",
+        serde_json::json!({"enabled": true, "translate_m": 2.0}),
+    )
+    .unwrap();
+    let camera = app.viewport.camera.to_render_camera();
+    app.gizmo
+        .begin_drag_on_axis(
+            &mut app.host,
+            &camera,
+            id,
+            GizmoAxis::X,
+            [640.0, 360.0],
+            (1280, 720),
+        )
+        .unwrap();
+    assert_eq!(app.host.unified().editor.snap.translate_m, 2.0);
+    assert!(app.host.unified().editor.snap.enabled);
+    app.gizmo.cancel_drag_esc(&mut app.host).unwrap();
+}
+
+/// Catches: weather changed through the session tools being neither undoable nor unsaved work.
+#[test]
+fn session_weather_changes_can_be_undone() {
+    let mut s = studio("weather");
+    let app = &mut s.app;
+    frame(app, UiInputState::default());
+    app.save_aether_path(&s.dir.join("sky.aether")).unwrap();
+    let before = app.host.unified().scene.weather.time_of_day_hour;
+    app.host
+        .call_tool("native_set_weather", serde_json::json!({"hour": 3.25}))
+        .unwrap();
+    frame(app, UiInputState::default());
+    frame(app, UiInputState::default());
+    assert!(app.host.unified().editor.is_dirty(), "not unsaved work");
+    assert!(app.undo().unwrap());
+    frame(app, UiInputState::default());
+    let after = app.host.unified().scene.weather.time_of_day_hour;
+    assert!(
+        (after - before).abs() < 1e-3,
+        "{after} after undo, was {before}"
+    );
+}

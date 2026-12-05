@@ -663,6 +663,23 @@ impl UnifiedBridge {
         self.last_reconciled_rt_material.clear();
     }
 
+    /// Forget runtime entities whose scene entity an editor command removed, and queue their
+    /// despawn. Without this the next reconcile would spawn the deleted entity again.
+    pub(crate) fn unmap_deleted_runtime(&mut self) {
+        let gone: Vec<i32> = self
+            .runtime_to_unified
+            .iter()
+            .filter(|(_, &eid)| self.scene.get(eid).is_none())
+            .map(|(&rid, _)| rid)
+            .collect();
+        for rid in gone {
+            self.runtime_to_unified.remove(&rid);
+            self.last_reconciled_rt_pose.remove(&rid);
+            self.last_reconciled_rt_material.remove(&rid);
+            self.pending_runtime_despawns.push(rid);
+        }
+    }
+
     /// Reconcile `ToolRuntime::world` entities into `self.scene` without clobbering
     /// `native_scene_graph`, `StudioScene`, or `ImportedScene` entities.
     pub fn reconcile_runtime(&mut self, runtime: &ToolRuntime, renderer: &mut Renderer) {

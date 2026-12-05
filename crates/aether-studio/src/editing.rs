@@ -7,8 +7,8 @@ use crate::os_integration::{DropDispatchResult, DroppedAssetKind, FileFilter};
 use crate::ui::{Rect, StudioLayout, UiInputState};
 use crate::viewport::window_to_output_pixel;
 use aether_core::world_doc::EntityId;
-use aether_host::content::ContentKind;
 use aether_editor::Space;
+use aether_host::content::ContentKind;
 use aether_render::GizmoMode;
 use glam::Vec3;
 use serde_json::{json, Value};
@@ -51,7 +51,11 @@ impl StudioApp {
 
     /// Turn writes that went around the command system into an undo entry.
     pub fn record_panel_edits(&mut self) -> bool {
-        if self.pie.active {
+        // While a sequence plays or is scrubbed the frames are one preview, recorded when it ends.
+        let previewing = self.anim_sequencer.playing
+            || self.anim_sequencer.scrubbing_playhead
+            || self.anim_sequencer.dragging_keyframe.is_some();
+        if self.pie.active || previewing {
             return false;
         }
         let bridge = self.host.unified_mut();
@@ -71,6 +75,9 @@ impl StudioApp {
         self.push_selection();
         self.record_panel_edits();
         let result = self.host.call_tool(&format!("ed_{name}"), args);
+        // The command (an undo, say) may have changed the weather; that is not a new change
+        // made through the session.
+        self.forget_session_weather();
         self.pull_selection();
         self.outliner.sync_from_host(&self.host);
         self.current_scene_path = match name {
@@ -125,11 +132,12 @@ impl StudioApp {
     /// `true` the second time the same destructive request is made with unsaved changes.
     pub(crate) fn confirm_discard(&mut self, what: &'static str) -> bool {
         self.record_panel_edits();
-        if !self.host.unified().editor.is_dirty() || self.discard_armed == Some(what) {
+        let armed = Some((what, self.host.unified().editor.change_serial));
+        if !self.host.unified().editor.is_dirty() || self.discard_armed == armed {
             self.discard_armed = None;
             return true;
         }
-        self.discard_armed = Some(what);
+        self.discard_armed = armed;
         self.status_message = format!("Unsaved changes. Choose {what} again to discard them.");
         false
     }
@@ -138,10 +146,11 @@ impl StudioApp {
     /// again.
     pub fn request_quit(&mut self) -> bool {
         self.record_panel_edits();
-        if self.host.unified().editor.is_dirty() && self.discard_armed != Some("Close") {
+        let armed = Some(("Close", self.host.unified().editor.change_serial));
+        if self.host.unified().editor.is_dirty() && self.discard_armed != armed {
             let path = self.recovery_path();
             let saved = self.host.unified().save_aether_file(&path);
-            self.discard_armed = Some("Close");
+            self.discard_armed = armed;
             self.status_message = match saved {
                 Ok(_) => format!(
                     "Unsaved changes (recovery copy: {}). Close again to quit.",
@@ -470,18 +479,18 @@ impl StudioApp {
         }
     }
 
-    /// Where the ray through a viewport pixel meets the ground, or a point in front of the
+    /// Where the ray through a window pixel meets the ground, or a point in front of the
     /// camera when it does not.
-    pub fn drop_point(&self, viewport: Rect, mouse: [f32; 2]) -> [f32; 3] {
+    pub fn drop_point(&self, window: (u32, u32), mouse: [f32; 2]) -> [f32; 3] {
         let camera = self.viewport.camera.to_render_camera();
         let eye = Vec3::from(camera.eye);
         let forward = (Vec3::from(camera.target) - eye).normalize_or_zero();
         let right = forward.cross(Vec3::from(camera.up)).normalize_or_zero();
         let up = right.cross(forward);
-        let x = (mouse[0] - viewport.x) / viewport.w.max(1.0) * 2.0 - 1.0;
-        let y = 1.0 - (mouse[1] - viewport.y) / viewport.h.max(1.0) * 2.0;
-        // The picture is the output stretched over the viewport, so use the output's aspect.
-        let (w, h) = self.viewport.current_size;
+        // The picture covers the whole window; the panels are drawn over it.
+        let (w, h) = (window.0.max(1), window.1.max(1));
+        let x = mouse[0] / w as f32 * 2.0 - 1.0;
+        let y = 1.0 - mouse[1] / h as f32 * 2.0;
         let tan = (camera.fovy_deg.to_radians() * 0.5).tan();
         let ray = (forward + right * x * tan * (w as f32 / h.max(1) as f32) + up * y * tan)
             .normalize_or_zero();
@@ -502,7 +511,8 @@ impl StudioApp {
         };
         match kind {
             ContentKind::Mesh => {
-                let position = self.drop_point(layout.viewport, mouse);
+                let window = (layout.screen_width, layout.screen_height);
+                let position = self.drop_point(window, mouse);
                 self.command("asset_place", json!({"asset": asset, "position": position}));
             }
             ContentKind::Environment => {
@@ -510,12 +520,13 @@ impl StudioApp {
             }
             ContentKind::Texture => {
                 let size = self.viewport.current_size;
-                let picked = window_to_output_pixel(mouse[0], mouse[1], layout.viewport, size, size)
-                    .and_then(|[x, y]| {
-                        let renderer = self.viewport.active_renderer_mut()?;
-                        self.gizmo.pick_entity_at_pixel(renderer, x, y)
-                    })
-                    .or(self.outliner.primary_selection);
+                let picked =
+                    window_to_output_pixel(mouse[0], mouse[1], layout.viewport, size, size)
+                        .and_then(|[x, y]| {
+                            let renderer = self.viewport.active_renderer_mut()?;
+                            self.gizmo.pick_entity_at_pixel(renderer, x, y)
+                        })
+                        .or(self.outliner.primary_selection);
                 let material = picked
                     .and_then(|id| self.host.unified().scene.get(id))
                     .and_then(|e| e.material);

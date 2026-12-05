@@ -156,6 +156,9 @@ pub struct ContentLibrary {
     entries: BTreeMap<String, ContentEntry>,
     /// Ids being imported right now, each with its source file.
     reserved: BTreeMap<String, String>,
+    /// Revision of each asset this project has uploaded to the bridge. The bridge caches are
+    /// keyed by content id, which another project may reuse, so a cache hit alone proves nothing.
+    uploaded: BTreeMap<String, u32>,
     environments: BTreeMap<String, EnvImage>,
 }
 
@@ -265,13 +268,26 @@ pub fn referenced_files(source: &Path) -> Vec<String> {
                 if let Some(rel) = safe_relative(&lib) {
                     let mtl = source.parent().unwrap_or(Path::new(".")).join(&rel);
                     let dir = rel.parent().map(Path::to_path_buf).unwrap_or_default();
+                    let mtl_dir = source.parent().unwrap_or(Path::new(".")).join(&dir);
                     for line in fs::read_to_string(mtl).unwrap_or_default().lines() {
-                        let mut words = line.split_whitespace();
-                        let key = words.next().unwrap_or("").to_ascii_lowercase();
-                        if key.starts_with("map_") || key == "bump" || key == "norm" {
-                            if let Some(file) = words.last() {
-                                out.push(dir.join(file).to_string_lossy().replace('\\', "/"));
-                            }
+                        let line = line.split('#').next().unwrap_or("").trim();
+                        let Some((key, rest)) = line.split_once(char::is_whitespace) else {
+                            continue;
+                        };
+                        let key = key.to_ascii_lowercase();
+                        if !(key.starts_with("map_") || key == "bump" || key == "norm") {
+                            continue;
+                        }
+                        // The rest is a file name that may hold spaces, unless options such as
+                        // `-s 1 1 1` come first; then the file name is the last word.
+                        let whole = rest.trim();
+                        let file = if mtl_dir.join(whole).is_file() {
+                            Some(whole)
+                        } else {
+                            rest.split_whitespace().next_back()
+                        };
+                        if let Some(file) = file {
+                            out.push(dir.join(file).to_string_lossy().replace('\\', "/"));
                         }
                     }
                 }
@@ -623,7 +639,13 @@ pub fn prepare(req: &ImportRequest, progress: &dyn Fn(f32, &str)) -> Result<Prep
         .id
         .split_once('/')
         .ok_or_else(|| format!("bad content id '{}'", req.id))?;
-    let staging = req.content_dir.join(".staging").join(folder);
+    // Unique per job: two imports of the same name must never share (or delete) a folder.
+    static JOB: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let job = JOB.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let staging = req
+        .content_dir
+        .join(".staging")
+        .join(format!("{folder}.{}.{job}", std::process::id()));
     let _ = fs::remove_dir_all(&staging);
     let result = (|| {
         fs::create_dir_all(&staging).map_err(|e| format!("create staging folder: {e}"))?;
@@ -746,9 +768,13 @@ impl ContentLibrary {
                 .map(|e| (e.id.clone(), e))
                 .collect();
         }
+        if self.root.as_deref() != Some(root) {
+            // Imports still running for this same project keep their reservations.
+            self.reserved.clear();
+        }
         self.root = Some(root.to_path_buf());
         self.entries = entries;
-        self.reserved.clear();
+        self.uploaded.clear();
         self.environments.clear();
         Ok(())
     }
@@ -915,6 +941,9 @@ impl ContentLibrary {
     }
 
     fn upload(&mut self, bridge: &mut UnifiedBridge, id: &str, payload: Payload) {
+        if let Some(e) = self.entries.get(id) {
+            self.uploaded.insert(id.to_string(), e.revision);
+        }
         match payload {
             Payload::Mesh(scene) => {
                 let mut wanted: BTreeSet<(usize, bool)> = BTreeSet::new();
@@ -997,12 +1026,15 @@ impl ContentLibrary {
             .entries
             .get(id)
             .ok_or_else(|| format!("no asset '{id}' in the content library"))?;
-        let loaded = match e.kind {
+        let current = self.uploaded.get(id) == Some(&e.revision);
+        let cached = match e.kind {
             ContentKind::Mesh => bridge.has_mesh_asset(&mesh_key(id, 0)),
-            ContentKind::Texture => bridge.cached_texture(&texture_key(id, "base_color")).is_some(),
+            ContentKind::Texture => bridge
+                .cached_texture(&texture_key(id, "base_color"))
+                .is_some(),
             ContentKind::Environment => self.environments.contains_key(id),
         };
-        if loaded {
+        if current && cached {
             return Ok(());
         }
         let payload = decode(e.kind, &self.content_dir()?.join(&e.id))?;

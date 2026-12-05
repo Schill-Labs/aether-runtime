@@ -73,6 +73,38 @@ impl Default for PieSubsystem {
     }
 }
 
+/// What the editor hands to whatever runs the game while playing in the editor.
+pub struct PlayStart<'a> {
+    pub scene: &'a UnifiedScene,
+    /// No window or audio device is available.
+    pub headless: bool,
+    pub blueprint_source: &'a str,
+}
+
+/// The whole of what entering and leaving play mode asks of a runtime. Another runtime replaces
+/// [`PieSubsystem`] by implementing this (and advancing itself from its own subsystem hook) and
+/// changing `StudioApp::play_session`. The editor snapshots and restores the scene itself.
+pub trait PlaySession {
+    fn begin(&mut self, start: PlayStart<'_>);
+    /// Advance exactly one tick on the next frame, while paused.
+    fn step_once(&mut self);
+    fn end(&mut self);
+}
+
+impl PlaySession for PieSubsystem {
+    fn begin(&mut self, start: PlayStart<'_>) {
+        self.start_runtime(start.scene, start.headless, Some(start.blueprint_source));
+    }
+
+    fn step_once(&mut self) {
+        self.step_once_requested = true;
+    }
+
+    fn end(&mut self) {
+        self.stop_runtime();
+    }
+}
+
 impl PieSubsystem {
     pub fn new() -> Self {
         Self {

@@ -422,6 +422,22 @@ fn check_kind(name: &str, kind: ParamKind, v: &Value) -> Result<(), String> {
     Err(format!("argument '{name}' must be {want}, got {v}"))
 }
 
+/// Largest magnitude accepted for a fractional number. Larger ones overflow `f32` or its
+/// products to infinity, which a saved scene cannot hold.
+const MAX_NUMBER: f64 = 1.0e9;
+
+/// Most entities one command (or one batch) may create.
+const MAX_CREATED: usize = 200_000;
+
+fn out_of_range(v: &Value) -> Option<f64> {
+    match v {
+        Value::Number(n) if n.is_f64() => n.as_f64().filter(|x| x.abs() > MAX_NUMBER),
+        Value::Array(a) => a.iter().find_map(out_of_range),
+        Value::Object(m) => m.values().find_map(out_of_range),
+        _ => None,
+    }
+}
+
 /// Reject unknown, missing and mistyped arguments.
 pub fn validate_args(spec: &CommandSpec, args: &Value) -> Result<(), String> {
     let empty = Map::new();
@@ -438,6 +454,12 @@ pub fn validate_args(spec: &CommandSpec, args: &Value) -> Result<(), String> {
             continue;
         }
         check_kind(key, param.kind, value).map_err(|e| format!("{}: {e}", spec.name))?;
+        if let Some(n) = out_of_range(value) {
+            return Err(format!(
+                "{}: argument '{key}' holds {n:e}; numbers must be within +/-{MAX_NUMBER:e}",
+                spec.name
+            ));
+        }
     }
     for param in spec.params {
         if param.required && !map.contains_key(param.name) {
@@ -627,6 +649,11 @@ fn instantiate(
     namer: &mut Namer,
     parent_for: &dyn Fn(&UnifiedScene, &UnifiedEntity) -> Option<EntityId>,
 ) -> Result<Vec<EntityId>, String> {
+    if tx.created().saturating_add(clip.nodes.len()) > MAX_CREATED {
+        return Err(format!(
+            "that would create more than {MAX_CREATED} entities in one step"
+        ));
+    }
     let mut ids = Vec::with_capacity(clip.nodes.len());
     let mut roots = Vec::new();
     let mut material_map = BTreeMap::new();
@@ -950,6 +977,10 @@ fn scatter(tx: &mut Tx<'_>, session: &mut EditorSession, a: &Args<'_>) -> Result
         .iter()
         .map(|&s| capture_nodes(tx.scene(), &[s]))
         .collect();
+    let largest = clips.iter().map(|c| c.nodes.len()).max().unwrap_or(0);
+    if largest.saturating_mul(count as usize) > 100_000 {
+        return Err("that would create more than 100000 entities".into());
+    }
     let group_name = unique_name(tx.scene(), "Scatter");
     let group = tx.spawn(&group_name);
     let root = root_of(tx.scene());
@@ -1866,7 +1897,14 @@ pub(crate) fn execute(
             let selection_before = session.selection.clone();
             let label = label_for(spec, &a);
             let mut tx = Tx::new(scene);
-            match run(session, &mut tx, name, &a) {
+            let result = run(session, &mut tx, name, &a).and_then(|out| {
+                if tx.transforms_finite() {
+                    Ok(out)
+                } else {
+                    Err("that would leave a transform that is not a finite number".into())
+                }
+            });
+            match result {
                 Ok(out) => {
                     let changes = tx.commit();
                     session.prune_selection(scene);
