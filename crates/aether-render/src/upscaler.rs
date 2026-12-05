@@ -360,7 +360,7 @@ pub struct RuntimeUpscalerTelemetry {
 
 /// Live Windows DX12 native upscaler session (DLSS 3.10 Streamline / AMD FSR 2.4 / Intel XeSS 3.0)
 /// with automatic fallback to built-in Aether TSR.
-#[cfg(windows)]
+#[cfg(all(windows, feature = "vendor-upscalers"))]
 pub(crate) enum NativeUpscalerBackend {
     NvidiaDlss(Box<crate::native_dlss_dx12::NativeDlssDx12>),
     AmdFsr(Box<crate::native_fsr_dx12::NativeFsrDx12>),
@@ -371,7 +371,7 @@ pub(crate) enum NativeUpscalerBackend {
     TsrFallback,
 }
 
-#[cfg(windows)]
+#[cfg(all(windows, feature = "vendor-upscalers"))]
 pub(crate) struct ActiveNativeUpscaler {
     pub key: (UpscalerMode, UpscaleQuality, [u32; 2], [u32; 2]),
     pub backend: NativeUpscalerBackend,
@@ -381,7 +381,7 @@ pub(crate) struct ActiveNativeUpscaler {
     pub last_error: Option<String>,
 }
 
-#[cfg(windows)]
+#[cfg(all(windows, feature = "vendor-upscalers"))]
 impl ActiveNativeUpscaler {
     pub fn open_for(
         device: &wgpu::Device,
@@ -662,7 +662,7 @@ mod tests {
         assert!(!tel.active_backend.is_empty());
     }
 
-    #[cfg(windows)]
+    #[cfg(all(windows, feature = "vendor-upscalers"))]
     fn assert_rgba16f_has_nonzero_finite_pixels(bytes: &[u8], label: &str) {
         assert!(!bytes.is_empty(), "{label}: empty output buffer");
         let mut nonzero = 0usize;
@@ -678,7 +678,7 @@ mod tests {
         assert!(nonzero > 0, "{label}: expected non-zero HDR pixels");
     }
 
-    #[cfg(windows)]
+    #[cfg(all(windows, feature = "vendor-upscalers"))]
     #[test]
     fn native_fsr_dx12_live_dll_dispatch() {
         let caps = UpscalerCapabilities::detect();
@@ -732,7 +732,7 @@ mod tests {
         println!("LIVE GPU PASS: AMD FSR provider={}", fsr.provider());
     }
 
-    #[cfg(windows)]
+    #[cfg(all(windows, feature = "vendor-upscalers"))]
     #[test]
     fn native_xess_dx12_live_dll_dispatch() {
         let caps = UpscalerCapabilities::detect();
@@ -779,7 +779,7 @@ mod tests {
         println!("LIVE GPU PASS: Intel XeSS version={:?}", xess.version());
     }
 
-    #[cfg(windows)]
+    #[cfg(all(windows, feature = "vendor-upscalers"))]
     #[test]
     fn native_dlss_streamline_dx12_live_dll_dispatch() {
         let caps = UpscalerCapabilities::detect();

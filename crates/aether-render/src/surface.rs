@@ -451,6 +451,7 @@ impl<'window> SurfaceRenderer<'window> {
         self.renderer.set_visbuffer_enabled(enabled);
     }
 
+    #[cfg(feature = "cook")]
     pub fn configure_virtual_texturing(
         &mut self,
         config: crate::VTexBudgetConfig,

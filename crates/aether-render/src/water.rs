@@ -1,6 +1,6 @@
 //! GPU Water Shader & Uniform Packing (Gerstner Ocean + Fresnel + Beer-Lambert Absorption + Caustics + Foam).
 
-use aether_core::water::OceanConfig;
+use aether_scene::water::OceanConfig;
 use bytemuck::{Pod, Zeroable};
 
 pub const MAX_GPU_WATER_BANDS: usize = 8;
@@ -233,7 +233,7 @@ fn fs_water(in: VsOut) -> @location(0) vec4<f32> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use aether_core::water::SeaStatePreset;
+    use aether_scene::water::SeaStatePreset;
 
     #[test]
     fn gpu_water_uniforms_alignment_and_wgsl_are_valid() {

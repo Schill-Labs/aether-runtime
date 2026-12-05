@@ -4592,7 +4592,7 @@ fn extract_asset_stem_lower(path_hint: &str) -> String {
         .and_then(|n| n.to_str())
         .unwrap_or(path_hint);
     let asset_name = file_name
-        .strip_suffix(aether_core::asset_meta::ASSET_META_EXT)
+        .strip_suffix(aether_scene::asset_meta::ASSET_META_EXT)
         .unwrap_or(file_name);
     let stem = Path::new(asset_name)
         .file_stem()
@@ -4620,7 +4620,7 @@ pub fn is_linear_only_stem(stem: &str) -> bool {
 
 /// Validate that ORM/linear-data textures in `.aether.meta` are never marked with `color_space == "srgb"`.
 pub fn validate_orm_meta(
-    meta: &aether_core::asset_meta::AssetMeta,
+    meta: &aether_scene::asset_meta::AssetMeta,
     path_hint: &str,
 ) -> Result<(), String> {
     let Some(cs) = meta
@@ -4677,7 +4677,7 @@ pub fn validate_orm_directory(root: &Path) -> Result<usize, String> {
     collect_orm_meta_files_recursive(root, &mut meta_files)?;
     meta_files.sort();
     for meta_path in &meta_files {
-        let meta = aether_core::asset_meta::AssetRegistry::validate_meta_file(meta_path)?;
+        let meta = aether_scene::asset_meta::AssetRegistry::validate_meta_file(meta_path)?;
         validate_orm_meta(&meta, &meta_path.display().to_string())?;
     }
     Ok(meta_files.len())
@@ -4740,10 +4740,10 @@ impl ProvenanceAssetRecord {
     /// optional `.aether.meta` [`AiProvenance`]. Synthesizes a `human_only` record when `prov`
     /// is `None`.
     pub fn from_asset_meta(
-        asset_id: aether_core::asset_meta::AssetId,
+        asset_id: aether_scene::asset_meta::AssetId,
         rel_path: &str,
         kind: &str,
-        prov: Option<&aether_core::asset_meta::AiProvenance>,
+        prov: Option<&aether_scene::asset_meta::AiProvenance>,
     ) -> Result<Self, String> {
         let norm_path = rel_path.trim().replace('\\', "/");
         if norm_path.is_empty() {
@@ -4757,7 +4757,7 @@ impl ProvenanceAssetRecord {
 
         let details = match prov {
             Some(p) => {
-                aether_core::asset_meta::validate_provenance_meta(p, &norm_path)?;
+                aether_scene::asset_meta::validate_provenance_meta(p, &norm_path)?;
                 let origin_norm = p.origin.trim().to_ascii_lowercase();
                 let is_human_only_origin = matches!(
                     origin_norm.as_str(),
@@ -4919,7 +4919,7 @@ pub fn build_provenance_manifest(
     let mut ratio_sum = 0.0f64;
 
     for rec in records {
-        let parsed_id: aether_core::asset_meta::AssetId = rec.asset_id.parse()?;
+        let parsed_id: aether_scene::asset_meta::AssetId = rec.asset_id.parse()?;
         if rec.path.trim().is_empty() {
             return Err(format!(
                 "invalid provenance record for asset '{}': path cannot be empty",
@@ -4927,7 +4927,7 @@ pub fn build_provenance_manifest(
             ));
         }
         let origin_lower = rec.ai_provenance.origin.trim().to_ascii_lowercase();
-        if !aether_core::asset_meta::is_valid_provenance_origin(&origin_lower) {
+        if !aether_scene::asset_meta::is_valid_provenance_origin(&origin_lower) {
             return Err(format!(
                 "invalid provenance origin '{}' on asset '{}'",
                 rec.ai_provenance.origin, rec.path
@@ -5023,7 +5023,7 @@ fn collect_orm_meta_files_recursive(dir: &Path, out: &mut Vec<PathBuf>) -> Resul
         if path.is_dir() {
             collect_orm_meta_files_recursive(&path, out)?;
         } else if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
-            if name.ends_with(aether_core::asset_meta::ASSET_META_EXT) {
+            if name.ends_with(aether_scene::asset_meta::ASSET_META_EXT) {
                 out.push(path);
             }
         }
@@ -5034,7 +5034,7 @@ fn collect_orm_meta_files_recursive(dir: &Path, out: &mut Vec<PathBuf>) -> Resul
 #[cfg(test)]
 mod p07_cook_tests {
     use super::*;
-    use aether_core::asset_meta::{AssetId, AssetMeta, AssetRegistry};
+    use aether_scene::asset_meta::{AssetId, AssetMeta, AssetRegistry};
     use serde_json::Value;
     use std::collections::BTreeMap;
     use std::sync::atomic::{AtomicU64, Ordering};
@@ -5263,7 +5263,7 @@ mod p07_cook_tests {
 
     #[test]
     fn provenance_manifest_classifies_human_only_vs_mixed_ai_assets() {
-        use aether_core::asset_meta::AiProvenance;
+        use aether_scene::asset_meta::AiProvenance;
 
         let human_id = AssetId::new_v4();
         let human_rec = ProvenanceAssetRecord::from_asset_meta(
@@ -5319,7 +5319,7 @@ mod p07_cook_tests {
 
     #[test]
     fn provenance_manifest_rejects_unrecognized_origin_and_bad_ratio() {
-        use aether_core::asset_meta::AiProvenance;
+        use aether_scene::asset_meta::AiProvenance;
 
         let err = ProvenanceAssetRecord::from_asset_meta(
             AssetId::new_v4(),
@@ -5364,7 +5364,7 @@ mod p07_cook_tests {
 
     #[test]
     fn provenance_rejects_contradictory_origin_and_ai_generated_flag_t5() {
-        use aether_core::asset_meta::AiProvenance;
+        use aether_scene::asset_meta::AiProvenance;
 
         for origin in ["human_only", "human", "procedural"] {
             let err = ProvenanceAssetRecord::from_asset_meta(
