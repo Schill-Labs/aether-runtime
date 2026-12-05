@@ -1,3 +1,4 @@
+mod character_system;
 mod cli;
 mod pak_loader;
 mod scene_runtime;
@@ -78,6 +79,26 @@ fn run_player(cfg: &CliConfig) -> Result<(), String> {
         }
     }
 
+    if let Some(count) = cfg.benchmark_skinned {
+        let out_dir = cfg
+            .capture_dir
+            .as_deref()
+            .unwrap_or_else(|| std::path::Path::new("evidence/characters/benchmark"));
+        return character_system::run_skinned_benchmark(cfg, count, out_dir);
+    }
+
+    if let Some(out_dir) = &cfg.character_showcase {
+        return character_system::run_character_showcase(cfg, out_dir);
+    }
+
+    if let Some(choreo_path) = &cfg.choreography {
+        let out_dir = cfg
+            .capture_dir
+            .as_deref()
+            .unwrap_or_else(|| std::path::Path::new("evidence/characters/choreography"));
+        return character_system::run_choreography_capture(cfg, choreo_path, out_dir);
+    }
+
     if let Some(frames) = cfg.smoke_frames {
         let (backend_name, rendered_frames, shader_keys) =
             run_offscreen_smoke(cfg, loaded_pak.as_ref(), frames)?;
@@ -94,7 +115,7 @@ fn run_player(cfg: &CliConfig) -> Result<(), String> {
     run_interactive(cfg, loaded_pak.as_ref())
 }
 
-fn selected_backends(choice: BackendChoice) -> wgpu::Backends {
+pub(crate) fn selected_backends(choice: BackendChoice) -> wgpu::Backends {
     match choice {
         BackendChoice::Dx12 => wgpu::Backends::DX12,
         BackendChoice::Vulkan => wgpu::Backends::VULKAN,
@@ -151,11 +172,27 @@ fn run_offscreen_smoke(
     let mut runtime = RuntimeState::from_loaded_pak(pak);
     let shader_key_count = runtime.shader_keys.len();
     runtime.upload_static_resources(&mut renderer, pak);
-    runtime.sync_to_renderer(&mut renderer);
+    let mut scene_chars = character_system::SceneAnimatedCharacterSystem::from_scene(&runtime.scene)?;
+    if !scene_chars.is_empty() {
+        let mut snapshot = runtime.build_render_snapshot();
+        scene_chars.augment_snapshot(&mut snapshot);
+        let _ = renderer.try_sync_scene_snapshot(&snapshot);
+        scene_chars.upload_gpu_skinning(&mut renderer)?;
+    } else {
+        runtime.sync_to_renderer(&mut renderer);
+    }
 
     for _ in 0..frames {
         runtime.step(1.0 / 60.0);
-        runtime.sync_to_renderer(&mut renderer);
+        if !scene_chars.is_empty() {
+            scene_chars.step_accumulated(&runtime.scene, 1.0 / 60.0);
+            let mut snapshot = runtime.build_render_snapshot();
+            scene_chars.augment_snapshot(&mut snapshot);
+            let _ = renderer.try_sync_scene_snapshot(&snapshot);
+            scene_chars.upload_gpu_skinning(&mut renderer)?;
+        } else {
+            runtime.sync_to_renderer(&mut renderer);
+        }
         let _stats = renderer.frame_stats();
     }
 
@@ -165,20 +202,22 @@ fn run_offscreen_smoke(
 
 #[cfg(windows)]
 fn run_interactive(cfg: &CliConfig, pak: Option<&LoadedPak>) -> Result<(), String> {
-    use aether_core::{AudioDeviceConfig, AudioOutputDevice};
+    use aether_core::{
+        AudioDeviceConfig, AudioOutputDevice, FirstPersonRigInput, PlayerControlInput,
+    };
     use aether_render::SurfaceRenderer;
     use std::num::NonZeroIsize;
     use wgpu::rwh::{RawDisplayHandle, RawWindowHandle, Win32WindowHandle, WindowsDisplayHandle};
     use windows::core::{w, PCWSTR};
-    use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
+    use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
     use windows::Win32::UI::WindowsAndMessaging::{
         AdjustWindowRect, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
-        GetClientRect, GetForegroundWindow, LoadCursorW, PeekMessageW, PostQuitMessage,
-        RegisterClassW, ShowWindow, TranslateMessage, CW_USEDEFAULT, IDC_ARROW, MSG, PM_REMOVE,
-        SW_SHOW, WINDOW_EX_STYLE, WM_CLOSE, WM_DESTROY, WM_QUIT, WNDCLASSW, WS_CAPTION,
-        WS_MINIMIZEBOX, WS_SIZEBOX, WS_SYSMENU,
+        GetClientRect, GetCursorPos, GetForegroundWindow, LoadCursorW, PeekMessageW,
+        PostQuitMessage, RegisterClassW, ShowWindow, TranslateMessage, CW_USEDEFAULT, IDC_ARROW,
+        MSG, PM_REMOVE, SW_SHOW, WINDOW_EX_STYLE, WM_CLOSE, WM_DESTROY, WM_QUIT, WNDCLASSW,
+        WS_CAPTION, WS_MINIMIZEBOX, WS_SIZEBOX, WS_SYSMENU,
     };
 
     unsafe extern "system" fn wnd_proc(
@@ -316,6 +355,33 @@ fn run_interactive(cfg: &CliConfig, pak: Option<&LoadedPak>) -> Result<(), Strin
     let _audio_device =
         AudioOutputDevice::open_engine(AudioDeviceConfig::default(), runtime.audio.clone()).ok();
 
+    let mut char_sys = if cfg.character_mode {
+        Some(character_system::PlayerCharacterSystem::new_interactive()?)
+    } else {
+        None
+    };
+    let mut scene_chars = if !cfg.character_mode {
+        Some(character_system::SceneAnimatedCharacterSystem::from_scene(
+            &runtime.scene,
+        )?)
+    } else {
+        None
+    };
+    let mut char_yaw = 0.0f32;
+    let mut char_pitch = 0.0f32;
+    let mut light_enabled = false;
+    let mut laser_enabled = false;
+    let mut crouch_toggled = false;
+    let mut prone_toggled = false;
+    let mut prev_f = false;
+    let mut prev_l = false;
+    let mut prev_v = false;
+    let mut prev_r = false;
+    let mut prev_c = false;
+    let mut prev_z = false;
+    let mut prev_space = false;
+    let mut prev_cursor: Option<POINT> = None;
+
     let mut last_tick = Instant::now();
     let mut msg = MSG::default();
     'main_loop: loop {
@@ -349,10 +415,16 @@ fn run_interactive(cfg: &CliConfig, pak: Option<&LoadedPak>) -> Result<(), Strin
             .map_err(|e| format!("SurfaceRenderer resize failed: {e}"))?;
             runtime.clear_registered_mat_graphs();
             runtime.upload_static_resources(surface_renderer.renderer_mut(), pak);
+            if let Some(cs) = char_sys.as_mut() {
+                cs.clear_gpu_registrations();
+            }
+            if let Some(sc) = scene_chars.as_mut() {
+                sc.clear_gpu_registrations();
+            }
         }
 
         let now = Instant::now();
-        let dt = (now - last_tick).as_secs_f32().clamp(1.0 / 240.0, 0.1);
+        let dt = (now - last_tick).as_secs_f32().clamp(0.0, 0.1);
         last_tick = now;
 
         let fwd = (if window.is_key_down(b'W' as i32) { 1.0 } else { 0.0 })
@@ -363,14 +435,120 @@ fn run_interactive(cfg: &CliConfig, pak: Option<&LoadedPak>) -> Result<(), Strin
             - (if window.is_key_down(b'Q' as i32) { 1.0 } else { 0.0 });
         let sprint = window.is_key_down(0x10);
 
-        if runtime.net_session.is_some() {
-            let jump = window.is_key_down(0x20);
-            runtime.step_multiplayer(dt, right, fwd, jump);
+        if let Some(cs) = char_sys.as_mut() {
+            let mut cursor = POINT::default();
+            if unsafe { GetCursorPos(&mut cursor) }.is_ok() {
+                if let Some(prev) = prev_cursor {
+                    let dx = (cursor.x - prev.x) as f32;
+                    let dy = (cursor.y - prev.y) as f32;
+                    char_yaw -= dx * 0.003;
+                    char_pitch = (char_pitch - dy * 0.003).clamp(-1.45, 1.45);
+                }
+                prev_cursor = Some(cursor);
+            }
+            let arrow_yaw = (if window.is_key_down(0x25) { 1.0 } else { 0.0 })
+                - (if window.is_key_down(0x27) { 1.0 } else { 0.0 });
+            let arrow_pitch = (if window.is_key_down(0x26) { 1.0 } else { 0.0 })
+                - (if window.is_key_down(0x28) { 1.0 } else { 0.0 });
+            char_yaw += arrow_yaw * 1.8 * dt;
+            char_pitch = (char_pitch + arrow_pitch * 1.4 * dt).clamp(-1.45, 1.45);
+
+            let f_down = window.is_key_down(b'F' as i32);
+            let l_down = window.is_key_down(b'L' as i32);
+            let v_down = window.is_key_down(b'V' as i32);
+            let r_down = window.is_key_down(b'R' as i32);
+            let c_down = window.is_key_down(b'C' as i32);
+            let z_down = window.is_key_down(b'Z' as i32);
+            let space_down = window.is_key_down(0x20);
+
+            if f_down && !prev_f {
+                light_enabled = !light_enabled;
+            }
+            if l_down && !prev_l {
+                laser_enabled = !laser_enabled;
+            }
+            if v_down && !prev_v {
+                cs.toggle_view_mode();
+            }
+            if c_down && !prev_c {
+                crouch_toggled = !crouch_toggled;
+                if crouch_toggled {
+                    prone_toggled = false;
+                }
+            }
+            if z_down && !prev_z {
+                prone_toggled = !prone_toggled;
+                if prone_toggled {
+                    crouch_toggled = false;
+                }
+            }
+            let reload_pressed = r_down && !prev_r;
+            let jump_pressed = space_down && !prev_space;
+
+            prev_f = f_down;
+            prev_l = l_down;
+            prev_v = v_down;
+            prev_r = r_down;
+            prev_c = c_down;
+            prev_z = z_down;
+            prev_space = space_down;
+
+            let aiming = window.is_key_down(0x02);
+            let firing = window.is_key_down(0x01);
+
+            let ctrl_input = PlayerControlInput {
+                move_forward: fwd,
+                move_right: right,
+                yaw_rad: char_yaw,
+                pitch_rad: char_pitch,
+                sprint,
+                crouch: crouch_toggled,
+                prone: prone_toggled,
+                lean_left: window.is_key_down(b'Q' as i32),
+                lean_right: window.is_key_down(b'E' as i32),
+                jump_pressed,
+                aiming,
+                hold_breath: sprint && aiming,
+                dive: crouch_toggled,
+                surface: space_down,
+            };
+            let fp_input = FirstPersonRigInput {
+                aiming,
+                firing,
+                reload_pressed,
+                mag_check_held: window.is_key_down(b'G' as i32),
+                hold_breath: sprint && aiming,
+                light_enabled,
+                laser_enabled,
+                ..FirstPersonRigInput::default()
+            };
+
+            cs.step_accumulated(&ctrl_input, &fp_input, dt);
+            runtime.step(dt);
+            let mut snap = runtime.build_render_snapshot();
+            cs.augment_snapshot(&mut snap);
+            let renderer = surface_renderer.renderer_mut();
+            let _ = renderer.try_sync_scene_snapshot(&snap);
+            let _ = cs.upload_gpu_skinning(renderer);
         } else {
-            runtime.apply_camera_input(dt, fwd, right, up, sprint);
+            if runtime.net_session.is_some() {
+                let jump = window.is_key_down(0x20);
+                runtime.step_multiplayer(dt, right, fwd, jump);
+            } else {
+                runtime.apply_camera_input(dt, fwd, right, up, sprint);
+            }
+            runtime.step(dt);
+            if let Some(sc) = scene_chars.as_mut().filter(|s| !s.is_empty()) {
+                sc.step_accumulated(&runtime.scene, dt);
+                let mut snapshot = runtime.build_render_snapshot();
+                sc.augment_snapshot(&mut snapshot);
+                let renderer = surface_renderer.renderer_mut();
+                let _ = renderer.try_sync_scene_snapshot(&snapshot);
+                sc.upload_gpu_skinning(renderer)?;
+            } else {
+                runtime.sync_to_renderer(surface_renderer.renderer_mut());
+            }
         }
-        runtime.step(dt);
-        runtime.sync_to_renderer(surface_renderer.renderer_mut());
 
         if let Err(err) = surface_renderer.present() {
             return Err(format!("frame present failed: {err}"));
@@ -640,6 +818,11 @@ mod tests {
             backend: BackendChoice::Auto,
             width: 160,
             height: 90,
+            benchmark_skinned: None,
+            character_showcase: None,
+            choreography: None,
+            capture_dir: None,
+            character_mode: false,
         };
         let (_backend, frames, _keys) =
             run_offscreen_smoke(&cfg, Some(&loaded), 2).expect("offscreen smoke frames");
