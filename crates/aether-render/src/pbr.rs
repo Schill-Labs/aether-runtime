@@ -7,7 +7,7 @@
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3};
 
-pub const MAX_INSTANCES: u32 = 8192;
+pub const MAX_INSTANCES: u32 = 16384;
 pub const MAX_POINT_LIGHTS: usize = 128;
 
 /// Dynamic local point or spot light with smooth windowed inverse-square attenuation and optional HW RT shadow ray.
