@@ -1,4 +1,5 @@
 mod cli;
+mod open_world_mode;
 mod pak_loader;
 mod scene_runtime;
 mod server;
@@ -33,6 +34,15 @@ fn main() {
 }
 
 fn run_player(cfg: &CliConfig) -> Result<(), String> {
+    if let Some(world_dir) = &cfg.open_world_dir {
+        return open_world_mode::run_open_world(
+            cfg,
+            world_dir,
+            cfg.world_benchmark_dir.as_deref(),
+            selected_backends(cfg.backend),
+        );
+    }
+
     let loaded_pak = match &cfg.pak_path {
         Some(path) => Some(load_pak_from_path(path, cfg.title_key.as_ref())?),
         None => None,
@@ -640,6 +650,8 @@ mod tests {
             backend: BackendChoice::Auto,
             width: 160,
             height: 90,
+            open_world_dir: None,
+            world_benchmark_dir: None,
         };
         let (_backend, frames, _keys) =
             run_offscreen_smoke(&cfg, Some(&loaded), 2).expect("offscreen smoke frames");

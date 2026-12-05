@@ -100,6 +100,8 @@ pub struct CliConfig {
     pub backend: BackendChoice,
     pub width: u32,
     pub height: u32,
+    pub open_world_dir: Option<PathBuf>,
+    pub world_benchmark_dir: Option<PathBuf>,
 }
 
 #[derive(Clone, Debug)]
@@ -109,7 +111,7 @@ pub enum CliAction {
 }
 
 pub fn usage_text() -> &'static str {
-    "Usage: aether-player --pak <path.apak> [--key-hex <64-hex> | --key-env <VAR>] [--dedicated-server <addr> | --connect <addr>] [--session-key-hex <64-hex>] [--player-name <name>] [--smoke-frames <N>] [--dx12 | --vulkan] [--width <W>] [--height <H>] [--help]"
+    "Usage: aether-player (--pak <path.apak> | --open-world <dir>) [--world-benchmark <evidence_dir>] [--key-hex <64-hex> | --key-env <VAR>] [--dedicated-server <addr> | --connect <addr>] [--session-key-hex <64-hex>] [--player-name <name>] [--smoke-frames <N>] [--dx12 | --vulkan] [--width <W>] [--height <H>] [--help]"
 }
 
 pub fn parse_key_hex(hex_str: &str) -> Result<TitleKey, String> {
@@ -176,6 +178,8 @@ where
     let mut saw_vulkan = false;
     let mut width: u32 = 1280;
     let mut height: u32 = 720;
+    let mut open_world_dir: Option<PathBuf> = None;
+    let mut world_benchmark_dir: Option<PathBuf> = None;
 
     while let Some(arg) = iter.next() {
         match arg.as_str() {
@@ -275,6 +279,24 @@ where
                 }
                 height = parsed;
             }
+            "--open-world" => {
+                let val = iter
+                    .next()
+                    .ok_or_else(|| "--open-world requires a world directory path".to_string())?;
+                if val.trim().is_empty() {
+                    return Err("--open-world path cannot be empty".to_string());
+                }
+                open_world_dir = Some(PathBuf::from(val));
+            }
+            "--world-benchmark" => {
+                let val = iter
+                    .next()
+                    .ok_or_else(|| "--world-benchmark requires an evidence output directory".to_string())?;
+                if val.trim().is_empty() {
+                    return Err("--world-benchmark path cannot be empty".to_string());
+                }
+                world_benchmark_dir = Some(PathBuf::from(val));
+            }
             other => {
                 return Err(format!("invalid argument '{other}'; {}", usage_text()));
             }
@@ -327,9 +349,13 @@ where
         None
     };
 
-    if pak_path.is_none() && dedicated_server.is_none() && connect_addr.is_none() {
+    if pak_path.is_none()
+        && dedicated_server.is_none()
+        && connect_addr.is_none()
+        && open_world_dir.is_none()
+    {
         return Err(format!(
-            "either --pak <path.apak>, --dedicated-server <addr>, or --connect <addr> is required; {}",
+            "either --pak <path.apak>, --open-world <dir>, --dedicated-server <addr>, or --connect <addr> is required; {}",
             usage_text()
         ));
     }
@@ -345,5 +371,7 @@ where
         backend,
         width,
         height,
+        open_world_dir,
+        world_benchmark_dir,
     })))
 }
