@@ -511,6 +511,7 @@ pub struct NativeAgentSession {
     platform_target: aether_render::PlatformTarget,
     editor: Box<crate::editor::EditorState>,
     unreal_suite: Box<crate::unreal_suite_tools::UnrealSuiteState>,
+    chaos_tools: Box<crate::chaos_tools::ChaosToolState>,
     unified: Box<UnifiedBridge>,
     shooter: Box<aether_core::TacticalSandbox>,
     survival: Box<aether_core::SurvivalWorld>,
@@ -670,6 +671,7 @@ impl NativeAgentSession {
             platform_target: aether_render::PlatformTarget::PcDx12Ultra,
             editor: Box::new(crate::editor::EditorState::new()),
             unreal_suite: Box::new(crate::unreal_suite_tools::UnrealSuiteState::default()),
+            chaos_tools: Box::new(crate::chaos_tools::ChaosToolState::new()),
             unified,
             shooter: Box::new(aether_core::TacticalSandbox::default()),
             survival: Box::new(aether_core::SurvivalWorld::default()),
@@ -1437,6 +1439,7 @@ impl NativeAgentSession {
                     "native_substrate_material",
                     "native_niagara_vfx",
                     "native_chaos_destruction",
+                    "native_chaos_scene",
                     "native_metahuman_creator",
                     "native_hair_groom",
                     "native_control_rig",
@@ -1700,6 +1703,7 @@ impl NativeAgentSession {
             "native_world_partition" => self.editor.handle_world_partition(&args),
             "native_substrate_material" => self.editor.handle_substrate_material(&args, &mut self.renderer),
             "native_niagara_vfx" => self.editor.handle_niagara_vfx(&args, &mut self.renderer),
+            "native_chaos_scene" => self.chaos_tools.handle(&args),
             "native_chaos_destruction" => {
                 self.unreal_suite
                     .handle_chaos_destruction(&args, Some(&mut self.unified.scene))

@@ -4607,6 +4607,14 @@
     "surface": "aether-host"
   },
   {
+    "tool": "native_chaos_scene",
+    "class": "real",
+    "module": "crates/aether-host/src/chaos_tools.rs",
+    "handler": "app.rs call_validated -> chaos_tools::ChaosToolState::handle",
+    "note": "drives aether_core::chaos in its own sandbox world; not yet mirrored into the editor scene",
+    "surface": "aether-host"
+  },
+  {
     "tool": "native_metahuman_creator",
     "class": "partial",
     "module": "crates/aether-host/src/unreal_suite_tools.rs",

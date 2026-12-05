@@ -17,6 +17,7 @@ pub mod host_core;
 pub mod hot_reload;
 pub mod jpeg;
 pub mod license;
+pub mod chaos_tools;
 pub mod mcp_schemas;
 pub mod orb_rush;
 pub mod profiler;

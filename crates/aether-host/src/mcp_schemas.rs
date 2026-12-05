@@ -1040,6 +1040,26 @@ struct NativeChaosDestructionArgs {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativeChaosSceneArgs {
+    action: Option<String>,
+    index: Option<u32>,
+    material: Option<String>,
+    pattern: Option<String>,
+    anchor: Option<String>,
+    field: Option<String>,
+    half_extents: Option<[f32; 3]>,
+    brick_size: Option<[f32; 3]>,
+    origin: Option<[f32; 3]>,
+    point: Option<[f32; 3]>,
+    pieces: Option<u32>,
+    steps: Option<u32>,
+    seed: Option<u64>,
+    radius: Option<f32>,
+    amount: Option<f32>,
+    lifetime: Option<f32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 struct NativeMetahumanCreatorArgs {
     action: Option<String>,
     archetype: Option<String>,
@@ -2353,6 +2373,11 @@ impl McpDispatcher {
             strict_schema_for::<NativeChaosDestructionArgs>(false),
         );
         push(
+            "native_chaos_scene",
+            "Chaos physics sandbox: fracture a box (uniform/brick/slice Voronoi) into a bonded destructible, set material presets, apply radial damage, spawn force/kill/strain fields, step the fixed-timestep solver and read stats plus the determinism hash.",
+            strict_schema_for::<NativeChaosSceneArgs>(false),
+        );
+        push(
             "native_metahuman_creator",
             "Synthesize parametric MetaHuman DNA characters (24 bones, optical skin SSS, 52 FACS expressions) and spawn into scene.",
             strict_schema_for::<NativeMetahumanCreatorArgs>(false),
@@ -3497,6 +3522,8 @@ mod tests {
         assert!(McpDispatcher::validate_args("native_world_partition", &json!({ "action": "bake_hlod", "cell_x": 0, "cell_z": 0 })).is_ok());
         assert!(McpDispatcher::validate_args("native_substrate_material", &json!({ "action": "set_viewmode", "viewmode": "world_normals" })).is_ok());
         assert!(McpDispatcher::validate_args("native_niagara_vfx", &json!({ "action": "step_fluid", "steps": 8 })).is_ok());
+        assert!(McpDispatcher::validate_args("native_chaos_scene", &json!({ "action": "fracture", "pieces": 24, "material": "brick" })).is_ok());
+        assert!(McpDispatcher::validate_args("native_chaos_scene", &json!({ "action": "step", "bogus": 1 })).is_err());
         assert!(McpDispatcher::validate_args("native_chaos_destruction", &json!({ "action": "apply_impact", "impulse": 500.0 })).is_ok());
         assert!(McpDispatcher::validate_args("native_metahuman_creator", &json!({ "action": "load_archetype", "archetype": "cyber" })).is_ok());
         assert!(McpDispatcher::validate_args("native_hair_groom", &json!({ "action": "step_sim", "steps": 5 })).is_ok());
