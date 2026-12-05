@@ -551,6 +551,7 @@ pub struct NativeAgentSession {
     session_seed: u64,
     greybox_brushes: Vec<aether_core::GreyboxBrush>,
     eyes: Box<crate::agent_eyes::AgentEyesState>,
+    data_building: Box<crate::data_building_tools::DataBuildingHostState>,
 }
 
 impl NativeAgentSession {
@@ -697,6 +698,7 @@ impl NativeAgentSession {
             session_seed: crate::crash_capture::DEFAULT_SEED,
             greybox_brushes: Vec::new(),
             eyes: Box::new(crate::agent_eyes::AgentEyesState::new(config.backend)),
+            data_building: Box::new(crate::data_building_tools::DataBuildingHostState::new()),
         });
         let _ = session.sync_scene();
         session.sync_crash_context();
@@ -756,6 +758,16 @@ impl NativeAgentSession {
 
     pub(crate) fn eyes_state_mut(&mut self) -> &mut crate::agent_eyes::AgentEyesState {
         &mut self.eyes
+    }
+
+    pub(crate) fn data_building(&self) -> &crate::data_building_tools::DataBuildingHostState {
+        &self.data_building
+    }
+
+    pub(crate) fn data_building_mut(
+        &mut self,
+    ) -> &mut crate::data_building_tools::DataBuildingHostState {
+        &mut self.data_building
     }
 
     pub(crate) fn sync_secondary_renderer_pub(
@@ -1249,6 +1261,12 @@ impl NativeAgentSession {
     }
 
     pub(crate) fn call_validated(&mut self, tool: &str, args: Value) -> Result<Value, String> {
+        // A rejected load must leave the current definitions and world untouched.
+        if tool != "native_load_aether"
+            && !(tool == "native_save_slot" && args["action"] == "load")
+        {
+            self.data_building.poll_hot_reload();
+        }
         match tool {
             "native_list_tools" => Ok(json!({
                 "protocol": PROTOCOL,
@@ -1323,6 +1341,27 @@ impl NativeAgentSession {
                     "native_fire_weapon",
                     "native_survival_step",
                     "native_survival_build",
+                    "defs_load",
+                    "defs_list",
+                    "defs_get",
+                    "defs_validate",
+                    "defs_set_field",
+                    "defs_reload",
+                    "defs_explain",
+                    "inventory_create",
+                    "inventory_grant",
+                    "inventory_transfer",
+                    "inventory_inspect",
+                    "craft_execute",
+                    "build_preview",
+                    "build_place",
+                    "build_upgrade",
+                    "build_damage",
+                    "build_repair",
+                    "build_remove",
+                    "build_inspect_stability",
+                    "build_place_station",
+                    "build_step",
                     "native_human_ai_step",
                     "native_generate_pbr_building",
                     "native_spawn_photoreal_item",
@@ -1561,6 +1600,31 @@ impl NativeAgentSession {
                 Ok(res)
             }
             "native_survival_build" => self.survival_build_cmd(&args),
+            "defs_load" => crate::data_building_tools::defs_load_cmd(self, &args),
+            "defs_list" => crate::data_building_tools::defs_list_cmd(self, &args),
+            "defs_get" => crate::data_building_tools::defs_get_cmd(self, &args),
+            "defs_validate" => crate::data_building_tools::defs_validate_cmd(self, &args),
+            "defs_set_field" => crate::data_building_tools::defs_set_field_cmd(self, &args),
+            "defs_reload" => crate::data_building_tools::defs_reload_cmd(self, &args),
+            "defs_explain" => crate::data_building_tools::defs_explain_cmd(self, &args),
+            "inventory_create" => crate::data_building_tools::inventory_create_cmd(self, &args),
+            "inventory_grant" => crate::data_building_tools::inventory_grant_cmd(self, &args),
+            "inventory_transfer" => crate::data_building_tools::inventory_transfer_cmd(self, &args),
+            "inventory_inspect" => crate::data_building_tools::inventory_inspect_cmd(self, &args),
+            "craft_execute" => crate::data_building_tools::craft_execute_cmd(self, &args),
+            "build_preview" => crate::data_building_tools::build_preview_cmd(self, &args),
+            "build_place" => crate::data_building_tools::build_place_cmd(self, &args),
+            "build_upgrade" => crate::data_building_tools::build_upgrade_cmd(self, &args),
+            "build_damage" => crate::data_building_tools::build_damage_cmd(self, &args),
+            "build_repair" => crate::data_building_tools::build_repair_cmd(self, &args),
+            "build_remove" => crate::data_building_tools::build_remove_cmd(self, &args),
+            "build_inspect_stability" => {
+                crate::data_building_tools::build_inspect_stability_cmd(self, &args)
+            }
+            "build_place_station" => {
+                crate::data_building_tools::build_place_station_cmd(self, &args)
+            }
+            "build_step" => crate::data_building_tools::build_step_cmd(self, &args),
             "native_human_ai_step" => {
                 let res = self.human_ai_step_cmd(&args)?;
                 self.active_gameplay_ground = true;
@@ -1739,12 +1803,18 @@ impl NativeAgentSession {
             "world_hash" => {
                 let mut res = self.runtime.call(tool, args)?;
                 if let Some(obj) = res.as_object_mut() {
-                    let combined = format!(
+                    let base = format!(
                         "{}:{}",
                         obj.get("hash").and_then(Value::as_str).unwrap_or("0"),
                         self.unified.deterministic_scene_hash()
                     );
-                    obj.insert("hash".into(), json!(combined));
+                    if self.data_building.is_active() {
+                        let db_hash = self.data_building.deterministic_hash();
+                        obj.insert("data_building_hash".into(), json!(db_hash));
+                        obj.insert("hash".into(), json!(format!("{base}:{db_hash}")));
+                    } else {
+                        obj.insert("hash".into(), json!(base));
+                    }
                 }
                 Ok(res)
             }
@@ -5527,11 +5597,42 @@ impl NativeAgentSession {
             .unwrap_or(Vec3::ZERO);
         let sprinting = args["sprinting"].as_bool().unwrap_or(false);
 
+        let survival_dt = dt_s.clamp(0.0, 10.0);
+        self.survival.vitals.rules = aether_core::VitalRules::from_defs(&self.data_building.defs);
+        let mut collapsed_ids = Vec::new();
         for _ in 0..steps {
             self.weather.step(dt_s, player_pos);
-            self.survival.step(dt_s, player_pos, sprinting, &self.weather);
+            let db = &mut *self.data_building;
+            let shelter = db
+                .building
+                .shelter_closure_at(player_pos.to_array(), &db.defs);
+            self.survival.step(
+                survival_dt,
+                player_pos,
+                sprinting,
+                &self.weather,
+                shelter.closure_ratio,
+            );
+            if db.is_active() {
+                db.inventories.tick(
+                    survival_dt,
+                    self.weather.current.temperature_c,
+                    &db.defs,
+                );
+                let (report, _) =
+                    crate::data_building_tools::tick_building_world(self, survival_dt)?;
+                collapsed_ids.extend(report.collapsed_ids);
+            }
         }
-        let delta_bytes = self.survival.export_chunk_delta([0, 0]).to_bytes().len();
+        if !collapsed_ids.is_empty() {
+            self.unified.scene.propagate_transforms();
+            let _ = self.sync_scene();
+        }
+        let delta_bytes = self
+            .survival
+            .export_chunk_delta([0, 0], &self.data_building.building)
+            .to_bytes()
+            .len();
         let v = self.survival.vitals;
         Ok(json!({
             "ok": true,
@@ -5546,7 +5647,8 @@ impl NativeAgentSession {
                 "feels_like_c": v.feels_like_c,
                 "condition": format!("{:?}", v.condition),
             },
-            "building_pieces": self.survival.building.pieces.len(),
+            "building_pieces": self.data_building.building.pieces.len(),
+            "collapsed_ids": collapsed_ids,
             "encumbrance": self.survival.inventory.encumbrance_ratio(),
             "wildlife_count": self.survival.wildlife.len(),
             "resource_nodes": self.survival.resources.len(),
@@ -5568,55 +5670,129 @@ impl NativeAgentSession {
             .unwrap_or([0, 0, 0]);
         match action {
             "place" => {
-                let kind = match args["kind"].as_str().unwrap_or("foundation").to_ascii_lowercase().as_str() {
-                    "wall" => aether_core::BuildPieceKind::Wall,
-                    "floor" => aether_core::BuildPieceKind::Floor,
-                    "roof" => aether_core::BuildPieceKind::Roof,
-                    "pillar" => aether_core::BuildPieceKind::Pillar,
-                    "doorway" => aether_core::BuildPieceKind::Doorway,
-                    _ => aether_core::BuildPieceKind::Foundation,
+                self.data_building.active = true;
+                self.data_building.ensure_survival_default_player()?;
+                let tier_num = match args["tier"].as_str().unwrap_or("thatch").to_ascii_lowercase().as_str() {
+                    "thatch" | "tier_1" | "1" => 1,
+                    "wood" | "reinforced" | "tier_2" | "2" => 2,
+                    "stone" | "tier_3" | "3" => 3,
+                    "metal" | "alloy" | "tier_4" | "4" => 4,
+                    _ => 1,
                 };
-                let tier = match args["tier"].as_str().unwrap_or("wood").to_ascii_lowercase().as_str() {
-                    "thatch" => aether_core::BuildTier::Thatch,
-                    "stone" => aether_core::BuildTier::Stone,
-                    "metal" => aether_core::BuildTier::Metal,
-                    _ => aether_core::BuildTier::Wood,
-                };
+                let kind_str = args["kind"].as_str().unwrap_or("foundation").to_ascii_lowercase();
                 let rot = args["rotation"].as_u64().unwrap_or(0) as u8;
-                let id = self
-                    .survival
-                    .building
-                    .place_piece(cell_arr, kind, tier, rot)
-                    .map_err(|e| format!("build place failed: {e}"))?;
-                let stability = self
-                    .survival
-                    .building
-                    .pieces
-                    .get(&cell_arr)
-                    .map(|p| p.stability)
-                    .unwrap_or(0.0);
+                let actors = vec!["player_default".to_string()];
+                if self.data_building.building.pieces.is_empty() && kind_str != "foundation" {
+                    let starter = {
+                        let db = &mut *self.data_building;
+                        let defs = db.defs.clone();
+                        db.building
+                            .place(
+                                &aether_core::PlaceRequest::snapped_foundation("foundation_t1", [0, 0, 0]),
+                                &mut db.inventories,
+                                &actors,
+                                &defs,
+                            )
+                            .map_err(|e| format!("starter foundation failed: {e}"))?
+                    };
+                    crate::data_building_tools::sync_piece_entity(self, &starter);
+                }
+                let req = match kind_str.as_str() {
+                    "wall" => aether_core::PlaceRequest::snapped_edge(
+                        format!("full_wall_t{tier_num}"),
+                        cell_arr,
+                        aether_core::EdgeSide::North,
+                        rot,
+                    ),
+                    "floor" => aether_core::PlaceRequest::snapped_face(
+                        format!("floor_t{tier_num}"),
+                        cell_arr,
+                        rot,
+                    ),
+                    "roof" => aether_core::PlaceRequest::snapped_face(
+                        format!("sloped_roof_t{tier_num}"),
+                        cell_arr,
+                        rot,
+                    ),
+                    "pillar" => aether_core::PlaceRequest::snapped_corner(
+                        format!("pillar_t{tier_num}"),
+                        cell_arr,
+                        aether_core::CornerSide::NorthWest,
+                    ),
+                    "doorway" => aether_core::PlaceRequest::snapped_edge(
+                        format!("doorway_t{tier_num}"),
+                        cell_arr,
+                        aether_core::EdgeSide::North,
+                        rot,
+                    ),
+                    _ => aether_core::PlaceRequest::snapped_foundation(
+                        format!("foundation_t{tier_num}"),
+                        cell_arr,
+                    ),
+                };
+                let piece = {
+                    let db = &mut *self.data_building;
+                    let defs = db.defs.clone();
+                    db.building
+                        .place(&req, &mut db.inventories, &actors, &defs)
+                        .map_err(|e| format!("build place failed: {e}"))?
+                };
+                crate::data_building_tools::sync_piece_entity(self, &piece);
+                self.unified.scene.propagate_transforms();
+                let _ = self.sync_scene();
                 Ok(json!({
                     "ok": true,
                     "action": "place",
-                    "piece_id": id,
+                    "piece_id": piece.id,
+                    "piece_def_id": piece.piece_def_id,
                     "cell": cell_arr,
-                    "stability": stability,
-                    "total_pieces": self.survival.building.pieces.len(),
+                    "stability": piece.stability.stability_pct / 100.0,
+                    "total_pieces": self.data_building.building.pieces.len(),
                 }))
             }
             "damage" => {
                 let dmg = args["damage"].as_f64().unwrap_or(100.0) as f32;
-                let collapsed = self.survival.building.damage_cell(cell_arr, dmg);
+                let target_id = self
+                    .data_building
+                    .building
+                    .pieces
+                    .values()
+                    .find(|p| match p.socket {
+                        aether_core::SocketKey::Foundation { cell, .. }
+                        | aether_core::SocketKey::Face { cell, .. }
+                        | aether_core::SocketKey::Edge { cell, .. } => cell == cell_arr,
+                        aether_core::SocketKey::Corner { corner, .. } => corner == cell_arr,
+                        _ => false,
+                    })
+                    .map(|p| p.id);
+                let mut collapsed = Vec::new();
+                if let Some(pid) = target_id {
+                    let db = &mut *self.data_building;
+                    let out = db
+                        .building
+                        .damage(pid, dmg, &mut db.inventories, &db.defs)
+                        .map_err(|e| format!("build damage failed: {e}"))?;
+                    crate::data_building_tools::spawn_physics_debris(self, &out.debris);
+                    if out.destroyed {
+                        collapsed.push(pid);
+                        crate::data_building_tools::despawn_piece_entity(self, pid);
+                        self.unified.scene.propagate_transforms();
+                        let _ = self.sync_scene();
+                    }
+                }
                 Ok(json!({
                     "ok": true,
                     "action": "damage",
                     "cell": cell_arr,
                     "collapsed_ids": collapsed,
-                    "total_pieces": self.survival.building.pieces.len(),
+                    "total_pieces": self.data_building.building.pieces.len(),
                 }))
             }
             "chunk_delta" => {
-                let delta = self.survival.export_chunk_delta([cell_arr[0], cell_arr[2]]);
+                let delta = self.survival.export_chunk_delta(
+                    [cell_arr[0], cell_arr[2]],
+                    &self.data_building.building,
+                );
                 let bytes = delta.to_bytes();
                 let decoded = aether_core::ChunkDelta::from_bytes(&bytes)
                     .map_err(|e| format!("chunk_delta decode: {e}"))?;
@@ -10776,14 +10952,45 @@ impl NativeAgentSession {
             .reconcile_runtime(&self.runtime, &mut self.renderer);
         self.unified.scene.weather =
             aether_core::world_doc::WeatherState::from_weather_system(&self.weather);
-        self.unified.save_aether_file(Path::new(path))
+        let mut res = self.unified.save_aether_file(Path::new(path))?;
+        let sidecar = std::path::PathBuf::from(format!("{path}.data_building.json"));
+        if self.data_building.is_active() {
+            let payload = self.data_building.export_save_value();
+            let tmp = std::path::PathBuf::from(format!("{path}.data_building.json.tmp"));
+            let bytes = serde_json::to_vec_pretty(&payload)
+                .map_err(|e| format!("serialize data_building sidecar: {e}"))?;
+            std::fs::write(&tmp, bytes)
+                .map_err(|e| format!("write data_building sidecar tmp: {e}"))?;
+            std::fs::rename(&tmp, &sidecar)
+                .map_err(|e| format!("commit data_building sidecar: {e}"))?;
+            if let Some(obj) = res.as_object_mut() {
+                obj.insert("data_building_saved".into(), json!(true));
+                obj.insert(
+                    "data_building_hash".into(),
+                    json!(self.data_building.deterministic_hash()),
+                );
+            }
+        } else if sidecar.exists() {
+            let _ = std::fs::remove_file(&sidecar);
+        }
+        Ok(res)
     }
 
     fn load_aether_cmd(&mut self, args: &Value) -> Result<Value, String> {
         let path = args["path"]
             .as_str()
             .ok_or("native_load_aether requires string 'path'")?;
-        let res = self
+        let sidecar = std::path::PathBuf::from(format!("{path}.data_building.json"));
+        let staged_building = match fs::read_to_string(sidecar) {
+            Ok(text) => {
+                let value = serde_json::from_str(&text)
+                    .map_err(|e| format!("parse data_building sidecar: {e}"))?;
+                Some(self.data_building.stage_save_value(&value)?)
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => return Err(format!("read data_building sidecar: {e}")),
+        };
+        let mut res = self
             .unified
             .load_aether_file(Path::new(path), &mut self.renderer)?;
         *self.runtime = ToolRuntime::new();
@@ -10814,6 +11021,14 @@ impl NativeAgentSession {
         }
         self.apply_weather_to_renderer(0.0);
         self.unified.sync_editor_from_unified(&mut self.editor);
+        let warnings = self.data_building.restore_for_loaded_scene(staged_building);
+        if self.data_building.is_active() {
+            crate::data_building_tools::resync_all_building_visuals(self);
+            if let Some(obj) = res.as_object_mut() {
+                obj.insert("data_building_loaded".into(), json!(true));
+                obj.insert("data_building_warnings".into(), json!(warnings));
+            }
+        }
         self.force_sync_unified_scene()?;
         Ok(res)
     }
@@ -12591,6 +12806,12 @@ impl NativeAgentSession {
                         custom_data.insert(k.clone(), v.clone());
                     }
                 }
+                if self.data_building.is_active() {
+                    custom_data.insert(
+                        "aether_data_building_v1".to_string(),
+                        self.data_building.export_save_value(),
+                    );
+                }
                 let payload = aether_core::SaveGamePayload {
                     scene: self.unified.scene.clone(),
                     input_profile: aether_core::InputProfile::from_input_system(&self.editor.input),
@@ -12626,29 +12847,43 @@ impl NativeAgentSession {
                 let slot_id = args["slot_id"]
                     .as_str()
                     .ok_or("native_save_slot load requires 'slot_id'")?;
-                let file = aether_core::load_save_slot_verified(save_dir, slot_id)?;
+                let mut file = aether_core::load_save_slot_verified(save_dir, slot_id)?;
+                let staged_building = file
+                    .payload
+                    .custom_data
+                    .remove("aether_data_building_v1")
+                    .map(|value| self.data_building.stage_save_value(&value))
+                    .transpose()?;
                 let implicit_tx = if self.unified.scene.active_tx_depth() == 0 {
                     let aux = self.capture_aux_snapshot();
                     Some(self.unified.begin_tx(&format!("save_slot:load:{slot_id}"), aux))
                 } else {
                     None
                 };
-                self.unified.scene = file.payload.scene;
+                self.unified
+                    .scene
+                    .restore_snapshot(&file.payload.scene.snapshot());
                 file.payload
                     .input_profile
                     .apply_to_input_system(&mut self.editor.input);
+                let db_warnings = self.data_building.restore_for_loaded_scene(staged_building);
                 self.unified.sync_editor_from_unified(&mut self.editor);
                 self.unified.sync_runtime_from_unified(&mut self.runtime);
                 if let Some(tx) = implicit_tx {
                     let aux_after = self.capture_aux_snapshot();
                     let _ = self.unified.commit_with_aux(tx, aux_after);
                 }
-                let _ = self.sync_scene();
+                if self.data_building.is_active() {
+                    crate::data_building_tools::resync_all_building_visuals(self);
+                } else {
+                    let _ = self.sync_scene();
+                }
                 Ok(json!({
                     "ok": true,
                     "loaded": true,
                     "header": file.header,
                     "custom_data": file.payload.custom_data,
+                    "data_building_warnings": db_warnings,
                     "world_hash": self.unified.deterministic_scene_hash(),
                 }))
             }
@@ -15411,6 +15646,93 @@ End Actor"#,
     }
 
     #[test]
+    fn corrupt_slot_building_save_leaves_scene_and_building_unchanged() {
+        let mut session = NativeAgentSession::open_boxed(AppConfig::default()).unwrap();
+        let save_dir = std::env::temp_dir().join(format!(
+            "aether_corrupt_building_slot_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let mut load_args = json!({
+            "action": "load", "save_dir": save_dir, "slot_id": "fixture"
+        });
+        let valid_scene = aether_core::world_doc::UnifiedScene::new("Replacement");
+        let payload = aether_core::SaveGamePayload {
+            scene: valid_scene,
+            input_profile: aether_core::InputProfile::from_input_system(&session.editor.input),
+            custom_data: BTreeMap::from([(
+                "aether_data_building_v1".into(),
+                json!({ "building": { "pieces": "invalid" } }),
+            )]),
+        };
+        aether_core::write_save_slot_atomic(&save_dir, "fixture", "Fixture", 0.0, "fixture", payload)
+            .unwrap();
+
+        session.call("native_survival_build", json!({})).unwrap();
+        let scene_before = session.unified.scene.clone();
+        let building_before = session.data_building.export_save_value();
+        let result = session.call("native_save_slot", load_args.clone());
+        assert!(result.unwrap_err().contains("building"));
+        assert_eq!(session.unified.scene, scene_before);
+        assert_eq!(session.data_building.export_save_value(), building_before);
+
+        let legacy = aether_core::SaveGamePayload {
+            scene: aether_core::world_doc::UnifiedScene::new("Legacy"),
+            input_profile: aether_core::InputProfile::from_input_system(&session.editor.input),
+            custom_data: BTreeMap::from([("marker".into(), json!(true))]),
+        };
+        aether_core::write_save_slot_atomic(&save_dir, "legacy", "Legacy", 0.0, "legacy", legacy)
+            .unwrap();
+        load_args["slot_id"] = json!("legacy");
+        let reply = session.call("native_save_slot", load_args).unwrap();
+        assert_eq!(reply["custom_data"], json!({ "marker": true }));
+        assert_eq!(session.unified.scene.name, "Legacy");
+        assert!(!session.data_building.is_active());
+        assert!(session.data_building.building.pieces.is_empty());
+        assert!(session.data_building.inventories.containers.is_empty());
+        assert_eq!(session.unified.scene.active_tx_depth(), 0);
+        fs::remove_dir_all(save_dir).unwrap();
+    }
+
+    #[test]
+    fn corrupt_aether_sidecar_leaves_scene_and_building_unchanged() {
+        let mut session = NativeAgentSession::open_boxed(AppConfig::default()).unwrap();
+        let dir = std::env::temp_dir().join(format!(
+            "aether_corrupt_sidecar_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("fixture.aether");
+        let args = json!({ "path": path });
+        session.call("native_save_aether", args.clone()).unwrap();
+        session.call("native_survival_build", json!({})).unwrap();
+        let scene_before = session.unified.scene.clone();
+        let building_before = session.data_building.export_save_value();
+
+        let sidecar = dir.join("fixture.aether.data_building.json");
+        for (contents, error) in [
+            ("{", "parse data_building sidecar"),
+            ("{}", "missing building"),
+            (r#"{ "building": { "pieces": "invalid" } }"#, "invalid building"),
+        ] {
+            fs::write(&sidecar, contents).unwrap();
+            let result = session.call("native_load_aether", args.clone());
+            assert!(result.unwrap_err().contains(error));
+            assert_eq!(session.unified.scene, scene_before);
+            assert_eq!(session.data_building.export_save_value(), building_before);
+        }
+
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn project_save_load_point_lights_aethersr_and_framegen_benchmark() {
         let Some(mut session) = open_gpu_session_or_skip(AppConfig {
             width: 320,
@@ -15869,7 +16191,7 @@ End Actor"#,
         assert_eq!(stepped["ok"], true);
         assert!(stepped["ads_blend"].as_f64().unwrap() > 0.0);
 
-        // 2. Open-World Survival step + 3D BuildingGrid place/collapse + ChunkDelta
+        // 2. Shared survival and lattice building state, including deferred collapse.
         let placed = session
             .call(
                 "native_survival_build",
@@ -15890,8 +16212,8 @@ End Actor"#,
                 json!({ "action": "damage", "cell": [0, 0, 0], "damage": 500.0 }),
             )
             .unwrap();
-        assert_eq!(collapsed["total_pieces"], 0);
-        assert_eq!(collapsed["collapsed_ids"].as_array().unwrap().len(), 2);
+        assert_eq!(collapsed["total_pieces"], 1);
+        assert_eq!(collapsed["collapsed_ids"].as_array().unwrap().len(), 1);
 
         let surv = session
             .call(
@@ -15900,6 +16222,8 @@ End Actor"#,
             )
             .unwrap();
         assert_eq!(surv["ok"], true);
+        assert_eq!(surv["collapsed_ids"], json!([placed["piece_id"]]));
+        assert_eq!(surv["building_pieces"], 0);
         assert!(surv["vitals"]["core_temp_c"].as_f64().unwrap() < 37.0);
 
         // 3. Tactical Optics Post config
