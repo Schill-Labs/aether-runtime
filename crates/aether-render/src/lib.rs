@@ -55,7 +55,7 @@ pub mod pso;
 mod scalability;
 pub mod shadow_maps;
 mod shadow_gpu;
-pub use scalability::{ScalabilityChoice, ScalabilityPreset};
+pub use scalability::{ScalabilityChoice, ScalabilityPreset, UpscalerOverride};
 pub mod pbr_materials;
 pub mod picking;
 pub mod platform;
@@ -4015,6 +4015,11 @@ impl Renderer {
                     chromatic_dispersion: 0.0,
                     film_grain: 0.0,
                     vignette_strength: 0.10,
+                    auto_exposure: true,
+                    min_ev100: -2.0,
+                    max_ev100: 6.0,
+                    adapt_speed_up: 3.0,
+                    adapt_speed_down: 1.5,
                     ..Default::default()
                 });
                 self.set_upscaler_config(UpscalerConfig {

@@ -433,3 +433,76 @@ fn contact_shadows_darken_near_casters_and_nowhere_else() {
         assert!(brighter < changed / 10 + 5, "contact shadows must not brighten ({brighter})");
     });
 }
+
+fn mean_luma(rgba: &[u8]) -> f32 {
+    rgba.chunks_exact(4).map(luma).sum::<f32>() / (rgba.len() / 4) as f32
+}
+
+/// Auto exposure (log-luminance histogram, EV clamp, adaptation speeds) must pull a dim and a
+/// bright version of the same scene toward the same brightness; fixed exposure must not.
+#[test]
+fn auto_exposure_pulls_dim_and_bright_scenes_together() {
+    big_stack(|| {
+        let Some(adapter) = aether_render::shared_adapter(wgpu::Backends::PRIMARY) else {
+            eprintln!("SKIPPED: no GPU adapter");
+            return;
+        };
+        let mut r = pollster::block_on(Renderer::open_offscreen_taa_on_adapter(W, H, &adapter, false)).expect("renderer");
+        r.set_instances(&scene([0.0, GROUND_TOP + 0.5, 0.0]));
+        r.set_camera(Camera {
+            eye: [0.0, 6.0, 8.0],
+            target: [0.0, 0.0, 0.0],
+            ..Camera::default()
+        });
+        r.apply_graphics_preset(aether_render::GraphicsPreset::Balanced);
+        let mut measure = |auto: bool, sun_intensity: f32| {
+            let mut cfg = r.cinema_post_config();
+            cfg.auto_exposure = auto;
+            r.set_cinema_post_config(cfg);
+            r.set_light(Light {
+                intensity: sun_intensity,
+                ..sun()
+            });
+            mean_luma(&render(&mut r, 150))
+        };
+        let (off_dim, off_bright) = (measure(false, 0.6), measure(false, 9.0));
+        let (on_dim, on_bright) = (measure(true, 0.6), measure(true, 9.0));
+        eprintln!("fixed exposure {off_dim:.1} / {off_bright:.1}; auto exposure {on_dim:.1} / {on_bright:.1}");
+        assert!(off_bright > off_dim + 20.0, "scenes must differ without auto exposure");
+        assert!(
+            (on_bright - on_dim).abs() < 0.6 * (off_bright - off_dim),
+            "auto exposure must narrow the gap: {:.1} vs {:.1}",
+            (on_bright - on_dim).abs(),
+            off_bright - off_dim
+        );
+    });
+}
+
+#[test]
+fn upscaler_override_changes_only_what_it_names() {
+    use aether_render::{ScalabilityPreset, UpscaleQuality, UpscalerMode, UpscalerOverride};
+    big_stack(|| {
+        let Some(adapter) = aether_render::shared_adapter(wgpu::Backends::PRIMARY) else {
+            eprintln!("SKIPPED: no GPU adapter");
+            return;
+        };
+        let mut r = pollster::block_on(Renderer::open_offscreen_taa_on_adapter(W, H, &adapter, false)).expect("renderer");
+        r.apply_scalability(ScalabilityPreset::Medium.resolve(wgpu::DeviceType::DiscreteGpu, false));
+        let before = r.upscaler_telemetry();
+        r.apply_upscaler_override(UpscalerOverride {
+            mode: None,
+            quality: Some(UpscaleQuality::Performance),
+        });
+        let after = r.upscaler_telemetry();
+        eprintln!("upscaler {} {:.2} -> {} {:.2}", before.active_backend, before.render_scale, after.active_backend, after.render_scale);
+        assert!(after.render_scale < before.render_scale, "Performance tier lowers the render scale");
+        assert!((after.render_scale - 0.5).abs() < 0.05, "{}", after.render_scale);
+        r.apply_upscaler_override(UpscalerOverride {
+            mode: Some(UpscalerMode::TsrNative),
+            quality: None,
+        });
+        let tsr = r.upscaler_telemetry();
+        assert!((tsr.render_scale - after.render_scale).abs() < 1e-4, "mode-only override keeps the quality tier");
+        assert!(tsr.active_backend.to_ascii_lowercase().contains("tsr") || tsr.active_backend.to_ascii_lowercase().contains("native"), "{}", tsr.active_backend);
+    });
+}

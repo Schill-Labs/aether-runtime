@@ -125,6 +125,8 @@ pub struct CliConfig {
     pub world_benchmark_dir: Option<PathBuf>,
     /// `--quality low|medium|high|ultra|auto` (default auto: picked from the detected GPU).
     pub quality: aether_render::ScalabilityPreset,
+    /// `--upscaler auto|tsr|dlss|fsr|xess` and `--upscale-quality native|dlaa|quality|balanced|performance|ultra_performance`.
+    pub upscaler: aether_render::UpscalerOverride,
 }
 
 #[derive(Clone, Debug)]
@@ -134,7 +136,7 @@ pub enum CliAction {
 }
 
 pub fn usage_text() -> &'static str {
-    "Usage: aether-player [--pak <path.apak> | --scene <path.aether> | --open-world <dir>] [--world-benchmark <evidence_dir>] [--weather-defs <path.json>] [--weather-capture-dir <dir>] [--key-hex <64-hex> | --key-env <VAR>] [--dedicated-server <addr> | --host <addr> | --connect <addr>] [--session-key-hex <64-hex>] [--server-pub-hex <64-hex> | --insecure-friends-coop] [--allow-client-world-rpcs] [--freeze-at-tick <N>] [--player-name <name>] [--smoke-frames <N>] [--auto-exit-frames <N>] [--auto-script <host|p1|p2>] [--report-json <path>] [--ui-demo] [--prove-ui <dir>] [--benchmark-skinned <N>] [--character-showcase <dir>] [--choreography <json>] [--capture-dir <dir>] [--character-mode] [--dx12 | --vulkan] [--width <W>] [--height <H>] [--startup-timing] [--quality <low|medium|high|ultra|auto>] [--help]"
+    "Usage: aether-player [--pak <path.apak> | --scene <path.aether> | --open-world <dir>] [--world-benchmark <evidence_dir>] [--weather-defs <path.json>] [--weather-capture-dir <dir>] [--key-hex <64-hex> | --key-env <VAR>] [--dedicated-server <addr> | --host <addr> | --connect <addr>] [--session-key-hex <64-hex>] [--server-pub-hex <64-hex> | --insecure-friends-coop] [--allow-client-world-rpcs] [--freeze-at-tick <N>] [--player-name <name>] [--smoke-frames <N>] [--auto-exit-frames <N>] [--auto-script <host|p1|p2>] [--report-json <path>] [--ui-demo] [--prove-ui <dir>] [--benchmark-skinned <N>] [--character-showcase <dir>] [--choreography <json>] [--capture-dir <dir>] [--character-mode] [--dx12 | --vulkan] [--width <W>] [--height <H>] [--startup-timing] [--quality <low|medium|high|ultra|auto>] [--upscaler <auto|tsr|dlss|fsr|xess>] [--upscale-quality <native|dlaa|quality|balanced|performance|ultra_performance>] [--help]"
 }
 
 pub fn parse_key_hex(hex_str: &str) -> Result<TitleKey, String> {
@@ -208,6 +210,7 @@ where
     let mut auto_script: Option<String> = None;
     let mut report_json: Option<PathBuf> = None;
     let mut quality = aether_render::ScalabilityPreset::Auto;
+    let mut upscaler = aether_render::UpscalerOverride::default();
     let mut backend = BackendChoice::Auto;
     let mut saw_dx12 = false;
     let mut saw_vulkan = false;
@@ -233,6 +236,23 @@ where
                     .ok_or_else(|| "--quality requires low|medium|high|ultra|auto".to_string())?;
                 quality = aether_render::ScalabilityPreset::parse_name(&val)
                     .ok_or_else(|| format!("invalid --quality '{val}'; expected low|medium|high|ultra|auto"))?;
+            }
+            "--upscaler" => {
+                let val = iter
+                    .next()
+                    .ok_or_else(|| "--upscaler requires auto|tsr|dlss|fsr|xess".to_string())?;
+                upscaler.mode = Some(
+                    aether_render::UpscalerMode::parse_name(&val)
+                        .ok_or_else(|| format!("invalid --upscaler '{val}'; expected auto|tsr|dlss|fsr|xess"))?,
+                );
+            }
+            "--upscale-quality" => {
+                let val = iter
+                    .next()
+                    .ok_or_else(|| "--upscale-quality requires native|dlaa|quality|balanced|performance|ultra_performance".to_string())?;
+                upscaler.quality = Some(aether_render::UpscaleQuality::parse_name(&val).ok_or_else(|| {
+                    format!("invalid --upscale-quality '{val}'; expected native|dlaa|quality|balanced|performance|ultra_performance")
+                })?);
             }
             "--pak" => {
                 let val = iter
@@ -612,6 +632,7 @@ where
         auto_script,
         report_json,
         quality,
+        upscaler,
         backend,
         width,
         height,

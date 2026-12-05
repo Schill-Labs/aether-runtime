@@ -1076,3 +1076,62 @@ fn build_uv_sphere(sectors: u32, stacks: u32, radius: f32) -> PrimitiveMeshTuple
     }
     (vertices, indices, uvs, tangents)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use aether_core::world_doc::{LightDef, LightKind, UnifiedScene};
+
+    /// Scene light components must reach the renderer snapshot: a directional light replaces the
+    /// default sun (pointing toward the light), and point / spot lights carry position, cone and
+    /// the shadow flag.
+    #[test]
+    fn scene_lights_are_extracted_into_the_render_snapshot() {
+        let mut scene = UnifiedScene::default();
+        let sun = scene.spawn("sun");
+        let lamp = scene.spawn("lamp");
+        let spot = scene.spawn("spot");
+        {
+            let e = scene.entities.get_mut(&sun).unwrap();
+            // Rotate -90 degrees about X: forward (-Z) becomes straight down, so the sun is overhead.
+            let q = glam::Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2);
+            e.transform.rotation = q.to_array();
+            e.light = Some(LightDef {
+                kind: LightKind::Directional,
+                color: [1.0, 0.5, 0.25],
+                intensity: 7.5,
+                ..LightDef::default()
+            });
+            let e = scene.entities.get_mut(&lamp).unwrap();
+            e.transform.translation = [2.0, 3.0, 4.0];
+            e.light = Some(LightDef {
+                kind: LightKind::Point,
+                intensity: 20.0,
+                radius: 9.0,
+                cast_shadows: true,
+                ..LightDef::default()
+            });
+            let e = scene.entities.get_mut(&spot).unwrap();
+            e.transform.translation = [-1.0, 5.0, 0.0];
+            e.light = Some(LightDef {
+                kind: LightKind::Spot,
+                outer_cone_deg: 40.0,
+                radius: 12.0,
+                cast_shadows: false,
+                ..LightDef::default()
+            });
+        }
+        let state = RuntimeState::from_unified_scene(scene, None);
+        let snap = state.build_render_snapshot();
+        let dir = snap.directional_light.expect("directional light");
+        assert!((dir.intensity - 7.5).abs() < 1e-4 && dir.color == [1.0, 0.5, 0.25], "{dir:?}");
+        assert!(dir.direction[1] > 0.99, "sun overhead points toward +Y: {:?}", dir.direction);
+        assert_eq!(snap.point_lights.len(), 2, "{:?}", snap.point_lights);
+        let point = snap.point_lights.iter().find(|l| l.outer_cone_cos <= -0.999).expect("point");
+        assert_eq!(point.position, [2.0, 3.0, 4.0]);
+        assert!(point.cast_shadows && (point.radius - 9.0).abs() < 1e-4);
+        let spot = snap.point_lights.iter().find(|l| l.outer_cone_cos > -0.999).expect("spot");
+        assert_eq!(spot.position, [-1.0, 5.0, 0.0]);
+        assert!((spot.outer_cone_cos - 40.0_f32.to_radians().cos()).abs() < 1e-4 && !spot.cast_shadows);
+    }
+}

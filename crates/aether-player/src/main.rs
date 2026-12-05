@@ -247,6 +247,7 @@ fn run_offscreen_smoke(
         };
         let mut opened = opened;
         opened.apply_scalability(quality);
+        opened.apply_upscaler_override(cfg.upscaler);
         opened
     } else if cfg.backend == BackendChoice::Auto {
         Renderer::stub(cfg.width, cfg.height)
@@ -503,6 +504,7 @@ fn run_interactive(cfg: &CliConfig, pak: Option<&LoadedPak>) -> Result<(), Strin
     ))
     .map_err(|e| format!("SurfaceRenderer initialization failed: {e}"))?;
     surface_renderer.renderer_mut().apply_scalability(quality);
+    surface_renderer.renderer_mut().apply_upscaler_override(cfg.upscaler);
 
     let mut runtime = RuntimeState::from_loaded_pak(pak);
     let mut weather_hook = weather_hook::PlayerWeatherHook::new(
@@ -634,6 +636,7 @@ fn run_interactive(cfg: &CliConfig, pak: Option<&LoadedPak>) -> Result<(), Strin
             ))
             .map_err(|e| format!("SurfaceRenderer resize failed: {e}"))?;
             surface_renderer.renderer_mut().apply_scalability(quality);
+            surface_renderer.renderer_mut().apply_upscaler_override(cfg.upscaler);
             runtime.clear_registered_mat_graphs();
             runtime.upload_static_resources(surface_renderer.renderer_mut(), pak);
             if let Some(cs) = char_sys.as_mut() {
@@ -966,6 +969,24 @@ mod tests {
     }
 
     #[test]
+    fn quality_and_upscaler_flags_parse_and_reject_garbage() {
+        let CliAction::Run(c) = parse_cli(&["--quality", "high", "--upscaler", "fsr", "--upscale-quality", "balanced"], &[])
+            .expect("flags parse")
+        else {
+            panic!("expected Run");
+        };
+        assert_eq!(c.quality, aether_render::ScalabilityPreset::High);
+        assert_eq!(c.upscaler.mode, Some(aether_render::UpscalerMode::AmdFsr));
+        assert_eq!(c.upscaler.quality, Some(aether_render::UpscaleQuality::Balanced));
+        let CliAction::Run(c) = parse_cli(&[], &[]).expect("defaults") else {
+            panic!("expected Run");
+        };
+        assert_eq!(c.upscaler, aether_render::UpscalerOverride::default());
+        assert!(parse_cli(&["--upscaler", "magic"], &[]).is_err());
+        assert!(parse_cli(&["--upscale-quality"], &[]).is_err());
+    }
+
+    #[test]
     fn weather_cli_flags_and_weather_lab_scene_load_cleanly() {
         let parsed = parse_cli(
             &[
@@ -1286,6 +1307,7 @@ mod tests {
             open_world_dir: None,
             world_benchmark_dir: None,
             quality: aether_render::ScalabilityPreset::Auto,
+            upscaler: aether_render::UpscalerOverride::default(),
         };
         let (_backend, frames, _keys) =
             run_offscreen_smoke(&cfg, Some(&loaded), 2).expect("offscreen smoke frames");

@@ -86,6 +86,31 @@ impl ScalabilityPreset {
     }
 }
 
+/// Explicit upscaler choice layered over a preset (`--upscaler` / `--upscale-quality`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct UpscalerOverride {
+    pub mode: Option<crate::UpscalerMode>,
+    pub quality: Option<crate::UpscaleQuality>,
+}
+
+impl crate::Renderer {
+    /// Apply an explicit upscaler backend / quality tier on top of the active preset. Unset fields
+    /// keep the preset's value; a backend the GPU lacks falls back inside the upscaler bridge.
+    pub fn apply_upscaler_override(&mut self, over: UpscalerOverride) {
+        if over == UpscalerOverride::default() {
+            return;
+        }
+        let mut cfg = self.upscaler_cfg;
+        if let Some(mode) = over.mode {
+            cfg.mode = mode;
+        }
+        if let Some(quality) = over.quality {
+            cfg.quality = quality;
+        }
+        self.set_upscaler_config(cfg);
+    }
+}
+
 impl crate::Renderer {
     /// Apply a resolved scalability choice (tone map, post, RT effects and upscaler come from the
     /// graphics preset; raster shadow resolution, cascade count and filter from the level).
