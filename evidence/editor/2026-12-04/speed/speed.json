@@ -4,24 +4,24 @@
   "import_50mb_gltf": {
     "file_bytes": 52564812,
     "frame_that_installed_the_asset": {
-      "max_ms": 10.36,
-      "median_ms": 10.3,
-      "min_ms": 9.65,
-      "p95_ms": 10.36,
+      "max_ms": 13.32,
+      "median_ms": 10.13,
+      "min_ms": 9.54,
+      "p95_ms": 13.32,
       "samples": 3
     },
     "import_start_to_ready": {
-      "max_ms": 953.81,
-      "median_ms": 868.14,
-      "min_ms": 806.69,
-      "p95_ms": 953.81,
+      "max_ms": 863.19,
+      "median_ms": 834.11,
+      "min_ms": 807.17,
+      "p95_ms": 863.19,
       "samples": 3
     },
     "longest_editor_frame_during_import": {
-      "max_ms": 10.36,
-      "median_ms": 10.3,
-      "min_ms": 9.65,
-      "p95_ms": 10.36,
+      "max_ms": 13.32,
+      "median_ms": 10.13,
+      "min_ms": 9.54,
+      "p95_ms": 13.32,
       "samples": 3
     },
     "triangles": 1874048
@@ -30,65 +30,65 @@
   "note": "offscreen, warm file cache; other builds may have been running on the machine",
   "scene_10000": {
     "frame_camera_moving": {
-      "max_ms": 26.67,
-      "median_ms": 13.38,
-      "min_ms": 8.9,
-      "p95_ms": 14.82,
+      "max_ms": 16.2,
+      "median_ms": 12.98,
+      "min_ms": 10.35,
+      "p95_ms": 14.62,
       "samples": 30
     },
     "frame_camera_still": {
-      "max_ms": 15.5,
-      "median_ms": 14.04,
-      "min_ms": 10.77,
-      "p95_ms": 15.04,
+      "max_ms": 16.2,
+      "median_ms": 13.64,
+      "min_ms": 11.38,
+      "p95_ms": 15.11,
       "samples": 60
     },
     "gizmo_drag_input_to_image": {
-      "max_ms": 37.66,
-      "median_ms": 31.7,
-      "min_ms": 27.31,
-      "p95_ms": 36.97,
+      "max_ms": 34.12,
+      "median_ms": 30.84,
+      "min_ms": 27.4,
+      "p95_ms": 33.33,
       "samples": 30
     },
     "objects": 10000,
     "objects_drawn": 10000,
     "scene_open_to_first_image": {
-      "max_ms": 240.02,
-      "median_ms": 222.47,
-      "min_ms": 220.67,
-      "p95_ms": 240.02,
+      "max_ms": 245.35,
+      "median_ms": 234.05,
+      "min_ms": 220.66,
+      "p95_ms": 245.35,
       "samples": 3
     },
     "triangles": 120000
   },
   "start_to_first_image": {
-    "max_ms": 925.34,
-    "median_ms": 820.14,
-    "min_ms": 797.33,
-    "p95_ms": 925.34,
+    "max_ms": 887.49,
+    "median_ms": 828.13,
+    "min_ms": 796.98,
+    "p95_ms": 887.49,
     "samples": 7
   },
   "undo_1000": {
     "edit_command": {
-      "max_ms": 4.25,
-      "median_ms": 3.16,
-      "min_ms": 2.49,
-      "p95_ms": 4.25,
+      "max_ms": 3.33,
+      "median_ms": 2.93,
+      "min_ms": 2.54,
+      "p95_ms": 3.33,
       "samples": 10
     },
     "objects_edited": 1000,
     "undo_command": {
-      "max_ms": 3.16,
-      "median_ms": 2.27,
-      "min_ms": 1.69,
-      "p95_ms": 3.16,
+      "max_ms": 2.54,
+      "median_ms": 2.07,
+      "min_ms": 1.73,
+      "p95_ms": 2.54,
       "samples": 10
     },
     "undo_to_finished_image": {
-      "max_ms": 18.26,
-      "median_ms": 16.26,
-      "min_ms": 14.81,
-      "p95_ms": 18.26,
+      "max_ms": 18.99,
+      "median_ms": 17.79,
+      "min_ms": 14.93,
+      "p95_ms": 18.99,
       "samples": 10
     }
   },
