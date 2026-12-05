@@ -438,3 +438,9 @@
 - Append-only wins_at/scorecard axis agent_quickpeek_latch; tip beats_all; LOSES_AT=[]
 - Not UE/Unity CQB panels; left Limitedpen #284 alone
 - Branch cursor/quickpeek-latch-938d
+
+## 2026-12-05 (asset graph)
+- crates/aether-assetgraph: UUID catalog over AssetRegistry + Content/library.json, direct deps, migrate-guids, atomic move
+- AE-REF-0002..0009 added in aether-diag; AE-REF-0001 reused. No asset_meta/content.rs accessors
+- .aether audio still has no asset_id (parser + app.rs). OBJ/MTL refs via aether-validate::load_assets
+- Branch cursor/asset-graph-ded6 base claude/engine-systems bcb6ab18
