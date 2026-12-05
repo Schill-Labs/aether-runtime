@@ -237,6 +237,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "aether-sequencer"
+version = "0.1.0"
+dependencies = [
+ "aether-diag",
+ "glam 0.33.12",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "aether-server"
 version = "0.1.0"
 dependencies = [

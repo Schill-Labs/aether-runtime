@@ -1,0 +1,15 @@
+[package]
+name = "aether-sequencer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Deterministic cinematic timeline evaluation for Aether"
+
+[dependencies]
+aether-diag = { path = "../aether-diag" }
+glam.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

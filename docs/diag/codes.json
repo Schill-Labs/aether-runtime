@@ -799,6 +799,66 @@
       "reserved": false,
       "severity": "error",
       "summary": "The asset id or path is not in the graph."
+    },
+    {
+      "area": "SQ",
+      "code": "AE-SQ-0001",
+      "docs": "docs/diag/codes.json#AE-SQ-0001",
+      "fix_auto": false,
+      "fix_kind": null,
+      "reserved": false,
+      "severity": "error",
+      "summary": "A sequencer range or time mapping is invalid."
+    },
+    {
+      "area": "SQ",
+      "code": "AE-SQ-0002",
+      "docs": "docs/diag/codes.json#AE-SQ-0002",
+      "fix_auto": false,
+      "fix_kind": null,
+      "reserved": false,
+      "severity": "error",
+      "summary": "A sequencer key or interpolation segment is invalid."
+    },
+    {
+      "area": "SQ",
+      "code": "AE-SQ-0003",
+      "docs": "docs/diag/codes.json#AE-SQ-0003",
+      "fix_auto": false,
+      "fix_kind": null,
+      "reserved": false,
+      "severity": "error",
+      "summary": "A sequencer track has invalid authored data."
+    },
+    {
+      "area": "SQ",
+      "code": "AE-SQ-0004",
+      "docs": "docs/diag/codes.json#AE-SQ-0004",
+      "fix_auto": false,
+      "fix_kind": null,
+      "reserved": false,
+      "severity": "error",
+      "summary": "A sequencer asset id or subsequence graph is invalid."
+    },
+    {
+      "area": "SQ",
+      "code": "AE-SQ-0005",
+      "docs": "docs/diag/codes.json#AE-SQ-0005",
+      "fix_auto": false,
+      "fix_kind": null,
+      "reserved": false,
+      "severity": "error",
+      "summary": "A recorded take has invalid metadata."
+    },
+    {
+      "area": "SQ",
+      "code": "AE-SQ-0006",
+      "docs": "docs/diag/codes.json#AE-SQ-0006",
+      "fix_auto": false,
+      "fix_kind": null,
+      "reserved": false,
+      "severity": "error",
+      "summary": "A movie render job has invalid settings."
     }
   ],
   "schema": "aether.diag.catalog.v1"
