@@ -487,6 +487,13 @@ impl<'a> WorldScriptHost<'a> {
             }
             ScriptValue::Str(s) => find_entity_by_ref(self.scene, s),
             ScriptValue::Bool(_) => None,
+            ScriptValue::World(crate::script_api::Value::Entity(eid)) => {
+                self.scene.entities.contains_key(eid).then_some(*eid)
+            }
+            ScriptValue::World(crate::script_api::Value::String(s)) => {
+                find_entity_by_ref(self.scene, s)
+            }
+            ScriptValue::World(_) => None,
         }
     }
 
@@ -711,6 +718,26 @@ impl ScriptHost for WorldScriptHost<'_> {
                         GameVarValue::Number(f)
                     }
                     ScriptValue::Str(s) => GameVarValue::Str(s.clone()),
+                    // Values from the language-neutral binding layer map onto the same
+                    // three game-variable kinds; other shapes are rejected.
+                    ScriptValue::World(v) => match v {
+                        crate::script_api::Value::Bool(b) => {
+                            vm_vars.insert(key.clone(), if *b { 1.0 } else { 0.0 });
+                            GameVarValue::Bool(*b)
+                        }
+                        crate::script_api::Value::Number(n) => {
+                            let f = if n.is_finite() { *n as f32 } else { 0.0 };
+                            vm_vars.insert(key.clone(), f);
+                            GameVarValue::Number(f)
+                        }
+                        crate::script_api::Value::Integer(i) => {
+                            let f = *i as f32;
+                            vm_vars.insert(key.clone(), f);
+                            GameVarValue::Number(f)
+                        }
+                        crate::script_api::Value::String(s) => GameVarValue::Str(s.clone()),
+                        _ => return Ok(ScriptValue::Bool(false)),
+                    },
                 };
                 self.scene.game_vars.insert(key, gv);
                 self.mutated_world = true;
