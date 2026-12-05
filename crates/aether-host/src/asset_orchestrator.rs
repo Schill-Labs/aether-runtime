@@ -60,6 +60,16 @@ pub fn restore_heavy_rt(renderer: &mut Renderer, snap: VramGuardSnapshot) {
     }
 }
 
+/// Key in the provenance record naming a licence restriction on the asset.
+pub const LICENSE_RESTRICTION_KEY: &str = "license_restriction";
+/// Value of [`LICENSE_RESTRICTION_KEY`] for assets that may not ship commercially.
+pub const LICENSE_NON_COMMERCIAL: &str = "non_commercial";
+
+/// True when the provenance record marks the asset as non-commercial.
+pub fn provenance_is_non_commercial(p: &AiProvenance) -> bool {
+    p.extra.get(LICENSE_RESTRICTION_KEY).and_then(|v| v.as_str()) == Some(LICENSE_NON_COMMERCIAL)
+}
+
 /// Build an [`AiProvenance`] sidecar record for an orchestrated asset.
 pub fn build_orchestrator_provenance(
     source_kind: &str,
@@ -87,17 +97,35 @@ pub fn build_orchestrator_provenance(
         h.update(p.as_bytes());
         format!("{:x}", h.finalize())
     });
+    // The local TRELLIS.2 path renders through nvdiffrast, whose licence is
+    // non-commercial. Assets from it carry that restriction until the
+    // dependency is replaced, so a shipping check can refuse them.
+    let mut extra = std::collections::BTreeMap::new();
+    if source_kind == "forge3d_local" || provider == "forge3d_trellis2" {
+        extra.insert(
+            LICENSE_RESTRICTION_KEY.to_string(),
+            serde_json::Value::String(LICENSE_NON_COMMERCIAL.to_string()),
+        );
+        extra.insert(
+            "license_restriction_reason".to_string(),
+            serde_json::Value::String(
+                "generated with a pipeline that depends on nvdiffrast (non-commercial licence)"
+                    .to_string(),
+            ),
+        );
+    }
     AiProvenance {
+        extra,
         origin: origin.to_string(),
         ai_generated: Some(ai_generated),
         provider: Some(provider.clone()),
         generator: Some(provider),
-        model: None,
-        prompt_hash,
         human_authored_ratio: Some(if ai_generated { 0.25 } else { 1.0 }),
         disclose_steam: Some(ai_generated),
         notes: Some("orchestrated via native_ai_orchestrate_asset".to_string()),
-        ..AiProvenance::default()
+        model: None,
+        prompt_hash,
+        human_edits: Vec::new(),
     }
 }
 
@@ -156,4 +184,27 @@ pub fn stamp_orchestrated_meta(
     std::fs::write(&sidecar, bytes)
         .map_err(|e| format!("failed to write '{}': {e}", sidecar.display()))?;
     Ok(meta)
+}
+
+#[cfg(test)]
+mod license_tests {
+    use super::*;
+
+    #[test]
+    fn local_trellis_output_is_marked_non_commercial() {
+        let p = build_orchestrator_provenance("forge3d_local", None, None, Some("a crate"));
+        assert!(provenance_is_non_commercial(&p));
+        let json = serde_json::to_value(&p).unwrap();
+        assert_eq!(json["license_restriction"], "non_commercial");
+        let back: AiProvenance = serde_json::from_value(json).unwrap();
+        assert!(provenance_is_non_commercial(&back));
+    }
+
+    #[test]
+    fn other_sources_carry_no_restriction() {
+        for kind in ["greybox", "comfyui_local", "local_file"] {
+            let p = build_orchestrator_provenance(kind, None, None, None);
+            assert!(!provenance_is_non_commercial(&p), "{kind}");
+        }
+    }
 }
