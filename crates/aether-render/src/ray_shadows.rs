@@ -1,6 +1,6 @@
 use crate::{
     bindless::{RenderMaterialDesc, RenderSceneSnapshot},
-    pbr::DrawVertex,
+    pbr::{grown_capacity, DrawVertex, INITIAL_INSTANCES},
     rt::instance_affine,
     skinning_rt::SkinnedMeshGpu,
     IndexedGeometry, MeshInstance, MAX_INSTANCES,
@@ -1116,7 +1116,7 @@ impl RayShadows {
         });
         let materials_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("aether-ray-bounce-materials"),
-            size: u64::from(MAX_INSTANCES) * size_of::<BounceMaterial>() as u64,
+            size: u64::from(INITIAL_INSTANCES) * size_of::<BounceMaterial>() as u64,
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -1188,6 +1188,35 @@ impl RayShadows {
 
     pub fn tlas(&self) -> &wgpu::Tlas {
         &self.tlas
+    }
+
+    pub(crate) fn materials_bytes(&self) -> u64 {
+        self.materials_buf.size()
+    }
+
+    /// Make room for `count` bounce materials. The buffer's contents are lost when it grows, so
+    /// callers write all of them afterwards.
+    fn ensure_materials(&mut self, device: &wgpu::Device, count: usize) {
+        let needed = count as u32;
+        if u64::from(needed) * size_of::<BounceMaterial>() as u64 <= self.materials_buf.size() {
+            return;
+        }
+        self.materials_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("aether-ray-bounce-materials"),
+            size: u64::from(grown_capacity(needed)) * size_of::<BounceMaterial>() as u64,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        self.bind_group = bind_tlas(RayShadowBindArgs {
+            device,
+            layout: &self.layout,
+            tlas: &self.tlas,
+            materials_buf: &self.materials_buf,
+            triangles_buf: &self.triangles_buf,
+            atlas_view: &self.atlas_view,
+            atlas_sampler: &self.atlas_sampler,
+            mr_atlas_view: &self.mr_atlas_view,
+        });
     }
 
     pub fn tlas_gen(&self) -> u64 {
@@ -1938,6 +1967,7 @@ impl RayShadows {
             }
         }
 
+        self.ensure_materials(device, bounce_mats.len());
         if !bounce_mats.is_empty() {
             queue.write_buffer(&self.materials_buf, 0, bytemuck::cast_slice(&bounce_mats));
         }
@@ -2028,6 +2058,7 @@ impl RayShadows {
             return;
         }
         let count = instances.len().min(self.meshes.len());
+        self.ensure_materials(device, count);
         if count > 0 {
             let bounce: Vec<BounceMaterial> = instances[..count]
                 .iter()

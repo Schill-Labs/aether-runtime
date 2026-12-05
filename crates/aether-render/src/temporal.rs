@@ -1,4 +1,5 @@
-use crate::{Camera, InstanceGpu, MeshInstance, RenderError, MAX_INSTANCES};
+use crate::pbr::{grown_capacity, INITIAL_INSTANCES};
+use crate::{Camera, InstanceGpu, MeshInstance, RenderError};
 use bytemuck::{Pod, Zeroable};
 use glam::Mat4;
 use std::collections::{HashMap, HashSet};
@@ -50,6 +51,8 @@ pub(crate) struct TemporalGpu {
     pub motion: wgpu::Texture,
     pub motion_view: wgpu::TextureView,
     pub prior_buffer: wgpu::Buffer,
+    /// Instances `prior_buffer` holds; the ground's entry sits after them.
+    capacity: u32,
     pub previous_view_proj: Option<Mat4>,
     pub jitter: [f32; 2],
     pub reset: bool,
@@ -59,7 +62,18 @@ pub(crate) struct TemporalGpu {
 }
 
 impl TemporalGpu {
-    const GROUND_OFFSET: u64 = MAX_INSTANCES as u64 * size_of::<PriorInstance>() as u64;
+    fn ground_offset(capacity: u32) -> u64 {
+        u64::from(capacity) * size_of::<PriorInstance>() as u64
+    }
+
+    fn create_prior(device: &wgpu::Device, capacity: u32) -> wgpu::Buffer {
+        device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("aether-temporal-prior-instances"),
+            size: Self::ground_offset(capacity) + size_of::<PriorInstance>() as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        })
+    }
 
     pub fn new(device: &wgpu::Device, size: wgpu::Extent3d) -> Self {
         let texture = |label, format| {
@@ -83,12 +97,8 @@ impl TemporalGpu {
             motion_view: motion.create_view(&Default::default()),
             color,
             motion,
-            prior_buffer: device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("aether-temporal-prior-instances"),
-                size: Self::GROUND_OFFSET + size_of::<PriorInstance>() as u64,
-                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            }),
+            prior_buffer: Self::create_prior(device, INITIAL_INSTANCES),
+            capacity: INITIAL_INSTANCES,
             previous_view_proj: None,
             jitter: [0.0; 2],
             reset: true,
@@ -119,7 +129,17 @@ impl TemporalGpu {
         self.reset();
     }
 
-    pub fn prepare(&mut self, queue: &wgpu::Queue, current: &[InstanceGpu], vp: Mat4) {
+    pub fn prepare(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        current: &[InstanceGpu],
+        vp: Mat4,
+    ) {
+        if current.len() as u32 > self.capacity {
+            self.capacity = grown_capacity(current.len() as u32);
+            self.prior_buffer = Self::create_prior(device, self.capacity);
+        }
         self.reset = self.previous_view_proj.is_none();
         let ground = PriorInstance {
             model: Mat4::IDENTITY.to_cols_array_2d(),
@@ -127,7 +147,7 @@ impl TemporalGpu {
         };
         queue.write_buffer(
             &self.prior_buffer,
-            Self::GROUND_OFFSET,
+            Self::ground_offset(self.capacity),
             bytemuck::bytes_of(&ground),
         );
 
@@ -157,7 +177,7 @@ impl TemporalGpu {
     }
 
     pub fn ground(&self) -> wgpu::BufferSlice<'_> {
-        self.prior_buffer.slice(Self::GROUND_OFFSET..)
+        self.prior_buffer.slice(Self::ground_offset(self.capacity)..)
     }
 }
 
