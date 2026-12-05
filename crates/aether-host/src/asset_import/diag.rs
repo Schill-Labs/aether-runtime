@@ -84,6 +84,18 @@ pub fn classify_import_error(message: &str) -> CodeInfo {
     if hit("OBJ ") || hit("read MTL") || hit("MTL ") {
         return codes::OBJ;
     }
+    if message.starts_with(codes::FBX_TRUNCATED.code) {
+        return codes::FBX_TRUNCATED;
+    }
+    if message.starts_with(codes::FBX_CORRUPT.code) {
+        return codes::FBX_CORRUPT;
+    }
+    if message.starts_with(codes::FBX_UNSUPPORTED.code) {
+        return codes::FBX_UNSUPPORTED;
+    }
+    if message.starts_with(codes::FBX_INFLATE.code) {
+        return codes::FBX_INFLATE;
+    }
     if hit("FBX") || hit("Geometry blocks") {
         return codes::FBX;
     }
@@ -366,6 +378,10 @@ mod tests {
             ("audio file not found: voice.wav", "AE-IMP-0501"),
             ("OBJ hero.obj contains no faces or vertices", "AE-IMP-0601"),
             ("no valid Geometry blocks found in ASCII FBX hero.fbx", "AE-IMP-0602"),
+            ("AE-IMP-0610: binary FBX truncated at 4", "AE-IMP-0610"),
+            ("AE-IMP-0611: corrupt binary FBX at 30: node end offset out of range", "AE-IMP-0611"),
+            ("AE-IMP-0612: unsupported binary FBX version 6100", "AE-IMP-0612"),
+            ("AE-IMP-0613: binary FBX deflate failed at 80: zlib array did not inflate", "AE-IMP-0613"),
             ("no triangles parsed from STL hero.stl", "AE-IMP-0603"),
             ("'hero.ply' is not a valid PLY file", "AE-IMP-0604"),
             ("invalid LDtk JSON level.ldtk: eof", "AE-IMP-0605"),
@@ -380,9 +396,7 @@ mod tests {
         for info in aether_diag::CODES {
             // Only import codes come out of the import classifier; validation,
             // cook and generation codes are raised by their own crates.
-            if info.reserved
-                || AUDIT_ONLY.contains(&info.code)
-                || !info.code.starts_with("AE-IMP-")
+            if info.reserved || AUDIT_ONLY.contains(&info.code) || !info.code.starts_with("AE-IMP-")
             {
                 continue;
             }

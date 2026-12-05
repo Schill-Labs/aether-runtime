@@ -1,0 +1,17 @@
+[package]
+name = "aether-fbx"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Pure-Rust binary FBX reader (versions 7.1–7.7)"
+
+[dependencies]
+aether-diag = { path = "../aether-diag" }
+# Same backend as aether-host. flate2 is already in Cargo.lock.
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+glam.workspace = true
+
+[dev-dependencies]
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+glam.workspace = true

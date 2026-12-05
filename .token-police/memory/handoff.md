@@ -433,8 +433,20 @@
 - branch cursor/obj-connect-6527 base GltfLatch #61; obj_export/obj_connect → GltfLatch; agent_obj_connect; not Unity/UE docks; no merge
 
 
+## 2026-12-05 (native binary FBX)
+- crates/aether-fbx reads FBX 7.1–7.7 (32/64-bit offsets, zlib arrays). Mesh-local metres, Y-up from UnitScaleFactor and UpAxis.
+- asset_import tries it first; Blender only on FbxError::Unsupported. Codes AE-IMP-0610..0613 in FBX_BINARY_CODES.
+- flate2 rust_backend already in the lock. No copyrighted fixtures; tests write binary FBX.
+- Branch cursor/native-fbx-import-1ffd against claude/engine-systems (bcb6ab18).
+
 ## 2026-12-01 (QuickpeekLatch Wave 4)
 - Invented QuickpeekLatch: quickpeek_latch seals id + side + duration → FNV quickpeek_hash
 - Append-only wins_at/scorecard axis agent_quickpeek_latch; tip beats_all; LOSES_AT=[]
 - Not UE/Unity CQB panels; left Limitedpen #284 alone
 - Branch cursor/quickpeek-latch-938d
+
+## 2026-12-05 (asset graph)
+- crates/aether-assetgraph: UUID catalog over AssetRegistry + Content/library.json, direct deps, migrate-guids, atomic move
+- AE-REF-0002..0009 added in aether-diag; AE-REF-0001 reused. No asset_meta/content.rs accessors
+- .aether audio still has no asset_id (parser + app.rs). OBJ/MTL refs via aether-validate::load_assets
+- Branch cursor/asset-graph-ded6 base claude/engine-systems bcb6ab18
