@@ -1,0 +1,365 @@
+{
+  "schema_version": 2,
+  "brief_id": "06_hold_the_outpost",
+  "title": "Hold the Outpost",
+  "difficulty": 6,
+  "brief_markdown": "bench/b2p/briefs/06_hold_the_outpost.md",
+  "player_speed_mps": 8.0,
+  "budget": {
+    "wall_clock_s": 600,
+    "max_tool_calls": 400
+  },
+  "allowed_tools": [
+    "ping",
+    "native_list_tools",
+    "native_engine_introspect",
+    "native_render_status",
+    "native_render_config",
+    "native_ultra_render_config",
+    "native_set_render_scale",
+    "native_set_point_lights",
+    "native_set_spot_lights",
+    "native_set_atmosphere",
+    "native_set_weather",
+    "native_set_cinematic_post",
+    "native_fly_camera",
+    "native_render_frame",
+    "native_capture_png",
+    "capture_frame",
+    "query_screen",
+    "native_greybox",
+    "native_scene_graph",
+    "native_terrain_foliage",
+    "native_survival_build",
+    "native_survival_step",
+    "native_material_graph",
+    "compile_material_graph",
+    "native_substrate_material",
+    "native_script",
+    "native_blueprint_graph",
+    "native_physics_step",
+    "native_raycast",
+    "native_nav_bake",
+    "native_navmesh_carve",
+    "rebuild_nav",
+    "navmesh_path",
+    "native_character_ai",
+    "native_behavior_tree",
+    "native_audio_device",
+    "native_audio_play",
+    "native_audio_import",
+    "native_ui_hud",
+    "native_save_aether",
+    "begin_tx",
+    "commit",
+    "rollback",
+    "unified_undo",
+    "unified_redo",
+    "place_on_ground",
+    "snap_against_wall",
+    "keep_walkable_clearance",
+    "frame_camera_on_actor",
+    "audit_overlaps",
+    "spawn",
+    "set_transform",
+    "despawn",
+    "set_material",
+    "set_camera",
+    "observe",
+    "world_hash",
+    "undo_checkpoint",
+    "undo"
+  ],
+  "missing_capabilities": {
+    "terrain": "Collidable heightfield terrain and harvestable debris props that persist in .aether.",
+    "building": "Modular hut placement with a roof-enclosure check and storm durability damage wired into sim_step and .aether.",
+    "weather": "Advance dust alert and damage ticks for exposed actors and modules, with protection for actors inside a roofed hut.",
+    "patrol_ai": "Patrol drone pursuit, player damage, and retreat in response to a player-deployed noise decoy during sim_step.",
+    "outpost_cycle": "Supply crate search, interior beacon power, and a timed dust front with a win state inside the intact hut."
+  },
+  "required_entities": [
+    {
+      "role": "terrain",
+      "tags_any": ["terrain", "heightfield", "ground"],
+      "name_contains_any": ["terrain", "heightfield", "ground", "salt_basin"],
+      "min_count": 1,
+      "max_count": null,
+      "distinct_min_dist_m": 0.0
+    },
+    {
+      "role": "player",
+      "tags_any": ["player"],
+      "name_contains_any": ["player"],
+      "min_count": 1,
+      "max_count": 1,
+      "distinct_min_dist_m": 0.0,
+      "expected_positions": [
+        [2.0, 0.0, 10.0]
+      ],
+      "position_tolerance_m": 0.5
+    },
+    {
+      "role": "supply_crate",
+      "tags_any": ["supply_crate", "crate"],
+      "name_contains_any": ["supply_crate", "supply crate"],
+      "min_count": 1,
+      "max_count": 1,
+      "distinct_min_dist_m": 0.0,
+      "expected_positions": [
+        [-7.0, 0.0, -2.0]
+      ],
+      "position_tolerance_m": 1.0
+    },
+    {
+      "role": "debris_piles",
+      "tags_any": ["debris_pile", "scrap", "harvestable"],
+      "name_contains_any": ["debris", "scrap"],
+      "min_count": 3,
+      "max_count": 16,
+      "distinct_min_dist_m": 2.0,
+      "expected_positions": [
+        [-7.0, 0.0, 5.0],
+        [13.0, 0.0, 6.0],
+        [5.0, 0.0, -9.0]
+      ],
+      "position_tolerance_m": 1.0
+    },
+    {
+      "role": "hut_modules",
+      "tags_any": ["hut_module", "hut_floor", "hut_wall", "hut_roof", "building_piece"],
+      "name_contains_any": ["hut_floor", "hut_wall", "hut_roof", "hut module"],
+      "min_count": 6,
+      "max_count": 40,
+      "distinct_min_dist_m": 0.0
+    },
+    {
+      "role": "survey_beacon",
+      "tags_any": ["survey_beacon", "beacon"],
+      "name_contains_any": ["beacon"],
+      "min_count": 1,
+      "max_count": 1,
+      "distinct_min_dist_m": 0.0,
+      "expected_positions": [
+        [2.75, 0.5, 1.0]
+      ],
+      "position_tolerance_m": 0.75
+    },
+    {
+      "role": "patrol_drones",
+      "tags_any": ["patrol_drone", "drone"],
+      "name_contains_any": ["drone"],
+      "min_count": 4,
+      "max_count": 4,
+      "distinct_min_dist_m": 1.5,
+      "expected_positions": [
+        [8.0, 1.0, -12.0],
+        [14.0, 1.0, -10.0],
+        [17.0, 1.0, -6.0],
+        [19.0, 1.0, -1.0]
+      ],
+      "position_tolerance_m": 2.5
+    }
+  ],
+  "guard_playtests": [
+    {
+      "name": "open_ground_dust",
+      "description": "Walk south from the spawn and wait on open ground through the dust front. Take dust damage and finish without winning.",
+      "require_hydrated_runtime": true,
+      "missing_capability": "weather: timed dust exposure damage in sim_step",
+      "steps": [
+        {"op": "set_camera", "yaw": 0.0},
+        {"op": "set_control_mode", "mode": "character"},
+        {"op": "inject_key", "key": "KeyS", "down": true},
+        {"op": "sim_step", "seconds": 0.0625, "repeat": 14},
+        {"op": "inject_key", "key": "KeyS", "down": false},
+        {"op": "sim_step", "seconds": 0.5, "repeat": 30}
+      ],
+      "required_transitions": [
+        {"kind": "state_delta_gt", "key": "dust_damage_taken", "min_delta": 0},
+        {"kind": "state_flag_transition", "key": "dust_front_passed", "before": false, "after": true}
+      ],
+      "expect_won": false
+    },
+    {
+      "name": "roofless_hut_dust",
+      "description": "Retrieve scrap and the cell, build a powered hut without a roof via KeyJ, deploy the decoy, and stay inside through the dust front. Survive with dust damage and finish without winning.",
+      "require_hydrated_runtime": true,
+      "missing_capability": "building + weather: roof-piece enclosure checks and exposure damage in sim_step",
+      "steps": [
+        {"op": "set_camera", "yaw": 0.0},
+        {"op": "set_control_mode", "mode": "character"},
+        {"op": "inject_key", "key": "KeyW", "down": true},
+        {"op": "sim_step", "seconds": 0.0625, "repeat": 10},
+        {"op": "inject_key", "key": "KeyW", "down": false},
+        {"op": "inject_key", "key": "KeyA", "down": true},
+        {"op": "sim_step", "seconds": 0.0625, "repeat": 18},
+        {"op": "inject_key", "key": "KeyA", "down": false},
+        {"op": "inject_key", "key": "KeyE", "down": true},
+        {"op": "sim_step", "seconds": 0.0625, "repeat": 2},
+        {"op": "inject_key", "key": "KeyE", "down": false},
+        {"op": "inject_key", "key": "KeyW", "down": true},
+        {"op": "sim_step", "seconds": 0.0625, "repeat": 14},
+        {"op": "inject_key", "key": "KeyW", "down": false},
+        {"op": "inject_key", "key": "KeyE", "down": true},
+        {"op": "sim_step", "seconds": 0.0625, "repeat": 2},
+        {"op": "inject_key", "key": "KeyE", "down": false},
+        {"op": "inject_key", "key": "KeyD", "down": true},
+        {"op": "sim_step", "seconds": 0.0625, "repeat": 18},
+        {"op": "inject_key", "key": "KeyD", "down": false},
+        {"op": "inject_key", "key": "KeyS", "down": true},
+        {"op": "sim_step", "seconds": 0.0625, "repeat": 6},
+        {"op": "inject_key", "key": "KeyS", "down": false},
+        {"op": "inject_key", "key": "KeyJ", "down": true},
+        {"op": "sim_step", "seconds": 0.0625, "repeat": 4},
+        {"op": "inject_key", "key": "KeyJ", "down": false},
+        {"op": "inject_key", "key": "KeyQ", "down": true},
+        {"op": "sim_step", "seconds": 0.0625, "repeat": 2},
+        {"op": "inject_key", "key": "KeyQ", "down": false},
+        {"op": "sim_step", "seconds": 0.5, "repeat": 22}
+      ],
+      "required_transitions": [
+        {"kind": "state_delta_ge", "key": "hut_modules_placed", "min_delta": 5},
+        {"kind": "state_delta_lt", "key": "hut_modules_placed", "max_delta": 6},
+        {"kind": "state_flag", "key": "hut_roofed", "expected": false},
+        {"kind": "state_flag_transition", "key": "beacon_powered", "before": false, "after": true},
+        {"kind": "state_delta_ge", "key": "patrol_drones_repelled", "min_delta": 4},
+        {"kind": "state_delta_gt", "key": "dust_damage_taken", "min_delta": 0},
+        {"kind": "state_flag_transition", "key": "dust_front_passed", "before": false, "after": true},
+        {"kind": "state_gt", "key": "player_health", "min_value": 0}
+      ],
+      "expect_won": false
+    },
+    {
+      "name": "patrol_without_decoy",
+      "description": "Walk east and stay exposed without deploying the decoy. The drones move and deal patrol damage before the dust front arrives. The player must not win.",
+      "require_hydrated_runtime": true,
+      "missing_capability": "patrol_ai: pursuit and drone damage in sim_step",
+      "steps": [
+        {"op": "set_camera", "yaw": 0.0},
+        {"op": "set_control_mode", "mode": "character"},
+        {"op": "inject_key", "key": "KeyD", "down": true},
+        {"op": "sim_step", "seconds": 0.0625, "repeat": 10},
+        {"op": "inject_key", "key": "KeyD", "down": false},
+        {"op": "sim_step", "seconds": 0.5, "repeat": 12}
+      ],
+      "required_transitions": [
+        {"kind": "entity_moved", "role": "patrol_drones", "min_delta_m": 1.25},
+        {"kind": "state_delta_gt", "key": "patrol_damage_taken", "min_delta": 0}
+      ],
+      "expect_won": false
+    }
+  ],
+  "win_playtest": {
+    "description": "Harvest the west debris pile, search the supply crate, return to the pad, assemble the roofed hut via KeyH, deploy the decoy via KeyQ, and stay inside until the dust front passes.",
+    "require_hydrated_runtime": true,
+    "require_player_movement": true,
+    "min_movement_m": 6.0,
+    "require_world_hash_change": true,
+    "missing_capability": "terrain + building + weather + patrol_ai + outpost_cycle: end-to-end outpost loop in sim_step",
+    "steps": [
+      {"op": "set_camera", "yaw": 0.0},
+      {"op": "set_control_mode", "mode": "character"},
+      {"op": "inject_key", "key": "KeyW", "down": true},
+      {"op": "sim_step", "seconds": 0.0625, "repeat": 10},
+      {"op": "inject_key", "key": "KeyW", "down": false},
+      {"op": "inject_key", "key": "KeyA", "down": true},
+      {"op": "sim_step", "seconds": 0.0625, "repeat": 18},
+      {"op": "inject_key", "key": "KeyA", "down": false},
+      {"op": "inject_key", "key": "KeyE", "down": true},
+      {"op": "sim_step", "seconds": 0.0625, "repeat": 2},
+      {"op": "inject_key", "key": "KeyE", "down": false},
+      {"op": "inject_key", "key": "KeyW", "down": true},
+      {"op": "sim_step", "seconds": 0.0625, "repeat": 14},
+      {"op": "inject_key", "key": "KeyW", "down": false},
+      {"op": "inject_key", "key": "KeyE", "down": true},
+      {"op": "sim_step", "seconds": 0.0625, "repeat": 2},
+      {"op": "inject_key", "key": "KeyE", "down": false},
+      {"op": "inject_key", "key": "KeyD", "down": true},
+      {"op": "sim_step", "seconds": 0.0625, "repeat": 18},
+      {"op": "inject_key", "key": "KeyD", "down": false},
+      {"op": "inject_key", "key": "KeyS", "down": true},
+      {"op": "sim_step", "seconds": 0.0625, "repeat": 6},
+      {"op": "inject_key", "key": "KeyS", "down": false},
+      {"op": "inject_key", "key": "KeyH", "down": true},
+      {"op": "sim_step", "seconds": 0.0625, "repeat": 4},
+      {"op": "inject_key", "key": "KeyH", "down": false},
+      {"op": "inject_key", "key": "KeyQ", "down": true},
+      {"op": "sim_step", "seconds": 0.0625, "repeat": 2},
+      {"op": "inject_key", "key": "KeyQ", "down": false},
+      {"op": "sim_step", "seconds": 0.5, "repeat": 22}
+    ],
+    "required_transitions": [
+      {"kind": "state_delta_ge", "key": "scrap_collected", "min_delta": 7},
+      {"kind": "state_flag_transition", "key": "power_cell_recovered", "before": false, "after": true},
+      {"kind": "state_delta_ge", "key": "hut_modules_placed", "min_delta": 6},
+      {"kind": "state_flag_transition", "key": "hut_roofed", "before": false, "after": true},
+      {"kind": "state_flag_transition", "key": "beacon_powered", "before": false, "after": true},
+      {"kind": "state_flag_transition", "key": "dust_alert_issued", "before": false, "after": true},
+      {"kind": "state_flag", "key": "hut_intact", "expected": true},
+      {"kind": "state_flag", "key": "dust_damage_taken", "expected": 0},
+      {"kind": "state_delta_ge", "key": "patrol_drones_repelled", "min_delta": 4},
+      {"kind": "state_flag_transition", "key": "dust_front_passed", "before": false, "after": true},
+      {"kind": "state_gt", "key": "player_health", "min_value": 0}
+    ],
+    "expect_won": true
+  },
+  "paper_simulation": {
+    "speed_mps": 8.0,
+    "start_pos": [2.0, 0.0, 10.0],
+    "bounds_xz": [-25.0, 25.0, -17.0, 17.0],
+    "waypoints": [
+      {
+        "name": "debris_west",
+        "pos": [-7.0, 0.0, 5.0],
+        "radius": 2.0,
+        "margin_m": 0.5
+      },
+      {
+        "name": "supply_crate",
+        "pos": [-7.0, 0.0, -2.0],
+        "radius": 2.0,
+        "margin_m": 0.5
+      }
+    ],
+    "end_target": {
+      "name": "hut_interior",
+      "pos": [2.0, 0.0, 1.0],
+      "radius": 1.5,
+      "margin_m": 0.5
+    },
+    "no_roof_guard": {
+      "guard_name": "roofless_hut_dust",
+      "waypoints": [
+        {
+          "name": "debris_west",
+          "pos": [-7.0, 0.0, 5.0],
+          "radius": 2.0,
+          "margin_m": 0.5
+        },
+        {
+          "name": "supply_crate",
+          "pos": [-7.0, 0.0, -2.0],
+          "radius": 2.0,
+          "margin_m": 0.5
+        }
+      ],
+      "end_target": {
+        "name": "hut_interior",
+        "pos": [2.0, 0.0, 1.0],
+        "radius": 1.5,
+        "margin_m": 0.5
+      }
+    }
+  },
+  "frame_time_budget_ms": 16.67,
+  "render_warmup_frames": 3,
+  "render_measure_frames": 10,
+  "min_rendered_instances": 4,
+  "no_engine_errors": true,
+  "visual_reference_notes": [
+    "A midday salt basin with low ridges, distinct debris piles, and a marked survey supply crate.",
+    "The assembled hut shows a floor, four walls with a door, a roof, and an illuminated survey beacon.",
+    "An approaching dust front reduces outdoor visibility, then recedes and returns the basin to clear daylight.",
+    "Four survey patrol drones are visually distinct from debris and the deployed noise decoy."
+  ]
+}

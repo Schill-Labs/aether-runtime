@@ -117,6 +117,7 @@ class AetherHostProcess:
         self.cwd.mkdir(parents=True, exist_ok=True)
         env = os.environ.copy()
         env["AETHER_AUDIO_HEADLESS"] = "1"
+        env["AETHER_PROJECT_ROOT"] = str(repo_root())
         cmd = [
             str(self.host_bin),
             "--agent-http",

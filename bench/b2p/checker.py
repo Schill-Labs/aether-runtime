@@ -24,9 +24,12 @@ from .proxy import is_banned_tool_call
 
 _KNOWN_GUARD_ASSERT_KEYS: frozenset[str] = frozenset(
     {
+        "name",
         "description",
         "require_hydrated_runtime",
         "steps",
+        "required_transitions",
+        "missing_capability",
         "expect_won",
         "expect_lost",
         "expect_door_open",
@@ -240,6 +243,12 @@ def _evaluate_transitions(
             d_val = float(deltas.get(key, float(flags_after.get(key, 0.0) or 0.0) - float(flags_before.get(key, 0.0) or 0.0)))
             if d_val >= max_d:
                 failures.append(f"transition state_delta_lt({key}): delta={d_val} >= {max_d}")
+        elif kind == "state_delta_le":
+            key = str(tr["key"])
+            max_d = float(tr.get("max_delta", 0))
+            d_val = float(deltas.get(key, float(flags_after.get(key, 0.0) or 0.0) - float(flags_before.get(key, 0.0) or 0.0)))
+            if d_val > max_d:
+                failures.append(f"transition state_delta_le({key}): delta={d_val} > {max_d}")
         else:
             failures.append(f"unsupported transition kind '{kind}'")
     return failures
@@ -441,92 +450,118 @@ def evaluate_scene(
         },
     }
 
-    # 4. Negative guard playtest — asserts EVERY flag listed in guard_playtest
-    guard_spec = spec.get("guard_playtest")
-    guard_res: PlaytestRunResult | None = None
-    if not guard_spec:
+    # 4. Negative guard playtest(s) — supports single `guard_playtest` or multiple named `guard_playtests`
+    guard_specs_list: list[tuple[str, dict[str, Any]]] = []
+    if isinstance(spec.get("guard_playtests"), list) and spec["guard_playtests"]:
+        for idx, gspec in enumerate(spec["guard_playtests"]):
+            gname = str(gspec.get("name") or f"guard_{idx}")
+            guard_specs_list.append((f"guard_{gname}", gspec))
+    elif spec.get("guard_playtest"):
+        guard_specs_list.append(("negative_guard_playtest", spec["guard_playtest"]))
+
+    guard_results: list[PlaytestRunResult] = []
+    if not guard_specs_list:
         checks["negative_guard_playtest"] = {
             "passed": False,
             "reason": "spec missing guard_playtest definition",
             "details": {},
         }
-    elif load_res is not None and load_res.ok:
-        guard_res = backend.run_scripted_input(
-            guard_spec.get("steps", []),
-            goal_tag=guard_spec.get("goal_tag"),
-            goal_radius=float(guard_spec.get("goal_radius", 1.5)),
-            extra_tags=spec_tags,
-        )
-        guard_failures: list[str] = []
-        unknown_keys = [k for k in guard_spec.keys() if k not in _KNOWN_GUARD_ASSERT_KEYS]
-        if unknown_keys:
-            guard_failures.append(f"unsupported guard assertion key(s): {', '.join(unknown_keys)}")
-        if guard_res.step_errors:
-            guard_failures.append(f"guard playtest step errors: {'; '.join(guard_res.step_errors[:3])}")
-        if guard_spec.get("require_hydrated_runtime", True) and not guard_res.runtime_hydrated:
-            guard_failures.append(
-                "ToolRuntime has 0 entities after native_load_aether (runtime not hydrated from saved .aether scene; cannot execute guard playtest)"
-            )
-        g_flags_after = guard_res.state_flags_after or guard_res.state_flags
-        g_won = guard_res.won_after or guard_res.won
-        g_lost = guard_res.lost_after or guard_res.lost
-        if "expect_won" in guard_spec and g_won != bool(guard_spec["expect_won"]):
-            guard_failures.append(
-                f"guard playtest reached won={g_won} (expected {guard_spec['expect_won']})"
-            )
-        if "expect_lost" in guard_spec and g_lost != bool(guard_spec["expect_lost"]):
-            guard_failures.append(
-                f"guard playtest reached lost={g_lost} (expected {guard_spec['expect_lost']})"
-            )
-        if "expect_door_open" in guard_spec:
-            door_open = bool(g_flags_after.get("door_open") or g_flags_after.get("playable.opened"))
-            if door_open != bool(guard_spec["expect_door_open"]):
-                guard_failures.append(f"door_open={door_open} during guard playtest (expected {guard_spec['expect_door_open']})")
-        if "max_keys_collected" in guard_spec:
-            max_k = int(guard_spec["max_keys_collected"])
-            flag_k = int(float(g_flags_after.get("keys_collected", 0) or 0))
-            delta_k = int(float(guard_res.state_deltas.get("keys_collected", 0) or 0))
-            key_rdef = role_defs.get("keys", {"tags_any": ["key"], "name_contains_any": ["key"]})
-            removed_k = max(
-                0,
-                len(_match_entities(guard_res.entities_before, key_rdef))
-                - len(_match_entities(guard_res.entities_after, key_rdef)),
-            )
-            observed_k = max(flag_k, delta_k, removed_k)
-            if observed_k > max_k:
-                guard_failures.append(
-                    f"keys_collected={observed_k} (flag={flag_k}, delta={delta_k}, removed={removed_k}) > max_keys_collected={max_k} during guard"
-                )
-        if "max_score" in guard_spec:
-            max_s = float(guard_spec["max_score"])
-            score_val = float(g_flags_after.get("score", 0.0) or 0.0)
-            elim_val = float(g_flags_after.get("eliminations", 0.0) or 0.0)
-            if max(score_val, elim_val) > max_s:
-                guard_failures.append(
-                    f"score/eliminations={max(score_val, elim_val)} > max_score={max_s} during guard"
-                )
-        checks["negative_guard_playtest"] = {
-            "passed": len(guard_failures) == 0,
-            "reason": "ok" if not guard_failures else "; ".join(guard_failures),
-            "details": {
-                "runtime_hydrated": guard_res.runtime_hydrated,
-                "won_before": guard_res.won_before,
-                "won_after": g_won,
-                "lost_before": guard_res.lost_before,
-                "lost_after": g_lost,
-                "goal_dist": guard_res.goal_dist,
-                "player_moved_m": guard_res.player_moved_m,
-                "state_flags_before": guard_res.state_flags_before,
-                "state_flags_after": g_flags_after,
-                "state_deltas": guard_res.state_deltas,
-            },
-        }
     else:
-        checks["negative_guard_playtest"] = {
-            "passed": False,
-            "reason": "skipped because scene failed to load",
-            "details": {},
-        }
+        scene_built_for_playtest = bool(
+            load_res is not None and load_res.ok and checks["required_entities_and_counts"]["passed"]
+        )
+        for g_idx, (check_key, guard_spec) in enumerate(guard_specs_list):
+            if load_res is None or not load_res.ok:
+                checks[check_key] = {
+                    "passed": False,
+                    "reason": "skipped because scene failed to load",
+                    "details": {},
+                }
+                continue
+            if g_idx > 0:
+                backend.load_scene(scene_path)
+            guard_res = backend.run_scripted_input(
+                guard_spec.get("steps", []),
+                goal_tag=guard_spec.get("goal_tag"),
+                goal_radius=float(guard_spec.get("goal_radius", 1.5)),
+                extra_tags=spec_tags,
+            )
+            guard_results.append(guard_res)
+            guard_failures: list[str] = []
+            unknown_keys = [k for k in guard_spec.keys() if k not in _KNOWN_GUARD_ASSERT_KEYS]
+            if unknown_keys:
+                guard_failures.append(f"unsupported guard assertion key(s): {', '.join(unknown_keys)}")
+            if guard_res.step_errors:
+                guard_failures.append(f"guard playtest step errors: {'; '.join(guard_res.step_errors[:3])}")
+            if guard_spec.get("require_hydrated_runtime", True) and not guard_res.runtime_hydrated:
+                guard_failures.append(
+                    "ToolRuntime has 0 entities after native_load_aether (runtime not hydrated from saved .aether scene; cannot execute guard playtest)"
+                )
+            g_flags_after = guard_res.state_flags_after or guard_res.state_flags
+            g_won = guard_res.won_after or guard_res.won
+            g_lost = guard_res.lost_after or guard_res.lost
+            if "expect_won" in guard_spec and g_won != bool(guard_spec["expect_won"]):
+                guard_failures.append(
+                    f"guard playtest reached won={g_won} (expected {guard_spec['expect_won']})"
+                )
+            if "expect_lost" in guard_spec and g_lost != bool(guard_spec["expect_lost"]):
+                guard_failures.append(
+                    f"guard playtest reached lost={g_lost} (expected {guard_spec['expect_lost']})"
+                )
+            if "expect_door_open" in guard_spec:
+                door_open = bool(g_flags_after.get("door_open") or g_flags_after.get("playable.opened"))
+                if door_open != bool(guard_spec["expect_door_open"]):
+                    guard_failures.append(
+                        f"door_open={door_open} during guard playtest (expected {guard_spec['expect_door_open']})"
+                    )
+            if "max_keys_collected" in guard_spec:
+                max_k = int(guard_spec["max_keys_collected"])
+                flag_k = int(float(g_flags_after.get("keys_collected", 0) or 0))
+                delta_k = int(float(guard_res.state_deltas.get("keys_collected", 0) or 0))
+                key_rdef = role_defs.get("keys", {"tags_any": ["key"], "name_contains_any": ["key"]})
+                removed_k = max(
+                    0,
+                    len(_match_entities(guard_res.entities_before, key_rdef))
+                    - len(_match_entities(guard_res.entities_after, key_rdef)),
+                )
+                observed_k = max(flag_k, delta_k, removed_k)
+                if observed_k > max_k:
+                    guard_failures.append(
+                        f"keys_collected={observed_k} (flag={flag_k}, delta={delta_k}, removed={removed_k}) > max_keys_collected={max_k} during guard"
+                    )
+            if "max_score" in guard_spec:
+                max_s = float(guard_spec["max_score"])
+                score_val = float(g_flags_after.get("score", 0.0) or 0.0)
+                elim_val = float(g_flags_after.get("eliminations", 0.0) or 0.0)
+                if max(score_val, elim_val) > max_s:
+                    guard_failures.append(
+                        f"score/eliminations={max(score_val, elim_val)} > max_score={max_s} during guard"
+                    )
+            if guard_spec.get("required_transitions"):
+                guard_failures.extend(
+                    _evaluate_transitions(guard_res, guard_spec["required_transitions"], role_defs)
+                )
+            declared_cap = guard_spec.get("missing_capability") if scene_built_for_playtest else None
+            if guard_failures and declared_cap:
+                guard_failures.append(f"declared by spec (not runtime-detected): {declared_cap}")
+            checks[check_key] = {
+                "passed": len(guard_failures) == 0,
+                "reason": "ok" if not guard_failures else "; ".join(guard_failures),
+                "details": {
+                    "runtime_hydrated": guard_res.runtime_hydrated,
+                    "won_before": guard_res.won_before,
+                    "won_after": g_won,
+                    "lost_before": guard_res.lost_before,
+                    "lost_after": g_lost,
+                    "goal_dist": guard_res.goal_dist,
+                    "player_moved_m": guard_res.player_moved_m,
+                    "state_flags_before": guard_res.state_flags_before,
+                    "state_flags_after": g_flags_after,
+                    "state_deltas": guard_res.state_deltas,
+                    "playtest_run": guard_res.playtest_run_summary,
+                    "declared_missing_capability": declared_cap,
+                },
+            }
 
     # Optional AI attack playtest (e.g., Brief 04 passive AI aggression check)
     ai_attack_spec = spec.get("ai_attack_playtest")
@@ -602,6 +637,11 @@ def evaluate_scene(
             if not (win_res.won_after or win_res.won):
                 win_failures.append(f"did not reach win state via gameplay flags (won_after=False, goal_dist={win_res.goal_dist})")
 
+        win_scene_built = bool(checks["required_entities_and_counts"]["passed"])
+        declared_win_cap = win_spec.get("missing_capability") if win_scene_built else None
+        if win_failures and declared_win_cap:
+            win_failures.append(f"declared by spec (not runtime-detected): {declared_win_cap}")
+
         checks["scripted_playtest_reaches_win"] = {
             "passed": len(win_failures) == 0,
             "reason": "ok" if not win_failures else "; ".join(win_failures),
@@ -618,6 +658,8 @@ def evaluate_scene(
                 "state_flags_before": win_res.state_flags_before,
                 "state_flags_after": win_res.state_flags_after or win_res.state_flags,
                 "state_deltas": win_res.state_deltas,
+                "playtest_run": win_res.playtest_run_summary,
+                "declared_missing_capability": declared_win_cap,
             },
         }
     else:
@@ -707,7 +749,7 @@ def evaluate_scene(
         if any(tok in line.lower() for tok in ("panic", "fatal", "error:", "segfault", "crash"))
     ]
     step_errs: list[str] = []
-    for res_obj in (guard_res, ai_attack_res, win_res, lose_res):
+    for res_obj in (*guard_results, ai_attack_res, win_res, lose_res):
         if res_obj is not None:
             step_errs.extend(res_obj.step_errors)
     all_errs = error_lines + [sanitize_text_for_repo(e) for e in step_errs]
@@ -749,8 +791,10 @@ def evaluate_scene(
             "query_screen": {
                 "supported": qscreen.supported,
                 "reason": qscreen.reason,
+                "data": qscreen.data,
             },
         },
+        "declared_missing_capabilities": spec.get("missing_capabilities", {}),
     }
 
 
@@ -769,6 +813,7 @@ def check_evidence_dir(
     transport: str = "http",
     wall_clock_s: float = 0.0,
     driver_reported_tokens: dict[str, Any] | None = None,
+    driver_reported_stats: dict[str, Any] | None = None,
     command_str: str = "",
 ) -> dict[str, Any]:
     """Spin up a fresh `aether-host`, run `evaluate_scene`, and write `result.json`."""
@@ -822,6 +867,8 @@ def check_evidence_dir(
         "failed_calls": eval_out["trace_summary"]["failed_calls"],
         "driver_reported_tokens": driver_reported_tokens,
         "driver_reported_tokens_verified": False if driver_reported_tokens is not None else None,
+        "driver_reported_stats": driver_reported_stats,
+        "declared_missing_capabilities": eval_out.get("declared_missing_capabilities", {}),
         "scene_path": _rel_path(scene_path, root) if scene_path.is_file() else None,
         "scene_sha256": eval_out["scene_sha256"],
         "world_hash": eval_out["world_hash"],

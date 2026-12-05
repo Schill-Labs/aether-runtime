@@ -1,0 +1,365 @@
+aether_scene v1 "AetherWorld" next_entity_id=13 next_material_id=2 active_camera=none
+weather {
+  preset = "Clear"
+  time_of_day_hour = 10.5
+  latitude_deg = 37.7
+  day_of_year = 172
+  cloud_coverage = 0.12
+  cloud_density = 0.35
+  fog_density = 0.002
+  fog_height_falloff = 0.12
+  fog_color = [0.68, 0.78, 0.92]
+  rain_intensity = 0
+  snow_intensity = 0
+  wind_direction_xz = [0.8, 0.6]
+  wind_speed = 3
+  gust_strength = 1.5
+  surface_wetness = 0
+  puddle_level = 0
+  snow_coverage = 0
+  temperature_c = 22
+  humidity = 0.35
+}
+material 1 "default" {
+  preset = "default"
+  shader_model = StandardPbr
+  base_color = [0.68, 0.7, 0.74, 1]
+  metallic = 0.1
+  roughness = 0.45
+  emissive = [0, 0, 0]
+  ior = 1.5
+  sss_color = [1, 0.35, 0.25]
+  sss_strength = 0
+  sss_wrap = 0.35
+  clearcoat = 0
+  clearcoat_roughness = 0.1
+  hair_strength = 0
+  hair_primary_shift = -0.08
+  hair_secondary_shift = 0.12
+  hair_scatter = 0.35
+  sheen_strength = 0
+  water_strength = 0
+  water_wave_scale = 1
+  water_wave_speed = 1
+  water_absorption = 0.35
+  detail_bump = 0
+  alpha_cutoff = 0
+  double_sided = false
+  alpha_blend = false
+}
+entity 1 "World" {
+  parent = none
+  visible = true
+  t = [0, 0, 0]
+  r = [0, 0, 0, 1]
+  s = [1, 1, 1]
+  tags = ["root"]
+}
+entity 2 "wall_north" {
+  parent = 1
+  visible = true
+  t = [0, 2, -6]
+  r = [0, 0, 0, 1]
+  s = [12, 4, 0.1]
+  tags = ["box"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+  physics {
+    body_type = "Static"
+    collider_shape = "Box"
+    half_extents = [6, 2, 0.05]
+    radius = 0.5
+    mass = 0
+    restitution = 0.2
+    friction = 0.6
+    is_trigger = false
+  }
+}
+entity 3 "wall_south" {
+  parent = 1
+  visible = true
+  t = [0, 2, 6]
+  r = [0, 0, 0, 1]
+  s = [12, 4, 0.1]
+  tags = ["box"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+  physics {
+    body_type = "Static"
+    collider_shape = "Box"
+    half_extents = [6, 2, 0.05]
+    radius = 0.5
+    mass = 0
+    restitution = 0.2
+    friction = 0.6
+    is_trigger = false
+  }
+}
+entity 4 "wall_east" {
+  parent = 1
+  visible = true
+  t = [6, 2, 0]
+  r = [0, 0, 0, 1]
+  s = [0.1, 4, 12]
+  tags = ["box"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+  physics {
+    body_type = "Static"
+    collider_shape = "Box"
+    half_extents = [0.05, 2, 6]
+    radius = 0.5
+    mass = 0
+    restitution = 0.2
+    friction = 0.6
+    is_trigger = false
+  }
+}
+entity 5 "wall_west" {
+  parent = 1
+  visible = true
+  t = [-6, 2, 0]
+  r = [0, 0, 0, 1]
+  s = [0.1, 4, 12]
+  tags = ["box"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+  physics {
+    body_type = "Static"
+    collider_shape = "Box"
+    half_extents = [0.05, 2, 6]
+    radius = 0.5
+    mass = 0
+    restitution = 0.2
+    friction = 0.6
+    is_trigger = false
+  }
+}
+entity 6 "floor" {
+  parent = 1
+  visible = true
+  t = [0, 0, 0]
+  r = [0, 0, 0, 1]
+  s = [12, 0.1, 12]
+  tags = ["box"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+  physics {
+    body_type = "Static"
+    collider_shape = "Box"
+    half_extents = [6, 0.05, 6]
+    radius = 0.5
+    mass = 0
+    restitution = 0.2
+    friction = 0.6
+    is_trigger = false
+  }
+}
+entity 7 "ceiling" {
+  parent = 1
+  visible = true
+  t = [0, 4, 0]
+  r = [0, 0, 0, 1]
+  s = [12, 0.1, 12]
+  tags = ["box"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+  physics {
+    body_type = "Static"
+    collider_shape = "Box"
+    half_extents = [6, 0.05, 6]
+    radius = 0.5
+    mass = 0
+    restitution = 0.2
+    friction = 0.6
+    is_trigger = false
+  }
+}
+entity 8 "key1" {
+  parent = 1
+  visible = true
+  t = [-3.5, 0.5, 0]
+  r = [0, 0, 0, 1]
+  s = [1, 1, 1]
+  tags = ["key"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+  physics {
+    body_type = "Static"
+    collider_shape = "Box"
+    half_extents = [0.5, 0.5, 0.5]
+    radius = 0.5
+    mass = 0
+    restitution = 0.2
+    friction = 0.6
+    is_trigger = false
+  }
+}
+entity 9 "key2" {
+  parent = 1
+  visible = true
+  t = [0, 0.5, -1.5]
+  r = [0, 0, 0, 1]
+  s = [1, 1, 1]
+  tags = ["key"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+  physics {
+    body_type = "Static"
+    collider_shape = "Box"
+    half_extents = [0.5, 0.5, 0.5]
+    radius = 0.5
+    mass = 0
+    restitution = 0.2
+    friction = 0.6
+    is_trigger = false
+  }
+}
+entity 10 "key3" {
+  parent = 1
+  visible = true
+  t = [3.5, 0.5, 0]
+  r = [0, 0, 0, 1]
+  s = [1, 1, 1]
+  tags = ["key"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+  physics {
+    body_type = "Static"
+    collider_shape = "Box"
+    half_extents = [0.5, 0.5, 0.5]
+    radius = 0.5
+    mass = 0
+    restitution = 0.2
+    friction = 0.6
+    is_trigger = false
+  }
+}
+entity 11 "locked_door" {
+  parent = 1
+  visible = true
+  t = [0, 1, -5.5]
+  r = [0, 0, 0, 1]
+  s = [1, 1, 1]
+  tags = ["door"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+  physics {
+    body_type = "Static"
+    collider_shape = "Box"
+    half_extents = [0.5, 0.5, 0.5]
+    radius = 0.5
+    mass = 0
+    restitution = 0.2
+    friction = 0.6
+    is_trigger = false
+  }
+}
+entity 12 "exit_goal" {
+  parent = 1
+  visible = true
+  t = [0, 0.5, -7]
+  r = [0, 0, 0, 1]
+  s = [1, 1, 1]
+  tags = ["goal"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+  physics {
+    body_type = "Static"
+    collider_shape = "Box"
+    half_extents = [0.5, 0.5, 0.5]
+    radius = 0.5
+    mass = 0
+    restitution = 0.2
+    friction = 0.6
+    is_trigger = false
+  }
+}

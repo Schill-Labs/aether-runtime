@@ -14,10 +14,12 @@ import argparse
 import json
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
 import time
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -44,33 +46,42 @@ def resolve_brief(brief_arg: str, root: Path) -> tuple[Path, Path, dict[str, Any
     return spec_path, md_path, spec
 
 
-def _parse_driver_tokens(run_dir: Path, stdout_text: str) -> dict[str, Any] | None:
+def _parse_driver_metrics(run_dir: Path, stdout_text: str) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    tokens: dict[str, Any] | None = None
+    stats: dict[str, Any] | None = None
     metrics_file = run_dir / "driver_metrics.json"
     if metrics_file.is_file():
         try:
             obj = json.loads(metrics_file.read_text(encoding="utf-8"))
-            if isinstance(obj, dict) and isinstance(obj.get("tokens"), dict):
-                return {
-                    k: v
-                    for k, v in obj["tokens"].items()
-                    if k in ("input", "output", "total", "cached") and isinstance(v, (int, float))
-                }
+            if isinstance(obj, dict):
+                if isinstance(obj.get("tokens"), dict):
+                    tokens = {
+                        k: v
+                        for k, v in obj["tokens"].items()
+                        if k in ("input", "output", "total", "cached", "coder_input", "coder_output", "vision_input", "vision_output")
+                        and isinstance(v, (int, float))
+                    }
+                if isinstance(obj.get("stats"), dict):
+                    stats = obj["stats"]
         except Exception:
             pass
-    for line in stdout_text.splitlines():
-        s = line.strip()
-        if s.startswith("{") and "b2p_tokens" in s:
-            try:
-                obj = json.loads(s)
-                if isinstance(obj.get("b2p_tokens"), dict):
-                    return {
-                        k: v
-                        for k, v in obj["b2p_tokens"].items()
-                        if k in ("input", "output", "total", "cached") and isinstance(v, (int, float))
-                    }
-            except Exception:
-                pass
-    return None
+    if tokens is None:
+        for line in stdout_text.splitlines():
+            s = line.strip()
+            if s.startswith("{") and "b2p_tokens" in s:
+                try:
+                    obj = json.loads(s)
+                    if isinstance(obj.get("b2p_tokens"), dict):
+                        tokens = {
+                            k: v
+                            for k, v in obj["b2p_tokens"].items()
+                            if k in ("input", "output", "total", "cached", "coder_input", "coder_output", "vision_input", "vision_output")
+                            and isinstance(v, (int, float))
+                        }
+                        break
+                except Exception:
+                    pass
+    return tokens, stats
 
 
 def _collect_integrity_targets(root: Path, host_bin: Path, active_spec: Path) -> dict[str, Path]:
@@ -143,6 +154,7 @@ def run_benchmark(
     driver_stdout = ""
     driver_stderr = ""
     driver_reported_tokens: dict[str, Any] | None = None
+    driver_reported_stats: dict[str, Any] | None = None
     wall_clock_s = 0.0
 
     with tempfile.TemporaryDirectory(prefix="aether_b2p_run_") as tmp:
@@ -191,6 +203,7 @@ def run_benchmark(
                 wall_clock_budget_s=eff_timeout_s,
             )
             proxy_url = proxy.start()
+            eyes_tmp_rel = f"evidence/agent/eyes/b2p_tmp/run_{uuid.uuid4().hex[:12]}"
             try:
                 mcp_proxy_script = root / "bench" / "b2p" / "mcp_proxy.py"
                 mcp_proxy_cmd = f'"{sys.executable}" "{mcp_proxy_script}"'
@@ -218,6 +231,7 @@ def run_benchmark(
                         "AETHER_B2P_SCENE_OUT": str(driver_scene_out),
                         "AETHER_B2P_BUDGET_PATH": str(budget_path),
                         "AETHER_B2P_RUN_DIR": str(run_dir),
+                        "AETHER_B2P_EYES_TMP_DIR": eyes_tmp_rel,
                         "PYTHONPATH": str(root) + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else ""),
                     }
                 )
@@ -247,7 +261,7 @@ def run_benchmark(
                         + f"\n[b2p-runner] driver timed out after {eff_timeout_s:.1f}s\n"
                     )
                 wall_clock_s = time.perf_counter() - t0
-                driver_reported_tokens = _parse_driver_tokens(run_dir, driver_stdout)
+                driver_reported_tokens, driver_reported_stats = _parse_driver_metrics(run_dir, driver_stdout)
 
                 tamper_notes: list[str] = []
                 if authoritative_scene.is_file():
@@ -281,6 +295,13 @@ def run_benchmark(
                         driver_stderr += f"\n[b2p-runner] authoritative native_save_aether failed: {save_resp.get('error')}\n"
             finally:
                 proxy.stop()
+                run_eyes_tmp = root / eyes_tmp_rel
+                if run_eyes_tmp.exists():
+                    shutil.rmtree(run_eyes_tmp, ignore_errors=True)
+                try:
+                    run_eyes_tmp.parent.rmdir()
+                except OSError:
+                    pass
         # Flush driver host logs AFTER host exit, with upstream port redacted.
         host.flush_logs(redact_listening=True, root=root)
 
@@ -315,6 +336,7 @@ def run_benchmark(
         transport=transport,
         wall_clock_s=wall_clock_s,
         driver_reported_tokens=driver_reported_tokens,
+        driver_reported_stats=driver_reported_stats,
         command_str=cmd_str,
     )
 

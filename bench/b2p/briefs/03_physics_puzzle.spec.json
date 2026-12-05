@@ -22,6 +22,8 @@
     "native_fly_camera",
     "native_render_frame",
     "native_capture_png",
+    "capture_frame",
+    "query_screen",
     "native_greybox",
     "native_scene_graph",
     "native_material_graph",

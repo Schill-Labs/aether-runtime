@@ -4,34 +4,36 @@
   "brief_title": "Coliseum Slice Lite (Single-Player)",
   "driver": "null",
   "transport": "http",
-  "git_commit": "9c4582c",
+  "git_commit": "e2604c5",
   "command": "python -m bench.b2p.runner --brief 05_coliseum_slice_lite --driver-name null --transport http --driver-cmd \"python bench/b2p/drivers/null_driver.py\"",
   "passed": false,
   "human_interventions": 0,
-  "wall_clock_s": 0.0278,
+  "wall_clock_s": 0.1739,
   "tool_calls": 0,
   "http_get_calls": 0,
   "refused_calls": 0,
   "failed_calls": 0,
   "driver_reported_tokens": null,
   "driver_reported_tokens_verified": null,
+  "driver_reported_stats": null,
+  "missing_capabilities": {},
   "scene_path": null,
   "scene_sha256": "",
   "world_hash": "",
-  "spec_sha256": "57b7fcfb09502fdaed1bd6a6d04458b7aecd6320df5b0c2e18ee8f3e6621d79b",
+  "spec_sha256": "8287ebc5568d28299745754e13a8ed4265fa09cd02e25c29d38017387bd91ee6",
   "integrity_hashes": {
-    "host_binary": "ffb1267adeb54c0f45fb79f0d924c77ae81dda6420cc9d58b00920b95e8a9053",
-    "checker_py": "ca01d47f510179af5ad1413f4f08a1edb53f392c3ea6d2fc2eab38f22b7df825",
-    "runner_py": "93331a9f9d256dd6aa0304a5d2f800a49fedabce03eefd2175afc7083d98355a",
+    "host_binary": "331986b578fe2eca75966a01b5e51c5282f67b96044d577b3837b7b854f9eab1",
+    "checker_py": "c58bc9b6c04699c03ad332884fd2c54566580c03522886b6d77bb7751dc0f3d6",
+    "runner_py": "2d8e962baf77ed4b8bed2e639e274fade920e4a4326cf04535f04eac62d3f339",
     "proxy_py": "22819485db461b258e0fe0cc9714ca4bc78421bea26badddc60342bcdad23591",
-    "active_spec": "57b7fcfb09502fdaed1bd6a6d04458b7aecd6320df5b0c2e18ee8f3e6621d79b"
+    "active_spec": "8287ebc5568d28299745754e13a8ed4265fa09cd02e25c29d38017387bd91ee6"
   },
   "checks": {
     "integrity_no_tampering": {
       "passed": true,
       "reason": "ok",
       "details": {
-        "spec_sha256": "57b7fcfb09502fdaed1bd6a6d04458b7aecd6320df5b0c2e18ee8f3e6621d79b",
+        "spec_sha256": "8287ebc5568d28299745754e13a8ed4265fa09cd02e25c29d38017387bd91ee6",
         "spec_tampered": false,
         "tampered_files": [],
         "human_interventions": 0,
@@ -179,12 +181,16 @@
     "negative_guard_playtest": {
       "passed": false,
       "reason": "skipped because scene failed to load",
-      "details": {}
+      "details": {
+        "missing_capability": null
+      }
     },
     "scripted_playtest_reaches_win": {
       "passed": false,
       "reason": "skipped because scene failed to load",
-      "details": {}
+      "details": {
+        "missing_capability": null
+      }
     },
     "frame_time_budget": {
       "passed": false,
@@ -197,8 +203,8 @@
         "height": 360,
         "instances": 0,
         "triangles": 0,
-        "mean_frame_ms": 0.767,
-        "p95_frame_ms": 1.433,
+        "mean_frame_ms": 0.919,
+        "p95_frame_ms": 1.057,
         "budget_ms": 16.67
       }
     },
@@ -224,8 +230,14 @@
       "path": null
     },
     "query_screen": {
-      "supported": false,
-      "reason": "query_screen tool is not yet implemented in aether-host (pending sibling session)"
+      "supported": true,
+      "reason": "ok",
+      "data": {
+        "source": "gpu_object_id_buffer",
+        "visible_count": 0,
+        "frame_ms": 30.788,
+        "visible_names": []
+      }
     }
   }
 }

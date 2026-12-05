@@ -26,6 +26,7 @@ from bench.b2p.checker import evaluate_scene, sha256_file
 from bench.b2p.host_client import repo_root, resolve_host_binary, sanitize_obj_for_repo, sanitize_text_for_repo
 from bench.b2p.mcp_proxy import handle_message as mcp_handle_message
 from bench.b2p.playtest_backend import (
+    PLAYTEST_FIXED_DT,
     CaptureResult,
     CurrentHostBackend,
     EntityRecord,
@@ -34,6 +35,7 @@ from bench.b2p.playtest_backend import (
     PlaytestRunResult,
     QueryScreenResult,
     SceneLoadResult,
+    _steps_to_playtest_timeline,
 )
 from bench.b2p.runner import run_benchmark
 
@@ -128,6 +130,7 @@ class FakePlaytestBackend(PlaytestBackend):
         ai_attack_damage: float = 0.0,
         enemy_moved_m: float = 0.0,
         has_ai_attack_run: bool = False,
+        guard_results: list[dict[str, Any]] | None = None,
     ) -> None:
         self.load_ok = load_ok
         self.hydrated = hydrated
@@ -136,6 +139,7 @@ class FakePlaytestBackend(PlaytestBackend):
         self.guard_door_open = guard_door_open
         self.guard_keys_collected = guard_keys_collected
         self.guard_step_errors = list(guard_step_errors or [])
+        self.guard_results = list(guard_results) if guard_results is not None else None
         self.win_won_before = win_won_before
         self.win_won_after = win_won_after
         self.win_door_open_before = win_door_open_before
@@ -189,7 +193,49 @@ class FakePlaytestBackend(PlaytestBackend):
         extra_tags: set[str] | None = None,
     ) -> PlaytestRunResult:
         self._run_calls += 1
-        if self._run_calls == 1:
+        if self.guard_results is not None and self._run_calls <= len(self.guard_results):
+            gr = self.guard_results[self._run_calls - 1]
+            g_before = dict(gr.get("flags_before") or {"won": False, "lost": False})
+            g_after = dict(gr.get("flags_after") or {"won": bool(gr.get("won", False)), "lost": bool(gr.get("lost", False))})
+            g_deltas = {
+                k: float(g_after.get(k, 0) or 0) - float(g_before.get(k, 0) or 0)
+                for k in (set(g_before) | set(g_after))
+                if not isinstance(g_after.get(k), bool) and not isinstance(g_before.get(k), bool)
+            }
+            g_after_ents = [
+                EntityRecord(e.entity_id, e.name, e.tags, (e.pos[0], e.pos[1], e.pos[2] + float(gr.get("patrol_move_m", 0.0))), e.source)
+                if "patrol_drone" in e.tags and gr.get("patrol_move_m")
+                else e
+                for e in self._entities
+            ]
+            start_pos = next(e.pos for e in self._entities if "player" in e.tags)
+            end_pos = simulate_steps_on_paper(steps, start_pos, speed_mps=8.0)[-1]
+            return PlaytestRunResult(
+                ok=True,
+                error=None,
+                runtime_hydrated=self.hydrated,
+                world_hash_before="h0",
+                world_hash_after=f"hg{self._run_calls}",
+                player_start_pos=start_pos,
+                player_end_pos=end_pos,
+                player_moved_m=math.dist(start_pos, end_pos),
+                won=bool(gr.get("won", False)),
+                lost=bool(gr.get("lost", False)),
+                goal_dist=None,
+                state_flags=g_after,
+                entities_before=list(self._entities),
+                entities_after=g_after_ents,
+                step_errors=[],
+                state_flags_before=g_before,
+                state_flags_after=g_after,
+                state_deltas=g_deltas,
+                won_before=bool(g_before.get("won", False)),
+                won_after=bool(gr.get("won", False)),
+                lost_before=bool(g_before.get("lost", False)),
+                lost_after=bool(gr.get("lost", False)),
+            )
+
+        if self.guard_results is None and self._run_calls == 1:
             # Guard run
             g_before = {"door_open": self.guard_door_open, "keys_collected": 0, "won": self.guard_won, "lost": self.guard_lost}
             g_after = {
@@ -338,7 +384,7 @@ class TestPaperKinematicsSimulator(unittest.TestCase):
     def test_all_brief_win_paths_reach_targets_on_paper(self) -> None:
         briefs_dir = repo_root() / "bench" / "b2p" / "briefs"
         specs = sorted(briefs_dir.glob("*.spec.json"))
-        self.assertEqual(len(specs), 5)
+        self.assertEqual(len(specs), 6)
 
         for spec_path in specs:
             spec = json.loads(spec_path.read_text(encoding="utf-8"))
@@ -390,6 +436,41 @@ class TestPaperKinematicsSimulator(unittest.TestCase):
                 gt = tuple(float(v) for v in g_end["pos"])
                 gd = math.sqrt(sum((g_traj[-1][i] - gt[i]) ** 2 for i in range(3)))
                 self.assertLessEqual(gd, float(g_end["radius"]) - float(g_end.get("margin_m", 0.0)) + 1e-6)
+
+            # Follow the roofless guard through the supply waypoints and into the hut.
+            if "no_roof_guard" in sim:
+                nr_cfg = sim["no_roof_guard"]
+                nr_spec = next(
+                    g for g in spec.get("guard_playtests", []) if g.get("name") == nr_cfg["guard_name"]
+                )
+                nr_traj = simulate_steps_on_paper(nr_spec["steps"], start, speed_mps=speed)
+                for wp in nr_cfg.get("waypoints", []):
+                    d = _min_dist_3d(nr_traj, tuple(float(v) for v in wp["pos"]))
+                    self.assertLessEqual(
+                        d,
+                        float(wp["radius"]) - float(wp.get("margin_m", 0.0)) + 1e-6,
+                        f"{spec_path.name} roofless_hut_dust missed waypoint '{wp['name']}' (min_dist={d:.3f}m)",
+                    )
+                nr_end = nr_cfg["end_target"]
+                nt = tuple(float(v) for v in nr_end["pos"])
+                nd = math.sqrt(sum((nr_traj[-1][i] - nt[i]) ** 2 for i in range(3)))
+                self.assertLessEqual(nd, float(nr_end["radius"]) - float(nr_end.get("margin_m", 0.0)) + 1e-6)
+
+    def test_timeline_rounding_carries_remainder_and_matches_oneworld_signature(self) -> None:
+        self.assertAlmostEqual(PLAYTEST_FIXED_DT, 1.0 / 60.0, places=12)
+        b1_spec = json.loads((repo_root() / "bench" / "b2p" / "briefs" / "01_three_keys_room.spec.json").read_text(encoding="utf-8"))
+        # Brief 01 win path: 56 repeats * 0.0625 s = 3.5 s -> exact 210 ticks (not 224)
+        inputs, ticks, dt = _steps_to_playtest_timeline(b1_spec["win_playtest"]["steps"])
+        self.assertEqual(dt, PLAYTEST_FIXED_DT)
+        self.assertEqual(ticks, 210)
+        self.assertIsInstance(inputs, list)
+        self.assertGreater(len(inputs), 0)
+        self.assertEqual(inputs[-1]["end_tick"], 210)
+        # Brief 01 guard path: 29 repeats * 0.0625 s = 1.8125 s -> round(108.75) = 109 ticks (not 116)
+        g_inputs, g_ticks, g_dt = _steps_to_playtest_timeline(b1_spec["guard_playtest"]["steps"])
+        self.assertEqual(g_dt, PLAYTEST_FIXED_DT)
+        self.assertEqual(g_ticks, 109)
+        self.assertEqual(g_inputs[-1]["end_tick"], 109)
 
     def test_broken_path_fails_paper_simulator(self) -> None:
         # Proves the paper simulator test genuinely fails on unreachable paths
@@ -579,6 +660,298 @@ class TestHydratedCheatRejectionAndControls(unittest.TestCase):
         )
         self.assertTrue(res_ok["passed"], res_ok["checks"])
 
+    def test_brief06_three_guards_state_deltas_and_missing_capabilities(self) -> None:
+        b6_path = self.root / "bench" / "b2p" / "briefs" / "06_hold_the_outpost.spec.json"
+        b6_spec = json.loads(b6_path.read_text(encoding="utf-8"))
+        ents = [
+            EntityRecord("1", "salt_basin", ["terrain"], (0.0, 0.0, 0.0), "unified"),
+            EntityRecord("2", "player", ["player"], (2.0, 0.0, 10.0), "runtime"),
+            EntityRecord("3", "supply_crate", ["supply_crate"], (-7.0, 0.0, -2.0), "runtime"),
+            EntityRecord("4", "debris_west", ["debris_pile"], (-7.0, 0.0, 5.0), "runtime"),
+            EntityRecord("5", "debris_east", ["debris_pile"], (13.0, 0.0, 6.0), "runtime"),
+            EntityRecord("6", "debris_north", ["debris_pile"], (5.0, 0.0, -9.0), "runtime"),
+            EntityRecord("7", "hut_floor", ["hut_module"], (4.0, 0.0, 1.0), "unified"),
+            EntityRecord("8", "hut_wall_n", ["hut_module"], (4.0, 0.2, 1.0), "unified"),
+            EntityRecord("9", "hut_wall_s", ["hut_module"], (4.0, 0.4, 1.0), "unified"),
+            EntityRecord("10", "hut_wall_e", ["hut_module"], (4.0, 0.6, 1.0), "unified"),
+            EntityRecord("11", "hut_wall_w", ["hut_module"], (4.0, 0.8, 1.0), "unified"),
+            EntityRecord("12", "hut_roof", ["hut_module"], (4.0, 1.0, 1.0), "unified"),
+            EntityRecord("13", "survey_beacon", ["survey_beacon"], (2.75, 0.5, 1.0), "runtime"),
+            EntityRecord("14", "patrol_drone_1", ["patrol_drone"], (8.0, 1.0, -12.0), "runtime"),
+            EntityRecord("15", "patrol_drone_2", ["patrol_drone"], (14.0, 1.0, -10.0), "runtime"),
+            EntityRecord("16", "patrol_drone_3", ["patrol_drone"], (17.0, 1.0, -6.0), "runtime"),
+            EntityRecord("17", "patrol_drone_4", ["patrol_drone"], (19.0, 1.0, -1.0), "runtime"),
+        ]
+        roofless_flags = {
+            "won": False,
+            "hut_modules_placed": 5,
+            "hut_roofed": False,
+            "beacon_powered": True,
+            "patrol_drones_repelled": 4,
+            "dust_front_passed": True,
+            "player_health": 65,
+        }
+        # Guards without dust or patrol damage fail and surface the declared capabilities.
+        res_fail = evaluate_scene(
+            FakePlaytestBackend(
+                hydrated=True,
+                entities=ents,
+                guard_results=[
+                    {"won": False, "lost": False},
+                    {"won": False, "flags_after": {**roofless_flags, "dust_damage_taken": 0}},
+                    {"won": False, "lost": False},
+                ],
+                win_won_before=False,
+                win_won_after=False,
+            ),
+            b6_spec,
+            b6_path,
+            self.scene,
+            expected_spec_sha256=sha256_file(b6_path),
+            trace_path=self.trace,
+        )
+        self.assertFalse(res_fail["passed"])
+        self.assertFalse(res_fail["checks"]["guard_open_ground_dust"]["passed"])
+        self.assertFalse(res_fail["checks"]["guard_roofless_hut_dust"]["passed"])
+        self.assertIn("state_delta_gt(dust_damage_taken)", res_fail["checks"]["guard_roofless_hut_dust"]["reason"])
+        self.assertFalse(res_fail["checks"]["guard_patrol_without_decoy"]["passed"])
+        self.assertIn("declared_missing_capabilities", res_fail)
+        self.assertGreater(len(res_fail["declared_missing_capabilities"]), 0)
+        self.assertIn("declared by spec", res_fail["checks"]["guard_open_ground_dust"]["reason"])
+
+        # 1b) Empty/missing scene (driver built nothing) MUST NOT blame missing engine capabilities
+        res_empty = evaluate_scene(
+            FakePlaytestBackend(load_ok=False, hydrated=False, entities=[]),
+            b6_spec,
+            b6_path,
+            self.tmp_dir / "nonexistent.aether",
+            expected_spec_sha256=sha256_file(b6_path),
+            trace_path=self.trace,
+        )
+        self.assertFalse(res_empty["passed"])
+        self.assertNotIn("capability", res_empty["checks"]["guard_open_ground_dust"]["reason"].lower())
+        self.assertNotIn("capability", res_empty["checks"]["scripted_playtest_reaches_win"]["reason"].lower())
+
+        # The guard runs reject a win and the win run satisfies every required transition.
+        res_ok = evaluate_scene(
+            FakePlaytestBackend(
+                hydrated=True,
+                entities=ents,
+                guard_results=[
+                    {"won": False, "flags_after": {"dust_damage_taken": 35, "dust_front_passed": True}},
+                    {
+                        "won": False,
+                        "flags_after": {**roofless_flags, "dust_damage_taken": 35},
+                    },
+                    {
+                        "won": False,
+                        "patrol_move_m": 2.5,
+                        "flags_after": {"won": False, "patrol_damage_taken": 15},
+                    },
+                ],
+                win_won_before=False,
+                win_won_after=True,
+                extra_win_flags_before={
+                    "scrap_collected": 0,
+                    "power_cell_recovered": False,
+                    "hut_modules_placed": 0,
+                    "hut_roofed": False,
+                    "hut_intact": False,
+                    "beacon_powered": False,
+                    "dust_alert_issued": False,
+                    "dust_damage_taken": 0,
+                    "patrol_drones_repelled": 0,
+                    "dust_front_passed": False,
+                },
+                extra_win_flags_after={
+                    "scrap_collected": 7,
+                    "power_cell_recovered": True,
+                    "hut_modules_placed": 6,
+                    "hut_roofed": True,
+                    "hut_intact": True,
+                    "beacon_powered": True,
+                    "player_health": 100,
+                    "dust_alert_issued": True,
+                    "dust_damage_taken": 0,
+                    "patrol_drones_repelled": 4,
+                    "dust_front_passed": True,
+                },
+            ),
+            b6_spec,
+            b6_path,
+            self.scene,
+            expected_spec_sha256=sha256_file(b6_path),
+            trace_path=self.trace,
+        )
+        self.assertTrue(res_ok["passed"], res_ok["checks"])
+
+    def test_ollama_agent_driver_mock_http(self) -> None:
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        import threading
+        from bench.b2p.drivers.ollama_agent_driver import ProxyToolClient, run_ollama_agent
+
+        state = {"coder_calls": 0, "vision_calls": 0, "warmup_calls": 0, "tool_calls": [], "create_attempts": 0}
+
+        class MockHandler(BaseHTTPRequestHandler):
+            def log_message(self, format: str, *args: Any) -> None:
+                return
+
+            def do_GET(self) -> None:
+                if self.path == "/agent/tools.json":
+                    body = json.dumps({"tools": [{"name": "native_scene_create", "description": "create entity"}, {"name": "capture_frame", "description": "capture"}]}).encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.end_headers()
+                    self.wfile.write(body)
+                elif self.path == "/frame.png":
+                    self.send_response(200)
+                    self.send_header("Content-Type", "image/png")
+                    self.end_headers()
+                    self.wfile.write(b"\x89PNG\r\n\x1a\nmock")
+                else:
+                    self.send_response(404)
+                    self.end_headers()
+
+            def do_POST(self) -> None:
+                length = int(self.headers.get("Content-Length", "0"))
+                payload = json.loads(self.rfile.read(length).decode("utf-8"))
+                if self.path == "/aether/call":
+                    tool = payload.get("tool")
+                    state["tool_calls"].append(tool)
+                    if tool == "bad_tool":
+                        body = json.dumps({"ok": False, "error": "unknown tool"}).encode("utf-8")
+                    elif tool == "native_scene_create":
+                        state["create_attempts"] += 1
+                        if state["create_attempts"] == 1:
+                            body = json.dumps({"ok": False, "error": "missing arg"}).encode("utf-8")
+                        else:
+                            body = json.dumps({"ok": True, "result": {"id": state["create_attempts"]}}).encode("utf-8")
+                    elif tool == "capture_frame":
+                        body = json.dumps({"ok": True, "result": {"thumbnail": {"base64": "iVBORw0KGgo="}}}).encode("utf-8")
+                    else:
+                        body = json.dumps({"ok": True, "result": {"id": 1}}).encode("utf-8")
+                elif self.path == "/api/chat":
+                    model = payload.get("model", "")
+                    opts = payload.get("options") or {}
+                    if opts.get("num_predict") == 1:
+                        state["warmup_calls"] += 1
+                        body = json.dumps({"message": {"role": "assistant", "content": "ok"}, "prompt_eval_count": 2, "eval_count": 1}).encode("utf-8")
+                    elif "vl" in model:
+                        state["vision_calls"] += 1
+                        body = json.dumps(
+                            {
+                                "message": {"role": "assistant", "content": "- Room visible\n- Keys missing"},
+                                "prompt_eval_count": 120,
+                                "eval_count": 30,
+                            }
+                        ).encode("utf-8")
+                    else:
+                        state["coder_calls"] += 1
+                        if state["coder_calls"] == 1:
+                            # bad_tool fails (unrecovered), native_scene_create fails once then succeeds TWICE -> exactly 1 same-tool recovery!
+                            content = json.dumps(
+                                {
+                                    "plan": "Test same-tool recovery counting",
+                                    "calls": [
+                                        {"tool": "bad_tool", "args": {}},
+                                        {"tool": "native_scene_create", "args": {}},
+                                        {"tool": "native_scene_create", "args": {"name": "player"}},
+                                        {"tool": "native_scene_create", "args": {"name": "key_1"}},
+                                    ],
+                                    "inspect_vision": True,
+                                    "done": False,
+                                }
+                            )
+                        else:
+                            content = json.dumps({"plan": "Done", "calls": [], "inspect_vision": False, "done": True})
+                        body = json.dumps(
+                            {
+                                "message": {"role": "assistant", "content": content},
+                                "prompt_eval_count": 200,
+                                "eval_count": 50,
+                            }
+                        ).encode("utf-8")
+                else:
+                    self.send_response(404)
+                    self.end_headers()
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(body)
+
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), MockHandler)
+        port = srv.server_address[1]
+        th = threading.Thread(target=srv.serve_forever, daemon=True)
+        th.start()
+        try:
+            client = ProxyToolClient(transport="http", host_url=f"http://127.0.0.1:{port}", mcp_proxy_script="")
+            metrics = run_ollama_agent(
+                brief_text="# Test Brief\nBuild a room with a player.",
+                client=client,
+                ollama_host=f"127.0.0.1:{port}",  # Also verifies scheme-less loopback OLLAMA_HOST
+                coder_model="qwen2.5-coder:14b-instruct-q4_K_M",
+                vision_model="qwen2.5vl:7b",
+                max_turns=4,
+                max_tool_calls=20,
+                max_wall_s=30.0,
+                warmup=True,
+            )
+            self.assertEqual(state["warmup_calls"], 1)
+            self.assertEqual(metrics["stats"]["stop_reason"], "agent_done")
+            self.assertEqual(metrics["stats"]["failures"], 2)
+            self.assertEqual(metrics["stats"]["recoveries"], 1)
+            self.assertLessEqual(metrics["stats"]["recoveries"], metrics["stats"]["failures"])
+            self.assertEqual(metrics["stats"]["vision_checks"], 1)
+            self.assertEqual(metrics["tokens"]["coder_input"], 400)
+            self.assertEqual(metrics["tokens"]["coder_output"], 100)
+            self.assertEqual(metrics["tokens"]["vision_input"], 120)
+            self.assertEqual(metrics["tokens"]["vision_output"], 30)
+            self.assertEqual(metrics["tokens"]["total"], 650)
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+    def test_ollama_host_and_model_safety(self) -> None:
+        from bench.b2p.drivers.ollama_agent_driver import (
+            normalize_and_validate_ollama_host,
+            validate_local_model_name,
+        )
+
+        # 1. Accepts OLLAMA_HOST with or without scheme on loopback
+        self.assertEqual(normalize_and_validate_ollama_host("127.0.0.1:11434"), "http://127.0.0.1:11434")
+        self.assertEqual(normalize_and_validate_ollama_host("localhost:11434"), "http://localhost:11434")
+        self.assertEqual(normalize_and_validate_ollama_host("[::1]:11434"), "http://[::1]:11434")
+        self.assertEqual(normalize_and_validate_ollama_host("http://127.0.0.1:11434/"), "http://127.0.0.1:11434")
+
+        # 2. Refuses any non-loopback host
+        for bad_host in (
+            "192.168.1.50:11434",
+            "http://10.0.0.5:11434",
+            "https://ollama.com",
+            "0.0.0.0:11434",
+            "example.com:11434",
+            "file:///etc/passwd",
+        ):
+            with self.assertRaises(ValueError, msg=f"expected ValueError for host {bad_host!r}"):
+                normalize_and_validate_ollama_host(bad_host)
+
+        # 3. Accepts local models and refuses cloud/remote model names
+        self.assertEqual(validate_local_model_name("qwen2.5-coder:14b-instruct-q4_K_M"), "qwen2.5-coder:14b-instruct-q4_K_M")
+        self.assertEqual(validate_local_model_name("qwen2.5vl:7b"), "qwen2.5vl:7b")
+        for bad_model in (
+            "qwen3:cloud",
+            "deepseek-v3.1:671b-cloud",
+            "ollama.com/library/qwen2.5:14b",
+            "hf.co/user/model:Q4_K_M",
+            "openai/gpt-4o",
+            "claude-sonnet-4",
+            "gpt-5",
+            "",
+        ):
+            with self.assertRaises(ValueError, msg=f"expected ValueError for model {bad_model!r}"):
+                validate_local_model_name(bad_model)
+
     def test_observe_over_64_entities_fetches_tagged_entities(self) -> None:
         class MockHost:
             def __init__(self) -> None:
@@ -639,13 +1012,14 @@ class TestLiveHostBenchmark(unittest.TestCase):
         cls.root = repo_root()
         cls.host_bin = resolve_host_binary()
 
-    def test_null_driver_fails_all_five_briefs(self) -> None:
+    def test_null_driver_fails_all_six_briefs(self) -> None:
         briefs = [
             "01_three_keys_room",
             "02_wave_survival",
             "03_physics_puzzle",
             "04_third_person_arena",
             "05_coliseum_slice_lite",
+            "06_hold_the_outpost",
         ]
         with tempfile.TemporaryDirectory(prefix="b2p_null_all_") as tmp:
             for bid in briefs:
@@ -702,6 +1076,7 @@ class TestLiveHostBenchmark(unittest.TestCase):
             self.assertEqual(c1, cm)
             self.assertTrue(r1["checks"]["scene_saved_and_loadable"]["passed"])
             self.assertTrue(r1["checks"]["required_entities_and_counts"]["passed"])
+            self.assertTrue(r1["visual"]["query_screen"]["supported"])
 
             # Verify Lead Fix (4) & (5): redacted host port, perf_counter > 0, bytes, GETs, unique seq
             host_log = (tmp_path / "r1" / "driver_host_stdout.log").read_text(encoding="utf-8")

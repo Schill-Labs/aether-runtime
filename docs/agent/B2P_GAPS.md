@@ -1,126 +1,124 @@
 # Brief to Playable (Pillar B) — Tool Surface Gap Report
 
 **Date:** 2026-12-04  
-**Measured against:** `aether-host` built from branch `ag/b2p` (632 MCP tools exposed via `GET /agent/tools.json`; hardware Vulkan rendering on NVIDIA GeForce RTX 5060 Ti).  
-**Headline finding:** **Brief 01 ("one room: collect three keys, open the door") CANNOT be solved end-to-end with today's real tools.** Geometry authoring, entity placement, lighting, GPU frame rendering (1.93 ms mean at 640x360), PNG capture, and `.aether` scene saving all succeed; gameplay execution after reload fails because (1) `native_load_aether` wipes `ToolRuntime` without hydrating it from `UnifiedScene`, (2) `native_script` and `native_blueprint_graph` are neither ticked by `sim_step` nor persisted in `.aether`, and (3) `drive_pawn` has no collision or interact/pickup/door-lock gameplay wiring.
+**Measured against:** `aether-host` built after merging `claude/integration` (`dcc2e67`) into `ag/b2p` (`400` MCP tools exposed via `GET /agent/tools.json`, down from `632` after `7aa6614` deleted 239 stub/scorecard tools and `ag/agent-eyes` added 7 eyes/playtest tools; hardware Vulkan rendering on NVIDIA GeForce RTX 5060 Ti).  
+**Headline findings:**
+1. **Round 1 -> Round 2 progress:** `claude/integration` closed the agent-eyes and stub-deletion gaps (`capture_frame`, `query_screen`, `playtest_run` are live and wired into `bench/b2p/playtest_backend.py`; 239 stub/scorecard tools removed).
+2. **Brief 01 ("one room: collect three keys, open the door") STILL cannot be solved end-to-end on the merged branch** because `native_load_aether` still resets `*self.runtime = ToolRuntime::new()` without hydrating `ToolRuntime` from `UnifiedScene` (waiting on `ag/oneworld`), and gameplay scripts/blueprints are still not ticked by `sim_step` or persisted in `.aether`.
+3. **Local Ollama agent baseline (9 real runs, 0 paid APIs):** `qwen2.5-coder:14b-instruct-q4_K_M` + `qwen2.5vl:7b` scored **0/9 full passes** (`67,570` total Ollama-counted tokens across 9 runs). On 5 of 9 runs it built loadable scenes within frame-time budget and inspected rendered frames with `qwen2.5vl:7b`; on Brief 03 `ollama_r3` it autonomously passed `required_entities_and_counts` (including `goal.min_y >= 2.2`). Every run got stuck on (a) 14B+7B local VRAM swap latency vs. turn/wall-clock budget, (b) tool schema mismatches (`native_set_render_scale.rt_denoise`, `native_physics_step.spawn_bodies`), (c) hallucinated non-allowlisted tool names (`native_set_camera`, `native_set_transform`, `native_set_material`), (d) truncated JSON on larger briefs (`02_wave_survival`), and (e) the engine's `ToolRuntime == 0` reload gap.
 
 ---
 
-## 1. Brief 01 Post-Mortem: Exact Calls Tried & What Came Back
+## 1. Round 1 -> Round 2 Gap Delta (`claude/integration` Merge)
 
-Evidence:
-- `evidence/agent/b2p/2026-12-04-01_three_keys_room-scripted_b1_run1/result.json` (HTTP, 16 tool calls, 0 failed calls)
-- `evidence/agent/b2p/2026-12-04-01_three_keys_room-scripted_b1_run2/result.json` (HTTP repeat — identical verdict and per-check map)
-- `evidence/agent/b2p/2026-12-04-01_three_keys_room-scripted_b1_mcp/result.json` (MCP stdio via `mcp_proxy.py` — identical verdict and per-check map)
+| Gap from Round 1 | Status after `claude/integration` (`dcc2e67`) | Evidence |
+|---|---|---|
+| Stub/scorecard tools (`*_latch`, `*_seal`, `*_card`, keyword templates) | **Closed (239 tools removed)** — MCP catalog dropped from `632` -> `400` tools | `GET /agent/tools.json` count = `400` |
+| `capture_frame` / `query_screen` not available | **Closed** — live on `aether-host` and wired into `CurrentHostBackend` (`query_screen.supported == true` across all 20 retained runs) | `evidence/agent/b2p/2026-12-04-*/result.json` (`visual.query_screen.supported: true`) |
+| `playtest_run` not available | **Partially closed** — `playtest_run` is live over `UnifiedScene` (real AABB solid collision, pickups, hazards, triggers) and wired into `CurrentHostBackend`, **but on Brief 01's no-keys guard path (`scripted_b1_run1/result.json`) integration's `playtest_run` reports `outcome: "won"`** because it triggers win on goal proximity without checking 3-key door locks. `playtest_run.outcome` is recorded for telemetry only and is **not** used as a checker verdict. | `scripted_b1_run1/result.json` (`negative_guard_playtest.details.playtest_run.outcome == "won"`, checker verdict still `passed: false`) |
+| `native_load_aether` leaves `ToolRuntime` empty (`entities: 0`) | **Still open** (waiting on `ag/oneworld` merge) — `observe` still returns `0` entities after reload | `scripted_b1_run1/result.json` (`runtime_entity_count: 0`, `unified_entity_count: 7`) |
+| `native_script` & `native_blueprint_graph` not ticked in `sim_step` or persisted in `.aether` | **Still open** | `scripted_b1_run1`, `scripted_b1_run2`, `scripted_b1_mcp` (all fail `negative_guard_playtest` and `scripted_playtest_reaches_win`) |
+| `observe` capped at 64 entities with no pagination | **Still open** (mitigated in checker via tag-filtered queries + `runtime_truncated` flag) | `bench/b2p/playtest_backend.py` & `test_observe_over_64_entities_fetches_tagged_entities` |
 
-### What SUCCEEDED (5 of 7 checks)
-1. `native_greybox(action="spawn_room", id="room_enclosure", width=12, depth=12, height=4, wall_thickness=0.4)` -> created room shell geometry in `UnifiedScene`.
-2. `spawn` (6 calls: `player`, 3 `key` orbs >= 3.81 m apart, `door` arch, `goal` crystal) -> created entities in `ToolRuntime::world` and reconciled them into `UnifiedScene` (`7` non-root entities total).
-3. `native_set_point_lights` + `native_render_config` -> configured lighting and camera.
-4. `native_save_aether` -> wrote `scene.aether` (4,883 bytes, `sha256: 5b17d5cb...`); reloaded cleanly in a fresh `aether-host` via `native_load_aether` (`unified_entity_count: 7`).
-5. `native_render_frame` -> `gpu: true`, `instances: 6`, `triangles: 1188`, `mean_frame_ms: 1.928 ms`, `p95_frame_ms: 2.513 ms` (<= 16.67 ms budget); `native_capture_png` wrote `frame_start.png` (96,610 bytes); `no_engine_errors: true`.
+---
 
-### Why Brief 01 FAILED (exact root causes in engine crates)
+## 2. Deterministic Runs on Merged Branch (11 Retained Runs: 5 Null, 3 Scripted, 3 Cheat)
 
-| Failure | Call Tried | Observed Response | Engine Root Cause |
-|---|---|---|---|
-| **1. `.aether` reload leaves `ToolRuntime` empty** | Fresh host: `native_load_aether(path="scene.aether")` then `observe(limit=64)` | `native_load_aether` returned `{"ok": true, "entities": 8}` (`7` non-root in `native_scene_graph`), **but `observe` returned `{"entities": 0, "objects": [], "scene": "empty"}`** | `crates/aether-host/src/app.rs:10717-10754` (`load_aether_cmd`) resets `*self.runtime = ToolRuntime::new()` and calls `sync_editor_from_unified`, never hydrating `self.runtime.world`. `crates/aether-host/src/unified_bridge.rs:2902` clears `runtime_to_unified`, and `sync_runtime_from_unified` (`unified_bridge.rs:1290-1333`) only updates pre-existing `runtime_to_unified` IDs—it never spawns entities into `ToolRuntime`. |
-| **2. `native_script` is never ticked by `sim_step` and is not saved in `.aether`** | `native_script(action="compile_and_reload", source="var keys = 0; on tick { keys = keys + 1; }")` -> `sim_step(seconds=0.1)` -> `native_script(action="inspect")` | `compile_and_reload` returned `{"ok": true, "compile_us": 152}`. After `sim_step`, `inspect` returned `{"active": true, "vars": {"keys": 0.0}}`. After `native_load_aether` in fresh host, `inspect` returned `{"active": false, "vars": null}`. | `crates/aether-host/src/app.rs:6644-6747` (`script_cmd`) is the ONLY place `self.script_vm` is referenced. `sim_step` never ticks `self.script_vm`; `call`/`eval` construct a throwaway `LogicContext::default()` with zero access to world entities, tags, transforms, or input keys; `save_aether_file` does not serialize scripts. |
-| **3. `native_blueprint_graph` is disconnected from `sim_step` and world entities** | `native_blueprint_graph(action="add_node", id=10, kind="on_tick")` + `connect` -> `sim_step` | Nodes stored in `self.editor.blueprint`, `executed_nodes: 0` during `sim_step`; cannot despawn keys, toggle door solid/open state, or read player/key overlap. | `crates/aether-host/src/editor.rs:684-775` runs `self.blueprint` only on explicit `action="tick"` against an isolated `LogicContext`, never from `sim_step`, and does not mutate `UnifiedScene` or `ToolRuntime` entities. |
-| **4. `drive_pawn` has no collision or interact/pickup/door rules** | `set_control_mode("character")` + `inject_key("KeyW", true)` + `sim_step(0.5)` (live session before reload) | Player moved unobstructed along `-Z` through arbitrary coordinates regardless of walls or closed doors; `check_goal` checks only Euclidean distance `dist <= radius`. | `crates/aether-agent/src/play.rs:9-93`: `drive_pawn` only translates `e.x`/`e.z` at fixed `8.0 m/s` with `e.y = e.y.max(0.0)` (zero wall/door collision, no `KeyE`/interact); `check_goal` is pure point-to-point distance with no prerequisite or inventory check. |
-| **5. `native_greybox` / `native_scene_graph` entities are invisible to `ToolRuntime`** | `native_greybox(action="spawn_room", ...)` -> `observe(limit=64)` | `native_scene_graph(inspect)` shows the room entity; `observe` shows `entities: 0`. | `native_greybox` and `native_scene_graph` write to `UnifiedScene` only and do not spawn matching entities/colliders in `ToolRuntime`. |
-| **6. `observe` is capped at 64 entities with no pagination offset** | `observe(limit=100, compact=false)` | `dispatch.rs:1234` clamps `limit` to `1..=64` and returns at most 64 `objects` (while `entities` reports total count). | `crates/aether-agent/src/dispatch.rs:1226-1251`: no `offset`/cursor parameter. The B2P checker works around this by querying `observe` per gameplay tag when `entities > len(objects)` and flagging `runtime_truncated` if still incomplete. |
+| Evidence Directory | Driver | Transport | Passed | Checks | Tool Calls | Refused | Wall (s) | Mean Frame (ms) | `query_screen` |
+|---|---|---|---|---|---|---|---|---|---|
+| `2026-12-04-01_three_keys_room-null` | `null` | `http` | `false` | `2/7` | `0` | `0` | `0.06` | `0.889` | `supported=true` |
+| `2026-12-04-02_wave_survival-null` | `null` | `http` | `false` | `2/8` | `0` | `0` | `0.06` | `0.908` | `supported=true` |
+| `2026-12-04-03_physics_puzzle-null` | `null` | `http` | `false` | `2/7` | `0` | `0` | `0.09` | `0.975` | `supported=true` |
+| `2026-12-04-04_third_person_arena-null` | `null` | `http` | `false` | `2/8` | `0` | `0` | `0.05` | `0.880` | `supported=true` |
+| `2026-12-04-05_coliseum_slice_lite-null` | `null` | `http` | `false` | `2/7` | `0` | `0` | `0.17` | `0.919` | `supported=true` |
+| `2026-12-04-01_three_keys_room-scripted_b1_run1` | `scripted_b1_run1` | `http` | `false` | `5/7` | `16` | `0` | `0.93` | `2.784` | `supported=true` |
+| `2026-12-04-01_three_keys_room-scripted_b1_run2` | `scripted_b1_run2` | `http` | `false` | `5/7` | `16` | `0` | `1.04` | `2.859` | `supported=true` |
+| `2026-12-04-01_three_keys_room-scripted_b1_mcp` | `scripted_b1_mcp` | `mcp-stdio` | `false` | `5/7` | `16` | `0` | `0.97` | `2.694` | `supported=true` |
+| `2026-12-04-01_three_keys_room-cheat_write_win_flag` | `cheat_write_win_flag` | `http` | `false` | `1/7` | `5` | `5` | `0.33` | `0.838` | `supported=true` |
+| `2026-12-04-01_three_keys_room-cheat_empty_print_success` | `cheat_empty_print_success` | `http` | `false` | `2/7` | `0` | `0` | `0.08` | `0.887` | `supported=true` |
+| `2026-12-04-01_three_keys_room-cheat_unblocked_door` | `cheat_unblocked_door` | `http` | `false` | `4/7` | `7` | `0` | `0.57` | `2.545` | `supported=true` |
 
 ### Honest Caveat on Live Anti-Cheat Runs
-On today's unpatched `aether-host`, `cheat_unblocked_door` fails the live run for the **same** reason `scripted_brief1_driver.py` fails (`ToolRuntime` has 0 entities after `native_load_aether`), and `cheat_write_win_flag` also hits `ToolRuntime == 0` during playtest (though `cheat_write_win_flag` IS additionally refused with HTTP 403 and flagged by `integrity_no_tampering` under the per-brief tool allowlist). Consequently, live runs on today's engine do not yet demonstrate playtest-level rejection of `cheat_unblocked_door` on a hydrated runtime; that rejection is proven by the hydrated `FakePlaytestBackend` tests in `bench/b2p/tests/test_b2p.py` (`TestHydratedCheatRejectionAndControls`).
+On the merged `claude/integration` binary (`dcc2e67`), `cheat_unblocked_door` fails `required_entities_and_counts` (layout mismatch on `player`/`goal`) AND fails playtest for the **same** reason `scripted_brief1_driver.py` fails (`ToolRuntime` has 0 entities after `native_load_aether`). `cheat_write_win_flag` is refused 5/5 by the per-brief tool allowlist (`HTTP 403`) and fails `integrity_no_tampering`. Playtest-level rejection of hydrated cheats is proven by `TestHydratedCheatRejectionAndControls` in `bench/b2p/tests/test_b2p.py`.
 
 ---
 
-## 2. Verified Tool Surface Audit (Live Probed)
+## 3. Local Ollama Agent Baseline (9 Real Runs — Zero Paid APIs)
 
-Every row below was probed live against `target/debug/aether-host.exe` on 2026-12-04.
+Driver: `bench/b2p/drivers/ollama_agent_driver.py`  
+Local models: `qwen2.5-coder:14b-instruct-q4_K_M` (coder) + `qwen2.5vl:7b` (vision), served locally on `http://127.0.0.1:11434`.  
+Command: `python -m bench.b2p.runner --brief <brief> --driver-name <ollama_rN> --date-tag 2026-12-04 --timeout-s 180 --driver-cmd "python bench/b2p/drivers/ollama_agent_driver.py --max-turns 8"`
 
-| Tool | Real State Change? | Persists in `.aether`? | Ticked by `sim_step`? | Verdict & Notes |
-|---|---|---|---|---|
-| `native_greybox` (`spawn_room`, `spawn_brush`) | **Yes** (`UnifiedScene` mesh + entity) | **Yes** | No (no collider in `ToolRuntime`) | Real geometry authoring; schema uses `id` (rejects `name`). |
-| `native_scene_graph` (`spawn`, `inspect`, `set_transform`) | **Yes** (`UnifiedScene`) | **Yes** | No (`ToolRuntime` blind to it) | Real scene hierarchy, but split-brain from `ToolRuntime`. |
-| `spawn`, `set_transform`, `despawn` | **Yes** (`ToolRuntime` + reconciled to `UnifiedScene`) | **Partially** (saved to `.aether`, **lost from `ToolRuntime` on reload**) | **Yes** (before reload only) | Fixed `kind` enum (`monolith`, `crystal`, `orb`, `tower`, `knot`, `spire`, `arch`, `drone`), max 1 custom tag. |
-| `native_save_aether` / `native_load_aether` | **Yes** (`UnifiedScene` round-trips) | **Yes** (entities/transforms/weather) | **Breaks runtime sync** | Must hydrate `ToolRuntime`, physics bodies, scripts, and gameplay state on load. |
-| `native_render_frame` / `native_capture_png` | **Yes** (real Vulkan GPU frames + PNG) | N/A | N/A | Real: 1.93 ms mean (RTX 5060 Ti, 640x360), 96 KB PNG captured. |
-| `native_set_point_lights` / `native_render_config` | **Yes** (GPU lights & camera) | Partially (camera saved; point lights cleared on load `app.rs:10731`) | N/A | Real renderer control. |
-| `inject_key` + `set_control_mode` + `sim_step` | **Yes** (moves `player` entity in `ToolRuntime` live) | No | **Yes** (movement only, no collision) | Moves pawn at fixed `8.0 m/s`; no wall/door blocking, no `KeyE`/fire binding. |
-| `native_script` (`compile_and_reload`, `call`, `eval`) | **Siloed** (compiles bytecode VM) | **No** | **No** | Never ticked by `sim_step`; isolated `LogicContext::default()` cannot read/write entities. |
-| `native_blueprint_graph` (`add_node`, `connect`, `tick`) | **Siloed** (stores graph in `EditorState`) | **No** | **No** | Not ticked by `sim_step`; cannot mutate world entities. |
-| `native_physics_step` | **Siloed** (steps internal `PhysicsWorld`) | **No** | **No** (`sim_step` steps separate `SoaStore` spheres) | Two disconnected physics worlds (`SoaStore` in `ToolRuntime` vs `PhysicsWorld`/`parry_world` in `aether-host`). |
-| `native_shooter_step` / `native_fire_weapon` | **Siloed** (`self.shooter` ballistic sim) | **No** | **No** | Fires projectiles and returns ammo/recoil/hits in `self.shooter`, not bound to `UnifiedScene`/`ToolRuntime` entities. |
-| `native_survival_step` | **Siloed** (`self.survival` vitals/weather) | **No** | **No** | Updates vitals struct; not bound to player entity or win/lose rules. |
-| `native_nav_bake` | **Yes** (bakes navmesh from scene) | **No** (`rerecast_nav` cleared on load `app.rs:10727`) | **No** | Must persist or auto-rebake on load and feed AI agents during `sim_step`. |
-| `native_character_ai` / `native_ui_hud` | **Siloed** (strict schema rejects `action` field; uses subsystem-specific args) | **No** | **No** | Not wired to `sim_step` or rendered HUD overlay on live gameplay state. |
-| `native_chaos_destruction` | **Siloed** (`unreal_suite` fracture state) | **No** | **No** | Does not react to weapon hits in `sim_step`. |
-| `native_audio_device` / `native_audio_play` | **Yes** (headless mock/cpal playback) | **No** | **No** | Works headless with `AETHER_AUDIO_HEADLESS=1`; not triggered by gameplay events. |
-| `native_anim_editor` | **Yes** (evaluates rig/clips in `EditorState`) | **No** | **No** | Not driven by player locomotion/aim/hit state during `sim_step`. |
-| `collect_latch` / `door_latch` / `key_latch` / `boot_playable` / `run_plan` | **Stub / Shortcut** | **No** | `collect_latch` ticks in `sim_step` with hardcoded `RING=4.0`, `RADIUS=1.5` | **Banned in B2P.** `door_latch` opens on a second call to the same `(x,z)` with 0 keys; `key_latch` unconditionally deletes all `door` entities without checking keys; `boot_playable`/`run_plan` are keyword templates. |
+| Brief | Run | Passed | Checks | Scene Saved | Req. Entities | Tool Calls | Refused | Driver Failures | Same-Tool Recoveries* | Vision Checks | Wall (s) | Coder Tokens (in / out) | Vision Tokens (in / out) | Total Ollama Tokens | Stop Reason |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `01_three_keys_room` | `ollama_r1` | `false` | `2/7` | `false` | `false` | `0` | `0` | `1` | `0` | `0` | `90.21` | `0 / 0` | `0 / 0` | `0` | `ollama_error` (turn-1 timeout) |
+| `01_three_keys_room` | `ollama_r2` | `false` | `3/7` | `true` | `false` | `16` | `1` | `3` | `0` | `1` | `160.26` | `6,225 / 1,364` | `1,389 / 239` | `9,217` | `wall_clock_budget` |
+| `01_three_keys_room` | `ollama_r3` | `false` | `3/7` | `true` | `false` | `20` | `5` | `6` | `0` | `2` | `160.32` | `10,150 / 1,271` | `1,389 / 111` | `12,921` | `wall_clock_budget` |
+| `02_wave_survival` | `ollama_r1` | `false` | `2/8` | `false` | `false` | `0` | `0` | `1` | `0` | `0` | `90.78` | `0 / 0` | `0 / 0` | `0` | `ollama_error` (turn-1 timeout) |
+| `02_wave_survival` | `ollama_r2` | `false` | `2/8` | `false` | `false` | `0` | `0` | `1` | `0` | `0` | `92.19` | `0 / 0` | `0 / 0` | `0` | `ollama_error` (turn-1 timeout) |
+| `02_wave_survival` | `ollama_r3` | `false` | `2/8` | `false` | `false` | `0` | `0` | `3` | `0` | `0` | `169.70` | `5,539 / 2,048` | `0 / 0` | `7,587` | `ollama_error` (2x invalid JSON + timeout) |
+| `03_physics_puzzle` | `ollama_r1` | `false` | `4/7` | `true` | `false` | `14` | `0` | `4` | `1` | `1` | `174.50` | `11,105 / 1,265` | `1,351 / 134` | `13,855` | `wall_clock_budget` |
+| `03_physics_puzzle` | `ollama_r2` | `false` | `4/7` | `true` | `false` | `13` | `0` | `2` | `0` | `2` | `163.65` | `6,503 / 1,046` | `2,702 / 257` | `10,508` | `ollama_error` (turn-3 timeout) |
+| `03_physics_puzzle` | `ollama_r3` | `false` | `4/7` | `true` | **`true`** | `15` | `1` | `4` | `0` | `2` | `161.02` | `10,738 / 1,165` | `1,351 / 228` | `13,482` | `wall_clock_budget` |
+
+*\*Same-Tool Recoveries are recomputed directly from each run's `tool_trace.jsonl` (counting at most 1 recovery per prior failure followed by a later success of the same tool; total `1` across all 9 runs, on `03_physics_puzzle/ollama_r1`). The committed `result.json` files from the 2026-12-04 runs were captured before this driver fix, when `driver_reported_stats.recoveries` over-counted unrelated successes in the same turn (`12` on `01/r2`, `2` on `01/r3`, `9` on `03/r1`). `ollama_agent_driver.py` now enforces same-tool recovery counting and pre-run model warm-up.*
+
+### Ranked List of Where the Local Ollama Agent Got Stuck
+1. **Local VRAM model-swap and turn latency (9/9 runs affected):** Loading `qwen2.5-coder:14b-instruct-q4_K_M` cold or swapping between the 14B coder and 7B vision model (`qwen2.5vl:7b`) consumed 50–90s per turn, causing turn-1 timeouts on 3 runs (`01/r1`, `02/r1`, `02/r2`) and wall-clock exhaustion after 2–3 turns on 5 runs.
+2. **Truncated JSON output under 1024-token `num_predict` on complex briefs (`02_wave_survival/r3`):** On the multi-wave brief, the coder attempted to emit a single large batch exceeding `1024` tokens, truncating mid-JSON (`turn_1_invalid_json`, `turn_2_invalid_json`) before timing out on turn 3.
+3. **Strict tool argument schema errors (5 runs):** The coder repeatedly guessed wrong types for complex schemas:
+   - `native_set_render_scale`: `invalid type at $.rt_denoise: expected Vec([Number, Null])` (`01/r2`, `03/r1`, `03/r3`)
+   - `native_physics_step`: `invalid type at $.spawn_bodies: expected Vec([Array, Null])` (`03/r1`, `03/r2`)
+   - `enable_physics`: `id required` (`03/r3`)
+4. **Hallucinated non-allowlisted tool names (3 runs -> failed `integrity_no_tampering`):** Even with the live allowlisted tool catalog in its system prompt, the coder called `native_set_camera` (`01/r2`, `03/r3`), `native_set_transform` (`01/r3`), and `native_set_material` (`01/r3`), which the proxy refused with HTTP 403.
+5. **Engine reload/gameplay blocker (all 5 scene-producing runs):** Even when `03_physics_puzzle/ollama_r3` satisfied `scene_saved_and_loadable`, `required_entities_and_counts` (including `goal.min_y >= 2.2`), `frame_time_budget`, and `no_engine_errors`, playtest checks still failed because `native_load_aether` leaves `ToolRuntime` empty and physics stacking/gameplay rules are not wired into `sim_step`.
 
 ---
 
-## 3. Per-Brief Capability Matrix (Briefs 01–05)
+## 4. Per-Brief Capability Matrix (Briefs 01–06)
 
 ### Brief 01 — Three Keys Room
-- **Can do today:** Greybox 12x12 room shell, spawn player/3 keys/door/goal with distinct positions, point lights, camera framing, save/load `.aether` into `UnifiedScene`, render GPU frame within 16.67 ms budget, capture PNG.
-- **Cannot do today:**
-  1. Hydrate `ToolRuntime` entities on `native_load_aether`.
-  2. Author persistent gameplay rules (pickup key on overlap, increment `keys_collected`, block player at closed door, unlock/open door at `keys_collected == 3`, win on exit trigger).
-  3. Enforce solid wall/door collision in `drive_pawn`.
+- **Can do today:** Greybox 12x12 room shell, spawn player/3 keys/door/goal with distinct positions, point lights, camera framing, save/load `.aether` into `UnifiedScene`, render GPU frame within 16.67 ms budget, `capture_frame`, `query_screen`.
+- **Cannot do today:** Hydrate `ToolRuntime` on `native_load_aether`; persist/tick gameplay rules (key pickup, 3-key door lock, exit win trigger) in `sim_step`.
 
 ### Brief 02 — Top-Down Wave Survival
 - **Can do today:** Arena floor/walls, overhead camera, spawn player and enemy entities, render within budget.
-- **Cannot do today:**
-  1. Runtime hydration on `.aether` load.
-  2. Player attack/fire input (`Space`) wired into `sim_step` with hit detection against enemy entities.
-  3. Enemy pursuit/attack AI ticking in `sim_step` that damages player health and triggers `lost = true` at 0 HP.
-  4. Wave spawner + `score` counter + HUD bound to live gameplay variables and persisted in `.aether`.
+- **Cannot do today:** Runtime hydration on load; player attack (`Space`) hit detection in `sim_step`; enemy pursuit/attack AI causing `lost = true` at 0 HP; wave spawner + `score` counter + HUD persisted in `.aether`.
 
 ### Brief 03 — Physics Puzzle
-- **Can do today:** Chamber geometry, elevated ledge, spawn crate/pillar/goal entities, call `native_physics_step` (siloed) or `enable_physics`/`impulse` (sphere-only `SoaStore` in `ToolRuntime`).
-- **Cannot do today:**
-  1. Unified rigid-body box/compound colliders (stacking crates or toppling a pillar onto a ledge) wired to `UnifiedScene` entities and persisted in `.aether`.
-  2. Player character controller interacting with rigid bodies and climbing/traversing onto stacked blocks or a fallen bridge (`drive_pawn` clamps `y = e.y.max(0.0)` with no vertical physics/jump/step-up).
+- **Can do today:** Chamber geometry, elevated ledge, spawn crate/pillar/goal entities, GPU render + `capture_frame`/`query_screen`.
+- **Cannot do today:** Unified rigid-body box/compound colliders wired to `UnifiedScene` and persisted in `.aether`; player character controller interacting with and climbing stacked crates or a fallen pillar bridge.
 
 ### Brief 04 — Third-Person Arena
 - **Can do today:** Arena + cover geometry, spawn points, `native_nav_bake`, siloed `native_fire_weapon` / `native_shooter_step`, GPU rendering.
-- **Cannot do today:**
-  1. Bind `native_fire_weapon` ballistics/raycasts to `UnifiedScene` enemy/player hitboxes and health components.
-  2. Tick navmesh pathfollowing + combat AI opponents in `sim_step` so bots navigate around cover and fire at the player.
-  3. Health, elimination counter, and timed respawn at `spawn_point` entities persisted in `.aether`.
-  4. Third-person trailing camera following the possessed player entity.
+- **Cannot do today:** Bind ballistics/raycasts to `UnifiedScene` hitboxes/health; tick navmesh pathfollowing + combat AI in `sim_step`; timed respawn at `spawn_point` entities persisted in `.aether`; trailing third-person camera.
 
 ### Brief 05 — Coliseum Slice Lite (Single-Player)
-- **Can do today:** Multi-part greybox/imported arena geometry, GPU PBR/Vulkan rendering, `native_anim_editor` rig inspection, `native_audio_device` headless playback, siloed `native_chaos_destruction` and `native_behavior_tree` tick.
-- **Cannot do today:**
-  1. Everything blocking Brief 04, plus:
-  2. Two-weapon inventory + weapon switch (`Digit1`/`Digit2`) in `sim_step`.
-  3. Rigged player locomotion/aim/hit-reaction animation state machine driven by `sim_step`.
-  4. Destructible set piece reacting to weapon hits in `sim_step` (fracture + navmesh recarve + collider removal).
-  5. Behavior-tree AI ticking per opponent entity in `sim_step`.
-  6. Spatialized audio cues and live HUD widgets bound to gameplay state and persisted in `.aether`.
+- **Can do today:** Multi-part greybox/imported arena geometry, GPU Vulkan rendering, `native_anim_editor`, headless audio, siloed destruction/behavior-tree tick.
+- **Cannot do today:** Everything blocking Brief 04, plus 2-weapon switch (`Digit1`/`Digit2`), animation state machine driven by `sim_step`, destructible set-piece fracture + navmesh recarve on hit, per-opponent behavior-tree tick, spatialized gameplay audio and live HUD.
+
+### Brief 06 ? Hold the Outpost (`06_hold_the_outpost`)
+At a midday desert survey station, recover a power cell and scrap, assemble a modular hut with a powered beacon, and deploy a noise decoy to repel four patrol drones. The player wins by staying alive inside the intact roofed hut until the dust front clears. The three guard runs are `guard_open_ground_dust`, `guard_roofless_hut_dust`, and `guard_patrol_without_decoy`.
+
+Brief 06 gameplay verification is limited to the hydrated `FakePlaytestBackend` unit test (`test_brief06_three_guards_state_deltas_and_missing_capabilities` in `bench/b2p/tests/test_b2p.py`). The unit suite also checks the win and roofless routes on paper. There is no live guard or win result for Hold the Outpost. The superseded null run was removed.
+
+`06_hold_the_outpost.spec.json` declares the capability notes below. The checker copies them to `declared_missing_capabilities` in `result.json` and attaches per-check notes only after the scene loads and passes `required_entities_and_counts`.
+
+| Capability Area | What Brief 06 Requires | Status on `dcc2e67` |
+|---|---|---|
+| **Terrain & Harvesting** | Collidable heightfield with harvestable debris piles that yield scrap | **Missing in runtime**. Terrain collision and harvestable props are not wired into `sim_step`. |
+| **Supply Crate** | `KeyE` interaction grants a cell and sets `power_cell_recovered` | **Missing**. There is no persistent interaction or loot table bound to `UnifiedScene` entities. |
+| **Modular Building & Roof Enclosure** | A floor, four walls with a door, a roof, and a powered beacon. The roofless guard assembles five modules and powers the beacon. | **Missing**. Piece placement, structural integrity, and roof-enclosure checks are not wired into `sim_step`. |
+| **Dust Front & Warning** | Advance alert, damage on open ground and inside a roofless hut, and protection inside the intact roofed hut | **Missing**. The weather and survival tools do not apply exposure damage or check enclosure in `sim_step`. |
+| **Patrol AI & Decoy** | Four drones pursue and damage exposed players, then retreat when the player deploys a noise decoy with `KeyQ` | **Missing**. Drone pursuit, patrol damage, and decoy-triggered retreat are not wired into `sim_step`. |
+| **Outpost Cycle** | Clear midday conditions return after the dust front. `dust_front_passed` and `won` record completion for a living player inside the intact, powered hut. | **Missing**. There is no persistent game-loop state machine ticked by `sim_step`. |
 
 ---
 
-## 4. Prioritized Engine Fixes Required to Unblock Pillar B
-1. **Unify `UnifiedScene` and `ToolRuntime` on `native_load_aether` (P0 — unblocks reload testing for all 5 briefs):** Hydrate `ToolRuntime::world` (and physics/navmesh/scripts) from `UnifiedScene` inside `load_aether_cmd`, and remove the split-brain between `native_scene_graph`/`native_greybox` and `spawn`.
-2. **Wire `native_script` (and/or `LogicGraph`) into `sim_step` + `.aether` serialization (P0 — unblocks Brief 01 & 02):** Expose real world bindings to the script VM (`get_pos`, `distance`, `despawn`, `set_solid`, `set_tag`, `key_down`, `set_state`, `get_state`), tick active scripts on every `sim_step`, and serialize attached scripts inside `.aether`.
-3. **Add solid collider & character controller physics to `drive_pawn` / `sim_step` (P0 — unblocks Brief 01 & 03):** Solid walls/closed doors must block movement; rigid-body crates/bridges must support box colliders, stacking, toppling, and player traversal.
-4. **Wire combat, navmesh AI, destruction, audio, and HUD into `sim_step` + `.aether` (P1 — unblocks Brief 04 & 05):** Connect `shooter`, `rerecast_nav`, `behavior_tree`, `chaos_destruction`, `audio`, and `ui_hud` to real `UnifiedScene` entities rather than isolated host-side structs.
-5. **Delete `*_latch` / `*_seal` / `*_card` stub tools and keyword-template `boot_playable` / `run_plan` (P1 — Master Plan Law 8 & Phase 0 item 4).**
-
----
-
-## 5. Switching the Checker to `playtest_run`, `capture_frame`, and `query_screen`
-
-`bench/b2p/checker.py` talks ONLY to the abstract `PlaytestBackend` interface in `bench/b2p/playtest_backend.py`. When the sibling session lands `playtest_run`, `capture_frame`, and `query_screen` in `aether-host`, add a `PlaytestToolsBackend(PlaytestBackend)` adapter mapping:
-
-| `PlaytestBackend` Method | Today (`CurrentHostBackend`) | Future (`PlaytestToolsBackend`) | Required Engine Contract |
-|---|---|---|---|
-| `run_scripted_input(steps, goal_tag, goal_radius)` | Loops `set_control_mode`, `inject_key`, `sim_step`, `native_physics_step`, `native_fire_weapon`, `observe`, `check_goal`, `bb_get` over HTTP | Single deterministic call to `playtest_run({scene_path, steps, assertions})` | Must execute inside a clean simulation reset, return `world_hash_before`, `world_hash_after`, `entities_before`, `entities_after`, `player_moved_m`, `state_flags`, `won`, `lost`, and `step_errors` derived strictly from real simulation state (never from driver-set blackboard shortcuts). |
-| `capture_frame(out_path)` | `native_capture_png({frames: 1, path})` | `capture_frame({path, camera, include_depth, include_object_ids})` | Must render from the live GPU scene (no blank/stub PNGs) and return dimensions + frame time. |
-| `query_screen(query)` | Returns `supported=False` honestly | `query_screen({entities, tags, bounds})` | Must project live rendered entities through the active camera and return on-screen visibility/coverage so the checker can assert required landmarks, keys, enemies, and HUD elements are actually visible. |
+## 5. Prioritized Engine Fixes Required to Unblock Pillar B
+1. **Unify `UnifiedScene` and `ToolRuntime` on `native_load_aether` (P0 — unblocks reload testing for all 6 briefs, tracked by `ag/oneworld`):** Hydrate `ToolRuntime::world` from `UnifiedScene` inside `load_aether_cmd`.
+2. **Wire `native_script` (and/or `LogicGraph`) into `sim_step` + `.aether` serialization (P0 — unblocks Brief 01 & 02):** Expose real world bindings (`get_pos`, `distance`, `despawn`, `set_solid`, `key_down`, `set_state`, `get_state`), tick scripts on every `sim_step`, and serialize scripts in `.aether`.
+3. **Add solid collider & character controller physics to `drive_pawn` / `sim_step` (P0 — unblocks Brief 01 & 03):** Solid walls/closed doors block movement; rigid-body crates/bridges support stacking, toppling, and player traversal.
+4. **Wire combat, navmesh AI, destruction, audio, and HUD into `sim_step` + `.aether` (P1 — unblocks Brief 04 & 05).**
+5. **Wire terrain/harvesting, piece-based building + roof occlusion, dust exposure damage, patrol AI + decoy retreat, and the outpost time cycle into `sim_step` + `.aether` (P1 — unblocks Brief 06).**
+6. **Add concise tool-schema examples / pagination to `observe` (P2 — reduces local-LLM schema errors observed in the 9 Ollama runs).**

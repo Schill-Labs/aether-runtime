@@ -13,8 +13,12 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+import shutil
+import uuid
 
-from .host_client import AetherHostProcess
+from .host_client import AetherHostProcess, repo_root
+
+PLAYTEST_FIXED_DT: float = 1.0 / 60.0
 
 _CORE_OBSERVE_TAGS: frozenset[str] = frozenset(
     {
@@ -36,6 +40,13 @@ _CORE_OBSERVE_TAGS: frozenset[str] = frozenset(
         "cover",
         "spawn_point",
         "destructible",
+        "terrain",
+        "supply_crate",
+        "debris_pile",
+        "hut_module",
+        "hut_roof",
+        "survey_beacon",
+        "patrol_drone",
     }
 )
 
@@ -54,6 +65,17 @@ _STATE_FLAG_KEYS: tuple[str, ...] = (
     "player_damage_taken",
     "ai_attacks",
     "destructible_broken",
+    "scrap_collected",
+    "power_cell_recovered",
+    "hut_modules_placed",
+    "hut_roofed",
+    "hut_intact",
+    "beacon_powered",
+    "dust_alert_issued",
+    "dust_damage_taken",
+    "patrol_damage_taken",
+    "patrol_drones_repelled",
+    "dust_front_passed",
 )
 
 
@@ -105,6 +127,7 @@ class PlaytestRunResult:
     won_after: bool = False
     lost_before: bool = False
     lost_after: bool = False
+    playtest_run_summary: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -441,6 +464,42 @@ class CurrentHostBackend(PlaytestBackend):
             if cg.get("ok") and isinstance(cg.get("result"), dict):
                 goal_dist = float(cg["result"].get("dist", 9999.0))
 
+        # Also invoke the integration-branch deterministic `playtest_run` over UnifiedScene
+        # so real AABB collision, events, tick hashes, and frame/memory telemetry are recorded.
+        playtest_summary: dict[str, Any] = {}
+        inputs, ticks, dt = _steps_to_playtest_timeline(steps)
+        if ticks > 0:
+            pr = self.host.call_tool(
+                "playtest_run",
+                {
+                    "scene": "current",
+                    "ticks": ticks,
+                    "dt": dt,
+                    "seed": 42,
+                    "player_speed": 8.0,
+                    "goal_radius": float(goal_radius),
+                    "inputs": inputs,
+                    # playtest_run requires at least one assertion; this neutral one only
+                    # records the outcome, it does not judge the run.
+                    "assertions": [{"kind": "outcome", "expected": "playing"}],
+                },
+            )
+            if pr.get("ok") and isinstance(pr.get("result"), dict):
+                pres = pr["result"]
+                playtest_summary = {
+                    "ok": True,
+                    "outcome": pres.get("outcome"),
+                    "world_hash": pres.get("world_hash"),
+                    "ticks": ticks,
+                    "events_count": len(pres.get("events") or []),
+                    "events_sample": (pres.get("events") or [])[:10],
+                    "final_entity_count": len(pres.get("final_entities") or []),
+                    "frame_time_stats": pres.get("frame_time_stats"),
+                    "memory_stats": pres.get("memory_stats"),
+                }
+            else:
+                playtest_summary = {"ok": False, "error": str(pr.get("error", "playtest_run failed"))}
+
         return PlaytestRunResult(
             ok=len(step_errors) == 0,
             error="; ".join(step_errors) if step_errors else None,
@@ -465,6 +524,7 @@ class CurrentHostBackend(PlaytestBackend):
             won_after=won_after,
             lost_before=lost_before,
             lost_after=lost_after,
+            playtest_run_summary=playtest_summary,
         )
 
     def measure_frame_time(self, warmup: int = 3, frames: int = 10) -> FrameTimeResult:
@@ -551,21 +611,72 @@ class CurrentHostBackend(PlaytestBackend):
 
     def capture_frame(self, out_path: Path) -> CaptureResult:
         out_path.parent.mkdir(parents=True, exist_ok=True)
-        r = self.host.call_tool("native_capture_png", {"frames": 1, "path": str(out_path)})
-        if r.get("ok") and out_path.is_file() and out_path.stat().st_size > 0:
+        # Use integration-branch `capture_frame` (sandboxed under evidence/agent/eyes/),
+        # using a unique per-capture subfolder so concurrent runs never delete each other's files.
+        tmp_rel = f"evidence/agent/eyes/b2p_tmp/cap_{uuid.uuid4().hex[:12]}/frame.png"
+        tmp_abs = repo_root() / tmp_rel
+        try:
+            r = self.host.call_tool(
+                "capture_frame",
+                {"camera": "active", "width": 640, "height": 360, "frames": 1, "path": tmp_rel},
+            )
+            if r.get("ok") and tmp_abs.is_file() and tmp_abs.stat().st_size > 0:
+                shutil.copy2(tmp_abs, out_path)
+                return CaptureResult(ok=True, supported=True, path=str(out_path))
+        finally:
+            if tmp_abs.is_file():
+                try:
+                    tmp_abs.unlink()
+                except OSError:
+                    pass
+            try:
+                tmp_abs.parent.rmdir()
+            except OSError:
+                pass
+            try:
+                tmp_abs.parent.parent.rmdir()
+            except OSError:
+                pass
+
+        # Fallback to native_capture_png if capture_frame failed
+        r2 = self.host.call_tool("native_capture_png", {"frames": 1, "path": str(out_path)})
+        if r2.get("ok") and out_path.is_file() and out_path.stat().st_size > 0:
             return CaptureResult(ok=True, supported=True, path=str(out_path))
         return CaptureResult(
             ok=False,
             supported=True,
             path=None,
-            error=str(r.get("error", "native_capture_png did not produce file")),
+            error=str(r2.get("error", "capture_frame and native_capture_png did not produce file")),
         )
 
     def query_screen(self, query: dict[str, Any]) -> QueryScreenResult:
+        r = self.host.call_tool(
+            "query_screen",
+            {
+                "camera": str(query.get("camera", "active")),
+                "width": int(query.get("width", 640)),
+                "height": int(query.get("height", 360)),
+                "min_coverage_pct": float(query.get("min_coverage_pct", 0.0)),
+            },
+        )
+        if r.get("ok") and isinstance(r.get("result"), dict):
+            res = r["result"]
+            ents = res.get("entities") or []
+            return QueryScreenResult(
+                ok=True,
+                supported=True,
+                reason="ok",
+                data={
+                    "source": res.get("source"),
+                    "visible_count": int(res.get("visible_count", len(ents))),
+                    "frame_ms": res.get("frame_ms"),
+                    "visible_names": [str(e.get("name", "")) for e in ents[:32] if isinstance(e, dict)],
+                },
+            )
         return QueryScreenResult(
             ok=False,
             supported=False,
-            reason="query_screen tool is not yet implemented in aether-host (pending sibling session)",
+            reason=str(r.get("error", "query_screen call failed")),
             data={"requested_query": query},
         )
 
@@ -573,54 +684,6 @@ class CurrentHostBackend(PlaytestBackend):
         with self.host._lock:
             return list(self.host.stderr_lines)
 
-
-#: Canonical fixed simulation timestep matching `aether_core::sim::FIXED_DT` (60 Hz).
-PLAYTEST_FIXED_DT: float = 1.0 / 60.0
-
-
-def _steps_to_playtest_timeline(
-    steps: list[dict[str, Any]],
-) -> tuple[list[dict[str, Any]], int, float]:
-    """Convert B2P scripted `steps` into `(inputs, total_ticks, dt)` for `playtest_run`
-    using the engine's canonical fixed tick (`PLAYTEST_FIXED_DT = 1/60 s`)."""
-    dt = PLAYTEST_FIXED_DT
-
-    held_keys: set[str] = set()
-    yaw_deg: float | None = None
-    cur_tick = 0
-    inputs: list[dict[str, Any]] = []
-
-    for step in steps:
-        op = str(step.get("op", ""))
-        repeat = max(1, int(step.get("repeat", 1)))
-        if op == "set_camera":
-            if "yaw" in step and isinstance(step["yaw"], (int, float)):
-                yaw_deg = math.degrees(float(step["yaw"]))
-        elif op == "inject_key":
-            code = str(step.get("key", ""))
-            down = bool(step.get("down", True))
-            if code:
-                if down:
-                    held_keys.add(code)
-                else:
-                    held_keys.discard(code)
-        elif op == "sim_step":
-            sec = float(step.get("seconds", dt)) * repeat
-            n_ticks = max(1, int(round(sec / dt)))
-            start_tick = cur_tick
-            end_tick = cur_tick + n_ticks
-            if held_keys or yaw_deg is not None:
-                entry: dict[str, Any] = {
-                    "start_tick": start_tick,
-                    "end_tick": end_tick,
-                    "keys": sorted(held_keys),
-                }
-                if yaw_deg is not None:
-                    entry["yaw_deg"] = yaw_deg
-                inputs.append(entry)
-            cur_tick = end_tick
-
-    return inputs, max(1, cur_tick), dt
 
 
 class PlaytestToolsBackend(CurrentHostBackend):
@@ -790,3 +853,59 @@ class PlaytestToolsBackend(CurrentHostBackend):
             reason=str(r.get("error", "query_screen failed")),
             data={"requested_query": query},
         )
+
+def _steps_to_playtest_timeline(
+    steps: list[dict[str, Any]],
+    dt: float = PLAYTEST_FIXED_DT,
+) -> tuple[list[dict[str, Any]], int, float]:
+    """Convert B2P step list into deterministic `playtest_run` `(inputs, ticks, dt)`.
+
+    Carries fractional tick remainders across repeats and steps so repeated sub-tick
+    intervals (e.g., 0.0625 s * 56 = 3.5 s at 1/60 s) sum to exact tick counts (210)
+    without per-repeat rounding drift.
+    """
+    tick = 0
+    elapsed_s = 0.0
+    yaw_deg = 0.0
+    held_keys: set[str] = set()
+    inputs: list[dict[str, Any]] = []
+    for step in steps:
+        op = str(step.get("op", ""))
+        repeat = int(step.get("repeat", 1))
+        for _ in range(repeat):
+            if op == "set_camera":
+                if "yaw" in step:
+                    yaw_deg = math.degrees(float(step["yaw"]))
+            elif op == "inject_key":
+                k = str(step.get("key", ""))
+                if step.get("down", True):
+                    held_keys.add(k)
+                else:
+                    held_keys.discard(k)
+            elif op == "sim_step":
+                secs = float(step.get("seconds", dt))
+                elapsed_s += secs
+                target_tick = int(round(elapsed_s / dt))
+                n_ticks = max(0, target_tick - tick)
+                if n_ticks > 0 and held_keys:
+                    keys_sorted = sorted(held_keys)
+                    yaw_r = round(yaw_deg, 4)
+                    if (
+                        inputs
+                        and inputs[-1]["end_tick"] == tick
+                        and inputs[-1]["keys"] == keys_sorted
+                        and inputs[-1]["yaw_deg"] == yaw_r
+                    ):
+                        inputs[-1]["end_tick"] = tick + n_ticks
+                    else:
+                        inputs.append(
+                            {
+                                "start_tick": tick,
+                                "end_tick": tick + n_ticks,
+                                "keys": keys_sorted,
+                                "yaw_deg": yaw_r,
+                            }
+                        )
+                tick += n_ticks
+    total_ticks = min(tick if (tick > 0 or elapsed_s <= 0.0) else 1, 100_000)
+    return inputs, total_ticks, dt
