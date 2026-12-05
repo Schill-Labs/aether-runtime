@@ -2,12 +2,12 @@
 
 use std::collections::HashMap;
 
-use glam::{Mat4, Vec3};
+use glam::{Mat3, Mat4, Vec3};
 
 use crate::binary::{child_f64s, child_i32s, child_i64s, child_string, fbx_name, Node, Prop};
 use crate::xform::{
-    basis, convert_dir, convert_matrix, convert_point, decompose, geometric_matrix, local_matrix,
-    mat_from_fbx, safe_inverse, trs_matrix, Basis, Xform, FBX_TICKS_PER_SECOND,
+    basis, convert_dir, convert_matrix, convert_point, converted_local, decompose,
+    geometric_matrix, inherit_mul, mat_from_fbx, safe_inverse, Basis, Xform, FBX_TICKS_PER_SECOND,
 };
 use crate::{
     FbxChannel, FbxClip, FbxCluster, FbxError, FbxGeometry, FbxJoint, FbxMaterial, FbxModel,
@@ -97,7 +97,8 @@ pub(crate) fn build(version: u32, roots: &[Node]) -> Result<FbxScene, FbxError> 
     );
     let textures = build_textures(&indexed.texs, &indexed.videos, &links, &indexed.kind_of);
     let skin_rows = attach_skins(&indexed.skins, &indexed.clusters, &links, &indexed.kind_of);
-    let joints = build_joints(&models, &skin_rows);
+    let worlds = source_worlds(&models, &axes);
+    let joints = build_joints(&models, &skin_rows, &worlds);
     let joint_of: HashMap<i64, usize> = joints.iter().enumerate().map(|(i, j)| (j.id, i)).collect();
     let geometries = build_geometries(
         &indexed.geos,
@@ -353,6 +354,9 @@ fn xform_from(node: &Node) -> Xform {
         "ScalingPivot" => x.scaling_pivot = last3(props),
         "GeometricTranslation" => x.geometric_translation = last3(props),
         "GeometricRotation" => x.geometric_rotation_deg = last3(props),
+        "InheritType" => {
+            x.inherit_type = last_i64(props).unwrap_or(0).clamp(0, 2) as i32;
+        }
         "GeometricScaling" => {
             let s = last3(props);
             if s.iter().any(|v| v.is_finite() && *v != 0.0) {
@@ -372,7 +376,7 @@ fn fill_model_xform(model: &mut FbxModel, src: &Xform) {
 }
 
 fn apply_basis(model: &mut FbxModel, src: &Xform, axes: &Basis) {
-    let (t, q, s) = decompose(convert_matrix(local_matrix(src), axes));
+    let (t, q, s) = decompose(converted_local(src, axes));
     model.translation = t;
     model.rotation = q;
     model.scale = s;
@@ -861,7 +865,7 @@ fn read_geometry(
         .map(|(_, c)| c.as_slice())
         .unwrap_or(&[]);
     let (skin_joints, skin_weights) = pack_corners(&corners, controls, clusters, joint_of);
-    Ok(Some(FbxGeometry {
+    let mut mesh = FbxGeometry {
         id: geo.id,
         name: geo.name.clone(),
         model_id,
@@ -874,7 +878,43 @@ fn read_geometry(
         triangle_materials: tri_mats,
         skin_joints,
         skin_weights,
-    }))
+    };
+    if mesh.skin_joints.is_empty() {
+        // shortcut: hierarchy is rebuilt per mesh; share it if a file has many static meshes.
+        let model_index = model_id.and_then(|id| models.iter().position(|m| m.model.id == id));
+        let worlds = source_worlds(models, axes);
+        let world = model_index
+            .map(|index| worlds[index])
+            .unwrap_or(Mat4::IDENTITY);
+        bake_static_world(&mut mesh, world);
+    }
+    Ok(Some(mesh))
+}
+
+fn bake_static_world(mesh: &mut FbxGeometry, world: Mat4) {
+    let normal_mat = Mat3::from_mat4(world).inverse().transpose();
+    let linear = Mat3::from_mat4(world);
+    if world.determinant() < 0.0 {
+        for tri in mesh.indices.as_chunks_mut::<3>().0 {
+            tri.swap(1, 2);
+        }
+    }
+    for position in &mut mesh.positions {
+        *position = world
+            .transform_point3(Vec3::from_array(*position))
+            .to_array();
+    }
+    for normal in &mut mesh.normals {
+        let n = normal_mat.mul_vec3(Vec3::from_array(*normal));
+        *normal = n.try_normalize().unwrap_or(Vec3::Y).to_array();
+    }
+    for tangent in &mut mesh.tangents {
+        let v = linear
+            .mul_vec3(Vec3::new(tangent[0], tangent[1], tangent[2]))
+            .try_normalize()
+            .unwrap_or(Vec3::X);
+        *tangent = [v.x, v.y, v.z, tangent[3]];
+    }
 }
 
 fn geometric_from(src: &Xform) -> Mat4 {
@@ -1255,7 +1295,53 @@ fn skin_rows_to_public(rows: &[(SkinSrc, Vec<ClusterSrc>)], axes: &Basis) -> Vec
         .collect()
 }
 
-fn build_joints(models: &[ModelBuild], skins: &[(SkinSrc, Vec<ClusterSrc>)]) -> Vec<FbxJoint> {
+fn source_worlds(models: &[ModelBuild], axes: &Basis) -> Vec<Mat4> {
+    let mut world = vec![None; models.len()];
+    for i in 0..models.len() {
+        source_world_at(i, models, axes, &mut world, &mut Vec::new());
+    }
+    world
+        .into_iter()
+        .map(|m| m.unwrap_or(Mat4::IDENTITY))
+        .collect()
+}
+
+fn source_world_at(
+    i: usize,
+    models: &[ModelBuild],
+    axes: &Basis,
+    world: &mut [Option<Mat4>],
+    stack: &mut Vec<usize>,
+) {
+    if world[i].is_some() {
+        return;
+    }
+    if stack.contains(&i) {
+        world[i] = Some(Mat4::IDENTITY);
+        return;
+    }
+    stack.push(i);
+    let local = converted_local(&models[i].src, axes);
+    let w = match models[i].model.parent {
+        Some(p) if p < models.len() && p != i => {
+            source_world_at(p, models, axes, world, stack);
+            inherit_mul(
+                world[p].unwrap_or(Mat4::IDENTITY),
+                local,
+                models[i].src.inherit_type,
+            )
+        }
+        _ => local,
+    };
+    world[i] = Some(w);
+    stack.pop();
+}
+
+fn build_joints(
+    models: &[ModelBuild],
+    skins: &[(SkinSrc, Vec<ClusterSrc>)],
+    worlds: &[Mat4],
+) -> Vec<FbxJoint> {
     let models_local: Vec<FbxModel> = models.iter().map(|m| m.model.clone()).collect();
     let bone_ids: Vec<i64> = skins
         .iter()
@@ -1295,7 +1381,6 @@ fn build_joints(models: &[ModelBuild], skins: &[(SkinSrc, Vec<ClusterSrc>)]) -> 
             visit_joint(i, &models_local, &include, &mut seen, &mut order);
         }
     }
-    let worlds = world_matrices(&models_local);
     order
         .iter()
         .copied()
@@ -1353,38 +1438,6 @@ fn ancestor_joint(
         idx = models[p].parent;
     }
     None
-}
-
-fn world_matrices(models: &[FbxModel]) -> Vec<Mat4> {
-    let mut world = vec![None; models.len()];
-    for i in 0..models.len() {
-        world_at(i, models, &mut world, &mut Vec::new());
-    }
-    world
-        .into_iter()
-        .map(|m| m.unwrap_or(Mat4::IDENTITY))
-        .collect()
-}
-
-fn world_at(i: usize, models: &[FbxModel], world: &mut [Option<Mat4>], stack: &mut Vec<usize>) {
-    if world[i].is_some() {
-        return;
-    }
-    if stack.contains(&i) {
-        world[i] = Some(Mat4::IDENTITY);
-        return;
-    }
-    stack.push(i);
-    let local = trs_matrix(models[i].translation, models[i].rotation, models[i].scale);
-    let w = match models[i].parent {
-        Some(p) if p < models.len() && p != i => {
-            world_at(p, models, world, stack);
-            world[p].unwrap_or(Mat4::IDENTITY) * local
-        }
-        _ => local,
-    };
-    world[i] = Some(w);
-    stack.pop();
 }
 
 fn build_clips(
@@ -1588,7 +1641,7 @@ fn sample_property(target: AnimTarget, cnode: i64, ctx: &SampleCtx<'_>) -> Optio
                 ];
             }
         }
-        let (t, q, s) = decompose(convert_matrix(local_matrix(&x), axes));
+        let (t, q, s) = decompose(converted_local(&x, axes));
         samples_t.push(t);
         samples_q.push(q);
         samples_s.push(s);

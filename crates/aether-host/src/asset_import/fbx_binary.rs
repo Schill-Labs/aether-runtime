@@ -312,4 +312,185 @@ mod tests {
         }
         let _ = fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn z_up_preset_does_not_rotate_native_fbx_again() {
+        use aether_core::asset_meta::AssetRegistry;
+        use serde_json::Value;
+        use std::collections::BTreeMap;
+
+        let dir = std::env::temp_dir().join(format!("aether_fbx_axis_{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("up.fbx");
+        fs::write(&path, y_up_metre_triangle()).unwrap();
+        let mut settings = BTreeMap::new();
+        settings.insert("up_axis".into(), Value::from("Z"));
+        AssetRegistry::load_or_create_meta(&path, "mesh", Some(settings)).unwrap();
+        let scene = import_asset(&path, &ImportOptions::default()).unwrap();
+        let p = scene.parts[0].mesh.vertices[0].position;
+        assert!(
+            p[0].abs() < 1e-4 && p[1].abs() < 1e-4 && (p[2] - 1.0).abs() < 1e-4,
+            "preset Z-up rotated an already Y-up mesh: {p:?}"
+        );
+        assert!(scene
+            .conversions_applied
+            .iter()
+            .any(|n| n == "fbx_preset_up_axis_skipped"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// UnitScaleFactor 100, UpAxis Y. The first vertex is (0, 0, 1) metres.
+    fn y_up_metre_triangle() -> Vec<u8> {
+        fn s(text: &str) -> Vec<u8> {
+            let b = text.as_bytes();
+            let mut out = vec![b'S'];
+            out.extend_from_slice(&(b.len() as u32).to_le_bytes());
+            out.extend_from_slice(b);
+            out
+        }
+        fn f64s(vals: &[f64]) -> Vec<u8> {
+            let mut raw = Vec::new();
+            for v in vals {
+                raw.extend_from_slice(&v.to_le_bytes());
+            }
+            let mut out = vec![b'd'];
+            out.extend_from_slice(&(vals.len() as u32).to_le_bytes());
+            out.extend_from_slice(&0u32.to_le_bytes());
+            out.extend_from_slice(&(raw.len() as u32).to_le_bytes());
+            out.extend_from_slice(&raw);
+            out
+        }
+        fn i32s(vals: &[i32]) -> Vec<u8> {
+            let mut raw = Vec::new();
+            for v in vals {
+                raw.extend_from_slice(&v.to_le_bytes());
+            }
+            let mut out = vec![b'i'];
+            out.extend_from_slice(&(vals.len() as u32).to_le_bytes());
+            out.extend_from_slice(&0u32.to_le_bytes());
+            out.extend_from_slice(&(raw.len() as u32).to_le_bytes());
+            out.extend_from_slice(&raw);
+            out
+        }
+        fn i32(v: i32) -> Vec<u8> {
+            let mut out = vec![b'I'];
+            out.extend_from_slice(&v.to_le_bytes());
+            out
+        }
+        fn i64(v: i64) -> Vec<u8> {
+            let mut out = vec![b'L'];
+            out.extend_from_slice(&v.to_le_bytes());
+            out
+        }
+        fn f64(v: f64) -> Vec<u8> {
+            let mut out = vec![b'D'];
+            out.extend_from_slice(&v.to_le_bytes());
+            out
+        }
+        fn node(name: &str, props: &[Vec<u8>], children: &[Vec<u8>]) -> Vec<u8> {
+            let mut body = Vec::new();
+            for p in props {
+                body.extend_from_slice(p);
+            }
+            let prop_len = body.len();
+            let nprops = props.len();
+            for child in children {
+                body.extend_from_slice(child);
+            }
+            if !children.is_empty() {
+                body.extend(std::iter::repeat_n(0u8, 13));
+            }
+            let name_b = name.as_bytes();
+            let end = 13 + name_b.len() + body.len();
+            let mut out = Vec::new();
+            out.extend_from_slice(&(end as u32).to_le_bytes());
+            out.extend_from_slice(&(nprops as u32).to_le_bytes());
+            out.extend_from_slice(&(prop_len as u32).to_le_bytes());
+            out.push(name_b.len() as u8);
+            out.extend_from_slice(name_b);
+            out.extend_from_slice(&body);
+            out
+        }
+        fn place(buf: &mut Vec<u8>, node: &[u8]) {
+            let start = buf.len();
+            buf.extend_from_slice(node);
+            fix_offsets(buf, start);
+        }
+        fn fix_offsets(buf: &mut [u8], start: usize) {
+            let rel_end = u32::from_le_bytes(buf[start..start + 4].try_into().unwrap());
+            let abs_end = start as u32 + rel_end;
+            buf[start..start + 4].copy_from_slice(&abs_end.to_le_bytes());
+            let name_len = buf[start + 12] as usize;
+            let mut cursor = start + 13 + name_len;
+            let prop_len =
+                u32::from_le_bytes(buf[start + 8..start + 12].try_into().unwrap()) as usize;
+            cursor += prop_len;
+            while cursor + 13 <= abs_end as usize && cursor + 13 < buf.len() {
+                let child_end = u32::from_le_bytes(buf[cursor..cursor + 4].try_into().unwrap());
+                let child_props =
+                    u32::from_le_bytes(buf[cursor + 4..cursor + 8].try_into().unwrap());
+                let child_proplen =
+                    u32::from_le_bytes(buf[cursor + 8..cursor + 12].try_into().unwrap());
+                if child_end == 0 && child_props == 0 && child_proplen == 0 {
+                    break;
+                }
+                fix_offsets(buf, cursor);
+                let new_end =
+                    u32::from_le_bytes(buf[cursor..cursor + 4].try_into().unwrap()) as usize;
+                if new_end <= cursor {
+                    break;
+                }
+                cursor = new_end;
+            }
+        }
+        let settings = node(
+            "GlobalSettings",
+            &[],
+            &[node(
+                "Properties70",
+                &[],
+                &[
+                    node(
+                        "P",
+                        &[s("UnitScaleFactor"), s("double"), s(""), s(""), f64(100.0)],
+                        &[],
+                    ),
+                    node(
+                        "P",
+                        &[s("UpAxis"), s("int"), s("Integer"), s(""), i32(1)],
+                        &[],
+                    ),
+                    node(
+                        "P",
+                        &[s("UpAxisSign"), s("int"), s("Integer"), s(""), i32(1)],
+                        &[],
+                    ),
+                ],
+            )],
+        );
+        let verts = f64s(&[0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 0.0, 1.0, 1.0]);
+        let polys = i32s(&[0, 1, !2]);
+        let geometry = node(
+            "Geometry",
+            &[i64(1), s("Tri\0\u{1}Geometry"), s("Mesh")],
+            &[
+                node("Vertices", &[verts], &[]),
+                node("PolygonVertexIndex", &[polys], &[]),
+            ],
+        );
+        let model = node("Model", &[i64(2), s("Tri\0\u{1}Model"), s("Mesh")], &[]);
+        let objects = node("Objects", &[], &[geometry, model]);
+        let connections = node(
+            "Connections",
+            &[],
+            &[node("C", &[s("OO"), i64(1), i64(2)], &[])],
+        );
+        let mut buf = b"Kaydara FBX Binary  \x00\x1a\x00".to_vec();
+        buf.extend_from_slice(&7400u32.to_le_bytes());
+        place(&mut buf, &settings);
+        place(&mut buf, &objects);
+        place(&mut buf, &connections);
+        buf.extend(std::iter::repeat_n(0u8, 13));
+        buf
+    }
 }

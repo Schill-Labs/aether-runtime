@@ -581,6 +581,218 @@ fn centimetre_z_up_becomes_metre_y_up() {
     );
 }
 
+fn triangle(id: i64, name: &str, verts: Vec<f64>, normal: [f64; 3], tangent: [f64; 3]) -> Node {
+    let normals = normal.repeat(3);
+    let tangents = tangent.repeat(3);
+    obj(
+        "Geometry",
+        id,
+        name,
+        "Mesh",
+        vec![
+            array_node("Vertices", Prop::F64s(verts, false)),
+            array_node("PolygonVertexIndex", Prop::I32s(vec![0, 1, !2], false)),
+            n(
+                "LayerElementNormal",
+                vec![],
+                vec![
+                    string_node("MappingInformationType", "ByPolygonVertex"),
+                    string_node("ReferenceInformationType", "Direct"),
+                    array_node("Normals", Prop::F64s(normals, false)),
+                ],
+            ),
+            n(
+                "LayerElementTangent",
+                vec![],
+                vec![
+                    string_node("MappingInformationType", "ByPolygonVertex"),
+                    string_node("ReferenceInformationType", "Direct"),
+                    array_node("Tangents", Prop::F64s(tangents, false)),
+                ],
+            ),
+        ],
+    )
+}
+
+#[test]
+fn parented_translated_rotated_cube_is_baked_into_scene_space() {
+    let geo = triangle(
+        1,
+        "BoxGeo",
+        vec![0.0, 0.0, 0.0, 100.0, 0.0, 0.0, 0.0, 0.0, 100.0],
+        [1.0, 0.0, 0.0],
+        [0.0, 0.0, 1.0],
+    );
+    let arm = obj(
+        "Model",
+        10,
+        "Arm",
+        "Null",
+        vec![n(
+            "Properties70",
+            vec![],
+            vec![
+                p3("Lcl Translation", "Lcl Translation", [100.0, 0.0, 0.0]),
+                p3("Lcl Rotation", "Lcl Rotation", [0.0, 90.0, 0.0]),
+            ],
+        )],
+    );
+    let box_model = obj(
+        "Model",
+        11,
+        "Box",
+        "Mesh",
+        vec![n(
+            "Properties70",
+            vec![],
+            vec![p3("Lcl Translation", "Lcl Translation", [0.0, 100.0, 0.0])],
+        )],
+    );
+    let scene = parse(&write_fbx(
+        7400,
+        &[
+            settings(1.0, 1, 1),
+            n("Objects", vec![], vec![geo, arm, box_model]),
+            n("Connections", vec![], vec![oo(1, 11), oo(11, 10)]),
+        ],
+    ))
+    .unwrap();
+    let geo = &scene.geometries[0];
+    assert!(
+        near3(geo.positions[0], [1.0, 1.0, 0.0]),
+        "{:?}",
+        geo.positions[0]
+    );
+    assert!(
+        near3(geo.positions[1], [1.0, 1.0, -1.0]),
+        "{:?}",
+        geo.positions[1]
+    );
+    assert!(
+        near3(geo.positions[2], [2.0, 1.0, 0.0]),
+        "{:?}",
+        geo.positions[2]
+    );
+    assert!(
+        near3(geo.normals[0], [0.0, 0.0, -1.0]),
+        "{:?}",
+        geo.normals[0]
+    );
+    assert!(
+        near(geo.tangents[0][0], 1.0)
+            && near(geo.tangents[0][1], 0.0)
+            && near(geo.tangents[0][2], 0.0)
+    );
+}
+
+#[test]
+fn inherit_rrs_ignores_parent_scale_and_rrss_keeps_it() {
+    let geo = |id, name| {
+        triangle(
+            id,
+            name,
+            vec![1.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 0.0, 1.0],
+            [0.0, 1.0, 0.0],
+            [1.0, 0.0, 0.0],
+        )
+    };
+    let parent = obj(
+        "Model",
+        10,
+        "Parent",
+        "Null",
+        vec![n(
+            "Properties70",
+            vec![],
+            vec![p3("Lcl Scaling", "Lcl Scaling", [2.0, 1.0, 1.0])],
+        )],
+    );
+    let rrss = obj("Model", 11, "RrSs", "Mesh", vec![]);
+    let rrs = obj(
+        "Model",
+        12,
+        "Rrs",
+        "Mesh",
+        vec![n("Properties70", vec![], vec![pi("InheritType", 2)])],
+    );
+    let scene = parse(&write_fbx(
+        7400,
+        &[
+            settings(100.0, 1, 1),
+            n(
+                "Objects",
+                vec![],
+                vec![geo(1, "A"), geo(2, "B"), parent, rrss, rrs],
+            ),
+            n(
+                "Connections",
+                vec![],
+                vec![oo(1, 11), oo(2, 12), oo(11, 10), oo(12, 10)],
+            ),
+        ],
+    ))
+    .unwrap();
+    let a = scene.geometries.iter().find(|g| g.name == "A").unwrap();
+    let b = scene.geometries.iter().find(|g| g.name == "B").unwrap();
+    assert!(
+        near3(a.positions[0], [2.0, 0.0, 0.0]),
+        "RrSs {:?}",
+        a.positions[0]
+    );
+    assert!(
+        near3(b.positions[0], [1.0, 0.0, 0.0]),
+        "Rrs {:?}",
+        b.positions[0]
+    );
+}
+
+#[test]
+fn all_six_rotation_orders_match_euler() {
+    let orders = [
+        EulerRot::XYZ,
+        EulerRot::XZY,
+        EulerRot::YZX,
+        EulerRot::YXZ,
+        EulerRot::ZXY,
+        EulerRot::ZYX,
+    ];
+    let mut models = Vec::new();
+    for (i, _) in orders.iter().enumerate() {
+        models.push(obj(
+            "Model",
+            i as i64 + 1,
+            &format!("R{i}"),
+            "Null",
+            vec![n(
+                "Properties70",
+                vec![],
+                vec![
+                    pi("RotationOrder", i as i32),
+                    p3("Lcl Rotation", "Lcl Rotation", [20.0, 40.0, 60.0]),
+                ],
+            )],
+        ));
+    }
+    let scene = parse(&write_fbx(
+        7400,
+        &[settings(100.0, 1, 1), n("Objects", vec![], models)],
+    ))
+    .unwrap();
+    for (i, order) in orders.iter().enumerate() {
+        let node = scene
+            .nodes
+            .iter()
+            .find(|n| n.name == format!("R{i}"))
+            .unwrap();
+        assert_eq!(node.rotation_order, i as i32);
+        assert!(
+            quat_near(node.rotation, quat_euler(*order, [20.0, 40.0, 60.0])),
+            "order {i} got {:?}",
+            node.rotation
+        );
+    }
+}
+
 #[test]
 fn truncated_and_corrupt_files_error_without_panic() {
     let cube = cube(7400, true);

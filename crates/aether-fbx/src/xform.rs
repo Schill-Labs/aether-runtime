@@ -56,6 +56,8 @@ pub(crate) struct Xform {
     pub geometric_translation: [f64; 3],
     pub geometric_rotation_deg: [f64; 3],
     pub geometric_scale: [f64; 3],
+    /// `0` RrSs, `1` RSrs, `2` Rrs.
+    pub inherit_type: i32,
 }
 
 impl Default for Xform {
@@ -74,6 +76,7 @@ impl Default for Xform {
             geometric_translation: [0.0; 3],
             geometric_rotation_deg: [0.0; 3],
             geometric_scale: [1.0; 3],
+            inherit_type: 0,
         }
     }
 }
@@ -154,12 +157,55 @@ pub(crate) fn convert_dir(d: [f64; 3], b: &Basis) -> [f32; 3] {
     v.try_normalize().unwrap_or(Vec3::Y).to_array()
 }
 
-pub(crate) fn trs_matrix(t: [f32; 3], q: [f32; 4], s: [f32; 3]) -> Mat4 {
-    Mat4::from_scale_rotation_translation(
-        Vec3::from_array(s),
-        Quat::from_xyzw(q[0], q[1], q[2], q[3]).normalize(),
-        Vec3::from_array(t),
-    )
+/// Local matrix in metres, Y-up. Identity stays identity (no unit-scale round trip).
+pub(crate) fn converted_local(x: &Xform, b: &Basis) -> Mat4 {
+    let (scale, rot, trans) = local_matrix(x).to_scale_rotation_translation();
+    let meters = b.meters_per_unit as f32;
+    let translation = b.axes.transform_vector3(trans * meters);
+    let q_basis = Quat::from_mat4(&b.axes);
+    let rotation = (q_basis * rot * q_basis.inverse()).normalize();
+    Mat4::from_scale_rotation_translation(permute_scale(scale, b.axes), rotation, translation)
+}
+
+fn permute_scale(scale: Vec3, axes: Mat4) -> Vec3 {
+    let mut out = Vec3::ONE;
+    for src in 0..3 {
+        let col = axes.col(src);
+        let axis = if col.y.abs() > col.x.abs() && col.y.abs() >= col.z.abs() {
+            1
+        } else if col.z.abs() > col.x.abs() && col.z.abs() > col.y.abs() {
+            2
+        } else {
+            0
+        };
+        out[axis] = scale[src].abs();
+    }
+    out
+}
+
+/// Parent world times local, honoring FBX `InheritType`.
+/// `0` RrSs: parent scale is applied before the child rotation.
+/// `1` RSrs: full matrix product (parent scale after the child rotation).
+/// `2` Rrs: parent scale does not affect the child.
+pub(crate) fn inherit_mul(parent: Mat4, local: Mat4, inherit: i32) -> Mat4 {
+    if inherit == 1 {
+        return parent * local;
+    }
+    let (ps, pr, _pt) = parent.to_scale_rotation_translation();
+    let (ls, lr, lt) = local.to_scale_rotation_translation();
+    let translation = parent.transform_point3(lt);
+    let rotation = pr * lr;
+    let linear = if inherit == 2 {
+        Mat4::from_quat(rotation) * Mat4::from_scale(ls.abs())
+    } else {
+        Mat4::from_quat(pr)
+            * Mat4::from_scale(ps.abs())
+            * Mat4::from_quat(lr)
+            * Mat4::from_scale(ls.abs())
+    };
+    let mut out = linear;
+    out.w_axis = translation.extend(1.0);
+    out
 }
 
 pub(crate) fn decompose(m: Mat4) -> ([f32; 3], [f32; 4], [f32; 3]) {

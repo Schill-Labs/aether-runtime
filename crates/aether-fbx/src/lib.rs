@@ -1,7 +1,7 @@
 //! Pure-Rust binary FBX reader for versions 7.1 through 7.7.
 //!
-//! Geometry is mesh-local, in metres, with Y up. Model transforms stay on [`FbxModel`]
-//! and are not baked into vertex positions.
+//! Static meshes are in scene space (metres, Y up) after the model world transform.
+//! Skinned meshes stay mesh-local so joint inverse binds match the bind pose.
 
 mod binary;
 mod scene;
@@ -152,7 +152,7 @@ pub struct FbxGeometry {
     pub name: String,
     /// Model this geometry is parented to.
     pub model_id: Option<i64>,
-    /// Mesh-local positions, metres, Y up. The model transform is not baked in.
+    /// Metres, Y up. Static meshes include the model world transform. Skinned meshes stay mesh-local.
     pub positions: Vec<[f32; 3]>,
     /// One normal per position.
     pub normals: Vec<[f32; 3]>,
