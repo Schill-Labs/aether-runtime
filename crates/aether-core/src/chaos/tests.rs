@@ -90,7 +90,7 @@ fn unsupported_pieces_fall_and_anchored_stay() {
             assert!(p.y > 0.0 && p.y < 6.0, "slab {leaf} at {p:?}");
         }
     }
-    for (_, b) in scene.rigid.bodies.iter() {
+    for (_, b) in scene.rigid.iter() {
         assert!(b.lin_vel.length() < 25.0, "speed exploded: {}", b.lin_vel.length());
     }
 }
@@ -110,7 +110,7 @@ fn debris_settles_and_energy_does_not_explode() {
     for _ in 0..600 {
         scene.step_fixed(&mut world);
         world.step(scene.cfg.fixed_dt);
-        for (_, b) in scene.rigid.bodies.iter() {
+        for (_, b) in scene.rigid.iter() {
             peak = peak.max(b.lin_vel.length());
         }
     }
@@ -122,7 +122,7 @@ fn debris_settles_and_energy_does_not_explode() {
         st.bodies_sleeping as f32 >= st.bodies as f32 * 0.5,
         "most debris should be asleep after 10 s: {st:?}"
     );
-    for (_, b) in scene.rigid.bodies.iter() {
+    for (_, b) in scene.rigid.iter() {
         assert!(b.pos.y > -0.05, "body fell through the floor: {:?}", b.pos);
     }
 }
@@ -584,8 +584,8 @@ fn radial_impulse_field_launches_debris_and_masks_apply() {
         scene.step_fixed(&mut world);
         world.step(scene.cfg.fixed_dt);
     }
-    let pa = scene.rigid.bodies.get(a).unwrap().pos;
-    let pb = scene.rigid.bodies.get(b).unwrap().pos;
+    let pa = scene.rigid.get(a).unwrap().pos;
+    let pb = scene.rigid.get(b).unwrap().pos;
     assert!(pa.x > 1.5, "body on +x pushed away: {pa:?}");
     assert!(pb.x < -1.5, "body on -x pushed away: {pb:?}");
     assert_eq!(scene.fields.len(), 0, "lifetime expired the field");
@@ -603,7 +603,7 @@ fn kill_volume_removes_debris_and_strain_field_breaks_structure() {
     for _ in 0..120 {
         scene.step_fixed(&mut world);
     }
-    assert!(scene.rigid.bodies.get(a).is_none(), "kill volume should remove the body");
+    assert!(scene.rigid.get(a).is_none(), "kill volume should remove the body");
 
     let asset = wall_asset(vec![]);
     let mut scene = ChaosScene::new(ChaosConfig::default());

@@ -1,5 +1,6 @@
 //! Chaos-style advanced physics suite (destruction, cloth, soft bodies, ragdolls, fields).
 pub mod cloth;
+pub mod debris;
 pub mod destruct;
 pub mod doc;
 pub mod fields;
@@ -7,7 +8,6 @@ pub mod fracture;
 pub mod geom;
 pub mod material;
 pub mod pool;
-pub mod rigid;
 pub mod ragdoll;
 pub mod scene;
 pub mod solver;

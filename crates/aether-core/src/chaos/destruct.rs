@@ -4,7 +4,8 @@
 use super::fracture::{leaf_inertia_unit, FractureAsset};
 use super::material::{FractureBehavior, MaterialParams};
 use super::pool::{Handle, StateHasher};
-use super::rigid::{rot_delta, Impact, RigidBody, RigidPool, NONE};
+use super::debris::{DebrisBodies, DebrisMeta, NONE};
+use super::solver::ExtPoint;
 use super::scene::{ChaosEvent, DebrisParticle, Sinks};
 use crate::physics_parry::ParryPhysicsWorld;
 use glam::{Mat3, Quat, Vec3};
@@ -468,7 +469,7 @@ impl Destructible {
     }
 
     /// For a free destructible (a prop): turn the whole asset into one rigid body.
-    pub fn spawn_free(&mut self, rigid: &mut RigidPool, sinks: &mut Sinks, vel: Vec3) {
+    pub fn spawn_free(&mut self, rigid: &mut DebrisBodies, sinks: &mut Sinks, vel: Vec3) {
         if !self.is_free() {
             return;
         }
@@ -477,8 +478,10 @@ impl Destructible {
             self.state[*l as usize] = LeafState::Unsupported;
         }
         self.spawn_group(&mut group, Source::Static, 0, rigid, sinks);
-        if let Some(b) = self.leaf_body.first().and_then(|h| rigid.bodies.get_mut(*h)) {
-            b.lin_vel = vel;
+        if let Some(h) = self.leaf_body.first().copied() {
+            if rigid.contains(h) {
+                rigid.set_velocity(h, vel, Vec3::ZERO);
+            }
         }
         self.fall_queue.clear();
     }
@@ -858,7 +861,7 @@ impl Destructible {
     // ------------------------------------------------------------------ stepping
 
     /// Process queued breaks and falls within the step budget.
-    pub fn process(&mut self, mut budget: StepBudget, rigid: &mut RigidPool, sinks: &mut Sinks) {
+    pub fn process(&mut self, mut budget: StepBudget, rigid: &mut DebrisBodies, sinks: &mut Sinks) {
         self.stats.breaks_last_step = 0;
         self.stats.bodies_spawned_last_step = 0;
         while budget.breaks > 0 {
@@ -937,7 +940,7 @@ impl Destructible {
         group: &mut Vec<u32>,
         src: Source,
         level: u8,
-        rigid: &mut RigidPool,
+        rigid: &mut DebrisBodies,
         sinks: &mut Sinks,
     ) {
         if group.is_empty() {
@@ -1037,43 +1040,34 @@ impl Destructible {
             }
             prev = l;
         }
-        let inv_inertia = if inertia.determinant().abs() > 1.0e-12 {
-            inertia.inverse()
-        } else {
-            Mat3::IDENTITY
-        };
+        if inertia.determinant().abs() <= 1.0e-12 {
+            inertia = Mat3::IDENTITY * mass.max(1.0e-6);
+        }
         let shrink = self.cfg.proxy_shrink.clamp(0.5, 1.0);
-        let body = RigidBody {
-            pos: com,
-            rot: src_rot,
-            lin_vel: vel_at(com),
-            ang_vel: src_ang,
-            prev_pos: com,
-            prev_rot: src_rot,
-            mass,
-            inv_mass: 1.0 / mass.max(1.0e-6),
-            inv_inertia_body: inv_inertia,
-            box_center: (bmin + bmax) * 0.5,
-            box_half: ((bmax - bmin) * 0.5 * shrink).max(Vec3::splat(1.0e-3)),
-            radius,
-            sleeping: false,
-            sleep_time: 0.0,
-            asleep_for: 0.0,
-            had_contact: false,
-            fade: 1.0,
-            fading: false,
+        let meta = DebrisMeta {
             dest: self.handle,
             head_leaf: head,
             leaf_count: group.len() as u32,
             level,
             material: self.mat.preset.id(),
-            restitution: self.mat.restitution,
-            friction: self.mat.friction,
-            impact_speed: 0.0,
             break_speed: self.mat.chunk_break_speed,
-            age: 0.0,
+            ..Default::default()
         };
-        let handle = match rigid.bodies.alloc(body) {
+        let _ = radius;
+        let spawned = rigid.spawn_box(
+            com,
+            src_rot,
+            vel_at(com),
+            src_ang,
+            mass.max(1.0e-6),
+            inertia,
+            (bmin + bmax) * 0.5,
+            ((bmax - bmin) * 0.5 * shrink).max(Vec3::splat(1.0e-3)),
+            self.mat.friction,
+            self.mat.restitution,
+            meta,
+        );
+        let handle = match spawned {
             Ok(h) => h,
             Err(_) => {
                 // Pool exhausted: the piece degrades to a particle rather than blocking.
@@ -1108,9 +1102,9 @@ impl Destructible {
 
     /// Split a chunk body into its child clusters (or leaves). Returns the number of bodies
     /// created.
-    pub fn split_body(&mut self, bh: Handle, rigid: &mut RigidPool, sinks: &mut Sinks) -> u32 {
-        let Some(b) = rigid.bodies.get(bh) else { return 0 };
-        if b.leaf_count <= 1 || b.dest != self.handle {
+    pub fn split_body(&mut self, bh: Handle, rigid: &mut DebrisBodies, sinks: &mut Sinks) -> u32 {
+        let Some(b) = rigid.get(bh) else { return 0 };
+        if b.meta.leaf_count <= 1 || b.meta.dest != self.handle {
             return 0;
         }
         let src = Source::Body {
@@ -1119,9 +1113,9 @@ impl Destructible {
             lin: b.lin_vel,
             ang: b.ang_vel,
         };
-        let child_level = b.level as usize + 1;
-        let mut head = b.head_leaf;
-        let mut keyed: Vec<(u32, u32)> = Vec::with_capacity(b.leaf_count as usize);
+        let child_level = b.meta.level as usize + 1;
+        let mut head = b.meta.head_leaf;
+        let mut keyed: Vec<(u32, u32)> = Vec::with_capacity(b.meta.leaf_count as usize);
         while head != NONE {
             let key = if child_level <= self.nlevels {
                 self.asset.cluster_of[child_level - 1][head as usize]
@@ -1132,7 +1126,7 @@ impl Destructible {
             head = self.next_leaf[head as usize];
         }
         keyed.sort_unstable();
-        rigid.bodies.free(bh);
+        rigid.remove(bh);
         let mut created = 0;
         let mut i = 0;
         let mut group: Vec<u32> = Vec::new();
@@ -1228,20 +1222,31 @@ impl Destructible {
         }
     }
 
-    /// Collide one debris body against the attached pieces of this destructible.
-    pub fn collide_body(&mut self, rigid: &mut RigidPool, bi: usize, dh: Handle, h: f32, _sinks: &mut Sinks) {
-        let (bpos, brot, bc, bh, br, bmu) = {
-            let b = rigid.bodies.at(bi).expect("live");
-            (b.pos, b.rot, b.box_center, b.box_half, b.radius, b.friction)
-        };
+    /// Contact points of a debris proxy box (shape centre `bpos`, rotation `brot`, half
+    /// extents `bh`) against the attached pieces of this destructible: box corners inside
+    /// (or within `spec` of) a piece hull, and hull vertices inside the box. `key_base` is
+    /// or-ed with the leaf index to form the contact key.
+    #[allow(clippy::too_many_arguments)]
+    pub fn contact_points(
+        &mut self,
+        key_base: u32,
+        bpos: Vec3,
+        brot: Quat,
+        bh: Vec3,
+        spec: f32,
+        out: &mut Vec<ExtPoint>,
+    ) {
         if self.attached_count == 0 && self.stats.unsupported == 0 {
             return;
         }
+        let br = bh.length() + spec;
         let inv_drot = self.rot.conjugate();
         let c_local = inv_drot * (bpos - self.pos);
         self.query_leaves(c_local, br);
-        let mut cand = std::mem::take(&mut self.cand);
+        let cand = std::mem::take(&mut self.cand);
         let brot_inv = brot.conjugate();
+        let mu = self.mat.friction;
+        let e = self.mat.restitution;
         for &leaf in &cand {
             let lu = leaf as usize;
             if !matches!(self.state[lu], LeafState::Attached | LeafState::Unsupported) {
@@ -1252,16 +1257,15 @@ impl Destructible {
             if c_local.distance(lc) > br + self.leaf_radius[lu] {
                 continue;
             }
-            let mu = (bmu * self.mat.friction).sqrt();
+            let key = key_base | (leaf & 0xF_FFFF);
             // Body corners inside the leaf hull.
-            for corner in 0..8 {
+            for corner in 0..8u32 {
                 let s = Vec3::new(
                     if corner & 1 == 0 { -1.0 } else { 1.0 },
                     if corner & 2 == 0 { -1.0 } else { 1.0 },
                     if corner & 4 == 0 { -1.0 } else { 1.0 },
                 );
-                let local = bc + bh * s;
-                let pw = bpos + brot * local;
+                let pw = bpos + brot * (bh * s);
                 let q = inv_drot * (pw - self.pos) - lc;
                 let mut best = f32::MIN;
                 let mut bn = Vec3::ZERO;
@@ -1273,50 +1277,63 @@ impl Destructible {
                         bn = n;
                     }
                 }
-                if best < 0.0 && best > -bh.min_element() * 2.0 - 0.05 {
-                    let nw = self.rot * bn;
-                    let (vn, meff) = rigid.contact_static_for_leaf(bi, local, nw, -best, mu, h);
-                    if vn < -0.4 {
-                        rigid.push_impact(Impact {
-                            dest: dh,
-                            leaf,
-                            point: pw,
-                            impulse: meff * (-vn) * 1.2,
-                        });
-                    }
-                }
-            }
-            // Leaf hull vertices inside the body box.
-            for v in &lp.verts {
-                let pw = self.pos + self.rot * (lc + Vec3::from_array(*v));
-                let q = brot_inv * (pw - bpos) - bc;
-                let pen = bh - q.abs();
-                if pen.x <= 0.0 || pen.y <= 0.0 || pen.z <= 0.0 {
-                    continue;
-                }
-                let (axis, depth) = if pen.x <= pen.y && pen.x <= pen.z {
-                    (0, pen.x)
-                } else if pen.y <= pen.z {
-                    (1, pen.y)
-                } else {
-                    (2, pen.z)
-                };
-                let mut nl = Vec3::ZERO;
-                nl[axis] = if q[axis] >= 0.0 { 1.0 } else { -1.0 };
-                // Push the body away from the vertex: static normal points to the body.
-                let nw = -(brot * nl);
-                let local = brot_inv * (pw - bpos);
-                let (vn, meff) = rigid.contact_static_for_leaf(bi, local, nw, depth, mu, h);
-                if vn < -0.4 {
-                    rigid.push_impact(Impact {
-                        dest: dh,
-                        leaf,
-                        point: pw,
-                        impulse: meff * (-vn) * 1.2,
+                if best <= spec && best > -bh.min_element() * 2.0 - 0.05 {
+                    let nw = self.rot * bn; // hull outward, towards the body
+                    out.push(ExtPoint {
+                        key,
+                        feature: corner,
+                        point: pw - nw * (0.5 * best),
+                        normal: -nw,
+                        separation: best,
+                        friction: mu,
+                        restitution: e,
                     });
                 }
             }
+            // Leaf hull vertices inside (or just outside a face of) the body box.
+            for (vi, v) in lp.verts.iter().enumerate() {
+                let pw = self.pos + self.rot * (lc + Vec3::from_array(*v));
+                let q = brot_inv * (pw - bpos);
+                let pen = bh - q.abs();
+                if pen.min_element() < -spec {
+                    continue;
+                }
+                let negatives = (pen.x < 0.0) as u32 + (pen.y < 0.0) as u32 + (pen.z < 0.0) as u32;
+                let axis = if negatives == 0 {
+                    if pen.x <= pen.y && pen.x <= pen.z {
+                        0
+                    } else if pen.y <= pen.z {
+                        1
+                    } else {
+                        2
+                    }
+                } else if negatives == 1 {
+                    if pen.x < 0.0 {
+                        0
+                    } else if pen.y < 0.0 {
+                        1
+                    } else {
+                        2
+                    }
+                } else {
+                    continue;
+                };
+                let mut nl = Vec3::ZERO;
+                nl[axis] = if q[axis] >= 0.0 { 1.0 } else { -1.0 };
+                let n = brot * nl; // out of the box towards the vertex
+                let sep = -pen[axis];
+                out.push(ExtPoint {
+                    key,
+                    feature: 8 + vi as u32,
+                    point: pw - n * (0.5 * sep),
+                    normal: n,
+                    separation: sep,
+                    friction: mu,
+                    restitution: e,
+                });
+            }
         }
+        let mut cand = cand;
         cand.clear();
         self.cand = cand;
     }
@@ -1382,11 +1399,11 @@ impl Destructible {
     // ----------------------------------------------------------------- accessors
 
     /// World transform of a leaf piece (for rendering). `None` when removed.
-    pub fn leaf_transform(&self, leaf: usize, rigid: &RigidPool) -> Option<(Vec3, Quat)> {
+    pub fn leaf_transform(&self, leaf: usize, rigid: &DebrisBodies) -> Option<(Vec3, Quat)> {
         match self.state.get(leaf)? {
             LeafState::Attached | LeafState::Unsupported => Some((self.leaf_world_center(leaf), self.rot)),
             LeafState::Body => {
-                let b = rigid.bodies.get(self.leaf_body[leaf])?;
+                let b = rigid.get(self.leaf_body[leaf])?;
                 Some((b.pos + b.rot * self.leaf_off[leaf], b.rot))
             }
             LeafState::Removed => None,
@@ -1394,12 +1411,11 @@ impl Destructible {
     }
 
     /// Fade factor for a leaf (1 = opaque) while its body is being removed.
-    pub fn leaf_alpha(&self, leaf: usize, rigid: &RigidPool) -> f32 {
+    pub fn leaf_alpha(&self, leaf: usize, rigid: &DebrisBodies) -> f32 {
         match self.state.get(leaf) {
             Some(LeafState::Body) => rigid
-                .bodies
                 .get(self.leaf_body[leaf])
-                .map(|b| b.fade.clamp(0.0, 1.0))
+                .map(|b| b.meta.fade.clamp(0.0, 1.0))
                 .unwrap_or(0.0),
             Some(LeafState::Removed) | None => 0.0,
             _ => 1.0,
@@ -1631,5 +1647,4 @@ pub fn decode_state(bytes: &[u8], expect_topology: u64, bond_count: usize) -> Re
 #[allow(dead_code)]
 fn _keep(_: fn(Quat, Vec3) -> Quat) {
     let _ = bit_leaf;
-    let _ = rot_delta;
 }

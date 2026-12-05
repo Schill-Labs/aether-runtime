@@ -11,8 +11,9 @@ use super::destruct::{DamageSpec, Destructible, DestructStats, DestructibleConfi
 use super::fracture::FractureAsset;
 use super::material::MaterialPreset;
 use super::pool::{Handle, Pool, PoolFull, StateHasher};
-use super::rigid::{RigidConfig, RigidPool, NONE};
-use crate::physics_parry::ParryPhysicsWorld;
+use super::debris::{DebrisBodies, DebrisMeta, FallbackCollider, Impact, RigidConfig};
+use super::solver::{Bodies, ContactSource, ExtPoint, Shape, PLANE_BIT};
+use crate::physics_parry::{ParryBody, ParryPhysicsWorld};
 use glam::{Quat, Vec3};
 use std::sync::Arc;
 
@@ -85,6 +86,7 @@ pub struct ChaosConfig {
     pub max_bodies: usize,
     /// New bodies stop spawning (the fall queue waits) while this many are awake.
     pub max_active_bodies: usize,
+    /// Capacity hint for the persistent contact-pair cache.
     pub max_pairs: usize,
     pub max_breaks_per_step: u32,
     pub max_spawns_per_step: u32,
@@ -173,7 +175,7 @@ type ParticleCallback = Box<dyn FnMut(&DebrisParticle) + Send>;
 
 pub struct ChaosScene {
     pub cfg: ChaosConfig,
-    pub rigid: RigidPool,
+    pub rigid: DebrisBodies,
     pub destructibles: Pool<Destructible>,
     pub cloths: Pool<Cloth>,
     pub softs: Pool<SoftBody>,
@@ -185,14 +187,14 @@ pub struct ChaosScene {
     stats: ChaosStats,
     particle_cb: Option<ParticleCallback>,
     split_scratch: Vec<Handle>,
-    impact_scratch: Vec<super::rigid::Impact>,
+    impact_scratch: Vec<Impact>,
     world_push: Vec<(u32, [f32; 3])>,
     particles_this_step: u32,
 }
 
 impl ChaosScene {
     pub fn new(cfg: ChaosConfig) -> Self {
-        let rigid = RigidPool::new(cfg.max_bodies, cfg.max_pairs);
+        let rigid = DebrisBodies::new(cfg.max_bodies, &cfg.rigid);
         Self {
             destructibles: Pool::with_capacity(cfg.max_destructibles),
             cloths: Pool::with_capacity(cfg.max_cloths),
@@ -268,38 +270,20 @@ impl ChaosScene {
             k * (half.x * half.x + half.z * half.z),
             k * (half.x * half.x + half.y * half.y),
         ));
-        let rot = rot.normalize();
-        let body = super::rigid::RigidBody {
+        let meta = DebrisMeta { material: material.id(), ..Default::default() };
+        Ok(self.rigid.spawn_box(
             pos,
-            rot,
-            lin_vel: vel,
-            ang_vel: Vec3::ZERO,
-            prev_pos: pos,
-            prev_rot: rot,
+            rot.normalize(),
+            vel,
+            Vec3::ZERO,
             mass,
-            inv_mass: 1.0 / mass,
-            inv_inertia_body: inertia.inverse(),
-            box_center: Vec3::ZERO,
-            box_half: half,
-            radius: half.length(),
-            sleeping: false,
-            sleep_time: 0.0,
-            asleep_for: 0.0,
-            had_contact: false,
-            fade: 1.0,
-            fading: false,
-            dest: Handle::INVALID,
-            head_leaf: NONE,
-            leaf_count: 1,
-            level: 0,
-            material: material.id(),
-            restitution: m.restitution,
-            friction: m.friction,
-            impact_speed: 0.0,
-            break_speed: f32::MAX,
-            age: 0.0,
-        };
-        Ok(self.rigid.bodies.alloc(body)?)
+            inertia,
+            Vec3::ZERO,
+            half,
+            m.friction,
+            m.restitution,
+            meta,
+        )?)
     }
 
     pub fn add_cloth(&mut self, cloth: Cloth) -> Result<Handle, ChaosError> {
@@ -372,14 +356,9 @@ impl ChaosScene {
     pub fn remove_destructible(&mut self, h: Handle, world: &mut ParryPhysicsWorld) -> Result<(), ChaosError> {
         let mut d = self.destructibles.free(h).ok_or(ChaosError::UnknownHandle)?;
         d.release_world_proxy(world);
-        let mut dead: Vec<Handle> = Vec::new();
-        for (bh, b) in self.rigid.bodies.iter() {
-            if b.dest == h {
-                dead.push(bh);
-            }
-        }
+        let dead: Vec<Handle> = self.rigid.iter().filter(|(_, b)| b.meta.dest == h).map(|(bh, _)| bh).collect();
         for bh in dead {
-            self.rigid.bodies.free(bh);
+            self.rigid.remove(bh);
         }
         Ok(())
     }
@@ -413,15 +392,7 @@ impl ChaosScene {
             h.u32(hd.index);
             d.hash_into(&mut h);
         }
-        for (bh, b) in self.rigid.bodies.iter() {
-            h.u32(bh.index);
-            h.vec3(b.pos);
-            h.quat(b.rot);
-            h.vec3(b.lin_vel);
-            h.vec3(b.ang_vel);
-            h.u8(b.sleeping as u8);
-            h.u32(b.leaf_count);
-        }
+        self.rigid.hash_into(&mut h);
         for (hd, c) in self.cloths.iter() {
             h.u32(hd.index);
             c.hash_into(&mut h);
@@ -487,9 +458,8 @@ impl ChaosScene {
         let dt = self.cfg.fixed_dt;
         let time = self.step_index as f32 * dt;
         let coupling = self.cfg.debris_wind_coupling;
-        let mut rcfg = self.cfg.rigid;
-        rcfg.gravity = Vec3::from_array(world.gravity);
-        self.rigid.collect_world(world.bodies());
+        self.rigid.world.cfg.gravity = Vec3::from_array(world.gravity);
+        self.rigid.sync_world(world.bodies());
 
         // Queued bond breaks and falls (budgeted).
         let awake = self.rigid.awake_count();
@@ -513,18 +483,23 @@ impl ChaosScene {
             }
         }
 
-        // Rigid bodies.
-        self.rigid.step(
-            &rcfg,
-            dt,
-            world.bodies(),
-            &mut self.destructibles,
-            &|p, v| {
-                let s = sample_fields(self.fields.iter().map(|(_, f)| f), MASK_DEBRIS, p, time, dt);
+        // Rigid bodies: field accelerations, then one solver step with destructible and
+        // fallback-collider contacts supplied by the scene.
+        {
+            let fields = &self.fields;
+            self.rigid.add_velocity(dt, &|p, v| {
+                let s = sample_fields(fields.iter().map(|(_, f)| f), MASK_DEBRIS, p, time, dt);
                 s.accel + s.delta_v / dt + (s.wind - v) * (if s.wind != Vec3::ZERO { coupling } else { 0.0 })
-            },
-            &mut self.sinks,
-        );
+            });
+        }
+        {
+            let DebrisBodies { world: rw, fallback, .. } = &mut self.rigid;
+            let mut src = SceneSource { dests: &mut self.destructibles, world: world.bodies(), fallback };
+            rw.step_with(dt, &mut src);
+        }
+        self.rigid.update_meta(dt);
+        self.collect_impacts();
+        self.rigid.collect_world_reactions(world.bodies(), self.cfg.rigid.substeps.max(1));
         self.after_fields(world, time, dt);
 
         // Impacts on attached pieces become bond damage.
@@ -540,10 +515,10 @@ impl ChaosScene {
 
         // Hard-hit chunks split into their child clusters.
         self.split_scratch.clear();
-        for (bh, b) in self.rigid.bodies.iter() {
-            if b.leaf_count > 1
+        for (bh, b) in self.rigid.iter() {
+            if b.meta.leaf_count > 1
                 && !b.sleeping
-                && b.impact_speed > b.break_speed
+                && b.impact_speed > b.meta.break_speed
                 && self.split_scratch.len() < self.split_scratch.capacity()
             {
                 self.split_scratch.push(bh);
@@ -551,7 +526,7 @@ impl ChaosScene {
         }
         for k in 0..self.split_scratch.len() {
             let bh = self.split_scratch[k];
-            let Some(dh) = self.rigid.bodies.get(bh).map(|b| b.dest) else { continue };
+            let Some(dh) = self.rigid.get(bh).map(|b| b.meta.dest) else { continue };
             if let Some(d) = self.destructibles.get_mut(dh) {
                 d.split_body(bh, &mut self.rigid, &mut self.sinks);
             }
@@ -559,12 +534,11 @@ impl ChaosScene {
 
         // World bodies hitting attached pieces; reaction pushes on world bodies.
         self.world_push.clear();
-        for ci in 0..self.rigid.colliders.len() {
-            let c = self.rigid.colliders[ci];
-            if !c.dynamic || c.inv_mass <= 0.0 {
+        for wi in 0..world.bodies().len() {
+            let wb = &world.bodies()[wi];
+            if !wb.solid || !wb.dynamic || wb.inv_mass <= 0.0 || wb.label == "chaos_proxy" {
                 continue;
             }
-            let wb = &world.bodies()[c.index as usize];
             let center = Vec3::from_array(wb.position);
             let vel = Vec3::from_array(wb.velocity);
             let radius = match &wb.kind {
@@ -581,7 +555,7 @@ impl ChaosScene {
                     total += d.collide_sphere(center, vel, radius, mass, dt);
                 }
             }
-            let dv = self.rigid.world_dv[c.index as usize];
+            let dv = self.rigid.world_dv.get(wi).copied().unwrap_or(Vec3::ZERO);
             if dv != Vec3::ZERO || total > 0.0 {
                 let mut nv = vel + dv;
                 let cap = self.cfg.rigid.max_world_dv;
@@ -601,20 +575,20 @@ impl ChaosScene {
         // Fade-out and removal of settled bodies.
         let mut removed = 0u32;
         self.split_scratch.clear();
-        for (bh, b) in self.rigid.bodies.iter() {
-            if b.fade <= 0.0 && self.split_scratch.len() < self.split_scratch.capacity() {
+        for (bh, b) in self.rigid.iter() {
+            if b.meta.fade <= 0.0 && self.split_scratch.len() < self.split_scratch.capacity() {
                 self.split_scratch.push(bh);
             }
         }
         // Capacity pressure: evict the longest-sleeping bodies first.
-        let cap = self.rigid.bodies.capacity();
-        if self.rigid.bodies.len() + 64 > cap {
-            let mut need = self.rigid.bodies.len() + 64 - cap;
-            for (bh, b) in self.rigid.bodies.iter() {
+        let cap = self.rigid.capacity();
+        if self.rigid.len() + 64 > cap {
+            let mut need = self.rigid.len() + 64 - cap;
+            for (bh, b) in self.rigid.iter() {
                 if need == 0 || self.split_scratch.len() >= self.split_scratch.capacity() {
                     break;
                 }
-                if b.sleeping && b.fade > 0.0 {
+                if b.sleeping && b.meta.fade > 0.0 {
                     self.split_scratch.push(bh);
                     need -= 1;
                 }
@@ -622,7 +596,7 @@ impl ChaosScene {
         }
         for k in 0..self.split_scratch.len() {
             let bh = self.split_scratch[k];
-            if let Some(b) = self.rigid.bodies.free(bh) {
+            if let Some(b) = self.rigid.remove(bh) {
                 if let Some(d) = self.destructibles.get_mut(b.dest) {
                     d.on_body_removed(b.head_leaf);
                 }
@@ -702,11 +676,17 @@ impl ChaosScene {
             return;
         }
         // Kill volumes remove debris bodies (fade straight to zero).
-        for (_, b) in self.rigid.bodies.iter_mut() {
-            if b.fade > 0.0
+        let mut killed: Vec<Handle> = Vec::new();
+        for (bh, b) in self.rigid.iter() {
+            if b.meta.fade > 0.0
                 && sample_fields(self.fields.iter().map(|(_, f)| f), MASK_DEBRIS, b.pos, time, dt).kill
             {
-                b.fade = 0.0;
+                killed.push(bh);
+            }
+        }
+        for bh in killed {
+            if let Some(m) = self.rigid.meta_mut(bh) {
+                m.fade = 0.0;
             }
         }
         // Strain fields damage destructibles.
@@ -739,12 +719,11 @@ impl ChaosScene {
         }
         // World bodies: accelerations, impulses, wind drag and kill.
         let mut kills: Vec<u32> = Vec::new();
-        for ci in 0..self.rigid.colliders.len() {
-            let c = self.rigid.colliders[ci];
-            if !c.dynamic || c.inv_mass <= 0.0 {
+        for wi in 0..world.bodies().len() {
+            let wb = &world.bodies()[wi];
+            if !wb.solid || !wb.dynamic || wb.inv_mass <= 0.0 || wb.label == "chaos_proxy" {
                 continue;
             }
-            let wb = &world.bodies()[c.index as usize];
             let p = Vec3::from_array(wb.position);
             let v = Vec3::from_array(wb.velocity);
             let s = sample_fields(self.fields.iter().map(|(_, f)| f), MASK_WORLD, p, time, dt);
@@ -768,27 +747,48 @@ impl ChaosScene {
         }
     }
 
+    /// Contacts against attached destructible pieces become impacts (bond damage).
+    fn collect_impacts(&mut self) {
+        self.rigid.impacts.clear();
+        let n = self.rigid.world.transient_contacts().len();
+        for k in 0..n {
+            let c = self.rigid.world.transient_contacts()[k];
+            let Some(key) = c.transient_key() else { continue };
+            if key & (PLANE_BIT | FALLBACK_BIT) != 0 {
+                continue;
+            }
+            let slot = (key >> 20) as usize;
+            let leaf = key & 0xF_FFFF;
+            let Some(dest) = self.destructibles.handle_at(slot) else { continue };
+            for p in c.manifold.points() {
+                if p.approach_speed > 0.4 {
+                    self.rigid.push_impact(Impact {
+                        dest,
+                        leaf,
+                        point: p.point,
+                        impulse: p.normal_mass * p.approach_speed * 1.2,
+                    });
+                }
+            }
+        }
+    }
+
     fn finish_stats(&mut self) {
         let mut s = ChaosStats {
             steps: self.step_index,
             destructibles: self.destructibles.len() as u32,
             bodies: self.rigid.len() as u32,
-            contacts: self.rigid.contacts_last_step,
-            pairs: self.rigid.pair_count_last_step,
-            pairs_dropped: self.rigid.pairs_dropped,
+            contacts: self.rigid.world.stats().contact_points,
+            pairs: self.rigid.world.stats().pairs,
+            pairs_dropped: 0,
             impacts_dropped: self.rigid.impacts_dropped,
             events_dropped: self.sinks.events_dropped,
             particles_dropped: self.sinks.particles_dropped,
             particles_emitted_last_step: self.particles_this_step,
             ..Default::default()
         };
-        for (_, b) in self.rigid.bodies.iter() {
-            if b.sleeping {
-                s.bodies_sleeping += 1;
-            } else {
-                s.bodies_awake += 1;
-            }
-        }
+        s.bodies_awake = self.rigid.awake_count() as u32;
+        s.bodies_sleeping = s.bodies - s.bodies_awake;
         for (_, d) in self.destructibles.iter() {
             s.leaves_attached += d.stats.attached + d.stats.unsupported;
             s.leaves_in_bodies += d.stats.in_bodies;
@@ -803,3 +803,65 @@ impl ChaosScene {
     }
 }
 
+
+/// Contact key bit for host-world colliders collided by point projection.
+const FALLBACK_BIT: u32 = 1 << 29;
+
+/// Supplies debris contacts against attached destructible pieces and against host-world
+/// colliders the solver has no native shape for.
+struct SceneSource<'a> {
+    dests: &'a mut Pool<Destructible>,
+    world: &'a [ParryBody],
+    fallback: &'a [FallbackCollider],
+}
+
+impl ContactSource for SceneSource<'_> {
+    fn collide(&mut self, i: usize, bodies: &Bodies, spec: f32, out: &mut Vec<ExtPoint>) {
+        let Shape::Box { half } = bodies.shape[i] else { return };
+        let c = bodies.shape_center(i);
+        let q = bodies.rot[i];
+        let r = half.length() + spec;
+        for di in 0..self.dests.slot_count().min(512) {
+            let Some(d) = self.dests.at_mut(di) else { continue };
+            if !d.overlaps_sphere(c, r + 0.05) {
+                continue;
+            }
+            d.contact_points((di as u32) << 20, c, q, half, spec, out);
+        }
+        for f in self.fallback {
+            if c.x + r < f.min.x || c.x - r > f.max.x || c.y + r < f.min.y || c.y - r > f.max.y || c.z + r < f.min.z || c.z - r > f.max.z {
+                continue;
+            }
+            let wb = &self.world[f.index as usize];
+            let pose = parry3d::math::Pose::translation(wb.position[0], wb.position[1], wb.position[2]);
+            for corner in 0..8u32 {
+                let s = Vec3::new(
+                    if corner & 1 == 0 { -1.0 } else { 1.0 },
+                    if corner & 2 == 0 { -1.0 } else { 1.0 },
+                    if corner & 4 == 0 { -1.0 } else { 1.0 },
+                );
+                let p = c + q * (half * s);
+                let proj = wb.shape.project_point(&pose, parry3d::math::Vector::new(p.x, p.y, p.z), false);
+                let sp = Vec3::new(proj.point.x, proj.point.y, proj.point.z);
+                let diff = sp - p;
+                let dist = diff.length();
+                if dist < 1.0e-7 {
+                    continue;
+                }
+                let (normal, sep) = if proj.is_inside { (-diff / dist, -dist) } else { (diff / dist, dist) };
+                if sep > spec {
+                    continue;
+                }
+                out.push(ExtPoint {
+                    key: FALLBACK_BIT | f.index,
+                    feature: corner,
+                    point: (p + sp) * 0.5,
+                    normal,
+                    separation: sep,
+                    friction: f.friction,
+                    restitution: f.restitution,
+                });
+            }
+        }
+    }
+}

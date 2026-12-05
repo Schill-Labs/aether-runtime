@@ -9,7 +9,7 @@
 
 use super::fields::FieldSample;
 use super::pool::StateHasher;
-use super::rigid::rot_delta;
+use super::solver::math::rot_delta;
 use super::worldcol::{self, WorldCol};
 use crate::physics_ext::RagdollRig;
 use crate::physics_parry::ParryBody;

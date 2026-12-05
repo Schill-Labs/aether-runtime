@@ -233,7 +233,7 @@ fn stack10(steps: usize) -> Report {
         );
     }
     let (mut times, peak) = drive(&mut scene, &mut world, steps, |_, _, _| {});
-    let top = scene.rigid.bodies.get(hs[9]).expect("top").pos;
+    let top = scene.rigid.get(hs[9]).expect("top").pos;
     let drift = (top.x * top.x + top.z * top.z).sqrt();
     let extra = format!("top_height_m={:.3} (ideal 4.750) top_lateral_drift_m={:.4}", top.y, drift);
     finish("stack10", &scene, &mut times, peak, 0, extra)
