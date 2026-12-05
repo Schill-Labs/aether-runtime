@@ -44,6 +44,8 @@ pub mod profiler;
 pub mod quest_world; // QUEST HOOK: flags, quests, encounter Director
 pub mod save_game;
 pub mod scene;
+pub mod script_api;
+pub mod script_luau;
 pub mod scripting;
 pub mod shooter;
 pub mod starter_vault;

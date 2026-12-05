@@ -25,6 +25,7 @@ symphonia-opus.workspace = true
 rerecast.workspace = true
 polyanya.workspace = true
 parry3d.workspace = true
+mlua = { version = "0.11", features = ["luau", "vendored", "send", "serialize"] }
 tracy-client = { version = "0.19.1", optional = true }
 puffin = { version = "0.19.1", optional = true }
 
