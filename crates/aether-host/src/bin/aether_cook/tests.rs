@@ -762,6 +762,7 @@ fn normal_maps_cook_bc5_and_decode_with_z_rebuilt() {
     let (w, h, rgba) = tex_codec::decode_cooked_texture(TexFormat::Bc5, &blob, None).unwrap();
     assert_eq!((w, h), (64, 48));
     // Z rebuilt: every texel is a near-unit vector.
+    #[allow(clippy::chunks_exact_to_as_chunks)]
     for p in rgba.chunks_exact(4) {
         let v = [f32::from(p[0]) / 127.5 - 1.0, f32::from(p[1]) / 127.5 - 1.0, f32::from(p[2]) / 127.5 - 1.0];
         let len = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();

@@ -8,6 +8,14 @@
 //!
 //! Everything here is deterministic: the same input and settings give the same bytes.
 
+#![allow(
+    clippy::needless_range_loop,
+    clippy::too_many_arguments,
+    clippy::chunks_exact_to_as_chunks,
+    clippy::should_implement_trait,
+    clippy::type_complexity
+)]
+
 pub mod astc;
 pub mod bc7;
 mod bc7_tables;

@@ -180,7 +180,7 @@ fn ise_roundtrip_all_ranges() {
 #[test]
 fn mip_blob_roundtrip_and_rejects_raw() {
     let l0 = vec![7u8; 16 * 4];
-    let l1 = vec![9u8; 16];
+    let l1 = [9u8; 16];
     let blob = pack_mip_blob(&[(8, 8, Cow::Borrowed(&l0[..])), (4, 4, Cow::Borrowed(&l1[..]))]);
     let parsed = parse_mip_blob(&blob).unwrap();
     assert_eq!(parsed.len(), 2);

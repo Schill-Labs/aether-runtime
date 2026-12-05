@@ -612,7 +612,7 @@ fn assign_indices(px: &[Px], q0: &[i32; 4], q1: &[i32; 4], cfg: Cfg, bail: u32) 
     if cfg.ibits == 4 && cfg.nch == 4 {
         return assign16(px, q0, q1, bail);
     }
-    let w = weights(cfg.ibits as u8);
+    let w = weights(cfg.ibits);
     let n = w.len();
     let mut pal = [[0i32; 4]; 16];
     for k in 0..n {

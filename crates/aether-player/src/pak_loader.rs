@@ -627,6 +627,55 @@ mod v3_tests {
     }
 
     #[test]
+    fn loads_cooked_mip_blobs_of_every_texture_format_and_rebuilds_normal_z() {
+        use aether_render::tex_codec::{encode_level, pack_mip_blob, TexFormat};
+        let (w, h) = (24u32, 20u32);
+        let mut rgba = Vec::new();
+        for y in 0..h {
+            for x in 0..w {
+                let (nx, ny) = (0.5 * (x as f32 / 6.0).sin(), 0.5 * (y as f32 / 5.0).cos());
+                let nz = (1.0f32 - nx * nx - ny * ny).sqrt();
+                rgba.extend_from_slice(&[((nx * 0.5 + 0.5) * 255.0) as u8, ((ny * 0.5 + 0.5) * 255.0) as u8, ((nz * 0.5 + 0.5) * 255.0) as u8, 255]);
+            }
+        }
+        let dir = scratch("textures");
+        let path = dir.join("t.apak");
+        let formats = [
+            ("textures/n.bc5", TexFormat::Bc5),
+            ("textures/a_albedo.bc7", TexFormat::Bc7),
+            ("textures/q.astc6x6", TexFormat::Astc { bx: 6, by: 6 }),
+            ("textures/qn.astc4x4n", TexFormat::AstcNormal { bx: 4, by: 4 }),
+        ];
+        let mut wr = PakWriter::create(&path, WriterOptions::default()).unwrap();
+        wr.add("scene.aether", scene_text("Tex").as_bytes()).unwrap();
+        for (name, fmt) in formats {
+            let blob = pack_mip_blob(&[(w, h, Cow::Owned(encode_level(fmt, aether_render::tex_codec::TexQuality::Normal, w, h, &rgba)))]);
+            wr.add(name, &blob).unwrap();
+        }
+        wr.add(
+            "cook_manifest.json",
+            br#"{"textures":[{"entry":"textures/a_albedo.bc7","width":24,"height":20,"srgb":true},{"entry":"textures/n.bc5","width":24,"height":20,"srgb":false}]}"#,
+        )
+        .unwrap();
+        wr.finish().unwrap();
+        let l = load_pak_from_path(&path, None).unwrap();
+        assert_eq!(l.textures.len(), 4);
+        for t in &l.textures {
+            assert_eq!((t.width, t.height), (w, h), "{}", t.name);
+            assert_eq!(t.rgba.len(), (w * h * 4) as usize);
+            assert_eq!(t.srgb, t.name.ends_with("a_albedo.bc7"), "{}", t.name);
+        }
+        for name in ["textures/n.bc5", "textures/qn.astc4x4n"] {
+            let t = l.textures.iter().find(|t| t.name == name).unwrap();
+            #[allow(clippy::chunks_exact_to_as_chunks)]
+            for (got, want) in t.rgba.chunks_exact(4).zip(rgba.chunks_exact(4)) {
+                assert!((i32::from(got[2]) - i32::from(want[2])).abs() <= 12, "{name}: Z {} vs {}", got[2], want[2]);
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn legacy_v1_archives_still_load() {
         let mut w = aether_render::ApakWriter::new();
         w.add_entry("scene.aether", scene_text("Legacy").as_bytes());

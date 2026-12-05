@@ -987,8 +987,8 @@ fn pick_format(cfg: &CookCliConfig, target: &TargetSpec, normal: bool, wants_bc1
         other => other,
     };
     Ok(match (choice, normal) {
-        // Normals: BC5 (BC family) or luminance+alpha ASTC at 4x4 for the best precision.
-        (FormatChoice::Astc(bx, by), true) => TexFormat::AstcNormal { bx: bx.min(6), by: by.min(6) },
+        // Normals: BC5 (BC family) or luminance+alpha ASTC always at 4x4 for the best precision.
+        (FormatChoice::Astc(..), true) => TexFormat::AstcNormal { bx: 4, by: 4 },
         (FormatChoice::Astc(bx, by), false) => TexFormat::Astc { bx, by },
         (_, true) => TexFormat::Bc5,
         (FormatChoice::Bc1, false) => TexFormat::Bc1,
@@ -1003,9 +1003,6 @@ fn compress_level(fmt: TexFormat, quality: TexQuality, w: u32, h: u32, rgba: &[u
     // Benchmark baseline only: the pre-wp/tex mode-6-only encoder (`AETHER_COOK_LEGACY_BC7=1`).
     let legacy = fmt == TexFormat::Bc7 && std::env::var_os("AETHER_COOK_LEGACY_BC7").is_some();
     let enc = |bw: u32, bh: u32, d: &[u8]| {
-        if std::env::var_os("AETHER_COOK_NO_ENCODE").is_some() {
-            return vec![0u8; fmt.level_bytes(bw, bh)];
-        }
         if legacy {
             aether_render::asset_cook::compress_rgba_to_bc7_mode6(bw, bh, d)
         } else {
@@ -1026,6 +1023,7 @@ fn compress_level(fmt: TexFormat, quality: TexQuality, w: u32, h: u32, rgba: &[u
 /// Rescale the XY of a mip level of a tangent-space normal map so the vector is unit length again
 /// (box filtering shortens it).
 fn renormalize_normal_level(rgba: &mut [u8]) {
+    #[allow(clippy::chunks_exact_to_as_chunks)]
     for p in rgba.chunks_exact_mut(4) {
         let x = f32::from(p[0]) / 127.5 - 1.0;
         let y = f32::from(p[1]) / 127.5 - 1.0;
