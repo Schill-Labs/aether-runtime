@@ -253,7 +253,20 @@ codes! {
     (REF_UNKNOWN, "AE-REF-0009", Severity::Error, "The asset id or path is not in the graph.", Some("check_path"), false, false),
 }
 
-/// Every registered code: the shared table, presets, binary FBX, game-ready, then the asset graph.
+// Visual scripting.
+codes! {
+    GRAPH_CODES;
+    (GR_FORMAT, "AE-GR-0001", Severity::Error, "The visual script document could not be read or written.", None, false, false),
+    (GR_DECLARATION, "AE-GR-0002", Severity::Error, "A visual script declaration is invalid or does not resolve.", None, false, false),
+    (GR_PIN, "AE-GR-0003", Severity::Error, "A visual script pin has a missing, ambiguous, or incompatible connection.", None, false, false),
+    (GR_FLOW, "AE-GR-0004", Severity::Error, "A visual script data or execution path is invalid.", None, false, false),
+    (GR_LIMIT, "AE-GR-0005", Severity::Error, "A visual script resource limit was exceeded.", None, false, false),
+    (GR_ARITHMETIC, "AE-GR-0006", Severity::Error, "Visual script arithmetic or a tick calculation failed.", None, false, false),
+    (GR_RUNTIME, "AE-GR-0007", Severity::Error, "A visual script runtime input or activation operation is invalid.", None, false, false),
+    (GR_RELOAD, "AE-GR-0008", Severity::Error, "A visual script update is incompatible with live activations.", None, false, false),
+}
+
+/// Every registered code in catalog order.
 pub fn iter_codes() -> impl Iterator<Item = &'static CodeInfo> {
     CODES
         .iter()
@@ -261,6 +274,7 @@ pub fn iter_codes() -> impl Iterator<Item = &'static CodeInfo> {
         .chain(FBX_BINARY_CODES.iter())
         .chain(GAMEREADY_CODES.iter())
         .chain(REF_CODES.iter())
+        .chain(GRAPH_CODES.iter())
 }
 
 /// Look up `code`.

@@ -141,6 +141,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "aether-graph"
+version = "0.1.0"
+dependencies = [
+ "aether-diag",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "aether-host"
 version = "0.1.0"
 dependencies = [
