@@ -877,6 +877,22 @@ impl<T: EtasTransport> EtasRuntimeHook<T> {
         }
     }
 
+    /// The authoritative server behind a listen or dedicated hook (seeding, RPC registration).
+    pub fn server_mut(&mut self) -> Option<&mut EtasServer<T>> {
+        match &mut self.role {
+            EtasRole::ListenServer(s) | EtasRole::DedicatedServer(s) => Some(&mut **s),
+            EtasRole::Client(_) => None,
+        }
+    }
+
+    /// The client behind a client hook (prediction and RPC registration, interpolated poses).
+    pub fn client_mut(&mut self) -> Option<&mut EtasClient<T>> {
+        match &mut self.role {
+            EtasRole::Client(c) => Some(&mut **c),
+            _ => None,
+        }
+    }
+
     /// Scene nodes currently instantiated for replicated entities and legacy world objects.
     pub fn entity_projection_count(&self) -> usize {
         self.repl.entity_nodes.len() + self.repl.objects_visible

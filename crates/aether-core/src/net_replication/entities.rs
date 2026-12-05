@@ -138,7 +138,7 @@ pub fn pack_quat(q: Quat) -> u32 {
             continue;
         }
         let n = (v * sign) * std::f32::consts::SQRT_2; // [-1, 1]
-        let u = (((n * 0.5 + 0.5) * 1023.0).round().clamp(0.0, 1023.0)) as u32;
+        let u = ((n * 511.0).round().clamp(-511.0, 511.0) + 512.0) as u32;
         out |= u << shift;
         shift += 10;
     }
@@ -155,7 +155,7 @@ pub fn unpack_quat(bits: u32) -> Quat {
             continue;
         }
         let u = ((bits >> shift) & 1023) as f32;
-        let n = (u / 1023.0 * 2.0 - 1.0) / std::f32::consts::SQRT_2;
+        let n = ((u - 512.0) / 511.0) / std::f32::consts::SQRT_2;
         *slot = n;
         sum_sq += n * n;
         shift += 10;
@@ -768,7 +768,7 @@ pub struct InterpBuffer {
 }
 
 /// Jumps larger than this between consecutive samples are teleports and are never blended.
-pub const TELEPORT_SNAP_M: f32 = 8.0;
+pub const TELEPORT_SNAP_M: f32 = 20.0;
 /// How long a starved entity keeps moving along its last velocity.
 pub const MAX_EXTRAPOLATION_MS: f64 = 200.0;
 const MAX_INTERP_SAMPLES: usize = 32;
@@ -895,3 +895,272 @@ impl ClientEntityView {
 
 /// Plain map alias used by tests/benchmarks that only need client-side known state.
 pub type EntityMap = BTreeMap<u32, ReplEntity>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ent(id: u32, x: f32, z: f32) -> ReplEntity {
+        ReplEntity::new(id, 0, Vec3::new(x, 0.0, z))
+    }
+
+    fn obs(id: u32, x: f32, z: f32) -> Vec<(u32, Vec3, usize)> {
+        vec![(id, Vec3::new(x, 0.0, z), usize::MAX)]
+    }
+
+    #[test]
+    fn quaternion_packing_is_accurate_for_any_orientation() {
+        for i in 0..200 {
+            let a = i as f32 * 0.37;
+            let q = Quat::from_euler(glam::EulerRot::YXZ, a, a * 0.5 - 1.0, a * 0.25);
+            let r = unpack_quat(pack_quat(q));
+            assert!(q.angle_between(r) < 0.004, "angle error too large at {i}");
+        }
+        assert!(Quat::IDENTITY.angle_between(unpack_quat(pack_quat(Quat::IDENTITY))) < 1e-3);
+    }
+
+    #[test]
+    fn records_round_trip() {
+        let mut e = ent(70_000, -123.456, 987.654);
+        e.def_id = 3;
+        e.owner_client = 9;
+        e.flags = ENT_FLAG_TEAM_ONLY;
+        e.team = 2;
+        e.scale_milli = 1500;
+        e.anim = 41;
+        e.cull_m = 90;
+        e.priority = 24;
+        e.set_rot(Quat::from_rotation_y(1.0));
+        let mut buf = Vec::new();
+        write_spawn(&mut buf, &e);
+        let mut pos = 0;
+        assert_eq!(read_spawn(&buf, &mut pos).unwrap(), e);
+        assert_eq!(pos, buf.len());
+
+        let mut moved = e;
+        moved.pos_mm = [1, 2, 3];
+        moved.anim = 7;
+        let mut buf = Vec::new();
+        write_update(&mut buf, &moved);
+        let mut pos = 0;
+        let got = read_update(&buf, &mut pos, |id| (id == e.id).then_some(e))
+            .unwrap()
+            .unwrap();
+        assert_eq!((got.pos_mm, got.anim), ([1, 2, 3], 7));
+        assert_eq!(got.def_id, 3, "static fields come from the known copy");
+        assert!(buf.len() <= 24, "update record stays small: {}", buf.len());
+        assert!(read_spawn(&buf[..3], &mut 0).is_err());
+    }
+
+    #[test]
+    fn grid_queries_only_nearby_cells() {
+        let mut g: InterestGrid = InterestGrid::new(10.0);
+        for i in 0..1000u32 {
+            g.upsert(i, Vec3::new((i % 100) as f32 * 10.0, 0.0, (i / 100) as f32 * 10.0));
+        }
+        let mut out = Vec::new();
+        g.query_cells(Vec3::new(0.0, 0.0, 0.0), 15.0, &mut out);
+        assert!(!out.is_empty() && out.len() < 40, "got {}", out.len());
+        g.upsert(0, Vec3::new(5000.0, 0.0, 5000.0));
+        out.clear();
+        g.query_cells(Vec3::new(0.0, 0.0, 0.0), 15.0, &mut out);
+        assert!(!out.contains(&0));
+        g.remove(0);
+        assert_eq!(g.len(), 999);
+    }
+
+    #[test]
+    fn graph_spawns_in_range_updates_changes_and_despawns_on_leave() {
+        let mut ents: TrackedMap<u32, ReplEntity> = TrackedMap::default();
+        let mut g = ReplicationGraph::new(GraphConfig::default());
+        g.add_client(1, 0);
+        ents.insert(1, ent(1, 50.0, 0.0)); // in range
+        ents.insert(2, ent(2, 5000.0, 0.0)); // far away
+        let p = g.plan_tick(1, &ents, &obs(1, 0.0, 0.0));
+        assert_eq!(p[&1].spawns, vec![1]);
+        assert!(g.is_known(1, 1) && !g.is_known(1, 2));
+
+        // Nothing changed: the next tick is empty and costs no candidate evaluations.
+        let evaluated = g.stats.candidates_evaluated;
+        let p = g.plan_tick(2, &ents, &obs(1, 0.0, 0.0));
+        assert!(p[&1].spawns.is_empty() && p[&1].updates.is_empty());
+        assert_eq!(g.stats.candidates_evaluated, evaluated);
+
+        ents.get_mut(&1).unwrap().pos_mm[0] += 1000;
+        let p = g.plan_tick(3, &ents, &obs(1, 0.0, 0.0));
+        assert_eq!(p[&1].updates, vec![1]);
+
+        // The entity walks out of range.
+        ents.get_mut(&1).unwrap().pos_mm[0] = 9_000_000;
+        let p = g.plan_tick(4, &ents, &obs(1, 0.0, 0.0));
+        assert_eq!(p[&1].despawns, vec![1]);
+        assert!(!g.is_known(1, 1));
+
+        // The client walks to the far entity.
+        let p = g.plan_tick(5, &ents, &obs(1, 5000.0, 0.0));
+        assert!(p[&1].spawns.contains(&2));
+
+        // Removal from the world despawns for the client.
+        ents.remove(&2);
+        let p = g.plan_tick(6, &ents, &obs(1, 5000.0, 0.0));
+        assert_eq!(p[&1].despawns, vec![2]);
+    }
+
+    #[test]
+    fn per_entity_cull_always_relevant_and_team_rules() {
+        let mut ents: TrackedMap<u32, ReplEntity> = TrackedMap::default();
+        let mut short = ent(1, 300.0, 0.0);
+        short.cull_m = 20; // short cull distance: invisible from 300 m
+        let mut long = ent(2, 700.0, 0.0);
+        long.cull_m = 900;
+        let mut always = ent(3, 9000.0, 0.0);
+        always.flags = ENT_FLAG_ALWAYS_RELEVANT;
+        let mut team_a = ent(4, 10.0, 0.0);
+        team_a.flags = ENT_FLAG_TEAM_ONLY;
+        team_a.team = 1;
+        for e in [short, long, always, team_a] {
+            ents.insert(e.id, e);
+        }
+        let mut g = ReplicationGraph::new(GraphConfig::default());
+        g.add_client(1, 0);
+        g.add_client(2, 1);
+        let observers = vec![(1, Vec3::ZERO, usize::MAX), (2, Vec3::ZERO, usize::MAX)];
+        g.plan_tick(1, &ents, &observers);
+        assert!(!g.is_known(1, 1), "short cull entity hidden at 300 m");
+        assert!(g.is_known(1, 2), "long cull entity visible at 700 m");
+        assert!(g.is_known(1, 3), "always relevant entity visible at 9 km");
+        assert!(!g.is_known(1, 4), "team-only entity hidden from team 0");
+        assert!(g.is_known(2, 4), "team-only entity visible to its own team");
+    }
+
+    #[test]
+    fn owner_always_gets_its_entity() {
+        let mut ents: TrackedMap<u32, ReplEntity> = TrackedMap::default();
+        let mut e = ent(1, 8000.0, 0.0);
+        e.owner_client = 7;
+        ents.insert(1, e);
+        let mut g = ReplicationGraph::new(GraphConfig::default());
+        g.add_client(7, 0);
+        g.add_client(8, 0);
+        let o = vec![(7, Vec3::ZERO, usize::MAX), (8, Vec3::ZERO, usize::MAX)];
+        g.plan_tick(1, &ents, &o);
+        assert!(g.is_known(7, 1) && !g.is_known(8, 1));
+    }
+
+    #[test]
+    fn idle_entities_go_dormant_cost_nothing_and_wake_on_change() {
+        let cfg = GraphConfig {
+            dormancy_ticks: 10,
+            bytes_per_client_tick: 100_000,
+            ..Default::default()
+        };
+        let mut ents: TrackedMap<u32, ReplEntity> = TrackedMap::default();
+        for i in 1..=50 {
+            ents.insert(i, ent(i, i as f32, 0.0));
+        }
+        let mut g = ReplicationGraph::new(cfg);
+        g.add_client(1, 0);
+        let p = g.plan_tick(1, &ents, &obs(1, 0.0, 0.0));
+        assert_eq!(p[&1].spawns.len(), 50);
+        let mut notified = 0;
+        for t in 2..=20 {
+            let p = g.plan_tick(t, &ents, &obs(1, 0.0, 0.0));
+            notified += p[&1].dormant.len();
+        }
+        assert_eq!(g.dormant_count(), 50);
+        assert_eq!(notified, 50, "the client is told once per entity");
+        let evaluated = g.stats.candidates_evaluated;
+        for t in 21..=60 {
+            g.plan_tick(t, &ents, &obs(1, 0.0, 0.0));
+        }
+        assert_eq!(g.stats.candidates_evaluated, evaluated, "dormant entities cost nothing");
+        ents.get_mut(&7).unwrap().anim = 3;
+        let p = g.plan_tick(61, &ents, &obs(1, 0.0, 0.0));
+        assert_eq!(p[&1].updates, vec![7]);
+        assert_eq!(g.dormant_count(), 49);
+    }
+
+    #[test]
+    fn byte_budget_is_respected_and_nothing_starves() {
+        let cfg = GraphConfig {
+            bytes_per_client_tick: 300,
+            ..Default::default()
+        };
+        let mut ents: TrackedMap<u32, ReplEntity> = TrackedMap::default();
+        for i in 1..=100 {
+            ents.insert(i, ent(i, (i % 10) as f32 * 3.0, (i / 10) as f32 * 3.0));
+        }
+        let mut g = ReplicationGraph::new(cfg);
+        g.add_client(1, 0);
+        let mut seen = HashSet::new();
+        let mut ticks = 0;
+        while seen.len() < 100 && ticks < 200 {
+            ticks += 1;
+            let p = g.plan_tick(ticks, &ents, &obs(1, 0.0, 0.0));
+            let n = p[&1].spawns.len() + p[&1].updates.len();
+            assert!(n * 20 <= 300 + 20, "budget exceeded: {n} records");
+            seen.extend(p[&1].spawns.iter().copied());
+        }
+        assert_eq!(seen.len(), 100, "every entity eventually replicates");
+        assert!(ticks >= 100 * 30 / 300, "budget actually limited the rate");
+        assert!(g.stats.deferred_by_budget > 0);
+    }
+
+    #[test]
+    fn zero_budget_holds_data_until_the_link_recovers() {
+        let mut ents: TrackedMap<u32, ReplEntity> = TrackedMap::default();
+        ents.insert(1, ent(1, 1.0, 1.0));
+        let mut g = ReplicationGraph::new(GraphConfig::default());
+        g.add_client(1, 0);
+        let held = vec![(1, Vec3::ZERO, 0usize)];
+        let p = g.plan_tick(1, &ents, &held);
+        assert!(p[&1].spawns.is_empty() && g.pending_count(1) == 1);
+        let p = g.plan_tick(2, &ents, &obs(1, 0.0, 0.0));
+        assert_eq!(p[&1].spawns, vec![1]);
+    }
+
+    #[test]
+    fn interpolation_blends_extrapolates_and_snaps_teleports() {
+        let mut b = InterpBuffer::default();
+        for i in 0..5 {
+            b.push(i as f64 * 100.0, Vec3::new(i as f32 * 10.0, 0.0, 0.0), Quat::IDENTITY);
+        }
+        // Halfway between samples 1 and 2.
+        let (p, _) = b.sample(150.0).unwrap();
+        assert!((p.x - 15.0).abs() < 1e-4);
+        // Past the newest sample: moves on along the last velocity (100 m/s) but only so far.
+        let (p, _) = b.sample(450.0).unwrap();
+        assert!((p.x - 45.0).abs() < 1e-3);
+        let (p, _) = b.sample(10_000.0).unwrap();
+        assert!((p.x - (40.0 + 0.2 * 100.0)).abs() < 1e-3, "extrapolation is bounded: {}", p.x);
+        // Before the oldest sample: hold it.
+        assert_eq!(b.sample(-5.0).unwrap().0.x, 0.0);
+        // Late and duplicate samples are ignored.
+        let n = b.len();
+        b.push(300.0, Vec3::splat(99.0), Quat::IDENTITY);
+        assert_eq!(b.len(), n);
+        // A teleport is not blended.
+        b.push(500.0, Vec3::new(500.0, 0.0, 0.0), Quat::IDENTITY);
+        let (p, _) = b.sample(450.0).unwrap();
+        assert_eq!(p.x, 500.0);
+    }
+
+    #[test]
+    fn view_clock_trails_the_server_and_converges() {
+        let mut c = ViewClock::new(100.0);
+        let mut server_ms = 1000.0;
+        c.advance(0.0, server_ms);
+        assert_eq!(c.view_ms, 900.0);
+        let mut worst: f64 = 0.0;
+        for _ in 0..600 {
+            server_ms += 1000.0 / 60.0;
+            c.advance(1.0 / 60.0, server_ms);
+            worst = worst.max((server_ms - c.view_ms - 100.0).abs());
+        }
+        assert!(worst < 1.0, "view clock stays locked to the server: {worst}");
+        // A 1-second stall in the feed resynchronizes instead of drifting.
+        server_ms += 1000.0;
+        c.advance(1.0 / 60.0, server_ms);
+        assert!((server_ms - c.view_ms - 100.0).abs() < 1e-6);
+    }
+}
