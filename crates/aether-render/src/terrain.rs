@@ -133,6 +133,19 @@ impl TerrainSystem {
     }
 
     /// Construct a terrain system from an externally decoded heightfield and optional 4-channel splatmap weights.
+    ///
+    /// # Coordinate and Row-Order Convention
+    ///
+    /// - The terrain covers an origin-centered square spanning `[-world_size / 2, +world_size / 2]`
+    ///   along both `X` (west to east) and `Z` (north `-Z` to south `+Z`).
+    /// - `heights` is row-major with index `iz * width + ix`, where:
+    ///   - columns `ix = 0..width` run west to east (`-X` to `+X`), and
+    ///   - rows `iz = 0..depth` run north to south (`-Z` to `+Z`).
+    ///
+    ///   Callers importing south-to-north row-major heightfields must reverse the row order before passing `heights`.
+    /// - Each grid cell `(ix, iz)` emits two triangles `[i00, i01, i10]` and `[i10, i01, i11]`
+    ///   (sharing the south-west `(ix, iz + 1)` to north-east `(ix + 1, iz)` diagonal).
+    /// - [`Self::height_at`] evaluates bilinear interpolation over the grid samples.
     pub fn from_heightfield(
         width: u32,
         depth: u32,
@@ -980,5 +993,35 @@ mod tests {
         assert!(terrain.try_sculpt_raise(0.0, 0.0, -1.0, 1.0).is_err());
         assert_eq!(terrain.heights, baseline);
         assert!(terrain.heights.iter().all(|h| h.is_finite()));
+    }
+
+    #[test]
+    fn from_heightfield_row_order_is_north_to_south_with_sw_ne_diagonal() {
+        // 2x2 grid covering [-10, +10] on X and Z:
+        //   row iz=0 (north, z=-10): NW(x=-10)=1.0, NE(x=+10)=2.0
+        //   row iz=1 (south, z=+10): SW(x=-10)=3.0, SE(x=+10)=4.0
+        let terrain = TerrainSystem::from_heightfield(
+            2,
+            2,
+            20.0,
+            10.0,
+            vec![1.0, 2.0, 3.0, 4.0],
+            None,
+        )
+        .expect("valid 2x2 heightfield");
+
+        assert!((terrain.height_at(-10.0, -10.0) - 1.0).abs() < 1e-5, "NW (-X,-Z)");
+        assert!((terrain.height_at(10.0, -10.0) - 2.0).abs() < 1e-5, "NE (+X,-Z)");
+        assert!((terrain.height_at(-10.0, 10.0) - 3.0).abs() < 1e-5, "SW (-X,+Z)");
+        assert!((terrain.height_at(10.0, 10.0) - 4.0).abs() < 1e-5, "SE (+X,+Z)");
+
+        let (verts, indices) = terrain.build_mesh();
+        assert_eq!(verts.len(), 4);
+        assert_eq!(verts[0].position, [-10.0, 1.0, -10.0]); // i00: NW
+        assert_eq!(verts[1].position, [10.0, 2.0, -10.0]);  // i10: NE
+        assert_eq!(verts[2].position, [-10.0, 3.0, 10.0]);  // i01: SW
+        assert_eq!(verts[3].position, [10.0, 4.0, 10.0]);   // i11: SE
+        // Both triangles share the SW (2) -> NE (1) diagonal.
+        assert_eq!(indices, vec![0, 2, 1, 1, 2, 3]);
     }
 }

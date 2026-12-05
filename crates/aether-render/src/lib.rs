@@ -601,6 +601,8 @@ pub struct Renderer {
     transparent_draws: Vec<OitGlassDraw>,
     gpu_particle_cfg: Option<GpuParticleConfig>,
     phase2_time_s: f32,
+    frame_dt_s: f32,
+    explicit_scene_time: Option<f32>,
     prev_view_proj_post: Option<glam::Mat4>,
     last_culled_draws: u32,
     taa_enabled: bool,
@@ -616,6 +618,12 @@ pub struct Renderer {
     world_decals: Vec<WorldDecalDesc>,
     water_volumes: Vec<RenderWaterVolumeDesc>,
     last_snapshot: Option<RenderSceneSnapshot>,
+    entity_index: std::collections::HashMap<RenderEntityId, usize>,
+    mesh_tri_counts: std::collections::HashMap<RenderMeshHandle, u32>,
+    cached_ground_info: (bool, f32),
+    cached_ground_gen: Option<u64>,
+    #[cfg(test)]
+    ground_info_eval_count: u64,
     retain_hdr_panorama_cpu: bool,
     hdr_panorama_cpu: Option<(u32, u32, Vec<[f32; 3]>)>,
     environment_yaw_deg: f32,
@@ -632,6 +640,82 @@ pub struct Renderer {
 
 /// Backward-compatible name from the P0 stub era.
 pub type RenderStub = Renderer;
+
+fn update_cached_snapshot(
+    slot: &mut Option<RenderSceneSnapshot>,
+    incoming: &RenderSceneSnapshot,
+    entity_index: &mut std::collections::HashMap<RenderEntityId, usize>,
+    mesh_tri_counts: &mut std::collections::HashMap<RenderMeshHandle, u32>,
+) -> bool {
+    let mut geometry_or_entities_changed = false;
+    if let Some(prev) = slot.as_mut() {
+        let same_entity_layout = prev.entities.len() == incoming.entities.len()
+            && prev
+                .entities
+                .iter()
+                .zip(&incoming.entities)
+                .all(|(a, b)| a.id == b.id && a.generation == b.generation && a.visible == b.visible);
+        if !same_entity_layout {
+            geometry_or_entities_changed = true;
+        }
+        prev.scene_generation = incoming.scene_generation;
+        prev.camera = incoming.camera;
+        prev.directional_light = incoming.directional_light;
+        prev.point_lights.clone_from(&incoming.point_lights);
+        prev.dynamic_lights.clone_from(&incoming.dynamic_lights);
+        prev.materials.clone_from(&incoming.materials);
+        prev.entities.clone_from(&incoming.entities);
+        prev.weather = incoming.weather;
+        prev.decals.clone_from(&incoming.decals);
+        prev.fog_volumes.clone_from(&incoming.fog_volumes);
+        prev.water_volumes.clone_from(&incoming.water_volumes);
+
+        let same_meshes = prev.meshes.len() == incoming.meshes.len()
+            && prev
+                .meshes
+                .iter()
+                .zip(&incoming.meshes)
+                .all(|(a, b)| a.handle == b.handle && a.generation == b.generation);
+        if !same_meshes {
+            prev.meshes.clone_from(&incoming.meshes);
+            geometry_or_entities_changed = true;
+            mesh_tri_counts.clear();
+            for m in &prev.meshes {
+                mesh_tri_counts.insert(m.handle, (m.indices.len() / 3) as u32);
+            }
+        }
+
+        let same_textures = prev.textures.len() == incoming.textures.len()
+            && prev
+                .textures
+                .iter()
+                .zip(&incoming.textures)
+                .all(|(a, b)| a.handle == b.handle && a.generation == b.generation);
+        if !same_textures {
+            prev.textures.clone_from(&incoming.textures);
+        }
+
+        if !same_entity_layout || entity_index.len() != prev.entities.len() {
+            entity_index.clear();
+            for (idx, ent) in prev.entities.iter().enumerate() {
+                entity_index.insert(ent.id, idx);
+            }
+        }
+    } else {
+        let snap = incoming.clone();
+        entity_index.clear();
+        for (idx, ent) in snap.entities.iter().enumerate() {
+            entity_index.insert(ent.id, idx);
+        }
+        mesh_tri_counts.clear();
+        for m in &snap.meshes {
+            mesh_tri_counts.insert(m.handle, (m.indices.len() / 3) as u32);
+        }
+        *slot = Some(snap);
+        geometry_or_entities_changed = true;
+    }
+    geometry_or_entities_changed
+}
 
 fn snapshot_ground_info(snapshot: &RenderSceneSnapshot) -> (bool, f32) {
     let mesh_map: std::collections::HashMap<u32, &bindless::RenderMeshAsset> =
@@ -733,6 +817,8 @@ impl Renderer {
             transparent_draws: Vec::new(),
             gpu_particle_cfg: None,
             phase2_time_s: 0.0,
+            frame_dt_s: 1.0 / 60.0,
+            explicit_scene_time: None,
             prev_view_proj_post: None,
             last_culled_draws: 0,
             taa_enabled: false,
@@ -748,6 +834,12 @@ impl Renderer {
             world_decals: Vec::new(),
             water_volumes: Vec::new(),
             last_snapshot: None,
+            entity_index: std::collections::HashMap::new(),
+            mesh_tri_counts: std::collections::HashMap::new(),
+            cached_ground_info: (false, 0.0),
+            cached_ground_gen: None,
+            #[cfg(test)]
+            ground_info_eval_count: 0,
             retain_hdr_panorama_cpu: false,
             hdr_panorama_cpu: None,
             environment_yaw_deg: 0.0,
@@ -1783,6 +1875,8 @@ impl Renderer {
             transparent_draws: Vec::new(),
             gpu_particle_cfg: None,
             phase2_time_s: 0.0,
+            frame_dt_s: 1.0 / 60.0,
+            explicit_scene_time: None,
             prev_view_proj_post: None,
             last_culled_draws: 0,
             taa_enabled: false,
@@ -1798,6 +1892,12 @@ impl Renderer {
             world_decals: Vec::new(),
             water_volumes: Vec::new(),
             last_snapshot: None,
+            entity_index: std::collections::HashMap::new(),
+            mesh_tri_counts: std::collections::HashMap::new(),
+            cached_ground_info: (false, 0.0),
+            cached_ground_gen: None,
+            #[cfg(test)]
+            ground_info_eval_count: 0,
             retain_hdr_panorama_cpu: false,
             hdr_panorama_cpu: None,
             environment_yaw_deg: 0.0,
@@ -5405,6 +5505,91 @@ impl Renderer {
         }
     }
 
+    /// Set the caller-supplied frame delta time in seconds for foliage wind,
+    /// GPU particles, cinema post, and native upscaler dispatch.
+    pub fn set_frame_dt(&mut self, dt_s: f32) {
+        if dt_s.is_finite() && dt_s > 0.0 {
+            self.frame_dt_s = dt_s;
+        }
+    }
+
+    /// Return the current frame delta time in seconds.
+    pub fn frame_dt(&self) -> f32 {
+        self.frame_dt_s
+    }
+
+    /// Set the explicit authoritative scene animation time in seconds (e.g. from a
+    /// simulation clock) instead of accumulating per-frame deltas.
+    pub fn set_scene_time(&mut self, time_s: f32) {
+        if time_s.is_finite() && time_s >= 0.0 {
+            self.phase2_time_s = time_s;
+            self.explicit_scene_time = Some(time_s);
+        }
+    }
+
+    /// Return the current scene animation time in seconds.
+    pub fn scene_time(&self) -> f32 {
+        self.phase2_time_s
+    }
+
+    /// Update a single entity's world transform and visibility in place in O(1) without
+    /// cloning or re-syncing static scene meshes, materials, or textures.
+    pub fn update_entity_transform(
+        &mut self,
+        entity_id: RenderEntityId,
+        transform: [[f32; 4]; 4],
+        visible: bool,
+    ) -> bool {
+        let Some(&ent_idx) = self.entity_index.get(&entity_id) else {
+            return false;
+        };
+        let Some(snap) = self.last_snapshot.as_mut() else {
+            return false;
+        };
+        let Some(ent) = snap.entities.get_mut(ent_idx) else {
+            return false;
+        };
+        if ent.id != entity_id {
+            return false;
+        }
+        let was_visible = ent.visible;
+        let mesh_handle = ent.mesh;
+        let old_transform = ent.transform;
+        // Carry the previous transform for the upcoming frame (consumed by MaterialGraph
+        // motion vectors), then cleared immediately after frame submission in draw_timed_ex.
+        ent.prev_transform = if bytes_of(&old_transform) != bytes_of(&transform) {
+            Some(old_transform)
+        } else {
+            None
+        };
+        ent.transform = transform;
+        ent.visible = visible;
+        ent.generation = ent.generation.saturating_add(1);
+        let mesh_tris = self.mesh_tri_counts.get(&mesh_handle).copied().unwrap_or(0);
+
+        self.pick_dirty = true;
+        if self.backend == RenderBackend::Stub {
+            self.bindless_cpu
+                .update_entity_visibility(was_visible, visible, mesh_tris);
+            return true;
+        }
+        let hidden = self.entity_material_graphs.contains_key(&entity_id);
+        if let Some(gpu) = self.gpu.as_mut() {
+            if let Some(bindless) = gpu.bindless.as_mut() {
+                return bindless.update_entity_transform(
+                    &gpu.queue,
+                    entity_id,
+                    transform,
+                    visible,
+                    hidden,
+                );
+            }
+        }
+        false
+    }
+
+    /// Resize the renderer targets in place, preserving the GPU device, queue,
+    /// bindless scene, terrain, foliage, and skinning state.
     pub fn resize(&mut self, width: u32, height: u32) {
         let width = width.max(1);
         let height = height.max(1);
@@ -5414,11 +5599,317 @@ impl Renderer {
         self.width = width;
         self.height = height;
         if self.backend == RenderBackend::Stub {
+            self.render_width = width;
+            self.render_height = height;
             let n = (width as usize) * (height as usize) * 4;
             self.stub_rgba = Some(vec![0; n]);
-        } else {
-            *self = Self::stub(width, height);
+            return;
         }
+        let target_w = if (self.render_scale - 1.0).abs() < 1e-3 {
+            width
+        } else {
+            (((width as f32 * self.render_scale).round() as u32) & !1).clamp(64.min(width), width)
+        };
+        let target_h = if (self.render_scale - 1.0).abs() < 1e-3 {
+            height
+        } else {
+            (((height as f32 * self.render_scale).round() as u32) & !1)
+                .clamp(64.min(height), height)
+        };
+        let Some(gpu) = self.gpu.as_mut() else {
+            self.render_width = width;
+            self.render_height = height;
+            return;
+        };
+        let out_extent = wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        };
+        let render_extent = wgpu::Extent3d {
+            width: target_w,
+            height: target_h,
+            depth_or_array_layers: 1,
+        };
+        let bytes_per_row = aligned_bytes_per_row(width);
+        let buffer_size = u64::from(bytes_per_row) * u64::from(height);
+        let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("aether-final"),
+            size: out_extent,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: gpu.output_format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let readback = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("aether-readback"),
+            size: buffer_size,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let scene_color = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("aether-scene-color"),
+            size: render_extent,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8UnormSrgb,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let scene_color_view = scene_color.create_view(&wgpu::TextureViewDescriptor::default());
+        let resolved_color = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("aether-resolved-color"),
+            size: out_extent,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8UnormSrgb,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let resolved_color_view =
+            resolved_color.create_view(&wgpu::TextureViewDescriptor::default());
+        let scene_aux = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("aether-scene-aux"),
+            size: render_extent,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let scene_aux_view = scene_aux.create_view(&wgpu::TextureViewDescriptor::default());
+        let depth_tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("aether-depth"),
+            size: render_extent,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Depth32Float,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let depth_view = depth_tex.create_view(&wgpu::TextureViewDescriptor::default());
+        let new_temporal = gpu
+            .temporal
+            .as_ref()
+            .map(|_| TemporalGpu::new(&gpu.device, render_extent));
+        let post_motion_view = new_temporal
+            .as_ref()
+            .map_or(&gpu.post._dummy_motion_view, |t| &t.motion_view);
+
+        gpu.post.bind_group_pbr = create_post_bind_group(
+            &gpu.device,
+            &gpu.post.bgl,
+            &gpu.post.uniform_buf,
+            &scene_color_view,
+            &scene_aux_view,
+            &depth_view,
+            &gpu.post.sampler,
+            &gpu.post.volumes_buf,
+            post_motion_view,
+        );
+        gpu.post.bind_group_taa = create_post_bind_group(
+            &gpu.device,
+            &gpu.post.bgl,
+            &gpu.post.uniform_buf,
+            &resolved_color_view,
+            &scene_aux_view,
+            &depth_view,
+            &gpu.post.sampler,
+            &gpu.post.volumes_buf,
+            post_motion_view,
+        );
+        if gpu.taa.is_some() {
+            if let Some(ref temp) = new_temporal {
+                gpu.taa = Some(TaaGpu::new(
+                    &gpu.device,
+                    out_extent,
+                    &temp.color_view,
+                    &depth_view,
+                    &temp.motion_view,
+                    &scene_aux_view,
+                ));
+            } else {
+                gpu.taa = None;
+            }
+        }
+        if let Some(cinema) = &mut gpu.cinema_post {
+            cinema.resize(&gpu.device, width, height);
+        }
+        #[cfg(feature = "xr")]
+        for eye_t in &mut gpu.vr_eye_temporal {
+            eye_t.previous_view_proj = None;
+            eye_t.prev_view_proj_post = None;
+            eye_t.models.clear();
+            if let (Some(taa), Some(ref temp)) = (&mut eye_t.taa, &new_temporal) {
+                taa.rebind_inputs(
+                    &gpu.device,
+                    &temp.color_view,
+                    &depth_view,
+                    &temp.motion_view,
+                    &scene_aux_view,
+                );
+            }
+        }
+        if let Some(mm) = &mut gpu.micromesh {
+            mm.resize_hiz(&gpu.device, target_w, target_h, &depth_view);
+        }
+        if let Some(vis) = &mut gpu.visbuffer {
+            vis.resize(&gpu.device, &gpu.queue, target_w, target_h);
+        }
+        if gpu.pbr.scene_albedo.is_some()
+            || gpu.restir.is_some()
+            || gpu.half_res_gi.is_some()
+            || gpu.path_tracer.is_some()
+            || gpu.rt_reflections.is_some()
+            || gpu.rtao.is_some()
+        {
+            let scene_albedo = gpu.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("aether-scene-albedo"),
+                size: render_extent,
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: HDR_FORMAT,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            });
+            let scene_albedo_view =
+                scene_albedo.create_view(&wgpu::TextureViewDescriptor::default());
+            if let Some(restir) = &mut gpu.restir {
+                restir.rebind_targets(
+                    &gpu.device,
+                    target_w,
+                    target_h,
+                    &depth_view,
+                    &scene_aux_view,
+                    &scene_albedo_view,
+                );
+            }
+            if let (Some(half_gi), Some(taa)) = (&mut gpu.half_res_gi, &gpu.taa) {
+                half_gi.resize(
+                    &gpu.device,
+                    target_w,
+                    target_h,
+                    &depth_view,
+                    &scene_aux_view,
+                    &scene_albedo_view,
+                    taa.history_color_views(),
+                    taa.history_depth_views(),
+                );
+            }
+            if let (Some(pt), Some(ref temp)) = (&mut gpu.path_tracer, &new_temporal) {
+                pt.resize(
+                    &gpu.device,
+                    target_w,
+                    target_h,
+                    path_tracer::PtBindGroupViews {
+                        depth: &depth_view,
+                        aux: &scene_aux_view,
+                        albedo: &scene_albedo_view,
+                        primary_hdr: &temp.color_view,
+                    },
+                );
+            }
+            if let Some(ao) = &mut gpu.rtao {
+                ao.resize(
+                    &gpu.device,
+                    target_w,
+                    target_h,
+                    &depth_view,
+                    &scene_aux_view,
+                    &scene_albedo_view,
+                );
+            }
+            if let Some(rt_refl) = &mut gpu.rt_reflections {
+                rt_refl.resize(&gpu.device, target_w, target_h);
+            }
+            gpu.pbr.scene_albedo = Some((scene_albedo, scene_albedo_view));
+        }
+        if let Some(vrt) = &mut gpu.volumetric_rt {
+            vrt.resize(&gpu.device, target_w, target_h, &depth_view);
+        }
+        if let Some(oit) = &mut gpu.oit {
+            oit.resize(&gpu.device, target_w, target_h);
+        }
+        if let Some(picking) = &mut gpu.picking {
+            picking.resize(&gpu.device, target_w, target_h);
+        }
+        let next_depth_epoch = gpu.pbr.depth_epoch.wrapping_add(1);
+        if let Some(decal) = &mut gpu.decal_pass {
+            decal.rebind_targets(&gpu.device, target_w, target_h, &depth_view, next_depth_epoch);
+        }
+        if let Some(water) = &mut gpu.water_pass {
+            water.resize(&gpu.device, target_w, target_h);
+        }
+        #[cfg(all(windows, feature = "vendor-upscalers"))]
+        {
+            gpu.native_upscaler = None;
+        }
+        gpu.diagnostic = None;
+        gpu.texture = texture;
+        gpu.view = view;
+        gpu.readback = readback;
+        gpu.bytes_per_row = bytes_per_row;
+        gpu.pbr._scene_color = scene_color;
+        gpu.pbr.scene_color_view = scene_color_view;
+        gpu.pbr._resolved_color = resolved_color;
+        gpu.pbr.resolved_color_view = resolved_color_view;
+        gpu.pbr._scene_aux = scene_aux;
+        gpu.pbr.scene_aux_view = scene_aux_view;
+        gpu.pbr.depth_tex = depth_tex;
+        gpu.pbr.depth_view = depth_view;
+        gpu.pbr.depth_epoch = next_depth_epoch;
+        gpu.temporal = new_temporal;
+        self.render_width = target_w;
+        self.render_height = target_h;
+        self.prev_view_proj_post = None;
+        self.pick_dirty = true;
+    }
+
+    /// Draw the 3D offscreen frame, then run a post-3D overlay callback (e.g. game UI/HUD)
+    /// directly on the offscreen output texture view without requiring TAA.
+    pub fn frame_with_overlay(
+        &mut self,
+        overlay: impl FnOnce(
+            &wgpu::Device,
+            &wgpu::Queue,
+            &wgpu::TextureView,
+            wgpu::TextureFormat,
+            u32,
+            u32,
+        ) -> Result<(), RenderError>,
+    ) -> Result<FrameStats, RenderError> {
+        if self.backend != RenderBackend::Wgpu || self.gpu.is_none() {
+            return Err(RenderError::Surface("renderer has no GPU device"));
+        }
+        let stats = self.frame_stats();
+        let gpu = self
+            .gpu
+            .as_ref()
+            .ok_or(RenderError::Surface("renderer has no GPU device"))?;
+        overlay(
+            &gpu.device,
+            &gpu.queue,
+            &gpu.view,
+            gpu.output_format,
+            self.width,
+            self.height,
+        )?;
+        Ok(stats)
     }
 
     /// Clear / draw. Returns whether a GPU submit happened.
@@ -5454,6 +5945,16 @@ impl Renderer {
                 RenderBackend::Stub => {
                     if let Some(buf) = self.stub_rgba.as_mut() {
                         fill_rgba(buf, self.clear);
+                    }
+                    if let Some(t) = self.explicit_scene_time {
+                        self.phase2_time_s = t;
+                    } else {
+                        self.phase2_time_s += self.frame_dt_s;
+                    }
+                    if let Some(snap) = self.last_snapshot.as_mut() {
+                        for ent in &mut snap.entities {
+                            ent.prev_transform = None;
+                        }
                     }
                     FrameStats {
                         backend: RenderBackend::Stub,
@@ -5916,10 +6417,7 @@ impl Renderer {
                     .contains(wgpu::Features::MULTI_DRAW_INDIRECT_COUNT)
         };
         let use_visbuffer = use_micromesh && self.visbuffer_enabled && gpu.visbuffer.is_some();
-        let (snap_has_ground, snap_ground_y) = self
-            .last_snapshot
-            .as_ref()
-            .map_or((false, 0.0), snapshot_ground_info);
+        let (snap_has_ground, snap_ground_y) = self.cached_ground_info;
         #[cfg(feature = "open-world")]
         let has_open_world = gpu.open_world.is_some();
         #[cfg(not(feature = "open-world"))]
@@ -6795,7 +7293,11 @@ impl Renderer {
             ow.draw_into_external_shadow_pass(&mut shadow_pass, None);
         }
         if gpu.terrain.is_some() || gpu.foliage.is_some() || has_open_world {
-            self.phase2_time_s += 1.0 / 60.0;
+            if let Some(t) = self.explicit_scene_time {
+                self.phase2_time_s = t;
+            } else {
+                self.phase2_time_s += self.frame_dt_s;
+            }
             let load_target = |view| {
                 Some(wgpu::RenderPassColorAttachment {
                     view,
@@ -7281,7 +7783,7 @@ impl Renderer {
                 eye,
                 glam::Vec3::from_array(self.camera.target),
                 glam::Vec3::from_array(self.camera.up),
-                1.0 / 60.0,
+                self.frame_dt_s,
                 &gpu.pbr.depth_view,
                 hdr_target,
                 srgb_target,
@@ -7602,7 +8104,7 @@ impl Renderer {
                             tf,
                             prev_vp,
                             cur_vp,
-                            16.6,
+                            (self.frame_dt_s * 1000.0).clamp(0.1, 250.0),
                             self.upscaler_cfg.quality.rcas_sharpness(),
                         )
                         .is_ok()
@@ -7671,7 +8173,7 @@ impl Renderer {
                     Some(&gpu.pbr.depth_view),
                     Some(&temporal.motion_view),
                     [self.camera.znear, self.camera.zfar],
-                    1.0 / 60.0,
+                    self.frame_dt_s,
                 );
             }
         } else if draw_post {
@@ -7822,6 +8324,14 @@ impl Renderer {
             encoder.write_timestamp(q.set, q.base + 5);
         }
         gpu.queue.submit(Some(encoder.finish()));
+        if let Some(bindless) = gpu.bindless.as_mut() {
+            bindless.settle_motion_history(&gpu.queue);
+        }
+        if let Some(snap) = self.last_snapshot.as_mut() {
+            for ent in &mut snap.entities {
+                ent.prev_transform = None;
+            }
+        }
         self.prev_weather_state = Some(self.weather_state);
     }
 
@@ -8090,8 +8600,22 @@ impl Renderer {
             self.set_local_fog_volumes(&snapshot.fog_volumes);
         }
 
-        self.last_snapshot = Some(snapshot.clone());
-        self.water_volumes = snapshot.water_volumes.clone();
+        let geometry_or_entities_changed = update_cached_snapshot(
+            &mut self.last_snapshot,
+            snapshot,
+            &mut self.entity_index,
+            &mut self.mesh_tri_counts,
+        );
+        if geometry_or_entities_changed || self.cached_ground_gen != Some(snapshot.scene_generation)
+        {
+            self.cached_ground_info = snapshot_ground_info(snapshot);
+            self.cached_ground_gen = Some(snapshot.scene_generation);
+            #[cfg(test)]
+            {
+                self.ground_info_eval_count = self.ground_info_eval_count.saturating_add(1);
+            }
+        }
+        self.water_volumes.clone_from(&snapshot.water_volumes);
 
         if self.backend == RenderBackend::Stub {
             return Ok(self.bindless_cpu.sync(snapshot));
@@ -8120,8 +8644,14 @@ impl Renderer {
         }
         let hidden_entities: std::collections::HashSet<RenderEntityId> =
             self.entity_material_graphs.keys().copied().collect();
-        let filtered_snapshot = mat_graph::copy_snapshot_filtered(snapshot, &hidden_entities);
-        let sync_stats = bindless.sync(&gpu.device, &gpu.queue, &gpu.pbr.material, &filtered_snapshot)?;
+        let sync_stats = bindless.sync_filtered(
+            &gpu.device,
+            &gpu.queue,
+            &gpu.pbr.material,
+            snapshot,
+            &hidden_entities,
+            false,
+        )?;
         if sync_stats.rebuilt_geometry {
             if let Some(sr) = gpu.skinning_rt.as_mut() {
                 sr.mark_all_copy_pending();
@@ -8131,6 +8661,7 @@ impl Renderer {
             shadows.sync_snapshot(&gpu.device, &gpu.queue, snapshot, gpu.skinning_rt.as_ref());
         }
         if self.micromesh_enabled {
+            let filtered_snapshot = mat_graph::copy_snapshot_filtered(snapshot, &hidden_entities);
             self.rebuild_micromesh_from_snapshot(&filtered_snapshot);
         } else {
             self.snapshot_mm_sig = 0;
@@ -20428,5 +20959,262 @@ mod tests {
                 panic!("AETHER_REQUIRE_GPU=1 set, but Renderer::try_wgpu(64, 64) failed: {err}");
             }
         }
+    }
+
+    fn make_unit_cube_snapshot(scene_generation: u64, tx: f32) -> RenderSceneSnapshot {
+        let verts = unit_cube();
+        let indices: Vec<u32> = (0..verts.len() as u32).collect();
+        RenderSceneSnapshot {
+            scene_generation,
+            camera: Some(RenderCameraDef {
+                eye: [0.0, 2.0, 6.0],
+                target: [0.0, 0.0, 0.0],
+                up: [0.0, 1.0, 0.0],
+                fovy_deg: 50.0,
+                znear: 0.1,
+                zfar: 100.0,
+            }),
+            directional_light: Some(Light::default()),
+            point_lights: Vec::new(),
+            dynamic_lights: Vec::new(),
+            meshes: vec![RenderMeshAsset {
+                handle: RenderMeshHandle(1),
+                generation: 1,
+                vertices: verts,
+                indices,
+                texcoords: Vec::new(),
+                tangents: Vec::new(),
+                emission: [0.0; 3],
+            }],
+            materials: vec![RenderMaterialDesc {
+                handle: RenderMaterialHandle(1),
+                generation: 1,
+                base_color_factor: [0.7, 0.5, 0.3, 1.0],
+                roughness: 0.5,
+                metallic: 0.0,
+                ..Default::default()
+            }],
+            textures: Vec::new(),
+            entities: vec![RenderEntityDesc {
+                id: 42,
+                generation: 1,
+                mesh: RenderMeshHandle(1),
+                material: RenderMaterialHandle(1),
+                transform: glam::Mat4::from_translation(glam::Vec3::new(tx, 0.0, 0.0))
+                    .to_cols_array_2d(),
+                prev_transform: None,
+                visible: true,
+                cast_shadows: true,
+            }],
+            weather: None,
+            decals: Vec::new(),
+            fog_volumes: Vec::new(),
+            water_volumes: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn caller_frame_dt_and_scene_time_control_animation() {
+        let mut r = Renderer::stub(64, 64);
+        assert!((r.frame_dt() - 1.0 / 60.0).abs() < 1e-6);
+        r.set_frame_dt(0.025);
+        assert!((r.frame_dt() - 0.025).abs() < 1e-6);
+        // Invalid values are ignored
+        r.set_frame_dt(0.0);
+        r.set_frame_dt(-1.0);
+        r.set_frame_dt(f32::NAN);
+        assert!((r.frame_dt() - 0.025).abs() < 1e-6);
+
+        r.frame();
+        assert!((r.scene_time() - 0.025).abs() < 1e-5);
+        r.frame();
+        assert!((r.scene_time() - 0.050).abs() < 1e-5);
+
+        // Explicit authoritative scene time pins phase2_time_s
+        r.set_scene_time(12.5);
+        r.frame();
+        assert!((r.scene_time() - 12.5).abs() < 1e-5);
+        r.set_scene_time(f32::NAN);
+        r.set_scene_time(-3.0);
+        assert!((r.scene_time() - 12.5).abs() < 1e-5);
+    }
+
+    #[test]
+    fn resize_preserves_backend_and_scene() {
+        let Ok(mut r) = pollster::block_on(Renderer::try_wgpu(96, 64, false))
+            .or_else(|_| pollster::block_on(Renderer::try_wgpu(96, 64, true)))
+        else {
+            if std::env::var("AETHER_REQUIRE_GPU").ok().as_deref() == Some("1") {
+                panic!("AETHER_REQUIRE_GPU=1 set, but no GPU adapter available");
+            }
+            return;
+        };
+        let snap = make_unit_cube_snapshot(1, 0.0);
+        r.try_sync_scene_snapshot(&snap).expect("sync snapshot");
+        let terrain = TerrainSystem::from_heightfield(2, 2, 16.0, 4.0, vec![0.0; 4], None)
+            .expect("terrain");
+        r.set_terrain(Some(&terrain));
+        assert!(r.frame());
+
+        r.resize(128, 96);
+        assert_eq!(r.backend(), RenderBackend::Wgpu);
+        assert_eq!((r.width, r.height), (128, 96));
+        assert!(r.gpu.as_ref().is_some_and(|g| g.bindless.is_some()));
+        assert!(r.gpu.as_ref().is_some_and(|g| g.terrain.is_some()));
+        assert!(r.frame());
+        let px = pollster::block_on(r.capture_rgba()).expect("capture resized");
+        assert_eq!(px.len(), 128 * 96 * 4);
+    }
+
+    #[test]
+    fn update_entity_transform_is_o1_and_clears_prev_transform() {
+        let t0 = glam::Mat4::from_translation(glam::Vec3::new(0.0, 0.0, 0.0)).to_cols_array_2d();
+        let t1 = glam::Mat4::from_translation(glam::Vec3::new(2.5, 0.0, 0.0)).to_cols_array_2d();
+
+        // Stub path check (including visibility delta)
+        let mut stub = Renderer::stub(64, 64);
+        let snap = make_unit_cube_snapshot(1, 0.0);
+        stub.try_sync_scene_snapshot(&snap).expect("stub sync");
+        assert!(stub.update_entity_transform(42, t1, false));
+        assert!(!stub.update_entity_transform(999, t1, true));
+        {
+            let cached = &stub.last_snapshot.as_ref().unwrap().entities[0];
+            assert_eq!(cached.transform, t1);
+            assert_eq!(cached.prev_transform, Some(t0));
+            assert!(!cached.visible);
+        }
+        stub.frame();
+        assert_eq!(
+            stub.last_snapshot.as_ref().unwrap().entities[0].prev_transform,
+            None,
+            "stub frame must clear prev_transform after consumption"
+        );
+
+        // GPU path check: prev_model = T0 before draw, settles to T1 and clears prev_transform after draw
+        let Ok(mut r) = pollster::block_on(Renderer::try_wgpu(64, 64, false))
+            .or_else(|_| pollster::block_on(Renderer::try_wgpu(64, 64, true)))
+        else {
+            if std::env::var("AETHER_REQUIRE_GPU").ok().as_deref() == Some("1") {
+                panic!("AETHER_REQUIRE_GPU=1 set, but no GPU adapter available");
+            }
+            return;
+        };
+        r.try_sync_scene_snapshot(&snap).expect("gpu sync");
+        assert!(r.update_entity_transform(42, t1, true));
+        assert_eq!(
+            r.last_snapshot.as_ref().unwrap().entities[0].prev_transform,
+            Some(t0),
+            "pending frame carries previous transform T0 for MaterialGraph motion vectors"
+        );
+        let prev_before = r
+            .gpu
+            .as_ref()
+            .and_then(|g| g.bindless.as_ref())
+            .and_then(|b| b.debug_entity_gpu_prev_model(42));
+        assert_eq!(prev_before, Some(t0), "moving frame must carry previous transform T0");
+
+        assert!(r.frame(), "frame with motion submits");
+        assert_eq!(
+            r.last_snapshot.as_ref().unwrap().entities[0].prev_transform,
+            None,
+            "cached snapshot must clear prev_transform after frame submit"
+        );
+        let prev_after = r
+            .gpu
+            .as_ref()
+            .and_then(|g| g.bindless.as_ref())
+            .and_then(|b| b.debug_entity_gpu_prev_model(42));
+        assert_eq!(
+            prev_after,
+            Some(t1),
+            "GPU prev_model must settle to T1 after frame submit so stationary TAA motion is zero"
+        );
+    }
+
+    #[test]
+    fn snapshot_ground_info_cached_across_frames() {
+        let Ok(mut r) = pollster::block_on(Renderer::try_wgpu(64, 64, false))
+            .or_else(|_| pollster::block_on(Renderer::try_wgpu(64, 64, true)))
+        else {
+            if std::env::var("AETHER_REQUIRE_GPU").ok().as_deref() == Some("1") {
+                panic!("AETHER_REQUIRE_GPU=1 set, but no GPU adapter available");
+            }
+            return;
+        };
+        let snap1 = make_unit_cube_snapshot(1, 0.0);
+        r.try_sync_scene_snapshot(&snap1).expect("sync 1");
+        assert_eq!(r.ground_info_eval_count, 1);
+
+        // Rendering multiple frames must not re-evaluate snapshot_ground_info
+        for _ in 0..3 {
+            assert!(r.frame());
+        }
+        assert_eq!(r.ground_info_eval_count, 1);
+
+        // Re-syncing the same unchanged snapshot generation must keep the cached value
+        r.try_sync_scene_snapshot(&snap1).expect("sync 1 repeat");
+        assert_eq!(r.ground_info_eval_count, 1);
+
+        // Advancing snapshot generation re-evaluates ground info once
+        let snap2 = make_unit_cube_snapshot(2, 1.0);
+        r.try_sync_scene_snapshot(&snap2).expect("sync 2");
+        assert_eq!(r.ground_info_eval_count, 2);
+    }
+
+    #[test]
+    fn frame_with_overlay_draws_without_taa() {
+        let mut stub = Renderer::stub(32, 32);
+        assert!(stub.frame_with_overlay(|_, _, _, _, _, _| Ok(())).is_err());
+
+        let Ok(mut r) = pollster::block_on(Renderer::try_wgpu(64, 64, false))
+            .or_else(|_| pollster::block_on(Renderer::try_wgpu(64, 64, true)))
+        else {
+            if std::env::var("AETHER_REQUIRE_GPU").ok().as_deref() == Some("1") {
+                panic!("AETHER_REQUIRE_GPU=1 set, but no GPU adapter available");
+            }
+            return;
+        };
+        assert!(!r.taa_enabled, "test specifically verifies non-TAA offscreen overlay");
+        let stats = r
+            .frame_with_overlay(|device, queue, view, _format, w, h| {
+                assert_eq!((w, h), (64, 64));
+                let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("test-overlay-clear"),
+                });
+                {
+                    let _pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                        label: Some("test-overlay-pass"),
+                        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                            view,
+                            resolve_target: None,
+                            ops: wgpu::Operations {
+                                load: wgpu::LoadOp::Clear(wgpu::Color {
+                                    r: 0.0,
+                                    g: 1.0,
+                                    b: 0.0,
+                                    a: 1.0,
+                                }),
+                                store: wgpu::StoreOp::Store,
+                            },
+                            depth_slice: None,
+                        })],
+                        depth_stencil_attachment: None,
+                        timestamp_writes: None,
+                        occlusion_query_set: None,
+                        ..Default::default()
+                    });
+                }
+                queue.submit(Some(enc.finish()));
+                Ok(())
+            })
+            .expect("frame_with_overlay must succeed without TAA");
+        assert!(stats.gpu);
+        let px = pollster::block_on(r.capture_rgba()).expect("capture overlay");
+        let mid = (32 * 64 + 32) * 4;
+        assert!(
+            px[mid] < 10 && px[mid + 1] > 240 && px[mid + 2] < 10,
+            "expected bright green overlay pixel, got {:?}",
+            &px[mid..mid + 4]
+        );
     }
 }

@@ -312,6 +312,7 @@ pub(crate) struct BindlessDrawItem {
     pub alpha_blend: bool,
     pub bounds_center: [f32; 3],
     pub bounds_radius: f32,
+    pub emission: [f32; 3],
 }
 
 #[derive(Clone)]
@@ -425,6 +426,19 @@ impl BindlessCpuMirror {
     pub fn visible_counts(&self) -> (u32, u32) {
         (self.entity_count, self.triangle_count)
     }
+
+    pub fn update_entity_visibility(&mut self, was_visible: bool, now_visible: bool, tris: u32) {
+        if was_visible == now_visible {
+            return;
+        }
+        if now_visible {
+            self.entity_count = self.entity_count.saturating_add(1);
+            self.triangle_count = self.triangle_count.saturating_add(tris);
+        } else {
+            self.entity_count = self.entity_count.saturating_sub(1);
+            self.triangle_count = self.triangle_count.saturating_sub(tris);
+        }
+    }
 }
 
 struct BindlessPipelines {
@@ -472,9 +486,11 @@ pub(crate) struct BindlessSceneGpu {
     water_mesh_ranges: HashMap<RenderEntityId, MeshSlotRange>,
 
     last_entity_ids: Vec<RenderEntityId>,
+    entity_slot_map: HashMap<RenderEntityId, usize>,
     entity_generations: HashMap<RenderEntityId, u64>,
     entity_prev_models: HashMap<RenderEntityId, [[f32; 4]; 4]>,
     entity_gpu_prev_models: HashMap<RenderEntityId, [[f32; 4]; 4]>,
+    pending_motion_settle: Vec<RenderEntityId>,
     // WEATHER HOOK: per-object [wetness, corrosion, frost, dirt] + O(1) slot lookup + roof cache key.
     entity_weathering: HashMap<RenderEntityId, [f32; 4]>,
     entity_draw_slots: HashMap<RenderEntityId, Vec<u32>>,
@@ -690,9 +706,11 @@ impl BindlessSceneGpu {
             mesh_slots: HashMap::new(),
             water_mesh_ranges: HashMap::new(),
             last_entity_ids: Vec::new(),
+            entity_slot_map: HashMap::new(),
             entity_generations: HashMap::new(),
             entity_prev_models: HashMap::new(),
             entity_gpu_prev_models: HashMap::new(),
+            pending_motion_settle: Vec::new(),
             entity_weathering: HashMap::new(),
             entity_draw_slots: HashMap::new(),
             draws_generation: 0,
@@ -999,6 +1017,24 @@ impl BindlessSceneGpu {
         material_gpu: &MaterialGpu,
         snapshot: &RenderSceneSnapshot,
     ) -> Result<BindlessSyncStats, RenderError> {
+        self.sync_filtered(device, queue, material_gpu, snapshot, &HashSet::new(), true)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn sync_filtered(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        material_gpu: &MaterialGpu,
+        snapshot: &RenderSceneSnapshot,
+        hidden_entities: &HashSet<RenderEntityId>,
+        include_water_volumes: bool,
+    ) -> Result<BindlessSyncStats, RenderError> {
+        let water_volumes: &[RenderWaterVolumeDesc] = if include_water_volumes {
+            &snapshot.water_volumes
+        } else {
+            &[]
+        };
         let mut bind_group_dirty = false;
         let max_dim = device.limits().max_texture_dimension_2d;
 
@@ -1088,7 +1124,7 @@ impl BindlessSceneGpu {
         }
 
         // 2. Incremental meshes (+ water volume procedural quads)
-        let water_hash = compute_water_hash(&snapshot.water_volumes);
+        let water_hash = compute_water_hash(water_volumes);
         let mesh_keys: Vec<(u32, u64)> = snapshot
             .meshes
             .iter()
@@ -1136,7 +1172,7 @@ impl BindlessSceneGpu {
             }
 
             // Append water volume surface quads
-            for w in &snapshot.water_volumes {
+            for w in water_volumes {
                 let y = w.bounds_max[1];
                 let x0 = w.bounds_min[0];
                 let x1 = w.bounds_max[0];
@@ -1232,7 +1268,7 @@ impl BindlessSceneGpu {
         let reused_from_free = new_mat_count.min(self.free_material_slots.len());
         let appended_mats = new_mat_count - reused_from_free;
         let needed_mats =
-            self.next_material_slot as usize + appended_mats + snapshot.water_volumes.len();
+            self.next_material_slot as usize + appended_mats + water_volumes.len();
 
         let mut materials_reallocated = false;
         if needed_mats > self.material_capacity as usize {
@@ -1356,16 +1392,16 @@ impl BindlessSceneGpu {
         // Handle synthetic water materials strictly after all regular material slots
         let water_mat_base_slot = self.next_material_slot;
         let new_water_range =
-            water_mat_base_slot..(water_mat_base_slot + snapshot.water_volumes.len() as u32);
+            water_mat_base_slot..(water_mat_base_slot + water_volumes.len() as u32);
         let water_mat_slot_shifted =
-            !snapshot.water_volumes.is_empty() && self.last_water_mat_base != water_mat_base_slot;
+            !water_volumes.is_empty() && self.last_water_mat_base != water_mat_base_slot;
         let old_water_range = self.last_water_mat_range.clone();
-        if !snapshot.water_volumes.is_empty() {
+        if !water_volumes.is_empty() {
             if rebuilt_geometry
                 || materials_reallocated
                 || self.last_water_mat_base != water_mat_base_slot
             {
-                for (wi, w) in snapshot.water_volumes.iter().enumerate() {
+                for (wi, w) in water_volumes.iter().enumerate() {
                     let slot = water_mat_base_slot + wi as u32;
                     let extras = MaterialExtras {
                         ior: w.ior.max(1.0),
@@ -1421,7 +1457,7 @@ impl BindlessSceneGpu {
         }
 
         // 4. Incremental entities
-        let total_entities = snapshot.entities.len() + snapshot.water_volumes.len();
+        let total_entities = snapshot.entities.len() + water_volumes.len();
         if total_entities > self.instance_capacity as usize {
             let new_cap = (total_entities as u32).next_power_of_two().max(256);
             self.instances_buf = device.create_buffer(&wgpu::BufferDescriptor {
@@ -1446,10 +1482,11 @@ impl BindlessSceneGpu {
             bind_group_dirty = true;
             // Force rewrite all entity slots into new buffers
             self.last_entity_ids.clear();
+            self.entity_slot_map.clear();
         }
 
         let same_entity_order = !rebuilt_geometry
-            && snapshot.water_volumes.len() == self.water_count
+            && water_volumes.len() == self.water_count
             && snapshot.entities.len() == self.last_entity_ids.len()
             && snapshot
                 .entities
@@ -1460,6 +1497,7 @@ impl BindlessSceneGpu {
         let mut updated_entities = 0u32;
         if same_entity_order {
             for (slot_idx, ent) in snapshot.entities.iter().enumerate() {
+                let effective_visible = ent.visible && !hidden_entities.contains(&ent.id);
                 let slot = slot_idx as u32;
                 let prev_gen = self.entity_generations.get(&ent.id).copied();
                 let mut mat_slot = 0u32;
@@ -1490,7 +1528,7 @@ impl BindlessSceneGpu {
                     d.material_slot != mat_slot
                         || d.base_color_slot != mat_base_color_slot
                         || (d.alpha_cutoff - mat_alpha_cutoff).abs() > 1e-6
-                        || d.visible != ent.visible
+                        || d.visible != effective_visible
                         || d.double_sided != mat_double_sided
                         || d.alpha_blend != mat_alpha_blend
                         || d.base_vertex != expected_bv
@@ -1557,7 +1595,7 @@ impl BindlessSceneGpu {
                 if let Some(d) = self.draws.get_mut(slot_idx) {
                     // Moved or shown/hidden draws invalidate caches keyed on draws_generation
                     // (e.g. weather roof occlusion), not only full rebuilds.
-                    if d.transform != ent.transform || d.visible != ent.visible {
+                    if d.transform != ent.transform || d.visible != effective_visible {
                         self.draws_generation = self.draws_generation.wrapping_add(1);
                     }
                     d.transform = ent.transform;
@@ -1566,16 +1604,18 @@ impl BindlessSceneGpu {
                         d.indices = m_range.indices;
                         d.bounds_center = m_range.bounds_center;
                         d.bounds_radius = m_range.bounds_radius;
+                        d.emission = m_range.emission;
                     } else {
                         d.base_vertex = 0;
                         d.indices = 0..0;
                         d.bounds_center = [0.0; 3];
                         d.bounds_radius = 0.0;
+                        d.emission = [0.0; 3];
                     }
                     d.material_slot = mat_slot;
                     d.base_color_slot = mat_base_color_slot;
                     d.alpha_cutoff = mat_alpha_cutoff;
-                    d.visible = ent.visible;
+                    d.visible = effective_visible;
                     d.double_sided = mat_double_sided;
                     d.alpha_blend = mat_alpha_blend;
                 }
@@ -1585,7 +1625,7 @@ impl BindlessSceneGpu {
                 updated_entities += 1;
             }
             if water_mat_slot_shifted {
-                for (wi, w) in snapshot.water_volumes.iter().enumerate() {
+                for (wi, w) in water_volumes.iter().enumerate() {
                     let slot = (snapshot.entities.len() + wi) as u32;
                     let mat_slot = water_mat_base_slot + wi as u32;
                     if let Some(d) = self.draws.get_mut(slot as usize) {
@@ -1620,6 +1660,8 @@ impl BindlessSceneGpu {
                 .retain(|id, _| active_entity_ids.contains(id));
             self.draws.clear();
             self.entity_draw_slots.clear();
+            self.entity_slot_map.clear();
+            self.pending_motion_settle.clear();
             self.draws_generation = self.draws_generation.wrapping_add(1);
             self.gpu_instances_scratch.clear();
             self.fallback_instances_scratch.clear();
@@ -1627,6 +1669,7 @@ impl BindlessSceneGpu {
             self.last_entity_ids.clear();
 
             for (slot_idx, ent) in snapshot.entities.iter().enumerate() {
+                let effective_visible = ent.visible && !hidden_entities.contains(&ent.id);
                 let slot = slot_idx as u32;
                 let mut mat_slot = 0u32;
                 let mut mat_base_color_slot = 0u32;
@@ -1702,13 +1745,15 @@ impl BindlessSceneGpu {
                     material_slot: mat_slot,
                     base_color_slot: mat_base_color_slot,
                     alpha_cutoff: mat_alpha_cutoff,
-                    visible: ent.visible,
+                    visible: effective_visible,
                     double_sided: mat_double_sided,
                     alpha_blend: mat_alpha_blend,
                     bounds_center,
                     bounds_radius,
+                    emission,
                 });
                 self.entity_draw_slots.entry(ent.id).or_default().push(slot);
+                self.entity_slot_map.insert(ent.id, slot_idx);
                 self.last_entity_ids.push(ent.id);
                 self.entity_generations.insert(ent.id, ent.generation);
                 self.entity_prev_models.insert(ent.id, ent.transform);
@@ -1717,7 +1762,7 @@ impl BindlessSceneGpu {
             }
 
             // Append water volumes as draws
-            for (wi, w) in snapshot.water_volumes.iter().enumerate() {
+            for (wi, w) in water_volumes.iter().enumerate() {
                 let slot = (snapshot.entities.len() + wi) as u32;
                 let mat_slot = water_mat_base_slot + wi as u32;
                 let ident = glam::Mat4::IDENTITY.to_cols_array_2d();
@@ -1756,10 +1801,11 @@ impl BindlessSceneGpu {
                         alpha_blend: true,
                         bounds_center: m_range.bounds_center,
                         bounds_radius: m_range.bounds_radius,
+                        emission: [0.0; 3],
                     });
                 }
             }
-            self.water_count = snapshot.water_volumes.len();
+            self.water_count = water_volumes.len();
 
             if !self.gpu_instances_scratch.is_empty() {
                 queue.write_buffer(
@@ -1806,6 +1852,141 @@ impl BindlessSceneGpu {
             uploaded_textures,
             rebuilt_geometry,
         })
+    }
+
+    fn write_entity_slot_gpu(
+        &self,
+        queue: &wgpu::Queue,
+        draw: &BindlessDrawItem,
+        entity_id: RenderEntityId,
+        transform: [[f32; 4]; 4],
+        prev_model: [[f32; 4]; 4],
+        history_valid: u32,
+    ) {
+        let slot = draw.instance_slot;
+        let mat_slot = draw.material_slot;
+        let lo = entity_id as u32;
+        let hi = (entity_id >> 32) as u32;
+        let emission = draw.emission;
+        let weathering = self
+            .entity_weathering
+            .get(&entity_id)
+            .copied()
+            .unwrap_or([-1.0, 0.0, 0.0, 0.0]);
+        let gpu_inst = BindlessInstanceGpu {
+            model: transform,
+            prev_model,
+            entity_lo_hi_mat_flags: [lo, hi, mat_slot, history_valid],
+            emission_pad: [emission[0], emission[1], emission[2], 0.0],
+            weathering,
+        };
+        let byte_off = u64::from(slot) * std::mem::size_of::<BindlessInstanceGpu>() as u64;
+        queue.write_buffer(&self.instances_buf, byte_off, bytes_of(&gpu_inst));
+
+        if !self.hardware_bindless {
+            let (mat_base, mat_emissive, mat_metallic, mat_roughness) = self
+                .material_slots
+                .values()
+                .find(|m| m.slot == mat_slot)
+                .map_or(([1.0; 3], [0.0; 3], 0.0, 0.5), |m| {
+                    (
+                        m.base_color_factor,
+                        m.emissive_factor,
+                        m.metallic,
+                        m.roughness,
+                    )
+                });
+            let fb_inst = InstanceGpu {
+                model: transform,
+                albedo_metallic: [mat_base[0], mat_base[1], mat_base[2], mat_metallic],
+                roughness_pad: [
+                    mat_roughness,
+                    emission[0] + mat_emissive[0],
+                    emission[1] + mat_emissive[1],
+                    emission[2] + mat_emissive[2],
+                ],
+            };
+            let fb_off = u64::from(slot) * std::mem::size_of::<InstanceGpu>() as u64;
+            queue.write_buffer(&self.fallback_instance_buf, fb_off, bytes_of(&fb_inst));
+            let fb_prior = FallbackPriorInstance {
+                model: prev_model,
+                valid: if history_valid != 0 { 1.0 } else { 0.0 },
+            };
+            let fp_off = u64::from(slot) * std::mem::size_of::<FallbackPriorInstance>() as u64;
+            queue.write_buffer(&self.fallback_prior_buf, fp_off, bytes_of(&fb_prior));
+        }
+    }
+
+    /// Update a single entity's world transform and visibility in place in O(1) without
+    /// rebuilding static geometry or scanning the scene snapshot.
+    pub fn update_entity_transform(
+        &mut self,
+        queue: &wgpu::Queue,
+        entity_id: RenderEntityId,
+        transform: [[f32; 4]; 4],
+        visible: bool,
+        hidden: bool,
+    ) -> bool {
+        let Some(&slot_idx) = self.entity_slot_map.get(&entity_id) else {
+            return false;
+        };
+        let Some(draw) = self.draws.get(slot_idx) else {
+            return false;
+        };
+        let (prev_model, history_valid) =
+            if let Some(&prev) = self.entity_prev_models.get(&entity_id) {
+                (prev, 1u32)
+            } else {
+                (transform, 0u32)
+            };
+        self.write_entity_slot_gpu(queue, draw, entity_id, transform, prev_model, history_valid);
+
+        let effective_visible = visible && !hidden;
+        if let Some(draw_mut) = self.draws.get_mut(slot_idx) {
+            if draw_mut.transform != transform || draw_mut.visible != effective_visible {
+                self.draws_generation = self.draws_generation.wrapping_add(1);
+            }
+            draw_mut.transform = transform;
+            draw_mut.visible = effective_visible;
+        }
+        self.entity_prev_models.insert(entity_id, transform);
+        self.entity_gpu_prev_models.insert(entity_id, prev_model);
+        if bytes_of(&prev_model) != bytes_of(&transform) {
+            self.pending_motion_settle.push(entity_id);
+        }
+        true
+    }
+
+    /// Settle GPU `prev_model` history to `model` for entities moved via `update_entity_transform`
+    /// once the frame that consumed their motion vector has been submitted.
+    pub fn settle_motion_history(&mut self, queue: &wgpu::Queue) {
+        if self.pending_motion_settle.is_empty() {
+            return;
+        }
+        let dirty = std::mem::take(&mut self.pending_motion_settle);
+        for entity_id in dirty {
+            let Some(&slot_idx) = self.entity_slot_map.get(&entity_id) else {
+                continue;
+            };
+            let Some(draw) = self.draws.get(slot_idx) else {
+                continue;
+            };
+            let cur = draw.transform;
+            if self
+                .entity_gpu_prev_models
+                .get(&entity_id)
+                .is_some_and(|gp| bytes_of(gp) == bytes_of(&cur))
+            {
+                continue;
+            }
+            self.write_entity_slot_gpu(queue, draw, entity_id, cur, cur, 1);
+            self.entity_gpu_prev_models.insert(entity_id, cur);
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn debug_entity_gpu_prev_model(&self, entity_id: RenderEntityId) -> Option<[[f32; 4]; 4]> {
+        self.entity_gpu_prev_models.get(&entity_id).copied()
     }
 
     #[allow(clippy::too_many_arguments)]
