@@ -11,7 +11,7 @@
 
 use crate::physics_parry::ParryPhysicsWorld;
 use crate::sim::{
-    entity_is_solid, is_root_entity, resolve_player_entity, step_sim_tick, SimInput,
+    entity_is_solid, is_root_entity, resolve_player_entity, step_sim_duration, SimInput,
     SimRuntimeState,
 };
 use crate::world_doc::{
@@ -267,6 +267,8 @@ pub struct PlaytestReport {
     pub seed: u64,
     pub outcome: PlaytestOutcome,
     pub world_hash: String,
+    #[serde(default)]
+    pub scene_world_hash: String,
     pub game_vars: BTreeMap<String, GameVarValue>,
     pub assertions: Vec<AssertionResult>,
     pub events: Vec<SimEvent>,
@@ -442,10 +444,20 @@ fn scene_from_sim_entities(entities: &[SimEntity], config: &PlaytestConfig) -> U
     scene
 }
 
-/// Run a deterministic headless playtest on a full [`UnifiedScene`] using [`crate::sim::step_sim_tick`].
+/// Run a deterministic headless playtest on a full [`UnifiedScene`] using [`crate::sim::step_sim_duration`].
 pub fn run_playtest_scene(
     scene: &UnifiedScene,
     config: PlaytestConfig,
+) -> Result<PlaytestReport, String> {
+    run_playtest_scene_with_extra_tris(scene, config, &[])
+}
+
+/// Run a deterministic headless playtest on a full [`UnifiedScene`] with optional imported-scene
+/// collision triangles (`extra_tris`), executing the exact same fixed-timestep accumulator as `sim_step`.
+pub fn run_playtest_scene_with_extra_tris(
+    scene: &UnifiedScene,
+    config: PlaytestConfig,
+    extra_tris: &[[Vec3; 3]],
 ) -> Result<PlaytestReport, String> {
     validate_config(&config)?;
     let mut sim_scene = scene.clone();
@@ -471,8 +483,9 @@ pub fn run_playtest_scene(
     let initial_entities = extract_sim_entities(&sim_scene, config.player.as_deref());
     let scene_aether = Some(sim_scene.to_aether_text());
 
-    let (final_scene, rt, tick_hashes, frame_time_stats) =
-        execute_scene_simulation(sim_scene, &config)?;
+    let (mut final_scene, rt, tick_hashes, frame_time_stats) =
+        execute_scene_simulation(sim_scene, &config, extra_tris)?;
+    final_scene.sim_state = Some(rt.to_persisted());
 
     let final_entities =
         extract_sim_entities_with_runtime(&final_scene, config.player.as_deref(), Some(&rt));
@@ -480,6 +493,7 @@ pub fn run_playtest_scene(
         .iter()
         .map(|e| (e.id, e.clone()))
         .collect();
+    let scene_world_hash = final_scene.deterministic_world_hash();
     let world_hash = tick_hashes
         .last()
         .cloned()
@@ -534,6 +548,7 @@ pub fn run_playtest_scene(
         seed: config.seed,
         outcome: rt.outcome,
         world_hash,
+        scene_world_hash,
         game_vars: final_scene.game_vars,
         assertions,
         events: rt.events,
@@ -582,7 +597,7 @@ pub fn replay_playtest(
     };
 
     let (_final_scene, _rt, actual_hashes, frame_time_stats) =
-        execute_scene_simulation(start_scene, &recording.config)?;
+        execute_scene_simulation(start_scene, &recording.config, &[])?;
 
     let total_ticks = recording.config.ticks;
     let actual_world_hash = actual_hashes.last().cloned().unwrap_or_default();
@@ -706,6 +721,7 @@ type SceneSimRunOutput = (
 fn execute_scene_simulation(
     mut scene: UnifiedScene,
     config: &PlaytestConfig,
+    extra_tris: &[[Vec3; 3]],
 ) -> Result<SceneSimRunOutput, String> {
     let mut parry = ParryPhysicsWorld::new([0.0, config.gravity, 0.0]);
     let mut rt = SimRuntimeState::new(config.seed);
@@ -721,7 +737,7 @@ fn execute_scene_simulation(
 
     for tick in 0..config.ticks {
         let step_t0 = Instant::now();
-        let tick_event_start = rt.events.len();
+        let tick_event_total_start = rt.total_events_emitted;
 
         let mut input = SimInput {
             control_mode: "character".to_string(),
@@ -768,14 +784,16 @@ fn execute_scene_simulation(
             }
         }
 
-        // Execute the single canonical tick shared with `sim_step`.
-        let _ = step_sim_tick(&mut scene, &mut parry, &[], &mut rt, &input, config.dt)?;
+        // Execute the exact same fixed-timestep accumulator (`FIXED_DT`) shared with `sim_step`.
+        let _ = step_sim_duration(&mut scene, &mut parry, extra_tris, &mut rt, &input, config.dt)?;
 
         let snap_entities =
             extract_sim_entities_with_runtime(&scene, config.player.as_deref(), Some(&rt));
         let snap_map: BTreeMap<u64, SimEntity> =
             snap_entities.into_iter().map(|e| (e.id, e)).collect();
 
+        let newly_emitted = (rt.total_events_emitted.saturating_sub(tick_event_total_start)) as usize;
+        let slice_start = rt.events.len().saturating_sub(newly_emitted);
         let tick_hash = hash_tick_state(
             tick,
             config.seed,
@@ -783,8 +801,8 @@ fn execute_scene_simulation(
             rt.outcome,
             &snap_map,
             &scene.game_vars,
-            rt.events.len(),
-            &rt.events[tick_event_start..],
+            rt.total_events_emitted as usize,
+            &rt.events[slice_start..],
         );
         tick_hashes.push(tick_hash);
         tick_times_ms.push(step_t0.elapsed().as_secs_f64() * 1000.0);

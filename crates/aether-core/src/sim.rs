@@ -18,18 +18,25 @@
 //!    and the GPU renderer (`UnifiedBridge::sync_to_renderer`).
 
 use crate::greybox::register_greybox_brush_in_parry;
-use crate::physics_parry::ParryPhysicsWorld;
+use crate::physics_parry::{ParryBodyOwner, ParryPhysicsWorld};
 use crate::playtest::{PlaytestOutcome, SimEvent};
 use crate::scene::{LogicAction, LogicContext, LogicTrigger};
 use crate::scripting::{CompiledScript, ScriptHost, ScriptValue};
 use crate::world_doc::{
-    EntityId, GameVarValue, PhysicsComponentRef, Transform, UnifiedEntity, UnifiedScene,
+    EntityId, GameVarValue, PersistedSimState, PhysicsComponentRef, Transform, UnifiedEntity,
+    UnifiedScene,
 };
 use glam::{EulerRot, Quat, Vec3};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// Canonical fixed simulation timestep (60 Hz).
 pub const FIXED_DT: f32 = 1.0 / 60.0;
+
+/// Canonical sprint speed multiplier shared across host, player, and playtest.
+pub const SPRINT_MULTIPLIER: f32 = 1.8;
+
+/// Maximum buffered simulation events retained in [`SimRuntimeState::events`].
+pub const MAX_SIM_EVENTS: usize = 2048;
 
 /// Deterministic SplitMix64 PRNG seeded from simulation `seed`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -42,6 +49,14 @@ impl SimRng {
         Self {
             state: seed ^ 0x9e37_79b9_7f4a_7c15,
         }
+    }
+
+    pub fn state(&self) -> u64 {
+        self.state
+    }
+
+    pub fn from_state(state: u64) -> Self {
+        Self { state }
     }
 
     pub fn next_u64(&mut self) -> u64 {
@@ -68,7 +83,7 @@ impl SimRng {
 }
 
 /// Active input snapshot for a single deterministic simulation tick.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct SimInput {
     pub keys: BTreeSet<String>,
     pub move_axis: Option<[f32; 2]>,
@@ -76,9 +91,27 @@ pub struct SimInput {
     pub jump: bool,
     pub control_mode: String,
     pub possess_entity: Option<EntityId>,
+    pub stamina_allows: bool,
     pub damage_targets: Vec<(String, f32)>,
     pub heal_targets: Vec<(String, f32)>,
     pub custom_events: Vec<String>,
+}
+
+impl Default for SimInput {
+    fn default() -> Self {
+        Self {
+            keys: BTreeSet::new(),
+            move_axis: None,
+            yaw_rad: None,
+            jump: false,
+            control_mode: String::new(),
+            possess_entity: None,
+            stamina_allows: true,
+            damage_targets: Vec::new(),
+            heal_targets: Vec::new(),
+            custom_events: Vec::new(),
+        }
+    }
 }
 
 /// Ephemeral runtime state accompanying `UnifiedScene` and `ParryPhysicsWorld` during simulation.
@@ -86,6 +119,7 @@ pub struct SimInput {
 pub struct SimRuntimeState {
     pub tick: u32,
     pub elapsed: f32,
+    pub accumulator: f32,
     pub seed: u64,
     pub rng: SimRng,
     pub outcome: PlaytestOutcome,
@@ -94,6 +128,7 @@ pub struct SimRuntimeState {
     pub active_triggers: BTreeSet<u64>,
     pub active_collisions: BTreeSet<u64>,
     pub events: Vec<SimEvent>,
+    pub total_events_emitted: u64,
     pub collected_pickups: BTreeSet<u64>,
     pub parry_dirty: bool,
     pub goal_radius: f32,
@@ -108,6 +143,7 @@ impl SimRuntimeState {
         Self {
             tick: 0,
             elapsed: 0.0,
+            accumulator: 0.0,
             seed,
             rng: SimRng::new(seed),
             outcome: PlaytestOutcome::Playing,
@@ -116,6 +152,7 @@ impl SimRuntimeState {
             active_triggers: BTreeSet::new(),
             active_collisions: BTreeSet::new(),
             events: Vec::new(),
+            total_events_emitted: 0,
             collected_pickups: BTreeSet::new(),
             parry_dirty: true,
             goal_radius: 1.5,
@@ -124,6 +161,52 @@ impl SimRuntimeState {
             player_override: None,
             logic_begin_play_ran: false,
         }
+    }
+
+    /// Push a simulation event while capping [`Self::events`] at [`MAX_SIM_EVENTS`].
+    pub fn push_event(&mut self, ev: SimEvent) {
+        self.total_events_emitted = self.total_events_emitted.saturating_add(1);
+        self.events.push(ev);
+        if self.events.len() > MAX_SIM_EVENTS {
+            let overflow = self.events.len() - MAX_SIM_EVENTS;
+            self.events.drain(0..overflow);
+        }
+    }
+
+    pub fn to_persisted(&self) -> PersistedSimState {
+        PersistedSimState {
+            tick: self.tick,
+            elapsed: self.elapsed,
+            accumulator: self.accumulator,
+            seed: self.seed,
+            rng_state: self.rng.state(),
+            outcome: self.outcome.as_str().to_string(),
+            logic_begin_play_ran: self.logic_begin_play_ran,
+            collected_pickups: self.collected_pickups.clone(),
+            velocities: self.velocities.clone(),
+        }
+    }
+
+    pub fn from_persisted(p: &PersistedSimState) -> Self {
+        let mut rt = Self::new(p.seed);
+        rt.tick = p.tick;
+        rt.elapsed = if p.elapsed.is_finite() { p.elapsed } else { 0.0 };
+        rt.accumulator = if p.accumulator.is_finite() {
+            p.accumulator.clamp(0.0, FIXED_DT * 4.0)
+        } else {
+            0.0
+        };
+        rt.rng = SimRng::from_state(p.rng_state);
+        rt.outcome = match p.outcome.as_str() {
+            "won" => PlaytestOutcome::Won,
+            "lost" => PlaytestOutcome::Lost,
+            _ => PlaytestOutcome::Playing,
+        };
+        rt.logic_begin_play_ran = p.logic_begin_play_ran;
+        rt.collected_pickups = p.collected_pickups.clone();
+        rt.velocities = p.velocities.clone();
+        rt.parry_dirty = true;
+        rt
     }
 
     pub fn reset(&mut self, seed: u64) {
@@ -278,17 +361,18 @@ pub fn entity_is_solid(ent: &UnifiedEntity) -> bool {
         || has_tag("prop_solid")
 }
 
-/// Rebuild the single `ParryPhysicsWorld` deterministically from `UnifiedScene`.
+/// Rebuild scene-owned colliders in `ParryPhysicsWorld` deterministically from `UnifiedScene`,
+/// preserving externally owned static bodies (such as terrain heightfields).
 pub fn rebuild_parry_from_scene(
     scene: &UnifiedScene,
     parry: &mut ParryPhysicsWorld,
     extra_tris: &[[Vec3; 3]],
 ) -> Result<(), String> {
-    parry.clear();
+    parry.clear_scene_bodies();
 
     if let Some(gy) = scene.ground_plane_y {
         if gy.is_finite() {
-            parry.add_ground_plane([0.0, 1.0, 0.0], gy)?;
+            parry.add_ground_plane_with_owner([0.0, 1.0, 0.0], gy, ParryBodyOwner::Scene)?;
         }
     }
 
@@ -306,11 +390,15 @@ pub fn rebuild_parry_from_scene(
             }
             None => (None, true),
         };
+        let prev_len = parry.body_count();
         let _ = register_greybox_brush_in_parry(parry, brush, eid, solid)?;
+        parry.mark_tail_owner(prev_len, ParryBodyOwner::Scene);
     }
 
     if !extra_tris.is_empty() {
-        let _ = parry.add_entity_trimesh(None, "imported_scene", extra_tris, true)?;
+        if let Ok(Some(bid)) = parry.add_entity_trimesh(None, "imported_scene", extra_tris, true) {
+            parry.set_body_owner(bid, ParryBodyOwner::Scene);
+        }
     }
 
     for ent in scene.entities.values() {
@@ -333,14 +421,24 @@ pub fn rebuild_parry_from_scene(
             };
             if phys.collider_shape.eq_ignore_ascii_case("sphere") {
                 let r = phys.radius.max(0.05);
-                let _ = parry.add_entity_sphere(Some(ent.id.0), &ent.name, pos, r, mass, solid);
+                if let Ok(bid) =
+                    parry.add_entity_sphere(Some(ent.id.0), &ent.name, pos, r, mass, solid)
+                {
+                    parry.set_body_owner(bid, ParryBodyOwner::Scene);
+                }
             } else {
                 let he = entity_half_extents(ent);
-                let _ = parry.add_entity_box(Some(ent.id.0), &ent.name, pos, he, mass, solid);
+                if let Ok(bid) =
+                    parry.add_entity_box(Some(ent.id.0), &ent.name, pos, he, mass, solid)
+                {
+                    parry.set_body_owner(bid, ParryBodyOwner::Scene);
+                }
             }
         } else if entity_is_solid(ent) {
             let he = entity_half_extents(ent);
-            let _ = parry.add_entity_box(Some(ent.id.0), &ent.name, pos, he, 0.0, true);
+            if let Ok(bid) = parry.add_entity_box(Some(ent.id.0), &ent.name, pos, he, 0.0, true) {
+                parry.set_body_owner(bid, ParryBodyOwner::Scene);
+            }
         }
     }
 
@@ -649,7 +747,7 @@ impl ScriptHost for WorldScriptHost<'_> {
                         let next = (cur - amt).max(0.0);
                         ent.health = Some(next);
                         let ename = ent.name.clone();
-                        self.rt.events.push(SimEvent {
+                        self.rt.push_event(SimEvent {
                             tick: self.rt.tick,
                             name: "entity_damaged".to_string(),
                             entity: Some(ename),
@@ -810,7 +908,7 @@ impl ScriptHost for WorldScriptHost<'_> {
                 vm_vars.insert("won".to_string(), if flag { 1.0 } else { 0.0 });
                 if flag {
                     self.rt.outcome = PlaytestOutcome::Won;
-                    self.rt.events.push(SimEvent {
+                    self.rt.push_event(SimEvent {
                         tick: self.rt.tick,
                         name: "win".to_string(),
                         entity: None,
@@ -831,7 +929,7 @@ impl ScriptHost for WorldScriptHost<'_> {
                 vm_vars.insert("lost".to_string(), if flag { 1.0 } else { 0.0 });
                 if flag {
                     self.rt.outcome = PlaytestOutcome::Lost;
-                    self.rt.events.push(SimEvent {
+                    self.rt.push_event(SimEvent {
                         tick: self.rt.tick,
                         name: "lose".to_string(),
                         entity: None,
@@ -843,7 +941,7 @@ impl ScriptHost for WorldScriptHost<'_> {
             }
             "emit_event" if args.len() == 1 => {
                 let ev = args[0].as_str().unwrap_or("event").to_string();
-                self.rt.events.push(SimEvent {
+                self.rt.push_event(SimEvent {
                     tick: self.rt.tick,
                     name: ev.clone(),
                     entity: None,
@@ -985,8 +1083,17 @@ pub fn step_sim_tick(
         };
         ctx.vars.insert("dt".to_string(), dt);
         for (k, v) in &scene.game_vars {
-            ctx.vars.insert(k.clone(), v.as_f32());
+            match v {
+                GameVarValue::Number(n) => {
+                    ctx.vars.insert(k.clone(), *n);
+                }
+                GameVarValue::Bool(b) => {
+                    ctx.vars.insert(k.clone(), if *b { 1.0 } else { 0.0 });
+                }
+                GameVarValue::Str(_) => {}
+            }
         }
+        let initial_vars = ctx.vars.clone();
         let mut exec_nodes = 0usize;
         if !rt.logic_begin_play_ran {
             exec_nodes += scene
@@ -1020,7 +1127,7 @@ pub fn step_sim_tick(
                     let _ = parry.apply_entity_impulse(u64::from(*entity), *impulse);
                 }
                 LogicAction::EmitEvent(ev) => {
-                    rt.events.push(SimEvent {
+                    rt.push_event(SimEvent {
                         tick: rt.tick,
                         name: ev.clone(),
                         entity: None,
@@ -1037,9 +1144,23 @@ pub fn step_sim_tick(
             if k == "dt" {
                 continue;
             }
-            let keep_bool = matches!(scene.game_vars.get(&k), Some(GameVarValue::Bool(_)));
-            if !keep_bool {
-                scene.game_vars.insert(k, GameVarValue::Number(v));
+            match scene.game_vars.get(&k) {
+                Some(GameVarValue::Str(_)) => {
+                    // Never coerce string game variables to numbers.
+                }
+                Some(GameVarValue::Bool(_)) => {
+                    if initial_vars.get(&k).copied() != Some(v) {
+                        scene.game_vars.insert(k, GameVarValue::Bool(v.abs() > 1e-6));
+                    }
+                }
+                Some(GameVarValue::Number(_)) => {
+                    if initial_vars.get(&k).copied() != Some(v) {
+                        scene.game_vars.insert(k, GameVarValue::Number(v));
+                    }
+                }
+                None => {
+                    scene.game_vars.insert(k, GameVarValue::Number(v));
+                }
             }
         }
     }
@@ -1113,7 +1234,7 @@ pub fn step_sim_tick(
                 let sprint = if input.keys.contains("ShiftLeft")
                     || input.keys.contains("ShiftRight")
                 {
-                    1.6_f32
+                    SPRINT_MULTIPLIER
                 } else {
                     1.0_f32
                 };
@@ -1123,7 +1244,7 @@ pub fn step_sim_tick(
                     crate::world_doc::DEFAULT_SCENE_PLAYER_SPEED
                 };
                 let horiz_len = (move_x * move_x + move_z * move_z).sqrt();
-                if horiz_len > 1.0e-6 {
+                if horiz_len > 1.0e-6 && input.stamina_allows {
                     vel[0] = (move_x / horiz_len) * speed * sprint;
                     vel[2] = (move_z / horiz_len) * speed * sprint;
                 } else {
@@ -1159,13 +1280,13 @@ pub fn step_sim_tick(
                     let key = oid_opt.unwrap_or_else(|| fnv1a_str(&label));
                     new_collisions.insert(key);
                     if !rt.active_collisions.contains(&key) {
-                        rt.events.push(SimEvent {
+                        rt.push_event(SimEvent {
                             tick: rt.tick,
                             name: "collision".to_string(),
                             entity: Some(label.clone()),
                             detail: format!("player collided with solid '{label}'"),
                         });
-                        rt.events.push(SimEvent {
+                        rt.push_event(SimEvent {
                             tick: rt.tick,
                             name: format!("collision:{label}"),
                             entity: Some(label),
@@ -1211,14 +1332,14 @@ pub fn step_sim_tick(
                         let next = (cur - *amount).max(0.0);
                         ent.health = Some(next);
                         let ename = ent.name.clone();
-                        rt.events.push(SimEvent {
+                        rt.push_event(SimEvent {
                             tick: rt.tick,
                             name: "entity_damaged".to_string(),
                             entity: Some(ename.clone()),
                             detail: format!("{ename} took {amount:.2} damage (hp={next:.2})"),
                         });
                         if next <= 0.0 {
-                            rt.events.push(SimEvent {
+                            rt.push_event(SimEvent {
                                 tick: rt.tick,
                                 name: "entity_died".to_string(),
                                 entity: Some(ename.clone()),
@@ -1226,7 +1347,7 @@ pub fn step_sim_tick(
                             });
                             if Some(eid) == player_id && rt.outcome == PlaytestOutcome::Playing {
                                 rt.outcome = PlaytestOutcome::Lost;
-                                rt.events.push(SimEvent {
+                                rt.push_event(SimEvent {
                                     tick: rt.tick,
                                     name: "lose".to_string(),
                                     entity: Some(ename),
@@ -1249,7 +1370,7 @@ pub fn step_sim_tick(
                         let next = (cur + *amount).min(max_hp);
                         ent.health = Some(next);
                         let ename = ent.name.clone();
-                        rt.events.push(SimEvent {
+                        rt.push_event(SimEvent {
                             tick: rt.tick,
                             name: "entity_healed".to_string(),
                             entity: Some(ename.clone()),
@@ -1262,7 +1383,7 @@ pub fn step_sim_tick(
     }
     for ev_name in &input.custom_events {
         if !ev_name.trim().is_empty() {
-            rt.events.push(SimEvent {
+            rt.push_event(SimEvent {
                 tick: rt.tick,
                 name: ev_name.trim().to_string(),
                 entity: None,
@@ -1282,7 +1403,7 @@ pub fn step_sim_tick(
                 if let Some(p) = scene.get_mut(pid) {
                     p.health = Some(0.0);
                 }
-                rt.events.push(SimEvent {
+                rt.push_event(SimEvent {
                     tick: rt.tick,
                     name: "entity_died".to_string(),
                     entity: Some(player_snap.name.clone()),
@@ -1290,7 +1411,7 @@ pub fn step_sim_tick(
                 });
                 if rt.outcome == PlaytestOutcome::Playing {
                     rt.outcome = PlaytestOutcome::Lost;
-                    rt.events.push(SimEvent {
+                    rt.push_event(SimEvent {
                         tick: rt.tick,
                         name: "lose".to_string(),
                         entity: Some(player_snap.name.clone()),
@@ -1330,14 +1451,14 @@ pub fn step_sim_tick(
                         let next = (cur - dmg).max(0.0);
                         p.health = Some(next);
                         let pname = p.name.clone();
-                        rt.events.push(SimEvent {
+                        rt.push_event(SimEvent {
                             tick: rt.tick,
                             name: "entity_damaged".to_string(),
                             entity: Some(pname.clone()),
                             detail: format!("hazard '{hname}' dealt {dmg:.2} (hp={next:.2})"),
                         });
                         if next <= 0.0 {
-                            rt.events.push(SimEvent {
+                            rt.push_event(SimEvent {
                                 tick: rt.tick,
                                 name: "entity_died".to_string(),
                                 entity: Some(pname.clone()),
@@ -1345,7 +1466,7 @@ pub fn step_sim_tick(
                             });
                             if rt.outcome == PlaytestOutcome::Playing {
                                 rt.outcome = PlaytestOutcome::Lost;
-                                rt.events.push(SimEvent {
+                                rt.push_event(SimEvent {
                                     tick: rt.tick,
                                     name: "lose".to_string(),
                                     entity: Some(pname),
@@ -1388,13 +1509,13 @@ pub fn step_sim_tick(
                         p.health = Some((cur + 25.0).min(max_hp));
                     }
                 }
-                rt.events.push(SimEvent {
+                rt.push_event(SimEvent {
                     tick: rt.tick,
                     name: "pickup_collected".to_string(),
                     entity: Some(pk_name.clone()),
                     detail: format!("collected pickup '{pk_name}'"),
                 });
-                rt.events.push(SimEvent {
+                rt.push_event(SimEvent {
                     tick: rt.tick,
                     name: format!("pickup_collected:{pk_name}"),
                     entity: Some(pk_name),
@@ -1418,13 +1539,13 @@ pub fn step_sim_tick(
                 if d <= he[0].max(he[2]) + 0.35 + 0.25 {
                     now_triggers.insert(e.id.0);
                     if !rt.active_triggers.contains(&e.id.0) {
-                        rt.events.push(SimEvent {
+                        rt.push_event(SimEvent {
                             tick: rt.tick,
                             name: "trigger_entered".to_string(),
                             entity: Some(e.name.clone()),
                             detail: format!("entered trigger '{}'", e.name),
                         });
-                        rt.events.push(SimEvent {
+                        rt.push_event(SimEvent {
                             tick: rt.tick,
                             name: format!("trigger_entered:{}", e.name),
                             entity: Some(e.name.clone()),
@@ -1458,13 +1579,13 @@ pub fn step_sim_tick(
                 if let Some(goal) = goal_hit {
                     let gname = goal.name.clone();
                     rt.outcome = PlaytestOutcome::Won;
-                    rt.events.push(SimEvent {
+                    rt.push_event(SimEvent {
                         tick: rt.tick,
                         name: "goal_reached".to_string(),
                         entity: Some(gname.clone()),
                         detail: format!("player reached goal '{gname}'"),
                     });
-                    rt.events.push(SimEvent {
+                    rt.push_event(SimEvent {
                         tick: rt.tick,
                         name: "win".to_string(),
                         entity: Some(gname),
@@ -1505,8 +1626,9 @@ pub fn step_sim_tick(
     Ok(report)
 }
 
-/// Advance the world by `seconds` (clamped to `[0.0, 2.0]`) using deterministic fixed sub-steps
-/// (`<= FIXED_DT`), calling [`step_sim_tick`] for each sub-step.
+/// Advance the world by `seconds` (clamped to `[0.0, 2.0]`) using a fixed-timestep
+/// accumulator (`FIXED_DT = 1.0 / 60.0`), running whole `FIXED_DT` ticks and carrying
+/// any remainder in `rt.accumulator`.
 pub fn step_sim_duration(
     scene: &mut UnifiedScene,
     parry: &mut ParryPhysicsWorld,
@@ -1515,25 +1637,53 @@ pub fn step_sim_duration(
     input: &SimInput,
     seconds: f32,
 ) -> Result<SimStepReport, String> {
+    step_sim_duration_with_hook(scene, parry, extra_tris, rt, input, seconds, |_, _, _, _| {
+        Ok(())
+    })
+}
+
+/// Same fixed-timestep accumulator as [`step_sim_duration`], invoking `on_tick_end` once
+/// immediately after each whole [`FIXED_DT`] tick (used by `aether-host` to tick
+/// `ToolRuntime` subsystems and by `aether-player` to capture interpolation state).
+pub fn step_sim_duration_with_hook<F>(
+    scene: &mut UnifiedScene,
+    parry: &mut ParryPhysicsWorld,
+    extra_tris: &[[Vec3; 3]],
+    rt: &mut SimRuntimeState,
+    input: &SimInput,
+    seconds: f32,
+    mut on_tick_end: F,
+) -> Result<SimStepReport, String>
+where
+    F: FnMut(&mut UnifiedScene, &mut ParryPhysicsWorld, &mut SimRuntimeState, f32) -> Result<(), String>,
+{
     let clamped = if seconds.is_finite() {
         seconds.clamp(0.0, 2.0)
     } else {
         0.0
     };
-    if clamped <= 0.0 {
-        return Ok(SimStepReport {
-            ticks: 0,
-            elapsed: rt.elapsed,
-            outcome: rt.outcome,
-            ..Default::default()
-        });
+    if clamped > 0.0 {
+        rt.accumulator += clamped;
     }
-    let substeps = ((clamped / FIXED_DT).ceil() as u32).clamp(1, 240);
-    let sub_dt = clamped / (substeps as f32);
 
-    let mut total = SimStepReport::default();
-    for _ in 0..substeps {
-        let rep = step_sim_tick(scene, parry, extra_tris, rt, input, sub_dt)?;
+    const MAX_TICKS_PER_CALL: u32 = 240;
+    let mut total = SimStepReport {
+        elapsed: rt.elapsed,
+        outcome: rt.outcome,
+        ..Default::default()
+    };
+    if let Some(pid) = resolve_player_entity(scene, input.possess_entity, rt.player_override.as_deref()) {
+        total.player_id = Some(pid.0);
+        if let Some(p) = scene.get(pid) {
+            total.player_pos = Some(p.transform.translation);
+        }
+    }
+
+    let mut ticks_run = 0u32;
+    while rt.accumulator + 1.0e-5 >= FIXED_DT && ticks_run < MAX_TICKS_PER_CALL {
+        rt.accumulator = (rt.accumulator - FIXED_DT).max(0.0);
+        let rep = step_sim_tick(scene, parry, extra_tris, rt, input, FIXED_DT)?;
+        on_tick_end(scene, parry, rt, FIXED_DT)?;
         total.ticks += rep.ticks;
         total.elapsed = rep.elapsed;
         total.contacts += rep.contacts;
@@ -1541,8 +1691,234 @@ pub fn step_sim_duration(
         total.logic_graph_nodes_executed += rep.logic_graph_nodes_executed;
         total.player_id = rep.player_id;
         total.player_pos = rep.player_pos;
-        total.outcome = rep.outcome;
+        total.outcome = rt.outcome;
         total.emitted_actions.extend(rep.emitted_actions);
+        ticks_run += 1;
     }
     Ok(total)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::physics_parry::ParryColliderKind;
+    use crate::playtest::{run_playtest_scene_with_extra_tris, InputTimelineEntry, PlaytestAssertion, PlaytestConfig};
+    use crate::scene::{LogicEdge, LogicNode, LogicNodeKind};
+    use parry3d::math::Vector;
+    use parry3d::shape::{Cuboid, SharedShape};
+
+    #[test]
+    fn accumulator_carries_remainder_across_partial_calls() {
+        let mut scene = UnifiedScene::new("accum_test");
+        let pid = scene.spawn("player");
+        scene.get_mut(pid).unwrap().tags.insert("player".to_string());
+        scene.propagate_transforms();
+
+        let mut parry = ParryPhysicsWorld::default();
+        let mut rt = SimRuntimeState::new(7);
+        let input = SimInput {
+            control_mode: "character".to_string(),
+            keys: ["KeyW".to_string()].into_iter().collect(),
+            ..Default::default()
+        };
+
+        // 0.01s < FIXED_DT (0.01667s) -> 0 ticks, remainder stored
+        let r1 = step_sim_duration(&mut scene, &mut parry, &[], &mut rt, &input, 0.01).unwrap();
+        assert_eq!(r1.ticks, 0);
+        assert!((rt.accumulator - 0.01).abs() < 1e-5);
+
+        // +0.01s = 0.02s -> 1 whole FIXED_DT tick, remainder ~0.00333s
+        let r2 = step_sim_duration(&mut scene, &mut parry, &[], &mut rt, &input, 0.01).unwrap();
+        assert_eq!(r2.ticks, 1);
+        assert!((rt.accumulator - (0.02 - FIXED_DT)).abs() < 1e-4);
+    }
+
+    #[test]
+    fn logic_graph_preserves_str_vars_and_updates_bool_vars() {
+        let mut scene = UnifiedScene::new("lg_vars");
+        let pid = scene.spawn("player");
+        scene.get_mut(pid).unwrap().tags.insert("player".to_string());
+        scene
+            .game_vars
+            .insert("mode".to_string(), GameVarValue::Str("stealth".to_string()));
+        scene
+            .game_vars
+            .insert("door_open".to_string(), GameVarValue::Bool(false));
+        scene.logic_graph.nodes.push(LogicNode {
+            id: 1,
+            kind: LogicNodeKind::OnTick,
+        });
+        scene.logic_graph.nodes.push(LogicNode {
+            id: 2,
+            kind: LogicNodeKind::SetVar("door_open".to_string(), 1.0),
+        });
+        scene.logic_graph.edges.push(LogicEdge {
+            from: 1,
+            to: 2,
+            branch_match: None,
+        });
+        scene.propagate_transforms();
+
+        let mut parry = ParryPhysicsWorld::default();
+        let mut rt = SimRuntimeState::new(1);
+        let input = SimInput::default();
+        step_sim_tick(&mut scene, &mut parry, &[], &mut rt, &input, FIXED_DT).unwrap();
+
+        assert_eq!(
+            scene.game_vars.get("mode"),
+            Some(&GameVarValue::Str("stealth".to_string())),
+            "logic graph must not coerce Str game_vars to Number"
+        );
+        assert_eq!(
+            scene.game_vars.get("door_open"),
+            Some(&GameVarValue::Bool(true)),
+            "logic graph must be able to flip Bool game_vars"
+        );
+    }
+
+    #[test]
+    fn sim_events_are_capped_at_max_sim_events() {
+        let mut scene = UnifiedScene::new("event_cap");
+        let pid = scene.spawn("player");
+        scene.get_mut(pid).unwrap().tags.insert("player".to_string());
+        scene.logic_graph.nodes.push(LogicNode {
+            id: 1,
+            kind: LogicNodeKind::OnTick,
+        });
+        scene.logic_graph.nodes.push(LogicNode {
+            id: 2,
+            kind: LogicNodeKind::EmitEvent("heartbeat".to_string()),
+        });
+        scene.logic_graph.edges.push(LogicEdge {
+            from: 1,
+            to: 2,
+            branch_match: None,
+        });
+        scene.propagate_transforms();
+
+        let mut parry = ParryPhysicsWorld::default();
+        let mut rt = SimRuntimeState::new(1);
+        let input = SimInput::default();
+        for _ in 0..(MAX_SIM_EVENTS + 500) {
+            step_sim_tick(&mut scene, &mut parry, &[], &mut rt, &input, FIXED_DT).unwrap();
+        }
+        assert_eq!(rt.events.len(), MAX_SIM_EVENTS);
+        assert!(rt.total_events_emitted >= (MAX_SIM_EVENTS + 500) as u64);
+    }
+
+    #[test]
+    fn rebuild_parry_from_scene_preserves_external_terrain_and_supports_player() {
+        let mut scene = UnifiedScene::new("terrain_preserve");
+        scene.ground_plane_y = None;
+        let pid = scene.spawn("player");
+        {
+            let p = scene.get_mut(pid).unwrap();
+            p.tags.insert("player".to_string());
+            p.transform.translation = [0.0, 0.2, 0.0];
+        }
+        scene.propagate_transforms();
+
+        let mut parry = ParryPhysicsWorld::default();
+        parry.push_static_body(
+            "terrain",
+            [0.0, -0.5, 0.0],
+            ParryColliderKind::Box {
+                half_extents: [50.0, 0.5, 50.0],
+            },
+            SharedShape::new(Cuboid::new(Vector::new(50.0, 0.5, 50.0))),
+            ParryBodyOwner::External,
+        );
+        let mut rt = SimRuntimeState::new(1);
+        let input = SimInput {
+            control_mode: "character".to_string(),
+            ..Default::default()
+        };
+        for _ in 0..30 {
+            step_sim_tick(&mut scene, &mut parry, &[], &mut rt, &input, FIXED_DT).unwrap();
+        }
+        let py = scene.get(pid).unwrap().transform.translation[1];
+        assert!(
+            py.abs() < 0.05,
+            "external terrain body must survive rebuild_parry_from_scene and support player, got y={py}"
+        );
+    }
+
+    #[test]
+    fn playtest_and_sim_step_integrate_identically_including_extra_tris() {
+        let mut scene = UnifiedScene::new("ident_test");
+        let pid = scene.spawn("player");
+        {
+            let p = scene.get_mut(pid).unwrap();
+            p.tags.insert("player".to_string());
+            p.transform.translation = [0.0, 0.0, 2.0];
+        }
+        scene.propagate_transforms();
+
+        // Build an imported-scene wall at z = 0.0 blocking northward motion
+        let wall_tris = vec![
+            [
+                Vec3::new(-4.0, 0.0, 0.0),
+                Vec3::new(4.0, 0.0, 0.0),
+                Vec3::new(4.0, 3.0, 0.0),
+            ],
+            [
+                Vec3::new(-4.0, 0.0, 0.0),
+                Vec3::new(4.0, 3.0, 0.0),
+                Vec3::new(-4.0, 3.0, 0.0),
+            ],
+        ];
+
+        let cfg = PlaytestConfig {
+            scene_label: "ident_test".to_string(),
+            ticks: 30,
+            dt: FIXED_DT,
+            seed: 42,
+            player: None,
+            goal_radius: 1.5,
+            player_speed: 8.0,
+            gravity: -9.81,
+            fall_kill_y: -20.0,
+            inputs: vec![InputTimelineEntry {
+                start_tick: 0,
+                end_tick: 30,
+                keys: vec!["KeyW".to_string()],
+                move_axis: None,
+                yaw_deg: Some(0.0),
+                jump: false,
+                damage_target: None,
+                heal_target: None,
+                emit_event: None,
+            }],
+            assertions: vec![PlaytestAssertion::EntityExists {
+                entity: "player".to_string(),
+                expected: true,
+            }],
+        };
+        let pt_rep = run_playtest_scene_with_extra_tris(&scene, cfg, &wall_tris).unwrap();
+        let pt_player = pt_rep.final_entities.iter().find(|e| e.is_player).unwrap();
+        assert!(
+            pt_player.position[2] > 0.1,
+            "playtest_run must collide with extra_tris wall at z=0, got z={}",
+            pt_player.position[2]
+        );
+
+        // Now run sim_step (`step_sim_duration`) with the exact same 30 * FIXED_DT and inputs
+        let mut s2 = scene.clone();
+        let mut parry2 = ParryPhysicsWorld::default();
+        let mut rt2 = SimRuntimeState::new(42);
+        let input = SimInput {
+            control_mode: "character".to_string(),
+            keys: ["KeyW".to_string()].into_iter().collect(),
+            yaw_rad: Some(0.0),
+            ..Default::default()
+        };
+        step_sim_duration(&mut s2, &mut parry2, &wall_tris, &mut rt2, &input, 30.0 * FIXED_DT).unwrap();
+
+        assert_eq!(
+            pt_rep.scene_world_hash,
+            s2.deterministic_world_hash(),
+            "playtest_run and sim_step must produce identical scene world_hash"
+        );
+        assert_eq!(pt_player.position, s2.get(pid).unwrap().transform.translation);
+    }
 }

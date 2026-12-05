@@ -3,7 +3,7 @@
 
 use glam::Vec3;
 use parry3d::math::{Pose, Vector};
-use parry3d::query::{contact, Ray};
+use parry3d::query::{cast_shapes, contact, Ray, ShapeCastOptions};
 use parry3d::shape::{Ball, ConvexPolyhedron, Cuboid, HalfSpace, SharedShape, TriMesh};
 use parry3d::transformation::vhacd::{VHACDParameters, VHACD};
 use std::collections::HashMap;
@@ -190,24 +190,40 @@ pub enum ParryColliderKind {
     ConvexHull { vertex_count: usize },
 }
 
+/// Ownership tag distinguishing scene-synchronized colliders from external static
+/// geometry (e.g. terrain heightfields added by open-world streaming).
+///
+/// [`ParryPhysicsWorld::clear_scene_bodies`] removes only [`ParryBodyOwner::Scene`]
+/// bodies so externally owned geometry survives scene rebuilds.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ParryBodyOwner {
+    /// Owned by an external subsystem (e.g. terrain heightfields); preserved across scene rebuilds.
+    #[default]
+    External,
+    /// Synchronized from `UnifiedScene` by `sim::rebuild_parry_from_scene`.
+    Scene,
+}
+
 /// Collision/rigid body stored in [`ParryPhysicsWorld`].
 ///
 /// Static geometry constructors that are not tied to a single `UnifiedScene` entity
 /// (such as ground planes, greybox slabs, or terrain heightfields like `add_heightfield`)
-/// should populate `entity_id: None`, a descriptive `label` (e.g. `"heightfield"`),
-/// and `solid: true`.
+/// should populate `entity_id: None`, a descriptive `label` (e.g. `"terrain"`),
+/// `solid: true`, and `owner: ParryBodyOwner::External` (or use [`ParryPhysicsWorld::push_static_body`]).
 #[derive(Clone, Debug)]
 pub struct ParryBody {
     pub id: u32,
     /// Owning `UnifiedScene` `EntityId` when synchronized from a scene entity,
     /// or `None` for scene-wide static geometry (ground planes, greybox slabs, terrain heightfields).
     pub entity_id: Option<u64>,
-    /// Human-readable diagnostic/contact identifier (e.g. entity name, `"ground"`, `"greybox:<id>"`, or `"heightfield"`).
+    /// Human-readable diagnostic/contact identifier (e.g. entity name, `"ground_plane"`, `"greybox:<id>"`, or `"terrain"`).
     pub label: String,
     /// `true` when this body physically blocks dynamic bodies and character sweeps
     /// (the default for walls, terrain heightfields, closed doors, and rigid bodies);
     /// `false` for non-solid triggers or opened/disabled doors.
     pub solid: bool,
+    /// Ownership tag so [`ParryPhysicsWorld::clear_scene_bodies`] keeps externally owned static bodies (e.g. terrain).
+    pub owner: ParryBodyOwner,
     pub dynamic: bool,
     pub position: [f32; 3],
     pub velocity: [f32; 3],
@@ -283,6 +299,65 @@ impl ParryPhysicsWorld {
         self.last_contacts = 0;
     }
 
+    /// Remove only bodies owned by `UnifiedScene` (`ParryBodyOwner::Scene`), preserving
+    /// externally owned static bodies (such as terrain heightfields).
+    pub fn clear_scene_bodies(&mut self) {
+        self.bodies.retain(|b| b.owner != ParryBodyOwner::Scene);
+        self.last_contacts = 0;
+    }
+
+    /// Set the ownership tag of an existing body by its internal ID.
+    pub fn set_body_owner(&mut self, body_id: u32, owner: ParryBodyOwner) -> bool {
+        if let Some(b) = self.bodies.iter_mut().find(|b| b.id == body_id) {
+            b.owner = owner;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Mark all bodies currently in the world at index `>= start_index` as owned by `owner`.
+    pub fn mark_tail_owner(&mut self, start_index: usize, owner: ParryBodyOwner) {
+        if start_index < self.bodies.len() {
+            for b in &mut self.bodies[start_index..] {
+                b.owner = owner;
+            }
+        }
+    }
+
+    /// Push a static collision body with explicit label and ownership.
+    ///
+    /// External geometry subsystems (e.g. terrain heightfields with label `"terrain"`)
+    /// should use `ParryBodyOwner::External` so `sim::rebuild_parry_from_scene` preserves them.
+    pub fn push_static_body(
+        &mut self,
+        label: impl Into<String>,
+        position: [f32; 3],
+        kind: ParryColliderKind,
+        shape: SharedShape,
+        owner: ParryBodyOwner,
+    ) -> u32 {
+        let id = self.alloc_id();
+        self.bodies.push(ParryBody {
+            id,
+            entity_id: None,
+            label: label.into(),
+            solid: true,
+            owner,
+            dynamic: false,
+            position,
+            velocity: [0.0; 3],
+            mass: 0.0,
+            inv_mass: 0.0,
+            restitution: 0.2,
+            friction: 0.5,
+            linear_damping: 0.0,
+            kind,
+            shape,
+        });
+        id
+    }
+
     pub fn body_count(&self) -> usize {
         self.bodies.len()
     }
@@ -311,6 +386,16 @@ impl ParryPhysicsWorld {
 
     /// Add an infinite static ground/wall plane defined by `normal * x = offset`.
     pub fn add_ground_plane(&mut self, normal: [f32; 3], offset: f32) -> Result<u32, String> {
+        self.add_ground_plane_with_owner(normal, offset, ParryBodyOwner::External)
+    }
+
+    /// Add an infinite static ground/wall plane with explicit ownership.
+    pub fn add_ground_plane_with_owner(
+        &mut self,
+        normal: [f32; 3],
+        offset: f32,
+        owner: ParryBodyOwner,
+    ) -> Result<u32, String> {
         let n = Vec3::from_array(normal);
         if !n.is_finite() || !offset.is_finite() {
             return Err("plane normal and offset must be finite".to_string());
@@ -318,28 +403,18 @@ impl ParryPhysicsWorld {
         let n = n
             .try_normalize()
             .ok_or_else(|| "plane normal must be non-zero".to_string())?;
-        let id = self.alloc_id();
         let pos = (n * offset).to_array();
         let shape = SharedShape::new(HalfSpace::new(to_parry_vec(n)));
-        self.bodies.push(ParryBody {
-            id,
-            entity_id: None,
-            label: "ground_plane".to_string(),
-            solid: true,
-            dynamic: false,
-            position: pos,
-            velocity: [0.0; 3],
-            mass: 0.0,
-            inv_mass: 0.0,
-            restitution: 0.2,
-            friction: 0.5,
-            linear_damping: 0.0,
-            kind: ParryColliderKind::Plane {
+        let id = self.push_static_body(
+            "ground_plane",
+            pos,
+            ParryColliderKind::Plane {
                 normal: n.to_array(),
                 offset,
             },
             shape,
-        });
+            owner,
+        );
         Ok(id)
     }
 
@@ -382,6 +457,7 @@ impl ParryPhysicsWorld {
             entity_id,
             label: label.into(),
             solid,
+            owner: ParryBodyOwner::External,
             dynamic,
             position,
             velocity: [0.0; 3],
@@ -433,6 +509,7 @@ impl ParryPhysicsWorld {
             entity_id,
             label: label.into(),
             solid,
+            owner: ParryBodyOwner::External,
             dynamic,
             position,
             velocity: [0.0; 3],
@@ -478,6 +555,7 @@ impl ParryPhysicsWorld {
             entity_id,
             label: label.into(),
             solid,
+            owner: ParryBodyOwner::External,
             dynamic: false,
             position: [0.0; 3],
             velocity: [0.0; 3],
@@ -510,6 +588,7 @@ impl ParryPhysicsWorld {
                 entity_id: None,
                 label: "vhacd_hull".to_string(),
                 solid: true,
+                owner: ParryBodyOwner::External,
                 dynamic: false,
                 position: [0.0; 3],
                 velocity: [0.0; 3],
@@ -825,15 +904,68 @@ impl ParryPhysicsWorld {
             }
         };
 
-        // 1. Horizontal swept micro-steps
-        let horiz_dist = (delta[0] * delta[0] + delta[2] * delta[2]).sqrt();
+        let is_ignored = |b: &ParryBody| -> bool {
+            ignore_entity.is_some_and(|ig| b.entity_id == Some(ig))
+        };
+
+        // 1. Horizontal swept micro-steps (bounded at MAX_SWEEP_SUBSTEPS = 256;
+        //    for long displacements > 25.6 m, run a continuous TOI cast_shapes clamp
+        //    first so arbitrarily long steps cannot tunnel and stay O(bodies) bounded).
+        const MAX_SWEEP_SUBSTEPS: u32 = 256;
+        const MAX_MICRO_STEP_M: f32 = 0.10;
+        let mut h_dx = delta[0];
+        let mut h_dz = delta[2];
+        let mut horiz_dist = (h_dx * h_dx + h_dz * h_dz).sqrt();
+
+        if horiz_dist > (MAX_SWEEP_SUBSTEPS as f32) * MAX_MICRO_STEP_M {
+            let center_y = pos[1] + floor_clear + hy_inner;
+            let start_pose = Pose::translation(pos[0], center_y, pos[2]);
+            let vel_vec = Vector::new(h_dx, 0.0, h_dz);
+            let opts = ShapeCastOptions::with_max_time_of_impact(1.0);
+            let mut min_toi = 1.0_f32;
+            let mut toi_hit: Option<(Option<u64>, String)> = None;
+            for b in &self.bodies {
+                if !b.solid || is_ignored(b) {
+                    continue;
+                }
+                if matches!(b.kind, ParryColliderKind::Plane { .. }) {
+                    continue;
+                }
+                let b_pose = b.pose();
+                if let Ok(Some(hit)) = cast_shapes(
+                    &start_pose,
+                    vel_vec,
+                    &player_shape,
+                    &b_pose,
+                    Vector::ZERO,
+                    b.shape.as_ref(),
+                    opts,
+                ) {
+                    if hit.time_of_impact.is_finite()
+                        && hit.time_of_impact >= 0.0
+                        && hit.time_of_impact < min_toi
+                    {
+                        min_toi = hit.time_of_impact;
+                        toi_hit = Some((b.entity_id, b.label.clone()));
+                    }
+                }
+            }
+            if let Some((eid, lbl)) = toi_hit {
+                push_contact(eid, &lbl);
+                let safe_t = (min_toi - (0.01 / horiz_dist)).clamp(0.0, 1.0);
+                h_dx *= safe_t;
+                h_dz *= safe_t;
+                horiz_dist = (h_dx * h_dx + h_dz * h_dz).sqrt();
+            }
+        }
+
         let substeps = if horiz_dist > 1.0e-6 {
-            ((horiz_dist / 0.10).ceil() as u32).clamp(1, 512)
+            ((horiz_dist / MAX_MICRO_STEP_M).ceil() as u32).clamp(1, MAX_SWEEP_SUBSTEPS)
         } else {
             1
         };
-        let step_x = delta[0] / (substeps as f32);
-        let step_z = delta[2] / (substeps as f32);
+        let step_x = h_dx / (substeps as f32);
+        let step_z = h_dz / (substeps as f32);
 
         for _ in 0..substeps {
             pos[0] += step_x;
@@ -845,7 +977,7 @@ impl ParryPhysicsWorld {
                 let player_pose = Pose::translation(pos[0], center_y, pos[2]);
 
                 for b in &self.bodies {
-                    if !b.solid || b.entity_id == ignore_entity {
+                    if !b.solid || is_ignored(b) {
                         continue;
                     }
                     if matches!(b.kind, ParryColliderKind::Plane { .. }) {
@@ -903,7 +1035,7 @@ impl ParryPhysicsWorld {
                     Vector::new(0.0, -1.0, 0.0),
                 );
                 for b in &self.bodies {
-                    if !b.solid || b.entity_id == ignore_entity {
+                    if !b.solid || is_ignored(b) {
                         continue;
                     }
                     let b_pose = b.pose();
@@ -943,7 +1075,7 @@ impl ParryPhysicsWorld {
             );
             let mut clamped_y = next_y;
             for b in &self.bodies {
-                if !b.solid || b.entity_id == ignore_entity {
+                if !b.solid || is_ignored(b) {
                     continue;
                 }
                 if matches!(b.kind, ParryColliderKind::Plane { .. }) {
@@ -1087,5 +1219,44 @@ mod tests {
             assert_eq!(a.position, b.position);
             assert_eq!(a.velocity, b.velocity);
         }
+    }
+
+    #[test]
+    fn clear_scene_bodies_preserves_external_terrain_body() {
+        let mut w = ParryPhysicsWorld::default();
+        let terrain_shape = SharedShape::new(Cuboid::new(Vector::new(50.0, 0.5, 50.0)));
+        w.push_static_body(
+            "terrain",
+            [0.0, -0.5, 0.0],
+            ParryColliderKind::Box {
+                half_extents: [50.0, 0.5, 50.0],
+            },
+            terrain_shape,
+            ParryBodyOwner::External,
+        );
+        let scene_box = w
+            .add_entity_box(Some(10), "wall", [5.0, 1.0, 0.0], [0.5, 2.0, 5.0], 0.0, true)
+            .unwrap();
+        w.set_body_owner(scene_box, ParryBodyOwner::Scene);
+        assert_eq!(w.body_count(), 2);
+
+        w.clear_scene_bodies();
+        assert_eq!(w.body_count(), 1, "external terrain body must survive clear_scene_bodies");
+        let (pos, grounded, _) = w.resolve_character_sweep([0.0, 0.2, 0.0], [0.0, -0.5, 0.0], [0.35, 0.9, 0.35], None);
+        assert!(grounded, "ignore_entity=None must still collide with entity_id=None terrain");
+        assert!(pos[1].abs() < 0.05, "expected landing on terrain top y=0, got {}", pos[1]);
+    }
+
+    #[test]
+    fn character_sweep_handles_long_step_without_tunneling_and_respects_none_ignore() {
+        let mut w = ParryPhysicsWorld::default();
+        w.add_ground_plane([0.0, 1.0, 0.0], 0.0).unwrap();
+        w.add_entity_box(None, "thin_wall", [5.0, 1.5, 0.0], [0.2, 2.0, 5.0], 0.0, true)
+            .unwrap();
+        // 100 m single-tick step (> 256 * 0.10m cap) with ignore_entity = None
+        let (pos, _, hits) =
+            w.resolve_character_sweep([0.0, 0.0, 0.0], [100.0, 0.0, 0.0], [0.35, 0.9, 0.35], None);
+        assert!(pos[0] < 4.9, "100m single-tick step tunneled through thin wall: x={}", pos[0]);
+        assert!(!hits.is_empty(), "expected wall contact hit");
     }
 }
