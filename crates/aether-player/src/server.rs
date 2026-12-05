@@ -598,6 +598,8 @@ mod tests {
             textures: Vec::new(),
             hdr_env: None,
             manifest: None,
+            anim_assets: Default::default(),
+            audio: Vec::new(),
         }
     }
 

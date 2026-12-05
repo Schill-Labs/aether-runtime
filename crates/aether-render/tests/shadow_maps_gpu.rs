@@ -1,3 +1,4 @@
+#![allow(clippy::chunks_exact_to_as_chunks)]
 //! GPU tests for the raster shadow maps: read back pixels and check the shadow behaves.
 //!
 //! The scene is a large dielectric slab (a diffuse ground) with a box on it under a directional
