@@ -292,6 +292,7 @@ pub(crate) struct BindlessInstanceGpu {
 #[derive(Clone)]
 pub(crate) struct MeshSlotRange {
     pub base_vertex: i32,
+    pub vertex_count: u32,
     pub indices: Range<u32>,
     pub emission: [f32; 3],
     pub bounds_center: [f32; 3],
@@ -470,6 +471,8 @@ pub(crate) struct BindlessSceneGpu {
     cached_mesh_keys: Vec<(u32, u64)>,
     water_hash: u64,
     mesh_slots: HashMap<u32, MeshSlotRange>,
+    skinned_mesh_keys: Vec<(RenderEntityId, u32)>,
+    skinned_mesh_slots: HashMap<RenderEntityId, MeshSlotRange>,
     water_mesh_ranges: HashMap<RenderEntityId, MeshSlotRange>,
 
     last_entity_ids: Vec<RenderEntityId>,
@@ -689,6 +692,8 @@ impl BindlessSceneGpu {
             cached_mesh_keys: Vec::new(),
             water_hash: 0,
             mesh_slots: HashMap::new(),
+            skinned_mesh_keys: Vec::new(),
+            skinned_mesh_slots: HashMap::new(),
             water_mesh_ranges: HashMap::new(),
             last_entity_ids: Vec::new(),
             entity_generations: HashMap::new(),
@@ -747,6 +752,15 @@ impl BindlessSceneGpu {
                 queue.write_buffer(&self.instances_buf, byte_off, bytes_of(&weathering));
             }
         }
+    }
+
+    pub fn has_entity_weathering(&self, entity_id: RenderEntityId) -> bool {
+        self.entity_weathering.contains_key(&entity_id)
+    }
+
+    pub fn skinned_base_vertex(&self, entity_id: RenderEntityId, vertex_count: u32) -> Option<u64> {
+        let mesh = self.skinned_mesh_slots.get(&entity_id)?;
+        (mesh.vertex_count == vertex_count).then_some(mesh.base_vertex as u64)
     }
 
     pub fn visible_counts(&self) -> (u32, u32) {
@@ -999,6 +1013,7 @@ impl BindlessSceneGpu {
         queue: &wgpu::Queue,
         material_gpu: &MaterialGpu,
         snapshot: &RenderSceneSnapshot,
+        skinning: Option<&crate::skinning_rt::SkinningRtGpu>,
     ) -> Result<BindlessSyncStats, RenderError> {
         let mut bind_group_dirty = false;
         let max_dim = device.limits().max_texture_dimension_2d;
@@ -1095,14 +1110,17 @@ impl BindlessSceneGpu {
             .iter()
             .map(|m| (m.handle.0, m.generation))
             .collect();
-        let rebuilt_geometry =
-            mesh_keys != self.cached_mesh_keys || water_hash != self.water_hash;
+        let mut skinned_mesh_keys: Vec<_> = snapshot
+            .entities
+            .iter()
+            .filter(|e| skinning.is_some_and(|skin| skin.get(e.id).is_some()))
+            .map(|e| (e.id, e.mesh.0))
+            .collect();
+        skinned_mesh_keys.sort_unstable();
+        let rebuilt_geometry = mesh_keys != self.cached_mesh_keys
+            || water_hash != self.water_hash
+            || skinned_mesh_keys != self.skinned_mesh_keys;
         if rebuilt_geometry {
-            self.cpu_vertices.clear();
-            self.cpu_indices.clear();
-            self.mesh_slots.clear();
-            self.water_mesh_ranges.clear();
-
             for m in &snapshot.meshes {
                 if m.indices.is_empty()
                     || m.indices.len() % 3 != 0
@@ -1110,6 +1128,14 @@ impl BindlessSceneGpu {
                 {
                     return Err(RenderError::Geometry("invalid snapshot mesh indices"));
                 }
+            }
+            self.cpu_vertices.clear();
+            self.cpu_indices.clear();
+            self.mesh_slots.clear();
+            self.skinned_mesh_slots.clear();
+            self.water_mesh_ranges.clear();
+
+            for m in &snapshot.meshes {
                 let base_vertex = self.cpu_vertices.len() as i32;
                 let idx_start = self.cpu_indices.len() as u32;
                 let (center, radius) = compute_sphere(&m.vertices);
@@ -1128,12 +1154,25 @@ impl BindlessSceneGpu {
                     m.handle.0,
                     MeshSlotRange {
                         base_vertex,
+                        vertex_count: m.vertices.len() as u32,
                         indices: idx_start..idx_end,
                         emission: m.emission,
                         bounds_center: center,
                         bounds_radius: radius,
                     },
                 );
+            }
+
+            // Skinning writes into per-entity vertices while retaining the source index range.
+            for &(id, mesh) in &skinned_mesh_keys {
+                if let Some(source) = self.mesh_slots.get(&mesh) {
+                    let start = source.base_vertex as usize;
+                    let mut private = source.clone();
+                    private.base_vertex = self.cpu_vertices.len() as i32;
+                    self.cpu_vertices
+                        .extend_from_within(start..start + source.vertex_count as usize);
+                    self.skinned_mesh_slots.insert(id, private);
+                }
             }
 
             // Append water volume surface quads
@@ -1167,6 +1206,7 @@ impl BindlessSceneGpu {
                     w.entity_id,
                     MeshSlotRange {
                         base_vertex,
+                        vertex_count: 4,
                         indices: idx_start..idx_end,
                         emission: [0.0; 3],
                         bounds_center: center,
@@ -1202,6 +1242,7 @@ impl BindlessSceneGpu {
                 }
             }
             self.cached_mesh_keys = mesh_keys;
+            self.skinned_mesh_keys = skinned_mesh_keys;
             self.water_hash = water_hash;
         }
 
@@ -1483,7 +1524,10 @@ impl BindlessSceneGpu {
                     mat_metallic = meta.metallic;
                     mat_roughness = meta.roughness;
                 }
-                let mesh_range = self.mesh_slots.get(&ent.mesh.0).cloned();
+                let skinned = self.skinned_mesh_slots.get(&ent.id);
+                let mesh_range = skinned
+                    .or_else(|| self.mesh_slots.get(&ent.mesh.0))
+                    .cloned();
                 let (expected_bv, expected_indices) = mesh_range
                     .as_ref()
                     .map_or((0, 0..0), |m| (m.base_vertex, m.indices.clone()));
@@ -1512,7 +1556,9 @@ impl BindlessSceneGpu {
                     continue;
                 }
 
-                let (prev_model, history_valid) = if let Some(p) = ent.prev_transform {
+                let (prev_model, history_valid) = if skinned.is_some() {
+                    (ent.transform, 0)
+                } else if let Some(p) = ent.prev_transform {
                     (p, 1u32)
                 } else if let Some(p) = prev_recorded {
                     (p, 1u32)
@@ -1649,8 +1695,13 @@ impl BindlessSceneGpu {
                     mat_metallic = meta.metallic;
                     mat_roughness = meta.roughness;
                 }
-                let mesh_range = self.mesh_slots.get(&ent.mesh.0).cloned();
-                let (prev_model, history_valid) = if let Some(p) = ent.prev_transform {
+                let skinned = self.skinned_mesh_slots.get(&ent.id);
+                let mesh_range = skinned
+                    .or_else(|| self.mesh_slots.get(&ent.mesh.0))
+                    .cloned();
+                let (prev_model, history_valid) = if skinned.is_some() {
+                    (ent.transform, 0)
+                } else if let Some(p) = ent.prev_transform {
                     (p, 1u32)
                 } else if let Some(&p) = self.entity_prev_models.get(&ent.id) {
                     (p, 1u32)
@@ -1810,13 +1861,14 @@ impl BindlessSceneGpu {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub fn draw_bindless_pass<'a>(
-        &'a self,
-        pass: &mut wgpu::RenderPass<'a>,
-        frame_bg: &'a wgpu::BindGroup,
-        env_bg: &'a wgpu::BindGroup,
-        ray_shadows_bg: Option<&'a wgpu::BindGroup>,
+    pub fn draw_bindless_pass(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        frame_bg: &wgpu::BindGroup,
+        env_bg: &wgpu::BindGroup,
+        ray_shadows_bg: Option<&wgpu::BindGroup>,
         use_mrt: bool,
+        include: impl Fn(&BindlessDrawItem) -> bool,
     ) {
         if !self.hardware_bindless || self.draws.is_empty() {
             return;
@@ -1848,7 +1900,7 @@ impl BindlessSceneGpu {
         let mut has_ds = false;
         let mut has_blend = false;
         for d in &self.draws {
-            if !d.visible || d.indices.is_empty() {
+            if !d.visible || d.indices.is_empty() || !include(d) {
                 continue;
             }
             if d.alpha_blend {
@@ -1873,7 +1925,12 @@ impl BindlessSceneGpu {
         if has_ds {
             pass.set_pipeline(&pipes.pipeline_double_sided);
             for d in &self.draws {
-                if !d.visible || d.indices.is_empty() || d.alpha_blend || !d.double_sided {
+                if !d.visible
+                    || d.indices.is_empty()
+                    || d.alpha_blend
+                    || !d.double_sided
+                    || !include(d)
+                {
                     continue;
                 }
                 pass.draw_indexed(
@@ -1887,7 +1944,7 @@ impl BindlessSceneGpu {
         if has_blend {
             pass.set_pipeline(&pipes.pipeline_blend);
             for d in &self.draws {
-                if !d.visible || d.indices.is_empty() || !d.alpha_blend {
+                if !d.visible || d.indices.is_empty() || !d.alpha_blend || !include(d) {
                     continue;
                 }
                 pass.draw_indexed(
@@ -1900,14 +1957,15 @@ impl BindlessSceneGpu {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub fn draw_fallback_pass<'a>(
-        &'a self,
-        pass: &mut wgpu::RenderPass<'a>,
-        material_gpu: &'a MaterialGpu,
-        pipe_main: &'a wgpu::RenderPipeline,
-        pipe_ds: &'a wgpu::RenderPipeline,
-        pipe_blend: &'a wgpu::RenderPipeline,
+    pub fn draw_fallback_pass(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        material_gpu: &MaterialGpu,
+        pipe_main: &wgpu::RenderPipeline,
+        pipe_ds: &wgpu::RenderPipeline,
+        pipe_blend: &wgpu::RenderPipeline,
         temporal: bool,
+        include: impl Fn(&BindlessDrawItem) -> bool,
     ) {
         if self.draws.is_empty() {
             return;
@@ -1923,7 +1981,7 @@ impl BindlessSceneGpu {
         let mut last_mat: Option<u32> = None;
         let mut has_blend = false;
         for d in &self.draws {
-            if !d.visible || d.indices.is_empty() {
+            if !d.visible || d.indices.is_empty() || !include(d) {
                 continue;
             }
             if d.alpha_blend {
@@ -1947,7 +2005,7 @@ impl BindlessSceneGpu {
         if has_blend {
             pass.set_pipeline(pipe_blend);
             for d in &self.draws {
-                if !d.visible || d.indices.is_empty() || !d.alpha_blend {
+                if !d.visible || d.indices.is_empty() || !d.alpha_blend || !include(d) {
                     continue;
                 }
                 if last_mat != Some(d.material_slot) {

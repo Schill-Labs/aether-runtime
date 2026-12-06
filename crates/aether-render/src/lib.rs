@@ -75,6 +75,8 @@ mod texture;
 pub mod ui_pass;
 pub mod upscaler;
 pub mod visbuffer;
+mod snapshot_micromesh;
+pub use snapshot_micromesh::{MicroMeshFallback, SnapshotMicroMeshStatus};
 pub mod volumetric_rt;
 pub mod vr;
 pub mod vtex;
@@ -605,8 +607,7 @@ pub struct Renderer {
     retain_hdr_panorama_cpu: bool,
     hdr_panorama_cpu: Option<(u32, u32, Vec<[f32; 3]>)>,
     environment_yaw_deg: f32,
-    snapshot_mm_sig: u64,
-    snapshot_mm_entities: Vec<usize>,
+    snapshot_mm: snapshot_micromesh::SnapshotMicroMesh,
     snapshot_default_ground: bool,
     openxr_state: Option<OpenXrSessionState>,
     meshlet_streamer: meshlet::MeshletPageStreamer,
@@ -736,8 +737,7 @@ impl Renderer {
             retain_hdr_panorama_cpu: false,
             hdr_panorama_cpu: None,
             environment_yaw_deg: 0.0,
-            snapshot_mm_sig: 0,
-            snapshot_mm_entities: Vec::new(),
+            snapshot_mm: Default::default(),
             snapshot_default_ground: false,
             openxr_state: None,
             meshlet_streamer: meshlet::MeshletPageStreamer::default(),
@@ -978,7 +978,7 @@ impl Renderer {
         } else {
             wgpu::Features::empty()
         };
-        let multi_draw = adapter_features & wgpu::Features::MULTI_DRAW_INDIRECT_COUNT;
+        let multi_draw = adapter_features & snapshot_micromesh::FEATURES;
         let bc_compression = adapter_features & wgpu::Features::TEXTURE_COMPRESSION_BC;
         let pipeline_cache = adapter_features & wgpu::Features::PIPELINE_CACHE;
         let device_result = adapter
@@ -1803,8 +1803,7 @@ impl Renderer {
             retain_hdr_panorama_cpu: false,
             hdr_panorama_cpu: None,
             environment_yaw_deg: 0.0,
-            snapshot_mm_sig: 0,
-            snapshot_mm_entities: Vec::new(),
+            snapshot_mm: Default::default(),
             snapshot_default_ground: false,
             openxr_state: None,
             meshlet_streamer: meshlet::MeshletPageStreamer::default(),
@@ -1955,13 +1954,16 @@ impl Renderer {
             .ok_or_else(temporal::disabled)?
             .set_ids(instances)?;
         self.set_camera(camera);
-        self.snapshot_active = false;
+        let was_snapshot = std::mem::take(&mut self.snapshot_active);
         self.pick_dirty = true;
         self.temporal_object_ids.clear();
         self.temporal_object_ids.extend(instances.iter().map(|i| i.id));
         self.instances.clear();
         self.instances
             .extend(instances.iter().map(|instance| instance.mesh));
+        if was_snapshot && self.micromesh_enabled {
+            self.rebuild_micromesh_scene();
+        }
         Ok(())
     }
 
@@ -2885,7 +2887,11 @@ impl Renderer {
     pub fn set_entity_weathering(&mut self, entity_id: u64, weathering: [f32; 4]) {
         if let Some(gpu) = &mut self.gpu {
             if let Some(bindless) = &mut gpu.bindless {
+                let was_routed = self.snapshot_mm.entities.contains(&entity_id);
                 bindless.set_entity_weathering(&gpu.queue, entity_id, weathering);
+                if was_routed && self.snapshot_active {
+                    self.rebuild_micromesh_from_snapshot();
+                }
             }
         }
     }
@@ -3111,25 +3117,17 @@ impl Renderer {
     /// Enable or disable unified GPU-driven MicroMesh Cluster LOD + Hi-Z occlusion culling
     /// inside `Renderer::draw_timed` for indexed meshes and `RenderSceneSnapshot` scenes.
     pub fn set_micromesh_enabled(&mut self, enabled: bool) {
+        if self.micromesh_enabled == enabled {
+            return;
+        }
         self.micromesh_enabled = enabled;
-        if enabled {
-            if self.snapshot_active {
-                if let Some(snap) = self.last_snapshot.clone() {
-                    let hidden: std::collections::HashSet<RenderEntityId> =
-                        self.entity_material_graphs.keys().copied().collect();
-                    let filtered = mat_graph::copy_snapshot_filtered(&snap, &hidden);
-                    self.snapshot_mm_sig = 0;
-                    self.rebuild_micromesh_from_snapshot(&filtered);
-                }
-            } else {
-                self.rebuild_micromesh_scene();
-            }
-        } else {
-            self.snapshot_mm_sig = 0;
-            self.snapshot_mm_entities.clear();
-            if let Some(gpu) = self.gpu.as_mut() {
-                gpu.micromesh = None;
-            }
+        if self.snapshot_active {
+            self.rebuild_micromesh_from_snapshot();
+            self.reset_temporal_history();
+        } else if enabled {
+            self.rebuild_micromesh_scene();
+        } else if let Some(gpu) = self.gpu.as_mut() {
+            gpu.micromesh = None;
         }
     }
 
@@ -3169,10 +3167,17 @@ impl Renderer {
         let Some(gpu) = self.gpu.as_mut() else {
             return;
         };
+        if let Some(vis) = gpu.visbuffer.as_mut() {
+            vis.invalidate_scene_binding();
+        }
         let Some(indexed) = gpu.pbr.indexed.as_ref() else {
             gpu.micromesh = None;
             return;
         };
+        if !gpu.device.features().contains(snapshot_micromesh::FEATURES) {
+            gpu.micromesh = None;
+            return;
+        }
         let slices: Vec<_> = indexed
             .draws
             .iter()
@@ -3202,188 +3207,12 @@ impl Renderer {
             &indexed.cpu_indices,
             &slices,
         );
-        if let Some(vis) = gpu.visbuffer.as_mut() {
-            vis.invalidate_scene_binding();
-        }
-    }
-
-    fn rebuild_micromesh_from_snapshot(&mut self, snapshot: &RenderSceneSnapshot) {
-        use std::hash::{Hash, Hasher};
-        let Some(gpu) = self.gpu.as_mut() else {
-            return;
-        };
-        if !self.micromesh_enabled
-            || !gpu
-                .device
-                .features()
-                .contains(wgpu::Features::MULTI_DRAW_INDIRECT_COUNT)
-        {
-            self.snapshot_mm_sig = 0;
-            self.snapshot_mm_entities.clear();
-            gpu.micromesh = None;
-            return;
-        }
-        let has_skinned = gpu
-            .skinning_rt
-            .as_ref()
-            .is_some_and(|sr| !sr.entries().is_empty());
-        if has_skinned || !self.water_volumes.is_empty() {
-            self.snapshot_mm_sig = 0;
-            self.snapshot_mm_entities.clear();
-            gpu.micromesh = None;
-            return;
-        }
-
-        let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        snapshot.meshes.len().hash(&mut hasher);
-        for m in &snapshot.meshes {
-            m.handle.0.hash(&mut hasher);
-            m.generation.hash(&mut hasher);
-        }
-        snapshot.materials.len().hash(&mut hasher);
-        for m in &snapshot.materials {
-            m.handle.0.hash(&mut hasher);
-            m.generation.hash(&mut hasher);
-        }
-        snapshot.entities.len().hash(&mut hasher);
-        for e in &snapshot.entities {
-            e.id.hash(&mut hasher);
-            e.mesh.0.hash(&mut hasher);
-            e.material.0.hash(&mut hasher);
-            e.visible.hash(&mut hasher);
-        }
-        let sig = hasher.finish();
-        if sig == self.snapshot_mm_sig && gpu.micromesh.is_some() {
-            return;
-        }
-
-        let mesh_map: std::collections::HashMap<u32, &bindless::RenderMeshAsset> =
-            snapshot.meshes.iter().map(|m| (m.handle.0, m)).collect();
-        let mat_map: std::collections::HashMap<u32, &bindless::RenderMaterialDesc> =
-            snapshot.materials.iter().map(|m| (m.handle.0, m)).collect();
-
-        let mut all_verts: Vec<DrawVertex> = Vec::new();
-        let mut all_indices: Vec<u32> = Vec::new();
-        let mut slices: Vec<MicroMeshInputSlice> = Vec::new();
-        let mut vis_sources: Vec<visbuffer::VisIndexedMaterialSource> = Vec::new();
-        let mut active_indices: Vec<usize> = Vec::new();
-
-        for (ei, ent) in snapshot.entities.iter().enumerate() {
-            if !ent.visible {
-                continue;
-            }
-            let Some(mesh) = mesh_map.get(&ent.mesh.0).copied() else {
-                continue;
-            };
-            if mesh.indices.is_empty()
-                || mesh.indices.len() % 3 != 0
-                || mesh.indices.iter().any(|&i| i as usize >= mesh.vertices.len())
-            {
-                continue;
-            }
-
-            let v_start = all_verts.len();
-            for (vi, v) in mesh.vertices.iter().enumerate() {
-                let uv = mesh.texcoords.get(vi).copied().unwrap_or([0.0, 0.0]);
-                let tangent = mesh.tangents.get(vi).copied().unwrap_or([0.0; 4]);
-                all_verts.push(DrawVertex {
-                    vertex: *v,
-                    uv,
-                    tangent,
-                });
-            }
-            let v_end = all_verts.len();
-            let i_start = all_indices.len() as u32;
-            all_indices.extend_from_slice(&mesh.indices);
-            let i_end = all_indices.len() as u32;
-
-            let mat = mat_map.get(&ent.material.0).copied();
-            let double_sided = mat.is_some_and(|m| m.double_sided);
-            let raw_cutoff = mat.map_or(0.0, |m| m.alpha_cutoff);
-            let has_alpha_tex = mat.is_some_and(|m| m.base_color_tex.is_some());
-            let alpha_masked = raw_cutoff > 0.0
-                && (has_alpha_tex || mat.is_some_and(|m| m.base_color_factor[3] < raw_cutoff));
-            let alpha_cutoff = if alpha_masked { raw_cutoff } else { 0.0 };
-            let alpha_blend = mat.is_some_and(|m| m.alpha_blend);
-
-            slices.push(MicroMeshInputSlice {
-                vertices: v_start..v_end,
-                indices: i_start..i_end,
-                material: None,
-                double_sided,
-                alpha_masked,
-                alpha_blend,
-            });
-
-            let extras = mat.map(|m| m.extras).unwrap_or_default();
-            let base = mat.map_or([1.0, 1.0, 1.0, 1.0], |m| m.base_color_factor);
-            let metallic = mat.map_or(0.0, |m| m.metallic);
-            let emissive = mat.map_or([0.0, 0.0, 0.0], |m| m.emissive_factor);
-            let roughness = mat.map_or(0.5, |m| m.roughness);
-            let vis_gpu = visbuffer::VisMaterialGpu {
-                base_color_metallic: [base[0], base[1], base[2], metallic],
-                emissive_roughness: [emissive[0], emissive[1], emissive[2], roughness],
-                normal_alpha_flags: [
-                    mat.map_or(1.0, |m| m.normal_scale),
-                    alpha_cutoff,
-                    if double_sided { 1.0 } else { 0.0 },
-                    if alpha_blend { 1.0 } else { 0.0 },
-                ],
-                sss_color_strength: [
-                    extras.sss_color[0],
-                    extras.sss_color[1],
-                    extras.sss_color[2],
-                    extras.sss_strength,
-                ],
-                coat_ior_aniso: [
-                    extras.clearcoat,
-                    extras.clearcoat_roughness,
-                    extras.ior,
-                    extras.sss_wrap,
-                ],
-                ..Default::default()
-            };
-            let lookup = |th: Option<bindless::RenderTextureHandle>| -> Option<wgpu::TextureView> {
-                let h = th?;
-                gpu.bindless.as_ref().and_then(|b| b.get_texture_view(h))
-            };
-            vis_sources.push(visbuffer::VisIndexedMaterialSource {
-                gpu: vis_gpu,
-                base_color_view: lookup(mat.and_then(|m| m.base_color_tex)),
-                mr_view: lookup(mat.and_then(|m| m.metallic_roughness_tex)),
-                emissive_view: lookup(mat.and_then(|m| m.emissive_tex)),
-                normal_view: lookup(mat.and_then(|m| m.normal_tex)),
-            });
-            active_indices.push(ei);
-        }
-
-        if slices.is_empty() {
-            self.snapshot_mm_sig = sig;
-            self.snapshot_mm_entities.clear();
-            gpu.micromesh = None;
-            return;
-        }
-
-        gpu.micromesh = MicroMeshSceneGpu::build(
-            &gpu.device,
-            self.render_width,
-            self.render_height,
-            &gpu.pbr.depth_view,
-            &all_verts,
-            &all_indices,
-            &slices,
-        );
-        if let Some(vis) = gpu.visbuffer.as_mut() {
-            vis.sync_materials(&gpu.device, &gpu.pbr.material, &vis_sources);
-            vis.invalidate_scene_binding();
-        }
-        self.snapshot_mm_sig = sig;
-        self.snapshot_mm_entities = active_indices;
     }
 
     /// Enable or disable the `R32Uint` Visibility Buffer write + fullscreen MRT resolve pass
     /// for MicroMesh scenes (`Renderer::draw_timed_ex`).
     pub fn set_visbuffer_enabled(&mut self, enabled: bool) {
+        let changed = self.visbuffer_enabled != enabled || (enabled && !self.micromesh_enabled);
         self.visbuffer_enabled = enabled;
         if enabled {
             if !self.micromesh_enabled {
@@ -3397,7 +3226,9 @@ impl Renderer {
                 }
             }
             if let Some(gpu) = self.gpu.as_mut() {
-                if gpu.visbuffer.is_none() {
+                if gpu.visbuffer.is_none()
+                    && gpu.device.features().contains(snapshot_micromesh::FEATURES)
+                {
                     let mut pass = visbuffer::VisBufferPass::new(
                         &gpu.device,
                         self.render_width,
@@ -3413,15 +3244,10 @@ impl Renderer {
                     gpu.visbuffer = Some(pass);
                 }
             }
-            if self.snapshot_active {
-                if let Some(snap) = self.last_snapshot.clone() {
-                    let hidden: std::collections::HashSet<RenderEntityId> =
-                        self.entity_material_graphs.keys().copied().collect();
-                    let filtered = mat_graph::copy_snapshot_filtered(&snap, &hidden);
-                    self.snapshot_mm_sig = 0;
-                    self.rebuild_micromesh_from_snapshot(&filtered);
-                }
-            }
+        }
+        if self.snapshot_active && changed {
+            self.rebuild_micromesh_from_snapshot();
+            self.reset_temporal_history();
         }
     }
 
@@ -4633,14 +4459,13 @@ impl Renderer {
             self.entity_material_graphs.remove(&entity_id);
         }
         self.pick_dirty = true;
+        self.resync_snapshot_routing();
+    }
+
+    fn resync_snapshot_routing(&mut self) {
         if self.snapshot_active {
-            if let (Some(snap), Some(gpu)) = (self.last_snapshot.as_ref(), self.gpu.as_mut()) {
-                if let Some(bindless) = gpu.bindless.as_mut() {
-                    let hidden: std::collections::HashSet<RenderEntityId> =
-                        self.entity_material_graphs.keys().copied().collect();
-                    let filtered = mat_graph::copy_snapshot_filtered(snap, &hidden);
-                    let _ = bindless.sync(&gpu.device, &gpu.queue, &gpu.pbr.material, &filtered);
-                }
+            if let Some(snapshot) = self.last_snapshot.clone() {
+                self.sync_scene_snapshot(&snapshot);
             }
         }
     }
@@ -4655,7 +4480,7 @@ impl Renderer {
             Some(h) => self.indexed_draw_material_graphs.insert(draw_index, h) != Some(h),
             None => self.indexed_draw_material_graphs.remove(&draw_index).is_some(),
         };
-        if changed && self.micromesh_enabled {
+        if changed && self.micromesh_enabled && !self.snapshot_active {
             self.rebuild_micromesh_scene();
         }
     }
@@ -4984,12 +4809,15 @@ impl Renderer {
     }
 
     pub fn set_instances(&mut self, instances: &[MeshInstance]) {
-        self.snapshot_active = false;
+        let was_snapshot = std::mem::take(&mut self.snapshot_active);
         self.pick_dirty = true;
         self.temporal_object_ids.clear();
         let n = instances.len().min(MAX_INSTANCES as usize);
         self.instances.clear();
         self.instances.extend_from_slice(&instances[..n]);
+        if was_snapshot && self.micromesh_enabled {
+            self.rebuild_micromesh_scene();
+        }
         if let Some(gpu) = self.gpu.as_mut() {
             if let Some(temporal) = gpu.temporal.as_mut() {
                 temporal.set_ordered_ids(n);
@@ -5210,6 +5038,7 @@ impl Renderer {
                 shadows.register_skinned_entity(&gpu.device, &gpu.queue, entry);
             }
         }
+        self.resync_snapshot_routing();
         Ok(handle)
     }
 
@@ -5230,6 +5059,7 @@ impl Renderer {
                 shadows.unregister_skinned_entity(&gpu.device, &gpu.queue, entity_id);
             }
             self.pick_dirty = true;
+            self.resync_snapshot_routing();
         }
         removed
     }
@@ -5895,34 +5725,17 @@ impl Renderer {
             .skinning_rt
             .as_ref()
             .is_some_and(|sr| sr.has_indexed_bindings());
-        let has_skinned_snapshot = self.snapshot_active
-            && gpu
-                .skinning_rt
-                .as_ref()
-                .is_some_and(|sr| !sr.entries().is_empty());
-        let use_micromesh = if self.snapshot_active {
-            !has_skinned_snapshot
-                && self.water_volumes.is_empty()
-                && self.micromesh_enabled
-                && self.visbuffer_enabled
-                && gpu.micromesh.is_some()
-                && gpu.visbuffer.is_some()
-                && !self.snapshot_mm_entities.is_empty()
-                && gpu
-                    .device
-                    .features()
-                    .contains(wgpu::Features::MULTI_DRAW_INDIRECT_COUNT)
-        } else {
-            !has_skinned_indexed
-                && self.micromesh_enabled
-                && gpu.micromesh.is_some()
-                && count > 0
-                && gpu
-                    .device
-                    .features()
-                    .contains(wgpu::Features::MULTI_DRAW_INDIRECT_COUNT)
-        };
+        let use_micromesh = self.micromesh_enabled
+            && gpu.micromesh.is_some()
+            && gpu.device.features().contains(snapshot_micromesh::FEATURES)
+            && if self.snapshot_active {
+                self.visbuffer_enabled && gpu.visbuffer.is_some() && !self.snapshot_mm.indices.is_empty()
+            } else {
+                !has_skinned_indexed && count > 0
+            };
         let use_visbuffer = use_micromesh && self.visbuffer_enabled && gpu.visbuffer.is_some();
+        let mixed_snapshot = self.snapshot_active && use_visbuffer;
+        self.snapshot_mm.active_entities = if mixed_snapshot { self.snapshot_mm.indices.len() } else { 0 };
         let (snap_has_ground, snap_ground_y) = self
             .last_snapshot
             .as_ref()
@@ -5972,64 +5785,25 @@ impl Renderer {
 
         let mut snap_mm_insts: Vec<meshlet::MeshletInstanceGpu> = Vec::new();
         let mut snap_vis_obj_ids: Vec<u64> = Vec::new();
-        if self.snapshot_active && use_micromesh {
-            if let Some(snap) = self.last_snapshot.as_ref() {
-                let hidden: std::collections::HashSet<RenderEntityId> =
-                    self.entity_material_graphs.keys().copied().collect();
-                let filtered = mat_graph::copy_snapshot_filtered(snap, &hidden);
-                let mat_map: std::collections::HashMap<u32, &bindless::RenderMaterialDesc> =
-                    filtered.materials.iter().map(|m| (m.handle.0, m)).collect();
-                let mesh_em: std::collections::HashMap<u32, [f32; 3]> =
-                    filtered.meshes.iter().map(|m| (m.handle.0, m.emission)).collect();
-                for &ei in &self.snapshot_mm_entities {
-                    let Some(ent) = filtered.entities.get(ei) else {
-                        continue;
-                    };
-                    let mat = mat_map.get(&ent.material.0).copied();
-                    let albedo = mat.map_or([1.0, 1.0, 1.0], |m| {
-                        [m.base_color_factor[0], m.base_color_factor[1], m.base_color_factor[2]]
-                    });
-                    let metallic = mat.map_or(0.0, |m| m.metallic);
-                    let roughness = mat.map_or(0.5, |m| m.roughness);
-                    let mut em = mat.map_or([0.0; 3], |m| m.emissive_factor);
-                    if let Some(me) = mesh_em.get(&ent.mesh.0) {
-                        em[0] += me[0];
-                        em[1] += me[1];
-                        em[2] += me[2];
-                    }
-                    let sx = glam::Vec3::new(ent.transform[0][0], ent.transform[0][1], ent.transform[0][2]).length();
-                    let sy = glam::Vec3::new(ent.transform[1][0], ent.transform[1][1], ent.transform[1][2]).length();
-                    let sz = glam::Vec3::new(ent.transform[2][0], ent.transform[2][1], ent.transform[2][2]).length();
-                    let max_scale = sx.max(sy).max(sz).max(1e-4);
+        if mixed_snapshot {
+            if let Some(snap) = &self.last_snapshot {
+                let mesh_emission: std::collections::HashMap<_, _> =
+                    snap.meshes.iter().map(|m| (m.handle, m.emission)).collect();
+                for &index in &self.snapshot_mm.indices {
+                    let ent = &snap.entities[index];
+                    let [er, eg, eb] = mesh_emission[&ent.mesh];
+                    let (max_scale, cone_bias) = snapshot_micromesh::instance_cull_scale(ent.transform);
                     snap_mm_insts.push(meshlet::MeshletInstanceGpu {
                         model: ent.transform,
-                        albedo_metallic: [albedo[0], albedo[1], albedo[2], metallic],
-                        roughness_scale: [roughness, max_scale, 1.0, 0.0],
+                        albedo_metallic: [1.0, 1.0, 1.0, 0.0],
+                        roughness_scale: [0.5, max_scale, cone_bias, 0.0],
                     });
                     gpu_inst_for_vis.push(InstanceGpu {
                         model: ent.transform,
-                        albedo_metallic: [albedo[0], albedo[1], albedo[2], metallic],
-                        roughness_pad: [roughness, em[0], em[1], em[2]],
+                        albedo_metallic: [1.0, 1.0, 1.0, 0.0],
+                        roughness_pad: [0.5, er, eg, eb],
                     });
                     snap_vis_obj_ids.push(ent.id);
-                }
-                if !gpu_inst_for_vis.is_empty() {
-                    let needed = gpu_inst_for_vis.len() as u32;
-                    if needed > gpu.pbr.instance_capacity {
-                        let cap = needed.next_power_of_two().min(MAX_INSTANCES).max(needed);
-                        gpu.pbr.instance_buf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-                            label: Some("aether-instance-vb"),
-                            size: u64::from(cap) * std::mem::size_of::<InstanceGpu>() as u64,
-                            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-                            mapped_at_creation: false,
-                        });
-                        gpu.pbr.instance_capacity = cap;
-                    }
-                    gpu.queue
-                        .write_buffer(&gpu.pbr.instance_buf, 0, cast_slice(&gpu_inst_for_vis));
-                    if let Some(temporal) = &mut gpu.temporal {
-                        temporal.prepare(&gpu.device, &gpu.queue, &gpu_inst_for_vis, unjittered);
-                    }
                 }
             }
         }
@@ -6046,7 +5820,7 @@ impl Renderer {
                     mm.cull_pass1_raw(
                         &gpu.queue,
                         &mut encoder,
-                        unjittered,
+                        vp,
                         eye,
                         self.camera.fovy_deg,
                         self.camera.znear,
@@ -6082,13 +5856,15 @@ impl Renderer {
                             vis_ids,
                         );
                         vis.ensure_bound_to_micromesh(&gpu.device, mm);
-                        vis.prepare_indirect(&mut encoder, mm, false);
-                        vis.write_pass(&mut encoder, mm, &gpu.pbr.depth_view, false);
-                        mm.build_hiz_current(&mut encoder);
-                        mm.cull_pass2(&mut encoder);
-                        vis.prepare_indirect(&mut encoder, mm, true);
-                        vis.write_pass(&mut encoder, mm, &gpu.pbr.depth_view, true);
-                        mm.build_hiz(&mut encoder, unjittered);
+                        if !mixed_snapshot {
+                            vis.prepare_indirect(&mut encoder, mm, false);
+                            vis.write_pass(&mut encoder, mm, &gpu.pbr.depth_view, false, false);
+                            mm.build_hiz_current(&mut encoder);
+                            mm.cull_pass2(&mut encoder);
+                            vis.prepare_indirect(&mut encoder, mm, true);
+                            vis.write_pass(&mut encoder, mm, &gpu.pbr.depth_view, true, true);
+                            mm.build_hiz(&mut encoder, unjittered);
+                        }
                     }
                 }
             }
@@ -6207,6 +5983,69 @@ impl Renderer {
                 bindless.ensure_mrt_pipelines(&gpu.device, temporal_enabled);
             }
         }
+        let (pipe_main, pipe_ds, pipe_blend, pipe_earlyz, pipe_earlyz_ds) = if use_restir_albedo
+        {
+            let rp = if use_half_gi_mrt {
+                gpu.pbr
+                    .half_gi_pipelines
+                    .as_ref()
+                    .expect("half_gi pipelines")
+            } else {
+                gpu.pbr
+                    .restir_pipelines
+                    .as_ref()
+                    .expect("restir pipelines")
+            };
+            (
+                &rp.pipeline,
+                &rp.pipeline_double_sided,
+                &rp.pipeline_blend,
+                &rp.pipeline_earlyz,
+                &rp.pipeline_earlyz_ds,
+            )
+        } else {
+            (
+                &gpu.pbr.pipeline,
+                &gpu.pbr.pipeline_double_sided,
+                &gpu.pbr.pipeline_blend,
+                &gpu.pbr.pipeline_earlyz,
+                &gpu.pbr.pipeline_earlyz_ds,
+            )
+        };
+        let draw_snapshot = |pass: &mut wgpu::RenderPass<'_>, transparent: bool| {
+            if let Some(bindless) = &gpu.bindless {
+                let include = |draw: &bindless::BindlessDrawItem| {
+                    !mixed_snapshot
+                        || (draw.alpha_blend == transparent
+                            && !self.snapshot_mm.entities.contains(&draw.entity_id))
+                };
+                if bindless.is_hardware_bindless() {
+                    bindless.draw_bindless_pass(
+                        pass,
+                        &gpu.pbr.bind_group,
+                        &gpu.pbr.environment.group,
+                        gpu.pbr.ray_shadows.as_ref().map(|s| &s.bind_group),
+                        use_restir_albedo,
+                        include,
+                    );
+                } else {
+                    pass.set_bind_group(0, &gpu.pbr.bind_group, &[]);
+                    pass.set_bind_group(2, &gpu.pbr.environment.group, &[]);
+                    if let Some(shadows) = &gpu.pbr.ray_shadows {
+                        pass.set_bind_group(3, &shadows.bind_group, &[]);
+                    }
+                    bindless.draw_fallback_pass(
+                        pass,
+                        &gpu.pbr.material,
+                        pipe_main,
+                        pipe_ds,
+                        pipe_blend,
+                        gpu.temporal.is_some(),
+                        include,
+                    );
+                }
+            }
+        };
         {
             aether_core::profile_scope!("render.pbr_pass", "render");
             let clear = wgpu::Color {
@@ -6262,36 +6101,7 @@ impl Renderer {
                     target_count += 1;
                 }
             }
-            let (pipe_main, pipe_ds, pipe_blend, pipe_earlyz, pipe_earlyz_ds) = if use_restir_albedo
-            {
-                let rp = if use_half_gi_mrt {
-                    gpu.pbr
-                        .half_gi_pipelines
-                        .as_ref()
-                        .expect("half_gi pipelines")
-                } else {
-                    gpu.pbr
-                        .restir_pipelines
-                        .as_ref()
-                        .expect("restir pipelines")
-                };
-                (
-                    &rp.pipeline,
-                    &rp.pipeline_double_sided,
-                    &rp.pipeline_blend,
-                    &rp.pipeline_earlyz,
-                    &rp.pipeline_earlyz_ds,
-                )
-            } else {
-                (
-                    &gpu.pbr.pipeline,
-                    &gpu.pbr.pipeline_double_sided,
-                    &gpu.pbr.pipeline_blend,
-                    &gpu.pbr.pipeline_earlyz,
-                    &gpu.pbr.pipeline_earlyz_ds,
-                )
-            };
-            if use_visbuffer {
+            if use_visbuffer && !mixed_snapshot {
                 if let Some(vis) = &mut gpu.visbuffer {
                     vis.resolve_pass(
                         &gpu.device,
@@ -6479,7 +6289,7 @@ impl Renderer {
                     }),
                     stencil_ops: None,
                 }),
-                timestamp_writes: queries.map(|q| q.pass(1)),
+                timestamp_writes: queries.filter(|_| !mixed_snapshot).map(|q| q.pass(1)),
                 occlusion_query_set: None,
                 ..Default::default()
             });
@@ -6491,26 +6301,7 @@ impl Renderer {
             pass.set_bind_group(2, &gpu.pbr.environment.group, &[]);
             pass.set_bind_group(1, &gpu.pbr.material.white, &[]);
             if self.snapshot_active {
-                if let Some(bindless) = &gpu.bindless {
-                    if bindless.is_hardware_bindless() {
-                        bindless.draw_bindless_pass(
-                            &mut pass,
-                            &gpu.pbr.bind_group,
-                            &gpu.pbr.environment.group,
-                            gpu.pbr.ray_shadows.as_ref().map(|s| &s.bind_group),
-                            use_restir_albedo,
-                        );
-                    } else {
-                        bindless.draw_fallback_pass(
-                            &mut pass,
-                            &gpu.pbr.material,
-                            pipe_main,
-                            pipe_ds,
-                            pipe_blend,
-                            gpu.temporal.is_some(),
-                        );
-                    }
-                }
+                draw_snapshot(&mut pass, false);
                 if draw_snapshot_ground {
                     pass.set_pipeline(pipe_main);
                     pass.set_bind_group(0, &gpu.pbr.bind_group, &[]);
@@ -6727,13 +6518,37 @@ impl Renderer {
                     pass.draw(0..gpu.pbr.vertex_count, 0..count);
                 }
             }
-            if !use_restir_albedo {
+            if !mixed_snapshot && !use_restir_albedo {
                 gpu.pbr.particles.draw(&mut pass, &gpu.pbr.bind_group);
             }
             }
+            if mixed_snapshot {
+                let mm = gpu.micromesh.as_ref().expect("active MicroMesh");
+                let vis = gpu.visbuffer.as_mut().expect("active visibility buffer");
+                // Conventional opaque and cutout draws already filled shared depth. Only visible
+                // MicroMesh fragments write IDs, so the resolve preserves conventional MRT pixels.
+                vis.prepare_indirect(&mut encoder, mm, false);
+                vis.write_pass(&mut encoder, mm, &gpu.pbr.depth_view, false, true);
+                mm.build_hiz_current(&mut encoder);
+                mm.cull_pass2(&mut encoder);
+                vis.prepare_indirect(&mut encoder, mm, true);
+                vis.write_pass(&mut encoder, mm, &gpu.pbr.depth_view, true, true);
+                for target in targets[..target_count].iter_mut().flatten() {
+                    target.ops.load = wgpu::LoadOp::Load;
+                }
+                vis.resolve_pass(
+                    &gpu.device, &mut encoder, &targets[..target_count], &gpu.pbr.bind_group,
+                    &gpu.pbr.environment.group, gpu.pbr.ray_shadows.as_ref().map(|s| &s.bind_group),
+                    gpu.temporal.is_some(), use_restir_albedo,
+                );
+                if let Some(q) = queries {
+                    encoder.write_timestamp(q.set, q.base + 2);
+                }
+                self.last_culled_draws = 0;
+            }
         }
 
-        if use_restir_albedo && !gpu.pbr.particles.is_empty() {
+        if (mixed_snapshot || use_restir_albedo) && !gpu.pbr.particles.is_empty() {
             let load_target = |view| {
                 Some(wgpu::RenderPassColorAttachment {
                     view,
@@ -7018,7 +6833,9 @@ impl Renderer {
                         if !is_vis || d.indices.is_empty() {
                             continue;
                         }
-                        let prev_xform = snap_ent.and_then(|e| e.prev_transform);
+                        let prev_xform = snap_ent.and_then(|e| e.prev_transform).filter(|_| {
+                            !gpu.skinning_rt.as_ref().is_some_and(|skin| skin.get(d.entity_id).is_some())
+                        });
                         let is_water = self
                             .material_graphs
                             .entries
@@ -7164,6 +6981,53 @@ impl Renderer {
                     gpu.temporal.is_some(),
                     use_restir_albedo,
                 );
+            }
+        }
+
+        if mixed_snapshot && gpu.bindless.as_ref().is_some_and(|b| {
+            b.draws().iter().any(|d| d.visible && d.alpha_blend && !d.indices.is_empty())
+        }) {
+            let load_target = |view| Some(wgpu::RenderPassColorAttachment {
+                view,
+                resolve_target: None,
+                ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
+                depth_slice: None,
+            });
+            let mut targets = [
+                load_target(&gpu.pbr.scene_color_view), load_target(&gpu.pbr.scene_aux_view),
+                None, None, None,
+            ];
+            let mut count = 2;
+            if let Some(temporal) = &gpu.temporal {
+                targets[2] = load_target(&temporal.color_view);
+                targets[3] = load_target(&temporal.motion_view);
+                count = 4;
+            }
+            if use_restir_albedo {
+                if let Some((_, albedo)) = &gpu.pbr.scene_albedo {
+                    targets[count] = load_target(albedo);
+                    count += 1;
+                }
+            }
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("aether-snapshot-transparent"),
+                color_attachments: &targets[..count],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &gpu.pbr.depth_view,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    }),
+                    stencil_ops: None,
+                }),
+                ..Default::default()
+            });
+            draw_snapshot(&mut pass, true);
+        }
+        if mixed_snapshot {
+            if let Some(mm) = &mut gpu.micromesh {
+                // Late opaque passes contribute to the next frame. Water samples this depth.
+                mm.build_hiz(&mut encoder, vp);
             }
         }
 
@@ -8052,7 +7916,6 @@ impl Renderer {
         snapshot: &RenderSceneSnapshot,
     ) -> Result<BindlessSyncStats, RenderError> {
         let transitioning_from_legacy = !self.snapshot_active;
-        self.snapshot_active = true;
         self.temporal_object_ids.clear();
         self.pick_dirty = true;
 
@@ -8091,14 +7954,13 @@ impl Renderer {
             self.set_local_fog_volumes(&snapshot.fog_volumes);
         }
 
-        self.last_snapshot = Some(snapshot.clone());
-        self.water_volumes = snapshot.water_volumes.clone();
-
         if self.backend == RenderBackend::Stub {
+            self.snapshot_active = true;
+            self.last_snapshot = Some(snapshot.clone());
+            self.water_volumes = snapshot.water_volumes.clone();
             return Ok(self.bindless_cpu.sync(snapshot));
         }
 
-        let _ = transitioning_from_legacy;
         let gpu = self.gpu.as_mut().ok_or(RenderError::NoAdapter)?;
         let temporal = gpu.temporal.is_some();
         let bindless = gpu.bindless.get_or_insert_with(|| {
@@ -8122,7 +7984,9 @@ impl Renderer {
         let hidden_entities: std::collections::HashSet<RenderEntityId> =
             self.entity_material_graphs.keys().copied().collect();
         let filtered_snapshot = mat_graph::copy_snapshot_filtered(snapshot, &hidden_entities);
-        let sync_stats = bindless.sync(&gpu.device, &gpu.queue, &gpu.pbr.material, &filtered_snapshot)?;
+        let sync_stats = bindless.sync(
+            &gpu.device, &gpu.queue, &gpu.pbr.material, &filtered_snapshot, gpu.skinning_rt.as_ref(),
+        )?;
         if sync_stats.rebuilt_geometry {
             if let Some(sr) = gpu.skinning_rt.as_mut() {
                 sr.mark_all_copy_pending();
@@ -8131,15 +7995,13 @@ impl Renderer {
         if let Some(shadows) = &mut gpu.pbr.ray_shadows {
             shadows.sync_snapshot(&gpu.device, &gpu.queue, snapshot, gpu.skinning_rt.as_ref());
         }
-        if self.micromesh_enabled {
-            self.rebuild_micromesh_from_snapshot(&filtered_snapshot);
-        } else {
-            self.snapshot_mm_sig = 0;
-            self.snapshot_mm_entities.clear();
-            if let Some(gpu) = self.gpu.as_mut() {
-                gpu.micromesh = None;
-            }
+        if transitioning_from_legacy {
+            self.snapshot_mm = Default::default();
         }
+        self.snapshot_active = true;
+        self.last_snapshot = Some(snapshot.clone());
+        self.water_volumes = snapshot.water_volumes.clone();
+        self.rebuild_micromesh_from_snapshot();
         Ok(sync_stats)
     }
 
@@ -12903,7 +12765,7 @@ mod tests {
             );
             assert!(!fb.is_hardware_bindless());
             let fb_s1 = fb
-                .sync(&gpu.device, &gpu.queue, &gpu.pbr.material, &snapshot)
+                .sync(&gpu.device, &gpu.queue, &gpu.pbr.material, &snapshot, None)
                 .expect("fallback sync");
             assert!(!fb_s1.bindless_active);
             assert_eq!(fb_s1.uploaded_textures, 2);
@@ -14749,10 +14611,545 @@ mod tests {
         run_m2_1_rt_snapshot_and_diagnostics(wgpu::Backends::VULKAN, "Vulkan (TAA)", true);
     }
 
+    #[test]
+    fn gpu_snapshot_micromesh_mixed_scene() {
+        let required = std::env::var("AETHER_808_REQUIRE_GPU").ok();
+        assert!(matches!(
+            required.as_deref(),
+            None | Some("DX12" | "Vulkan" | "all")
+        ));
+        for (backends, label) in [
+            (wgpu::Backends::DX12, "DX12"),
+            (wgpu::Backends::VULKAN, "Vulkan"),
+        ] {
+            let must_run = required
+                .as_deref()
+                .is_some_and(|value| value == label || value == "all");
+            let instance = wgpu::Instance::new(preferred_instance_descriptor(backends));
+            let adapter =
+                pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+                    power_preference: wgpu::PowerPreference::HighPerformance,
+                    ..Default::default()
+                }));
+            let adapter = match adapter {
+                Ok(adapter) => adapter,
+                Err(err) => {
+                    assert!(!must_run, "{label}: required adapter unavailable: {err}");
+                    eprintln!("{label}: skipped mixed MicroMesh GPU test: {err}");
+                    continue;
+                }
+            };
+            let info = adapter.get_info();
+            eprintln!("{label}: mixed MicroMesh adapter {info:?}");
+            if must_run {
+                assert!(matches!(
+                    info.device_type,
+                    wgpu::DeviceType::DiscreteGpu | wgpu::DeviceType::IntegratedGpu
+                ));
+            }
+            if !adapter.features().contains(snapshot_micromesh::FEATURES) {
+                assert!(
+                    !must_run,
+                    "{info:?}: missing {:?}",
+                    snapshot_micromesh::FEATURES - adapter.features()
+                );
+                eprintln!(
+                    "{label}: skipped mixed MicroMesh GPU test: adapter lacks required counted indirect draws or indirect first-instance"
+                );
+                continue;
+            }
+
+            const W: u32 = 320;
+            const H: u32 = 180;
+            let ray_shadows = adapter
+                .features()
+                .contains(wgpu::Features::EXPERIMENTAL_RAY_QUERY);
+            let mut r = pollster::block_on(Renderer::open_offscreen_taa_on_adapter(
+                W,
+                H,
+                &adapter,
+                ray_shadows,
+            ))
+            .expect("open renderer on capable adapter");
+            assert!(r.set_temporal_aa(false).is_ok());
+            r.set_snapshot_default_ground(false);
+            r.set_ssr(false);
+            r.set_bounce_field(false);
+            r.set_visbuffer_enabled(true);
+            let camera = RenderCameraDef {
+                eye: [0.0, 1.2, 6.0],
+                target: [0.0, 1.2, 0.0],
+                fovy_deg: 57.0,
+                ..Default::default()
+            };
+            let transform =
+                |x, y, z| glam::Mat4::from_translation(glam::vec3(x, y, z)).to_cols_array_2d();
+            let entity = |id, mesh, material, x, y, z| RenderEntityDesc {
+                id,
+                mesh: RenderMeshHandle(mesh),
+                material: RenderMaterialHandle(material),
+                transform: transform(x, y, z),
+                ..Default::default()
+            };
+            let material = |id, color: [f32; 3]| RenderMaterialDesc {
+                handle: RenderMaterialHandle(id),
+                base_color_factor: [color[0], color[1], color[2], 1.0],
+                emissive_factor: color,
+                ..Default::default()
+            };
+            let quad = make_textured_quad_asset(1, 1, 1.25, 1.15);
+            let skin = SkinnedMeshDesc {
+                entity_id: 90,
+                indexed_draw_index: None,
+                positions: quad.vertices.iter().map(|v| v.position).collect(),
+                normals: quad.vertices.iter().map(|v| v.normal).collect(),
+                uvs: quad.texcoords.clone(),
+                tangents: quad.tangents.clone(),
+                indices: quad.indices.clone(),
+                joints: vec![[0; 4]; 4],
+                weights: vec![[1.0, 0.0, 0.0, 0.0]; 4],
+                morph_deltas: Vec::new(),
+            };
+            let (vertices, indices) = generate_displaced_icosphere(16, 32, 0.42, 0.02);
+            let prop = RenderMeshAsset {
+                handle: RenderMeshHandle(2),
+                vertices,
+                indices,
+                texcoords: Vec::new(),
+                tangents: Vec::new(),
+                emission: [0.0; 3],
+                generation: 1,
+            };
+            let building_vertices = unit_cube();
+            let building = RenderMeshAsset {
+                handle: RenderMeshHandle(3),
+                indices: (0..building_vertices.len() as u32).collect(),
+                vertices: building_vertices,
+                texcoords: Vec::new(),
+                tangents: Vec::new(),
+                emission: [0.0; 3],
+                generation: 1,
+            };
+            let mut cutout = material(4, [0.8, 0.12, 0.8]);
+            cutout.alpha_cutoff = 0.5;
+            cutout.base_color_tex = Some(RenderTextureHandle(1));
+            let mut glass = material(5, [0.15, 0.35, 0.8]);
+            glass.alpha_blend = true;
+            glass.base_color_tex = Some(RenderTextureHandle(2));
+            let mut fabric = material(6, [0.8, 0.32, 0.05]);
+            fabric.extras = MaterialExtras::tactical_fabric();
+            let mut snapshot = RenderSceneSnapshot {
+                camera: Some(camera),
+                meshes: vec![quad, prop, building],
+                textures: [0, 96]
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, alpha)| RenderTextureAsset {
+                        handle: RenderTextureHandle(i as u32 + 1),
+                        width: 1,
+                        height: 1,
+                        rgba: vec![255, 255, 255, alpha],
+                        srgb: true,
+                        generation: 1,
+                    })
+                    .collect(),
+                materials: vec![
+                    material(1, [0.12, 0.8, 0.16]),
+                    material(2, [0.8, 0.07, 0.06]),
+                    material(3, [0.33, 0.47, 0.64]),
+                    cutout,
+                    glass,
+                    fabric,
+                ],
+                entities: vec![
+                    entity(1, 2, 1, 0.0, 1.2, -1.5),
+                    entity(2, 1, 3, -2.15, 1.2, -0.8),
+                    entity(3, 3, 3, -3.5, 1.1, -3.5),
+                    entity(4, 3, 3, 2.8, 1.8, -3.8),
+                    entity(5, 1, 4, 0.0, 1.2, 1.8),
+                    entity(6, 1, 5, 0.0, 1.2, -3.0),
+                    entity(7, 2, 6, 2.1, 0.9, -1.9),
+                ],
+                ..Default::default()
+            };
+            snapshot.entities[2].transform = glam::Mat4::from_scale_rotation_translation(
+                glam::vec3(1.0, 2.0, 1.0),
+                glam::Quat::IDENTITY,
+                glam::vec3(-3.5, 1.1, -3.5),
+            )
+            .to_cols_array_2d();
+            for i in 0..12 {
+                snapshot.entities.push(entity(
+                    20 + i,
+                    2,
+                    3,
+                    (i % 6) as f32 - 2.5,
+                    0.35,
+                    -2.8 - (i / 6) as f32,
+                ));
+            }
+            let scenery_count = 16;
+            let center = ((H / 2 * W + W / 2) * 4) as usize;
+            let frame = |r: &mut Renderer| {
+                assert!(r.frame());
+                pollster::block_on(r.capture_rgba()).expect("frame pixels")
+            };
+            let status = |r: &Renderer| {
+                let status = r.snapshot_micromesh_status();
+                assert!(status.requested && status.visibility_buffer_requested && status.supported);
+                assert_eq!(status.active_entities, scenery_count);
+                assert_eq!(status.scene_fallback, None);
+                assert!(r.micromesh_stats().unwrap().unwrap().visible_triangles > 0);
+                status
+            };
+            r.try_sync_scene_snapshot(&snapshot).expect("sync scenery");
+            let scenery = frame(&mut r);
+            let diagnostics = status(&r);
+            assert!(
+                i16::from(scenery[center + 1]) > i16::from(scenery[center]) + 30,
+                "{label}: scenery center {:?}, {:?}",
+                &scenery[center..center + 4],
+                r.micromesh_stats().unwrap()
+            );
+            assert!(
+                diagnostics
+                    .content_fallbacks
+                    .contains(&(5, MicroMeshFallback::AlphaCutout))
+            );
+            assert!(
+                diagnostics
+                    .content_fallbacks
+                    .contains(&(6, MicroMeshFallback::AlphaBlend))
+            );
+            assert!(
+                diagnostics
+                    .content_fallbacks
+                    .contains(&(7, MicroMeshFallback::UnsupportedMaterial))
+            );
+            let lod0 = r.micromesh_lod0_triangles();
+
+            let glass = &mut snapshot.entities[5];
+            glass.transform = transform(0.0, 1.2, 0.4);
+            glass.generation += 1;
+            r.try_sync_scene_snapshot(&snapshot).unwrap();
+            let blend = frame(&mut r);
+            assert!(
+                i16::from(blend[center + 2]) > i16::from(scenery[center + 2]) + 10
+                    && blend[center + 1] > 80,
+                "{label}: glass in front of scenery should blend at center, got {:?}",
+                &blend[center..center + 4]
+            );
+            snapshot.entities[5].transform = transform(0.0, 1.2, -3.0);
+            snapshot.entities[5].generation += 1;
+
+            snapshot.entities.insert(0, entity(90, 1, 2, 0.0, 1.2, 1.2));
+            r.register_skinned_mesh(&skin).expect("register character");
+            r.try_sync_scene_snapshot(&snapshot)
+                .expect("insert character");
+            let pose = |r: &mut Renderer, x| {
+                r.upload_skinning_frame_slices(
+                    90,
+                    &[transform(x, 0.0, 0.0)],
+                    &[0.0; MAX_ARKIT_MORPHS],
+                )
+                .unwrap()
+            };
+            pose(&mut r, 0.0);
+            let character = frame(&mut r);
+            let character_blas = |r: &Renderer| {
+                r.gpu
+                    .as_ref()
+                    .unwrap()
+                    .pbr
+                    .ray_shadows
+                    .as_ref()
+                    .and_then(|shadows| shadows.blas_handle_for_entity(90))
+            };
+            let blas = character_blas(&r);
+            assert_eq!(blas.is_some(), ray_shadows);
+            assert!(character[center] > character[center + 1] + 30);
+            assert!(
+                status(&r)
+                    .content_fallbacks
+                    .contains(&(90, MicroMeshFallback::Skinned))
+            );
+            assert_eq!(r.micromesh_lod0_triangles(), lod0);
+            frame(&mut r);
+            let stationary = r.micromesh_stats().unwrap().unwrap();
+            assert!(
+                stationary.pass1_occluded() > 0 && stationary.occlusion_culled > 0,
+                "{label}: {stationary:?}"
+            );
+
+            pose(&mut r, 8.0);
+            let reveal = frame(&mut r);
+            assert!(
+                reveal[center + 1] > reveal[center] + 30,
+                "{label}: {:?}",
+                &reveal[center..center + 4]
+            );
+            let recovered = r.micromesh_stats().unwrap().unwrap();
+            assert_eq!(character_blas(&r), blas);
+            assert!(recovered.pass2_visible() > 0, "{label}: {recovered:?}");
+            assert_eq!(
+                recovered.visible_meshlets,
+                recovered.pass1_visible() + recovered.pass2_visible()
+            );
+            let b = r.gpu.as_ref().unwrap().bindless.as_ref().unwrap();
+            let base = |id| {
+                b.draws()
+                    .iter()
+                    .find(|d| d.entity_id == id)
+                    .unwrap()
+                    .base_vertex
+            };
+            assert_ne!(
+                base(2),
+                base(90),
+                "shared asset needs private skinned vertices"
+            );
+
+            snapshot.water_volumes.push(RenderWaterVolumeDesc {
+                entity_id: 91,
+                bounds_min: [-3.0, -0.6, -1.0],
+                bounds_max: [3.0, 0.55, 3.0],
+                ..Default::default()
+            });
+            r.try_sync_scene_snapshot(&snapshot).expect("insert water");
+            pose(&mut r, 0.0);
+            let wet = frame(&mut r);
+            assert!(
+                status(&r)
+                    .content_fallbacks
+                    .contains(&(91, MicroMeshFallback::Water))
+            );
+            assert_ne!(character, wet, "water must contribute to the image");
+            assert_eq!(r.micromesh_lod0_triangles(), lod0);
+
+            r.set_temporal_aa(true).unwrap();
+            snapshot.entities[1].transform = transform(0.35, 1.2, -1.5);
+            snapshot.entities[1].generation += 1;
+            frame(&mut r);
+            r.try_sync_scene_snapshot(&snapshot).unwrap();
+            pose(&mut r, 8.0);
+            frame(&mut r);
+            let motion = read_motion_rg16f(&r)[(H / 2 * W + W / 2 + 8) as usize];
+            assert!(
+                motion[0] < -1.0,
+                "{label}: disoccluded rigid prop motion {motion:?}"
+            );
+            status(&r);
+
+            if let Some(dir) = std::env::var_os("AETHER_808_ARTIFACT_DIR") {
+                let dir = std::path::PathBuf::from(dir).join(label);
+                std::fs::create_dir_all(&dir).unwrap();
+                let archive = |name, pixels: &[u8]| {
+                    let mut encoder = png::Encoder::new(
+                        std::fs::File::create(dir.join(format!("{name}.png"))).unwrap(),
+                        W,
+                        H,
+                    );
+                    encoder.set_color(png::ColorType::Rgba);
+                    encoder.set_depth(png::BitDepth::Eight);
+                    encoder
+                        .write_header()
+                        .unwrap()
+                        .write_image_data(pixels)
+                        .unwrap();
+                };
+                for (name, pixels) in [
+                    ("scenery", &scenery),
+                    ("occluded", &character),
+                    ("disoccluded", &reveal),
+                    ("water", &wet),
+                ] {
+                    archive(name, pixels);
+                }
+                let editor = aether_core::anim_editor::AnimEditorState::new();
+                let skeleton = &editor.skeleton;
+                let humanoid = aether_core::build_skinned_humanoid_mesh(skeleton, None);
+                let mut settlement = snapshot.clone();
+                settlement.entities.remove(0);
+                settlement.meshes.push(RenderMeshAsset {
+                    handle: RenderMeshHandle(4),
+                    vertices: humanoid
+                        .positions
+                        .iter()
+                        .zip(&humanoid.normals)
+                        .map(|(&position, &normal)| Vertex { position, normal })
+                        .collect(),
+                    indices: humanoid.indices.clone(),
+                    texcoords: humanoid.uvs.clone(),
+                    tangents: humanoid.tangents.clone(),
+                    emission: [0.0; 3],
+                    generation: 1,
+                });
+                let mut rig = SkinnedMeshDesc {
+                    entity_id: 92,
+                    indexed_draw_index: None,
+                    positions: humanoid.positions,
+                    normals: humanoid.normals,
+                    uvs: humanoid.uvs,
+                    tangents: humanoid.tangents,
+                    indices: humanoid.indices,
+                    joints: humanoid.joints,
+                    weights: humanoid.weights,
+                    morph_deltas: Vec::new(),
+                };
+                for (id, x, z) in [(92, -0.9, 0.5), (93, 1.1, 0.0)] {
+                    settlement.entities.push(entity(id, 4, 2, x, 0.0, z));
+                    rig.entity_id = id;
+                    r.register_skinned_mesh(&rig).unwrap();
+                }
+                r.try_sync_scene_snapshot(&settlement).unwrap();
+                let mut poses = skeleton.rest_poses();
+                let arm = editor.find_bone("LeftUpperArm").unwrap();
+                for id in [92, 93] {
+                    let pose = skeleton.compute_skin_matrices_gpu(&poses);
+                    r.upload_skinning_frame_slices(id, &pose, &[0.0; MAX_ARKIT_MORPHS])
+                        .unwrap();
+                }
+                archive("settlement-rest", &frame(&mut r));
+                poses[arm].rotation *= glam::Quat::from_rotation_z(0.9);
+                for id in [92, 93] {
+                    let pose = skeleton.compute_skin_matrices_gpu(&poses);
+                    r.upload_skinning_frame_slices(id, &pose, &[0.0; MAX_ARKIT_MORPHS])
+                        .unwrap();
+                }
+                assert!(
+                    r.supports_gpu_timestamps(),
+                    "{info:?}: capture requires hardware timestamps"
+                );
+                let mut timings = serde_json::Map::new();
+                for (name, vis) in [("conventional", false), ("mixed", true)] {
+                    r.set_visbuffer_enabled(vis);
+                    for _ in 0..60 {
+                        assert!(r.frame());
+                    }
+                    let samples = r.profile_gpu_frames(120, |_, _, _| Ok(())).unwrap();
+                    assert_eq!(
+                        r.snapshot_micromesh_status().active_entities,
+                        if vis { scenery_count } else { 0 }
+                    );
+                    archive(name, &frame(&mut r));
+                    timings.insert(
+                        name.into(),
+                        serde_json::json!(
+                            samples
+                                .iter()
+                                .map(|s| [s.total_ms, s.pbr_ms, s.post_ms,])
+                                .collect::<Vec<_>>()
+                        ),
+                    );
+                }
+                let report = serde_json::json!({
+                    "adapter": format!("{info:?}"),
+                    "enabled_features": format!("{:?}", r.gpu.as_ref().unwrap().device.features()),
+                    "resolution": [W, H],
+                    "camera": { "eye": camera.eye, "target": camera.target, "fov_y_deg": camera.fovy_deg },
+                    "taa": true,
+                    "ray_shadows": ray_shadows,
+                    "source_revision": option_env!("AETHER_808_SOURCE_REVISION"),
+                    "warmup_frames_per_path": 60,
+                    "visible_scene_entities": settlement.entities.len(),
+                    "mixed_micromesh_entities": scenery_count,
+                    "settlement_water_volumes": settlement.water_volumes.len(),
+                    "columns": ["gpu_total_ms", "gpu_pbr_ms", "gpu_post_ms"],
+                    "samples": timings,
+                });
+                std::fs::write(
+                    dir.join("timings.json"),
+                    serde_json::to_vec_pretty(&report).unwrap(),
+                )
+                .unwrap();
+                r.try_sync_scene_snapshot(&snapshot).unwrap();
+                assert!(r.unregister_skinned_mesh(92));
+                assert!(r.unregister_skinned_mesh(93));
+            }
+
+            r.set_temporal_aa(false).unwrap();
+            for _ in 0..3 {
+                snapshot.water_volumes.clear();
+                snapshot.entities.remove(0);
+                assert!(r.unregister_skinned_mesh(90));
+                assert_eq!(character_blas(&r), None);
+                r.try_sync_scene_snapshot(&snapshot).unwrap();
+                let removed = frame(&mut r);
+                assert!(removed[center + 1] > removed[center] + 30);
+                assert_eq!(status(&r).content_fallbacks, diagnostics.content_fallbacks);
+                assert_eq!(r.micromesh_lod0_triangles(), lod0);
+                snapshot.entities.insert(0, entity(90, 1, 2, 0.0, 1.2, 1.2));
+                r.register_skinned_mesh(&skin).unwrap();
+                r.try_sync_scene_snapshot(&snapshot).unwrap();
+                pose(&mut r, 0.0);
+                assert!(frame(&mut r)[center] > 100);
+                status(&r);
+                snapshot
+                    .water_volumes
+                    .push(RenderWaterVolumeDesc::default());
+                r.try_sync_scene_snapshot(&snapshot).unwrap();
+                frame(&mut r);
+                status(&r);
+            }
+            r.set_visbuffer_enabled(false);
+            let conventional = frame(&mut r);
+            assert!(conventional[center] > conventional[center + 1] + 30);
+            assert_eq!(r.snapshot_micromesh_status().active_entities, 0);
+            assert_eq!(
+                r.snapshot_micromesh_status().scene_fallback,
+                Some(MicroMeshFallback::VisibilityBufferDisabled)
+            );
+
+            let mut invalid = snapshot.clone();
+            invalid.meshes[0].generation += 1;
+            invalid.meshes[0].indices[0] = u32::MAX;
+            r.set_visbuffer_enabled(true);
+            assert!(r.try_sync_scene_snapshot(&invalid).is_err());
+            assert!(frame(&mut r)[center] > 100);
+            status(&r);
+
+            let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+                required_limits: wgpu::Limits {
+                    max_color_attachment_bytes_per_sample: adapter
+                        .limits()
+                        .max_color_attachment_bytes_per_sample
+                        .min(64),
+                    ..Default::default()
+                },
+                ..Default::default()
+            }))
+            .expect("device without optional indirect features");
+            let mut fallback = Renderer::on_device(
+                W,
+                H,
+                device,
+                queue,
+                wgpu::TextureFormat::Rgba8UnormSrgb,
+                false,
+            )
+            .unwrap();
+            fallback.set_snapshot_default_ground(false);
+            fallback.set_visbuffer_enabled(true);
+            fallback.try_sync_scene_snapshot(&snapshot).unwrap();
+            let diagnostics = fallback.snapshot_micromesh_status();
+            assert!(diagnostics.requested && diagnostics.visibility_buffer_requested);
+            assert!(!diagnostics.supported);
+            assert_eq!(
+                diagnostics.scene_fallback,
+                Some(MicroMeshFallback::UnsupportedDevice)
+            );
+            let conventional = frame(&mut fallback);
+            assert!(i16::from(conventional[center]) > i16::from(conventional[center + 1]) + 30);
+            assert_eq!(fallback.snapshot_micromesh_status().active_entities, 0);
+        }
+    }
+
     fn run_m2_2_renderer_2pass_hiz_disocclusion(backends: wgpu::Backends, label: &str) {
         let Some(mut r) = open_test_rt_renderer_for_backend(backends, 320, 180, false) else {
+            eprintln!("{label}: integrated 2-pass Hi-Z skipped, no compatible ray-query renderer");
             return;
         };
+        eprintln!("{label}: integrated 2-pass Hi-Z adapter {:?}", r.adapter_info_summary());
         assert!(
             r.supports_bc_compression(),
             "{label}: RTX 5060 Ti must enable TEXTURE_COMPRESSION_BC on Renderer device"
@@ -14796,16 +15193,22 @@ mod tests {
             .expect("micromesh active 0");
         assert!(s0.pass1_visible() > 0 && s0.pass2_visible() == 0, "{label}: s0={s0:?}");
 
-        // Frame 1: static negative control — center_target stays occlusion-culled across both passes.
+        // Some deferred clusters can cover gaps in incomplete Pass-1 depth on a static frame.
+        // The static negative control checks that the target stays hidden in the final image.
         r.frame();
         let s1 = r
             .micromesh_stats()
             .expect("micromesh stats 1")
             .expect("micromesh active 1");
         assert!(
-            s1.pass1_occluded() > 0 && s1.occlusion_culled > 0 && s1.pass2_visible() == 0,
+            s1.pass1_occluded() > 0 && s1.occlusion_culled > 0,
             "{label}: static negative control s1={s1:?}"
         );
+        assert_eq!(s1.pass1_occluded(), s1.pass2_visible() + s1.occlusion_culled);
+        assert_eq!(s1.visible_meshlets, s1.pass1_visible() + s1.pass2_visible());
+        let center = (90 * 320 + 160) * 4;
+        let static_px = pollster::block_on(r.capture_rgba()).expect("capture static");
+        assert!(i16::from(static_px[center]) > i16::from(static_px[center + 1]) + 15);
 
         // Frame 2: disocclusion — occluder moves off-frustum, Pass 2 recovers center_target without double-drawing Pass 1.
         let occluder_away = MeshInstance::dielectric([40.0, 0.0, 2.0], 3.2, [0.85, 0.2, 0.2], 0.4);
@@ -14828,7 +15231,6 @@ mod tests {
         assert_eq!(s2.occlusion_culled, 0, "{label}: stale occlusion after disocclusion: {s2:?}");
 
         let px = pollster::block_on(r.capture_rgba()).expect("capture disoccluded");
-        let center = (90 * 320 + 160) * 4;
         assert!(
             px[center + 1] > 45 && px[center + 1] > px[center] + 15,
             "{label}: Renderer 2-pass Hi-Z disoccluded green center pixel expected, got {:?}",

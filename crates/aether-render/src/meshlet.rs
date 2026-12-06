@@ -238,7 +238,8 @@ pub struct MeshletGpu {
 pub struct MeshletInstanceGpu {
     pub model: [[f32; 4]; 4],
     pub albedo_metallic: [f32; 4],
-    /// x = roughness, y = uniform_scale, z = lod_bias, w = foliage_wind_weight
+    /// x = roughness, y = scale bound, z = signed LOD bias (negative disables cone culling),
+    /// w = foliage wind weight (material group index in the integrated path).
     pub roughness_scale: [f32; 4],
 }
 
@@ -2582,9 +2583,31 @@ impl MicroMeshSceneGpu {
             .copied()
             .max()
             .unwrap_or(1)
-            .clamp(1, 65_536);
+            .max(1);
         let total_indirect = (groups.len() as u32).saturating_mul(group_stride);
-        let occluded_cap = u64::from(meshlet_count).clamp(1, 1_048_576);
+        let limits = device.limits();
+        let storage_limit = limits
+            .max_storage_buffer_binding_size
+            .min(limits.max_buffer_size);
+        let instance_buf_size =
+            u64::from(instance_count) * std::mem::size_of::<MeshletInstanceGpu>() as u64;
+        let indirect_buf_size = u64::from(total_indirect) * 2 * 20;
+        let occluded_list_size = u64::from(meshlet_count) * 4;
+        if group_stride > 65_536
+            || meshlet_count.div_ceil(64) > limits.max_compute_workgroups_per_dimension
+            || [
+                std::mem::size_of_val(dag_verts.as_slice()) as u64,
+                std::mem::size_of_val(dag_indices.as_slice()) as u64,
+                std::mem::size_of_val(dag_meshlets.as_slice()) as u64,
+                instance_buf_size,
+                indirect_buf_size,
+                occluded_list_size,
+            ]
+            .into_iter()
+            .any(|bytes| bytes > storage_limit)
+        {
+            return None;
+        }
 
         let vertex_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("aether-mm-scene-vb"),
@@ -2601,8 +2624,6 @@ impl MicroMeshSceneGpu {
             contents: cast_slice(&dag_meshlets),
             usage: wgpu::BufferUsages::STORAGE,
         });
-        let instance_buf_size =
-            u64::from(instance_count.max(1)) * std::mem::size_of::<MeshletInstanceGpu>() as u64;
         let instance_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("aether-mm-scene-insts"),
             size: instance_buf_size,
@@ -2610,7 +2631,6 @@ impl MicroMeshSceneGpu {
             mapped_at_creation: false,
         });
         // Disjoint Pass-1 [0..G*group_stride) and Pass-2 [G*group_stride..2*G*group_stride).
-        let indirect_buf_size = u64::from(total_indirect.max(1)) * 2 * 20;
         let indirect_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("aether-mm-scene-indirect"),
             size: indirect_buf_size,
@@ -2625,7 +2645,6 @@ impl MicroMeshSceneGpu {
             usage: wgpu::BufferUsages::STORAGE,
             mapped_at_creation: false,
         });
-        let occluded_list_size = occluded_cap * 4;
         let occluded_list_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("aether-mm-scene-occluded"),
             size: occluded_list_size,
@@ -3494,8 +3513,10 @@ mod tests {
             compatible_surface: None,
             apply_limit_buckets: false,
         })) else {
+            eprintln!("{label}: 2-pass Hi-Z skipped, no adapter");
             return;
         };
+        eprintln!("{label}: 2-pass Hi-Z adapter {:?}", adapter.get_info());
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("meshlet-2pass-hiz-test"),
             required_features: adapter.features() & wgpu::Features::MULTI_DRAW_INDIRECT_COUNT,
@@ -3554,8 +3575,8 @@ mod tests {
         assert_eq!(stats0.pass2_visible(), 0, "{label}: frame 0 pass2 must be 0");
         assert_eq!(stats0.occlusion_culled, 0, "{label}: frame 0 occlusion_culled must be 0");
 
-        // Frame 1 (negative control): static scene; center_target remains hidden behind occluder.
-        // Pass 1 pushes center_target to occluded_list; Pass 2 re-tests current Hi-Z and keeps it culled.
+        // Pass 1 may leave holes in its depth coverage until Pass 2 restores deferred clusters.
+        // The static negative control is the final image plus the surviving occlusion.
         let stats1 = engine
             .cull_and_render(&device, &queue, cam, light, 1.5, [0.0; 4])
             .expect("frame 1 static");
@@ -3564,15 +3585,19 @@ mod tests {
             "{label}: static occluder must keep target occlusion-culled: {stats1:?}"
         );
         assert_eq!(
-            stats1.pass2_visible(),
-            0,
-            "{label}: static scene must not recover disoccluded clusters in pass 2: {stats1:?}"
+            stats1.pass1_occluded(),
+            stats1.pass2_visible() + stats1.occlusion_culled
         );
         assert_eq!(
             stats1.visible_meshlets,
-            stats1.pass1_visible(),
-            "{label}: static visible meshlets must equal pass1_visible"
+            stats1.pass1_visible() + stats1.pass2_visible(),
+            "{label}: Pass 1 and Pass 2 must be disjoint"
         );
+        let center = (90 * 320 + 160) * 4;
+        let static_rgba = engine
+            .capture_rgba(&device, &queue)
+            .expect("capture static");
+        assert!(i16::from(static_rgba[center]) > i16::from(static_rgba[center + 1]) + 15);
 
         // Frame 2 (disocclusion): move occluder far off-frustum while keeping side_anchor + center_target.
         // Pass 1 sees prior-frame Hi-Z blocking center_target -> pushes center_target to occluded_list,
@@ -3605,7 +3630,6 @@ mod tests {
         );
 
         let rgba = engine.capture_rgba(&device, &queue).expect("capture frame 2");
-        let center = (90 * 320 + 160) * 4;
         assert!(
             rgba[center + 1] > 45 && rgba[center + 1] > rgba[center] + 15,
             "{label}: Pass-2 disoccluded green center target must rasterize to framebuffer, got {:?}",

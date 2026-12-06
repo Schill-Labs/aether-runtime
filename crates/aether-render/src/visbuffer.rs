@@ -1004,7 +1004,7 @@ fn build_renderer_resolve_wgsl(hardware_bindless: bool, has_ray_shadows: bool) -
     } else {
         "@group(1) @binding(7) var vis_texture_fallback: texture_2d<f32>;\n\
         fn vis_sample_tex(slot: u32, uv: vec2<f32>, uv_dx: vec2<f32>, uv_dy: vec2<f32>) -> vec4<f32> {{\n\
-            let _unused = slot;\n\
+            if slot == 1u { return vec4<f32>(0.5, 0.5, 1.0, 1.0); }\n\
             return textureSampleGrad(vis_texture_fallback, vis_sampler, uv, uv_dx, uv_dy);\n\
         }}\n"
         .to_string()
@@ -1019,7 +1019,7 @@ fn build_renderer_resolve_wgsl(hardware_bindless: bool, has_ray_shadows: bool) -
     )
 }
 
-fn supports_vis_bindless(device: &wgpu::Device) -> bool {
+pub(crate) fn supports_vis_bindless(device: &wgpu::Device) -> bool {
     let req = wgpu::Features::TEXTURE_BINDING_ARRAY
         | wgpu::Features::SAMPLED_TEXTURE_AND_STORAGE_BUFFER_ARRAY_NON_UNIFORM_INDEXING;
     let limits = device.limits();
@@ -2541,6 +2541,9 @@ impl VisBufferPass {
 
     pub fn invalidate_scene_binding(&mut self) {
         self.bound_mm_ptr = 0;
+        self.vis_prep_p1_bg = None;
+        self.vis_prep_p2_bg = None;
+        self.vis_write_bg = None;
         self.vis_resolve_data_bg = None;
     }
 
@@ -2578,6 +2581,10 @@ impl VisBufferPass {
                 let mut m = src.gpu;
                 let mut push_view = |v: &Option<wgpu::TextureView>, default_slot: u32| -> u32 {
                     if let Some(view) = v {
+                        if let Some(index) = self.texture_views[2..].iter().position(|v| v == view)
+                        {
+                            return index as u32 + 2;
+                        }
                         if self.texture_views.len() < MAX_VIS_TEXTURES as usize {
                             let slot = self.texture_views.len() as u32;
                             self.texture_views.push(view.clone());
@@ -2804,6 +2811,7 @@ impl VisBufferPass {
         mm: &MicroMeshSceneGpu,
         depth_view: &wgpu::TextureView,
         pass2: bool,
+        load_depth: bool,
     ) {
         let (Some(write_bg), Some(lut), Some(vis_indirect)) = (
             self.vis_write_bg.as_ref(),
@@ -2830,7 +2838,7 @@ impl VisBufferPass {
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                 view: depth_view,
                 depth_ops: Some(wgpu::Operations {
-                    load: if pass2 {
+                    load: if load_depth {
                         wgpu::LoadOp::Load
                     } else {
                         wgpu::LoadOp::Clear(1.0)

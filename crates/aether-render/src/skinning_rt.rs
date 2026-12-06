@@ -844,24 +844,14 @@ impl SkinningRtGpu {
             let src_bytes = u64::from(entry.vertex_count) * DRAW_VERTEX_STRIDE_BYTES;
             if snapshot_active {
                 if let Some(b) = bindless {
-                    let dst_buf = b.vertex_buf();
-                    let mut copied = false;
-                    for draw in b.draws() {
-                        if draw.entity_id == entry.entity_id && draw.base_vertex >= 0 {
-                            let dst_off = (draw.base_vertex as u64) * DRAW_VERTEX_STRIDE_BYTES;
-                            if dst_off + src_bytes <= dst_buf.size() {
-                                encoder.copy_buffer_to_buffer(
-                                    &entry.deformed_vertex_buf,
-                                    0,
-                                    dst_buf,
-                                    dst_off,
-                                    src_bytes,
-                                );
-                                copied = true;
-                            }
-                        }
-                    }
-                    if copied {
+                    if let Some(base) = b.skinned_base_vertex(entry.entity_id, entry.vertex_count) {
+                        encoder.copy_buffer_to_buffer(
+                            &entry.deformed_vertex_buf,
+                            0,
+                            b.vertex_buf(),
+                            base * DRAW_VERTEX_STRIDE_BYTES,
+                            src_bytes,
+                        );
                         entry.copy_pending = false;
                     }
                 }
