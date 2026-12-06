@@ -909,6 +909,56 @@
       "reserved": false,
       "severity": "error",
       "summary": "The asset id or path is not in the graph."
+    },
+    {
+      "area": "MM",
+      "code": "AE-MM-0001",
+      "docs": "docs/diag/codes.json#AE-MM-0001",
+      "fix_auto": false,
+      "fix_kind": null,
+      "reserved": false,
+      "severity": "error",
+      "summary": "The motion feature schema is invalid."
+    },
+    {
+      "area": "MM",
+      "code": "AE-MM-0002",
+      "docs": "docs/diag/codes.json#AE-MM-0002",
+      "fix_auto": false,
+      "fix_kind": null,
+      "reserved": false,
+      "severity": "error",
+      "summary": "The motion database clip input is invalid."
+    },
+    {
+      "area": "MM",
+      "code": "AE-MM-0003",
+      "docs": "docs/diag/codes.json#AE-MM-0003",
+      "fix_auto": false,
+      "fix_kind": null,
+      "reserved": false,
+      "severity": "error",
+      "summary": "The motion search query is invalid."
+    },
+    {
+      "area": "MM",
+      "code": "AE-MM-0004",
+      "docs": "docs/diag/codes.json#AE-MM-0004",
+      "fix_auto": false,
+      "fix_kind": null,
+      "reserved": false,
+      "severity": "error",
+      "summary": "The trajectory prediction input is invalid."
+    },
+    {
+      "area": "MM",
+      "code": "AE-MM-0005",
+      "docs": "docs/diag/codes.json#AE-MM-0005",
+      "fix_auto": false,
+      "fix_kind": null,
+      "reserved": false,
+      "severity": "error",
+      "summary": "The inertial transition input or output is invalid."
     }
   ],
   "schema": "aether.diag.catalog.v1"

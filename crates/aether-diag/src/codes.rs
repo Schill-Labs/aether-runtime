@@ -27,7 +27,7 @@ pub struct CodeInfo {
 }
 
 impl CodeInfo {
-    /// `IMP`, `VAL`, `COOK`, `GEN`, `REF`, or `LVL`.
+    /// Area segment of a registered code.
     pub fn area(self) -> &'static str {
         match self.code.split('-').nth(1) {
             Some("IMP") => "IMP",
@@ -36,6 +36,7 @@ impl CodeInfo {
             Some("GEN") => "GEN",
             Some("REF") => "REF",
             Some("LVL") => "LVL",
+            Some("MM") => "MM",
             _ => "UNK",
         }
     }
@@ -270,7 +271,16 @@ codes! {
     (REF_UNKNOWN, "AE-REF-0009", Severity::Error, "The asset id or path is not in the graph.", Some("check_path"), false, false),
 }
 
-/// Every registered code: the shared table, presets, binary FBX, game-ready, level greybox, then the asset graph.
+codes! {
+    MOTION_CODES;
+    (MM_SCHEMA, "AE-MM-0001", Severity::Error, "The motion feature schema is invalid.", None, false, false),
+    (MM_CLIP, "AE-MM-0002", Severity::Error, "The motion database clip input is invalid.", None, false, false),
+    (MM_QUERY, "AE-MM-0003", Severity::Error, "The motion search query is invalid.", None, false, false),
+    (MM_TRAJECTORY, "AE-MM-0004", Severity::Error, "The trajectory prediction input is invalid.", None, false, false),
+    (MM_BLEND, "AE-MM-0005", Severity::Error, "The inertial transition input or output is invalid.", None, false, false),
+}
+
+/// Every registered code in catalog order.
 pub fn iter_codes() -> impl Iterator<Item = &'static CodeInfo> {
     CODES
         .iter()
@@ -279,6 +289,7 @@ pub fn iter_codes() -> impl Iterator<Item = &'static CodeInfo> {
         .chain(GAMEREADY_CODES.iter())
         .chain(LEVEL_CODES.iter())
         .chain(REF_CODES.iter())
+        .chain(MOTION_CODES.iter())
 }
 
 /// Look up `code`.
