@@ -27,7 +27,7 @@ pub struct CodeInfo {
 }
 
 impl CodeInfo {
-    /// `IMP`, `VAL`, `COOK`, `GEN`, `REF`, or `LVL`.
+    /// The registered area identifier.
     pub fn area(self) -> &'static str {
         match self.code.split('-').nth(1) {
             Some("IMP") => "IMP",
@@ -36,6 +36,7 @@ impl CodeInfo {
             Some("GEN") => "GEN",
             Some("REF") => "REF",
             Some("LVL") => "LVL",
+            Some("WP") => "WP",
             _ => "UNK",
         }
     }
@@ -270,7 +271,18 @@ codes! {
     (REF_UNKNOWN, "AE-REF-0009", Severity::Error, "The asset id or path is not in the graph.", Some("check_path"), false, false),
 }
 
-/// Every registered code: the shared table, presets, binary FBX, game-ready, level greybox, then the asset graph.
+codes! {
+    WORLD_PARTITION_CODES;
+    (WP_GRID, "AE-WP-0001", Severity::Error, "A grid, position, or origin is outside its supported range.", None, false, false),
+    (WP_STREAM, "AE-WP-0002", Severity::Error, "A streaming source, budget, layer, or chunk is invalid.", None, false, false),
+    (WP_CELL_IO, "AE-WP-0003", Severity::Error, "A streamed chunk could not be loaded or failed its size check.", None, false, false),
+    (WP_ACTOR, "AE-WP-0004", Severity::Error, "An external actor record is invalid.", None, false, false),
+    (WP_ACTOR_IO, "AE-WP-0005", Severity::Error, "An external actor file could not be read or saved.", None, false, false),
+    (WP_INSTANCE, "AE-WP-0006", Severity::Error, "A level instance has an invalid transform, reference, or hierarchy.", None, false, false),
+    (WP_HLOD, "AE-WP-0007", Severity::Error, "HLOD geometry or capture settings are invalid.", None, false, false),
+}
+
+/// Every registered code in catalog order.
 pub fn iter_codes() -> impl Iterator<Item = &'static CodeInfo> {
     CODES
         .iter()
@@ -279,6 +291,7 @@ pub fn iter_codes() -> impl Iterator<Item = &'static CodeInfo> {
         .chain(GAMEREADY_CODES.iter())
         .chain(LEVEL_CODES.iter())
         .chain(REF_CODES.iter())
+        .chain(WORLD_PARTITION_CODES.iter())
 }
 
 /// Look up `code`.
