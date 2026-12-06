@@ -72,7 +72,8 @@ impl Triangle {
 
 impl Mesh<'_> {
     fn triangles(self) -> Result<Vec<Triangle>, Error> {
-        if self.indices.is_empty() || self.indices.len() % 3 != 0 {
+        let (triplets, remainder) = self.indices.as_chunks::<3>();
+        if triplets.is_empty() || !remainder.is_empty() {
             return Err(Error::new(
                 VG_MESH,
                 "expected a nonempty triangle index list",
@@ -91,11 +92,10 @@ impl Mesh<'_> {
             return Err(Error::new(VG_MESH, "expected one material ID per triangle"));
         }
         let mut seen = BTreeSet::new();
-        self.indices
-            .chunks_exact(3)
+        triplets
+            .iter()
             .enumerate()
-            .map(|(i, face)| {
-                let vertices = [face[0], face[1], face[2]];
+            .map(|(i, &vertices)| {
                 if vertices.iter().any(|&v| v as usize >= self.positions.len()) {
                     return Err(Error::new(
                         VG_MESH,
@@ -290,6 +290,7 @@ impl ClusterDag {
                 clusters: Vec::new(),
                 groups: Vec::new(),
                 roots: Vec::new(),
+                root_nodes: Vec::new(),
             },
             positions: mesh.positions.to_vec(),
             meshes: Vec::new(),
@@ -378,7 +379,8 @@ impl ClusterDag {
                     &locked,
                     settings.max_error - max_child_error,
                 );
-                if coarse.len() < before && max_child_error + error <= settings.max_error {
+                let accumulated = (max_child_error + error).next_up();
+                if coarse.len() < before && accumulated <= settings.max_error {
                     let clusters = partition(&coarse, mesh.positions, settings);
                     if clusters.len() <= child_clusters.min(settings.group_size) {
                         let partitions: Vec<_> = clusters.iter().map(Vec::as_slice).collect();
@@ -386,7 +388,7 @@ impl ClusterDag {
                             &partitions,
                             children.iter().map(|child| child.id).collect(),
                             bounds,
-                            max_child_error + error,
+                            accumulated,
                         )?;
                         next.push(Active { id, faces: coarse });
                         changed = true;
@@ -401,6 +403,7 @@ impl ClusterDag {
             }
         }
         dag.hierarchy.roots = active.into_iter().map(|group| group.id).collect();
+        dag.hierarchy.index_roots();
         Ok(dag)
     }
 
@@ -433,7 +436,7 @@ impl ClusterDag {
         error: f64,
     ) -> Result<GroupId, Error> {
         let limit = || Error::new(VG_BUILD, "hierarchy exceeds 32-bit ID limits");
-        let id = GroupId(u32::try_from(self.hierarchy.groups.len()).map_err(|_| limit())?);
+        let id = GroupId(u32::try_from(self.hierarchy.groups.len() + 1).map_err(|_| limit())? - 1);
         let start = u32::try_from(self.meshes.len()).map_err(|_| limit())?;
         let end = start
             .checked_add(partitions.len() as u32)

@@ -14,6 +14,14 @@ pub struct Bounds {
 }
 
 impl Bounds {
+    pub(crate) fn valid(self) -> bool {
+        self.min.is_finite() && self.max.is_finite() && self.min.cmple(self.max).all()
+    }
+
+    pub(crate) fn contains(self, other: Self) -> bool {
+        self.min.cmple(other.min).all() && self.max.cmpge(other.max).all()
+    }
+
     pub(crate) fn from_points(mut points: impl Iterator<Item = Vec3>) -> Self {
         let first = points.next().expect("nonempty geometry");
         points.fold(
@@ -99,9 +107,52 @@ pub struct Hierarchy {
     pub(crate) clusters: Vec<Cluster>,
     pub(crate) groups: Vec<Group>,
     pub(crate) roots: Vec<GroupId>,
+    pub(crate) root_nodes: Vec<RootNode>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum RootNode {
+    Group(GroupId),
+    Branch {
+        bounds: Bounds,
+        children: [usize; 2],
+    },
 }
 
 impl Hierarchy {
+    pub(crate) fn index_roots(&mut self) {
+        fn build(ids: &mut [GroupId], groups: &[Group], nodes: &mut Vec<RootNode>) -> usize {
+            let get = |id: GroupId| groups[id.0 as usize].bounds;
+            let index = match ids {
+                [id] => RootNode::Group(*id),
+                _ => {
+                    let bounds = ids
+                        .iter()
+                        .copied()
+                        .map(get)
+                        .reduce(Bounds::union)
+                        .expect("nonempty roots");
+                    let extent = bounds.center_extent().1.to_array();
+                    let axis = (0..3)
+                        .max_by(|&a, &b| extent[a].total_cmp(&extent[b]))
+                        .expect("three axes");
+                    let middle = ids.len() / 2;
+                    ids.select_nth_unstable_by(middle, |&a, &b| {
+                        let center = |id| get(id).center_extent().0.to_array()[axis];
+                        center(a).total_cmp(&center(b)).then_with(|| a.cmp(&b))
+                    });
+                    let (left, right) = ids.split_at_mut(middle);
+                    let children = [build(left, groups, nodes), build(right, groups, nodes)];
+                    RootNode::Branch { bounds, children }
+                }
+            };
+            nodes.push(index);
+            nodes.len() - 1
+        }
+        let mut ids = self.roots.clone();
+        build(&mut ids, &self.groups, &mut self.root_nodes);
+    }
+
     pub fn clusters(&self) -> &[Cluster] {
         &self.clusters
     }

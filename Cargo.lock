@@ -280,6 +280,7 @@ version = "0.1.0"
 dependencies = [
  "aether-diag",
  "glam 0.33.12",
+ "sha2",
 ]
 
 [[package]]

@@ -166,7 +166,8 @@ pub(crate) fn simplify(
         for (from, to) in edges {
             let a = positions[from as usize].as_dvec3();
             let b = positions[to as usize].as_dvec3();
-            let radius = vertices[&from].radius + a.distance(b);
+            let travel = a.distance(b) * (1.0 + 8.0 * f64::EPSILON);
+            let radius = (vertices[&from].radius + travel).next_up();
             // Each endpoint is retained verbatim. Summed travel bounds every original
             // vertex assigned to it, and barycentric correspondence bounds the faces.
             if radius <= budget {

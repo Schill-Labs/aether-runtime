@@ -9,3 +9,4 @@ description = "Offline virtual geometry construction and portable cluster traver
 [dependencies]
 aether-diag = { path = "../aether-diag" }
 glam.workspace = true
+sha2.workspace = true
