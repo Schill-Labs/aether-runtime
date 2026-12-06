@@ -1,0 +1,348 @@
+{
+  "schema": "aether.hud.v1",
+  "schema_version": 1,
+  "name": "survival_expedition_hud",
+  "scale_mode": {
+    "mode": "scale_with_screen_size",
+    "reference": [1920.0, 1080.0],
+    "match_mode": { "kind": "shortest_side" }
+  },
+  "aspect_mode": {
+    "mode": "clamp_aspect",
+    "min_aspect": 1.333,
+    "max_aspect": 2.388
+  },
+  "safe_area": {
+    "mode": "preset",
+    "preset": "console_title_safe"
+  },
+  "theme": {
+    "name": "frontier_slate",
+    "assumed_world_backdrop": { "r": 0.08, "g": 0.11, "b": 0.10, "a": 1.0 },
+    "colors": {
+      "bg.slate": { "r": 0.06, "g": 0.09, "b": 0.08, "a": 0.90 },
+      "bg.track": { "r": 0.09, "g": 0.12, "b": 0.11, "a": 0.94 },
+      "fg.primary": { "r": 0.96, "g": 0.97, "b": 0.94, "a": 1.0 },
+      "accent.amber": { "r": 0.95, "g": 0.72, "b": 0.22, "a": 1.0 },
+      "accent.danger": { "r": 0.96, "g": 0.30, "b": 0.26, "a": 1.0 },
+      "border.earth": { "r": 0.38, "g": 0.44, "b": 0.40, "a": 0.85 }
+    },
+    "fonts": {
+      "surv.heading": { "family": "Barlow", "size": 19.0, "weight": "bold", "line_height": 1.2, "letter_spacing": 0.3 },
+      "surv.body": { "family": "Barlow", "size": 16.0, "weight": "medium", "line_height": 1.25, "letter_spacing": 0.0 }
+    },
+    "classes": {
+      "surv_panel": {
+        "background_token": "bg.slate",
+        "foreground_token": "fg.primary",
+        "border_color_token": "border.earth",
+        "border_width": 1.5,
+        "corner_radius": 6.0,
+        "padding": { "top": 10.0, "right": 12.0, "bottom": 10.0, "left": 12.0 },
+        "font_token": "surv.body"
+      },
+      "stat_bar": {
+        "background_token": "bg.track",
+        "foreground_token": "fg.primary",
+        "border_color_token": "border.earth",
+        "border_width": 1.0,
+        "corner_radius": 3.0,
+        "font_token": "surv.body",
+        "states": {
+          "alert": {
+            "border_color_token": "accent.danger",
+            "border_width": 2.0
+          }
+        }
+      }
+    }
+  },
+  "locale": {
+    "active_locale": "en-US",
+    "fallback_locale": "en-US",
+    "entries": {
+      "en-US": {
+        "surv.env": "TEMP {env.temp_c:.0}C  |  DAY {env.day}",
+        "surv.radio.speaker": "BASE CAMP RADIO",
+        "surv.radio.body": "Blizzard front arriving in 2 minutes. Seek shelter.",
+        "surv.tip.title": "Campfire Kit",
+        "surv.tip.body": "Restores +24C warmth within 6m radius.",
+        "surv.wheel.axe": "Hatchet",
+        "surv.wheel.torch": "Flare Torch",
+        "surv.wheel.canteen": "Water Canteen",
+        "surv.wheel.bandage": "Field Bandage",
+        "surv.wheel.campfire": "Build Campfire",
+        "surv.wheel.binocs": "Binoculars"
+      }
+    }
+  },
+  "initial_data": {
+    "values": {
+      "player.health": { "type": "float", "value": 92.0 },
+      "player.max_health": { "type": "float", "value": 100.0 },
+      "player.hunger": { "type": "float", "value": 64.0 },
+      "player.max_hunger": { "type": "float", "value": 100.0 },
+      "player.thirst": { "type": "float", "value": 42.0 },
+      "player.max_thirst": { "type": "float", "value": 100.0 },
+      "player.warmth": { "type": "float", "value": 55.0 },
+      "player.max_warmth": { "type": "float", "value": 100.0 },
+      "player.pos": { "type": "vec2", "value": [-412.0, 815.0] },
+      "player.heading": { "type": "float", "value": 2.3 },
+      "env.temp_c": { "type": "float", "value": -6.0 },
+      "env.day": { "type": "int", "value": 4 },
+      "map.zoom": { "type": "float", "value": 1.0 },
+      "backpack.selected": { "type": "int", "value": 0 },
+      "hud.tooltip_open": { "type": "bool", "value": false },
+      "hud.quick_wheel_open": { "type": "bool", "value": false }
+    }
+  },
+  "root": {
+    "id": "root",
+    "kind": { "widget": "panel" },
+    "layout": {
+      "anchor_preset": "full_rect",
+      "respect_safe_area": false
+    },
+    "children": [
+      {
+        "id": "env_header",
+        "kind": { "widget": "panel" },
+        "style_classes": ["surv_panel"],
+        "layout": {
+          "anchor_preset": "top_center",
+          "constraints": {
+            "width": { "unit": "fixed", "value": 300.0 },
+            "height": { "unit": "fixed", "value": 46.0 }
+          },
+          "children_layout": {
+            "mode": "stack",
+            "direction": "horizontal",
+            "justify": "center",
+            "align": "center"
+          }
+        },
+        "children": [
+          {
+            "id": "env_label",
+            "kind": { "widget": "label", "loc_key": "surv.env" },
+            "style": { "font_token": "surv.heading", "foreground_token": "accent.amber", "text_align": "center" }
+          }
+        ]
+      },
+      {
+        "id": "compass_minimap_frame",
+        "kind": { "widget": "panel" },
+        "style_classes": ["surv_panel"],
+        "layout": {
+          "anchor_preset": "top_right",
+          "constraints": {
+            "width": { "unit": "fixed", "value": 180.0 },
+            "height": { "unit": "fixed", "value": 180.0 }
+          }
+        },
+        "children": [
+          {
+            "id": "compass_minimap",
+            "kind": {
+              "widget": "minimap_hook",
+              "shape": "circle",
+              "rotate_with_player": true,
+              "zoom_binding": "map.zoom",
+              "player_pos_binding": "player.pos",
+              "player_heading_binding": "player.heading"
+            },
+            "layout": { "anchor_preset": "full_rect", "mirror_in_rtl": false }
+          }
+        ]
+      },
+      {
+        "id": "survival_vitals",
+        "kind": { "widget": "panel" },
+        "style_classes": ["surv_panel"],
+        "layout": {
+          "anchor_preset": "bottom_left",
+          "constraints": {
+            "width": { "unit": "fixed", "value": 280.0 },
+            "height": { "unit": "fixed", "value": 152.0 }
+          },
+          "children_layout": {
+            "mode": "grid",
+            "column_tracks": [
+              { "kind": "fraction", "value": 1.0 },
+              { "kind": "fraction", "value": 1.0 }
+            ],
+            "row_size": { "kind": "fixed", "value": 56.0 },
+            "col_gap": 10.0,
+            "row_gap": 10.0
+          }
+        },
+        "children": [
+          {
+            "id": "surv_health",
+            "kind": {
+              "widget": "progress_bar",
+              "binding": { "path": "player.health", "max_path": "player.max_health" },
+              "segments": 4,
+              "fill_color": { "r": 0.90, "g": 0.28, "b": 0.26, "a": 1.0 },
+              "delayed_ghost": true,
+              "label_template": "HP {player.health:.0}"
+            },
+            "style_classes": ["stat_bar"]
+          },
+          {
+            "id": "surv_hunger",
+            "kind": {
+              "widget": "progress_bar",
+              "binding": { "path": "player.hunger", "max_path": "player.max_hunger" },
+              "segments": 0,
+              "fill_color": { "r": 0.94, "g": 0.66, "b": 0.18, "a": 1.0 },
+              "label_template": "FOOD {player.hunger:.0}"
+            },
+            "style_classes": ["stat_bar"],
+            "state_machine": {
+              "initial": "normal",
+              "transitions": [
+                {
+                  "to": "alert",
+                  "condition": {
+                    "trigger": "data_ratio_threshold",
+                    "path": "player.hunger",
+                    "max_path": "player.max_hunger",
+                    "op": "le",
+                    "ratio": 0.2
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "id": "surv_thirst",
+            "kind": {
+              "widget": "progress_bar",
+              "binding": { "path": "player.thirst", "max_path": "player.max_thirst" },
+              "segments": 0,
+              "fill_color": { "r": 0.24, "g": 0.78, "b": 0.98, "a": 1.0 },
+              "label_template": "H2O {player.thirst:.0}"
+            },
+            "style_classes": ["stat_bar"]
+          },
+          {
+            "id": "surv_warmth",
+            "kind": {
+              "widget": "progress_bar",
+              "binding": { "path": "player.warmth", "max_path": "player.max_warmth" },
+              "segments": 0,
+              "fill_color": { "r": 0.96, "g": 0.46, "b": 0.20, "a": 1.0 },
+              "label_template": "WARM {player.warmth:.0}"
+            },
+            "style_classes": ["stat_bar"]
+          }
+        ]
+      },
+      {
+        "id": "backpack_grid",
+        "kind": {
+          "widget": "inventory_grid",
+          "cols": 4,
+          "rows": 2,
+          "slot_size": 52.0,
+          "slot_gap": 8.0,
+          "selected_binding": "backpack.selected"
+        },
+        "style_classes": ["surv_panel"],
+        "focusable": true,
+        "layout": {
+          "anchor_preset": "bottom_right",
+          "constraints": {
+            "width": { "unit": "auto" },
+            "height": { "unit": "auto" }
+          }
+        }
+      },
+      {
+        "id": "radio_subtitle",
+        "kind": {
+          "widget": "dialog_subtitle",
+          "speaker_key": "surv.radio.speaker",
+          "body_key": "surv.radio.body",
+          "typewriter_cps": 40.0
+        },
+        "style_classes": ["surv_panel"],
+        "layout": {
+          "anchor_preset": "bottom_center",
+          "constraints": {
+            "width": { "unit": "fixed", "value": 480.0 },
+            "height": { "unit": "fixed", "value": 74.0 }
+          }
+        }
+      },
+      {
+        "id": "status_toasts",
+        "kind": {
+          "widget": "notification_toast",
+          "max_visible": 3,
+          "gap": 8.0,
+          "toast_height": 54.0
+        },
+        "style_classes": ["surv_panel"],
+        "layout": {
+          "anchor_preset": "top_left",
+          "constraints": {
+            "width": { "unit": "fixed", "value": 280.0 },
+            "height": { "unit": "fixed", "value": 178.0 }
+          }
+        }
+      },
+      {
+        "id": "harvest_reticle",
+        "kind": {
+          "widget": "crosshair",
+          "style": "dot",
+          "center_dot": true,
+          "thickness": 2.5
+        },
+        "style": { "foreground": { "r": 0.96, "g": 0.97, "b": 0.94, "a": 0.85 } },
+        "layout": { "anchor_preset": "center", "mirror_in_rtl": false, "z_index": 20 }
+      },
+      {
+        "id": "item_tooltip",
+        "kind": {
+          "widget": "tooltip",
+          "title_key": "surv.tip.title",
+          "body_key": "surv.tip.body",
+          "visible_binding": "hud.tooltip_open",
+          "anchor_widget_id": "backpack_grid"
+        },
+        "style_classes": ["surv_panel"],
+        "layout": {
+          "anchor_preset": "bottom_right",
+          "constraints": {
+            "width": { "unit": "fixed", "value": 220.0 },
+            "height": { "unit": "fixed", "value": 82.0 }
+          },
+          "z_index": 40
+        }
+      },
+      {
+        "id": "quick_wheel",
+        "kind": {
+          "widget": "radial_menu",
+          "inner_radius": 52.0,
+          "outer_radius": 146.0,
+          "deadzone": 0.25,
+          "open_binding": "hud.quick_wheel_open",
+          "slices": [
+            { "action_id": "equip_axe", "label_key": "surv.wheel.axe" },
+            { "action_id": "equip_torch", "label_key": "surv.wheel.torch" },
+            { "action_id": "drink_canteen", "label_key": "surv.wheel.canteen" },
+            { "action_id": "apply_bandage", "label_key": "surv.wheel.bandage" },
+            { "action_id": "place_campfire", "label_key": "surv.wheel.campfire" },
+            { "action_id": "use_binocs", "label_key": "surv.wheel.binocs" }
+          ]
+        },
+        "style_classes": ["surv_panel"],
+        "layout": { "anchor_preset": "center", "mirror_in_rtl": false, "z_index": 50 }
+      }
+    ]
+  }
+}

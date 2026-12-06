@@ -1,0 +1,545 @@
+{
+  "schema": "aether.hud.v1",
+  "schema_version": 1,
+  "name": "action_combat_hud",
+  "scale_mode": {
+    "mode": "scale_with_screen_size",
+    "reference": [1920.0, 1080.0],
+    "match_mode": { "kind": "shortest_side" }
+  },
+  "aspect_mode": {
+    "mode": "clamp_aspect",
+    "min_aspect": 1.333,
+    "max_aspect": 2.388
+  },
+  "safe_area": {
+    "mode": "preset",
+    "preset": "console_title_safe"
+  },
+  "theme": {
+    "name": "tactical_obsidian",
+    "assumed_world_backdrop": { "r": 0.08, "g": 0.10, "b": 0.14, "a": 1.0 },
+    "colors": {
+      "bg.panel": { "r": 0.06, "g": 0.08, "b": 0.12, "a": 0.88 },
+      "bg.track": { "r": 0.08, "g": 0.10, "b": 0.15, "a": 0.94 },
+      "fg.primary": { "r": 0.95, "g": 0.97, "b": 1.0, "a": 1.0 },
+      "fg.muted": { "r": 0.78, "g": 0.84, "b": 0.92, "a": 1.0 },
+      "accent.primary": { "r": 0.28, "g": 0.78, "b": 1.0, "a": 1.0 },
+      "accent.danger": { "r": 0.96, "g": 0.28, "b": 0.28, "a": 1.0 },
+      "border.subtle": { "r": 0.30, "g": 0.38, "b": 0.50, "a": 0.75 }
+    },
+    "fonts": {
+      "hud.title": { "family": "Rajdhani", "size": 20.0, "weight": "bold", "line_height": 1.2, "letter_spacing": 0.5 },
+      "hud.body": { "family": "Inter", "size": 16.0, "weight": "medium", "line_height": 1.25, "letter_spacing": 0.0 },
+      "hud.mono": { "family": "JetBrainsMono", "size": 18.0, "weight": "bold", "line_height": 1.15, "letter_spacing": 0.4 }
+    },
+    "spacing": { "sm": 6.0, "md": 12.0, "lg": 20.0 },
+    "radii": { "sm": 4.0, "md": 8.0 },
+    "classes": {
+      "hud_plate": {
+        "background_token": "bg.panel",
+        "foreground_token": "fg.primary",
+        "border_color_token": "border.subtle",
+        "border_width": 1.5,
+        "corner_radius": 6.0,
+        "padding": { "top": 10.0, "right": 12.0, "bottom": 10.0, "left": 12.0 },
+        "font_token": "hud.body",
+        "text_shadow": { "offset": [1.0, 1.0], "color": { "r": 0.0, "g": 0.0, "b": 0.0, "a": 0.85 } }
+      },
+      "vital_bar": {
+        "background_token": "bg.track",
+        "foreground_token": "fg.primary",
+        "border_color_token": "border.subtle",
+        "border_width": 1.0,
+        "corner_radius": 4.0,
+        "padding": { "top": 2.0, "right": 2.0, "bottom": 2.0, "left": 2.0 },
+        "font_token": "hud.mono",
+        "states": {
+          "alert": {
+            "border_color_token": "accent.danger",
+            "border_width": 2.5
+          }
+        }
+      },
+      "ability_slot": {
+        "background_token": "bg.panel",
+        "foreground_token": "fg.primary",
+        "border_color_token": "border.subtle",
+        "border_width": 1.5,
+        "corner_radius": 6.0,
+        "padding": { "top": 4.0, "right": 4.0, "bottom": 4.0, "left": 4.0 },
+        "font_token": "hud.mono"
+      }
+    }
+  },
+  "locale": {
+    "active_locale": "en-US",
+    "fallback_locale": "en-US",
+    "entries": {
+      "en-US": {
+        "hud.objective.title": "OBJECTIVE",
+        "hud.objective.body": "Infiltrate the Relay Spire",
+        "hud.weapon.ammo": "{weapon.ammo} / {weapon.reserve}",
+        "hud.dialog.speaker": "VANGUARD COMMAND",
+        "hud.dialog.line": "Shield generator exposed. Breach the northern gate.",
+        "hud.tip.title": "Plasma Dash",
+        "hud.tip.body": "Blink forward 8m and disrupt nearby shields.",
+        "hud.wheel.rifle": "Pulse Rifle",
+        "hud.wheel.blade": "Arc Blade",
+        "hud.wheel.grenade": "EMP Grenade",
+        "hud.wheel.medkit": "Stim Pack"
+      },
+      "ar-SA": {
+        "hud.objective.title": "الهدف",
+        "hud.objective.body": "اخترق برج الإرسال",
+        "hud.weapon.ammo": "{weapon.ammo} / {weapon.reserve}",
+        "hud.dialog.speaker": "قيادة الطليعة",
+        "hud.dialog.line": "مولد الدرع مكشوف. اخترق البوابة الشمالية.",
+        "hud.tip.title": "اندفاع البلازما",
+        "hud.tip.body": "انتقل للأمام 8 أمتار وعطل الدروع.",
+        "hud.wheel.rifle": "بندقية نبض",
+        "hud.wheel.blade": "نصل قوسي",
+        "hud.wheel.grenade": "قنبلة كهرومغناطيسية",
+        "hud.wheel.medkit": "حقنة علاج"
+      }
+    }
+  },
+  "initial_data": {
+    "values": {
+      "player.health": { "type": "float", "value": 82.0 },
+      "player.max_health": { "type": "float", "value": 100.0 },
+      "player.stamina": { "type": "float", "value": 68.0 },
+      "player.max_stamina": { "type": "float", "value": 100.0 },
+      "player.pos": { "type": "vec2", "value": [124.5, -48.0] },
+      "player.heading": { "type": "float", "value": 0.45 },
+      "minimap.zoom": { "type": "float", "value": 1.25 },
+      "weapon.ammo": { "type": "int", "value": 24 },
+      "weapon.reserve": { "type": "int", "value": 120 },
+      "weapon.spread": { "type": "float", "value": 0.15 },
+      "weapon.hit_marker": { "type": "float", "value": 0.0 },
+      "ability.dash.cd": { "type": "float", "value": 1.8 },
+      "ability.dash.cd_max": { "type": "float", "value": 6.0 },
+      "ability.dash.charges": { "type": "int", "value": 2 },
+      "ability.dash.usable": { "type": "bool", "value": true },
+      "ability.shield.cd": { "type": "float", "value": 0.0 },
+      "ability.shield.cd_max": { "type": "float", "value": 10.0 },
+      "ability.shield.usable": { "type": "bool", "value": true },
+      "ability.ult.cd": { "type": "float", "value": 12.0 },
+      "ability.ult.cd_max": { "type": "float", "value": 45.0 },
+      "ability.ult.usable": { "type": "bool", "value": false },
+      "hotbar.selected": { "type": "int", "value": 0 },
+      "hud.tooltip_open": { "type": "bool", "value": false },
+      "hud.radial_open": { "type": "bool", "value": false }
+    }
+  },
+  "input_map": {
+    "bindings": {
+      "Gamepad.DPadUp": "navigate_up",
+      "Gamepad.DPadDown": "navigate_down",
+      "Gamepad.DPadLeft": "navigate_left",
+      "Gamepad.DPadRight": "navigate_right",
+      "Gamepad.FaceSouth": "confirm",
+      "Gamepad.FaceEast": "cancel",
+      "Gamepad.LeftBumper": "radial_toggle",
+      "Keyboard.Tab": "radial_toggle"
+    },
+    "prompts": {
+      "ability_dash": { "keyboard_mouse": "SHIFT", "gamepad_xbox": "LB", "gamepad_play_station": "L1" },
+      "ability_shield": { "keyboard_mouse": "Q", "gamepad_xbox": "RB", "gamepad_play_station": "R1" },
+      "ability_ult": { "keyboard_mouse": "R", "gamepad_xbox": "LB+RB", "gamepad_play_station": "L1+R1" }
+    }
+  },
+  "root": {
+    "id": "root",
+    "kind": { "widget": "panel" },
+    "layout": {
+      "anchor_preset": "full_rect",
+      "respect_safe_area": false
+    },
+    "children": [
+      {
+        "id": "vitals_panel",
+        "kind": { "widget": "panel" },
+        "style_classes": ["hud_plate"],
+        "layout": {
+          "anchor_preset": "top_left",
+          "constraints": {
+            "width": { "unit": "fixed", "value": 340.0 },
+            "height": { "unit": "fixed", "value": 92.0 }
+          },
+          "children_layout": {
+            "mode": "stack",
+            "direction": "vertical",
+            "gap": 8.0,
+            "align": "stretch"
+          }
+        },
+        "children": [
+          {
+            "id": "health_bar",
+            "kind": {
+              "widget": "progress_bar",
+              "binding": { "path": "player.health", "max_path": "player.max_health" },
+              "segments": 4,
+              "fill_color": { "r": 0.90, "g": 0.24, "b": 0.26, "a": 1.0 },
+              "delayed_ghost": true,
+              "ghost_delay_s": 0.45,
+              "ghost_drain_per_sec": 0.55,
+              "ghost_color": { "r": 1.0, "g": 0.92, "b": 0.72, "a": 0.95 },
+              "label_template": "{player.health:.0} / {player.max_health:.0}"
+            },
+            "style_classes": ["vital_bar"],
+            "layout": {
+              "constraints": {
+                "width": { "unit": "fill" },
+                "height": { "unit": "fixed", "value": 36.0 }
+              }
+            },
+            "state_machine": {
+              "initial": "normal",
+              "transitions": [
+                {
+                  "to": "alert",
+                  "condition": {
+                    "trigger": "data_ratio_threshold",
+                    "path": "player.health",
+                    "max_path": "player.max_health",
+                    "op": "le",
+                    "ratio": 0.25
+                  },
+                  "tweens": [
+                    {
+                      "property": "opacity",
+                      "from": 1.0,
+                      "to": 0.65,
+                      "duration_s": 0.4,
+                      "easing": { "curve": "sine_in_out" },
+                      "loop_mode": "ping_pong"
+                    }
+                  ]
+                },
+                {
+                  "from": "alert",
+                  "to": "normal",
+                  "condition": {
+                    "trigger": "data_ratio_threshold",
+                    "path": "player.health",
+                    "max_path": "player.max_health",
+                    "op": "gt",
+                    "ratio": 0.25
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "id": "stamina_bar",
+            "kind": {
+              "widget": "progress_bar",
+              "binding": { "path": "player.stamina", "max_path": "player.max_stamina" },
+              "segments": 0,
+              "fill_color": { "r": 0.22, "g": 0.84, "b": 0.50, "a": 1.0 },
+              "delayed_ghost": false
+            },
+            "style_classes": ["vital_bar"],
+            "layout": {
+              "constraints": {
+                "width": { "unit": "fill" },
+                "height": { "unit": "fixed", "value": 24.0 }
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "minimap_cluster",
+        "kind": { "widget": "panel" },
+        "style_classes": ["hud_plate"],
+        "layout": {
+          "anchor_preset": "top_right",
+          "constraints": {
+            "width": { "unit": "fixed", "value": 204.0 },
+            "height": { "unit": "fixed", "value": 204.0 }
+          },
+          "mirror_in_rtl": true
+        },
+        "children": [
+          {
+            "id": "radar_minimap",
+            "kind": {
+              "widget": "minimap_hook",
+              "shape": "circle",
+              "rotate_with_player": true,
+              "zoom_binding": "minimap.zoom",
+              "player_pos_binding": "player.pos",
+              "player_heading_binding": "player.heading"
+            },
+            "layout": {
+              "anchor_preset": "full_rect",
+              "mirror_in_rtl": false
+            }
+          }
+        ]
+      },
+      {
+        "id": "objective_panel",
+        "kind": { "widget": "panel" },
+        "style_classes": ["hud_plate"],
+        "layout": {
+          "anchor_preset": "top_right",
+          "offset": [0.0, 216.0],
+          "constraints": {
+            "width": { "unit": "fixed", "value": 260.0 },
+            "height": { "unit": "fixed", "value": 72.0 }
+          },
+          "children_layout": {
+            "mode": "stack",
+            "direction": "vertical",
+            "gap": 4.0
+          }
+        },
+        "children": [
+          {
+            "id": "objective_title",
+            "kind": { "widget": "label", "loc_key": "hud.objective.title" },
+            "style": { "font_token": "hud.title", "foreground_token": "accent.primary" }
+          },
+          {
+            "id": "objective_body",
+            "kind": { "widget": "label", "loc_key": "hud.objective.body", "wrap": true }
+          }
+        ]
+      },
+      {
+        "id": "ability_dock",
+        "kind": { "widget": "panel" },
+        "style_classes": ["hud_plate"],
+        "layout": {
+          "anchor_preset": "bottom_left",
+          "constraints": {
+            "width": { "unit": "fixed", "value": 240.0 },
+            "height": { "unit": "fixed", "value": 84.0 }
+          },
+          "children_layout": {
+            "mode": "stack",
+            "direction": "horizontal",
+            "gap": 10.0,
+            "align": "center"
+          }
+        },
+        "children": [
+          {
+            "id": "ability_dash",
+            "kind": {
+              "widget": "ability_icon",
+              "icon": "textures/T_Hud_IconDash.png",
+              "prompt_action": "ability_dash",
+              "cooldown_binding": { "path": "ability.dash.cd", "max_path": "ability.dash.cd_max" },
+              "charges_binding": "ability.dash.charges",
+              "usable_binding": "ability.dash.usable"
+            },
+            "style_classes": ["ability_slot"],
+            "layout": {
+              "constraints": {
+                "width": { "unit": "fixed", "value": 64.0 },
+                "height": { "unit": "fixed", "value": 64.0 }
+              }
+            }
+          },
+          {
+            "id": "ability_shield",
+            "kind": {
+              "widget": "ability_icon",
+              "icon": "textures/T_Hud_IconShield.png",
+              "prompt_action": "ability_shield",
+              "cooldown_binding": { "path": "ability.shield.cd", "max_path": "ability.shield.cd_max" },
+              "usable_binding": "ability.shield.usable"
+            },
+            "style_classes": ["ability_slot"],
+            "layout": {
+              "constraints": {
+                "width": { "unit": "fixed", "value": 64.0 },
+                "height": { "unit": "fixed", "value": 64.0 }
+              }
+            }
+          },
+          {
+            "id": "ability_ult",
+            "kind": {
+              "widget": "ability_icon",
+              "icon": "textures/T_Hud_IconUlt.png",
+              "prompt_action": "ability_ult",
+              "cooldown_binding": { "path": "ability.ult.cd", "max_path": "ability.ult.cd_max" },
+              "usable_binding": "ability.ult.usable"
+            },
+            "style_classes": ["ability_slot"],
+            "layout": {
+              "constraints": {
+                "width": { "unit": "fixed", "value": 64.0 },
+                "height": { "unit": "fixed", "value": 64.0 }
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "hotbar_grid",
+        "kind": {
+          "widget": "inventory_grid",
+          "cols": 4,
+          "rows": 1,
+          "slot_size": 56.0,
+          "slot_gap": 8.0,
+          "selected_binding": "hotbar.selected"
+        },
+        "style_classes": ["hud_plate"],
+        "focusable": true,
+        "layout": {
+          "anchor_preset": "bottom_center",
+          "constraints": {
+            "width": { "unit": "auto" },
+            "height": { "unit": "auto" }
+          }
+        }
+      },
+      {
+        "id": "ammo_panel",
+        "kind": { "widget": "panel" },
+        "style_classes": ["hud_plate"],
+        "layout": {
+          "anchor_preset": "bottom_right",
+          "constraints": {
+            "width": { "unit": "fixed", "value": 180.0 },
+            "height": { "unit": "fixed", "value": 64.0 }
+          },
+          "children_layout": {
+            "mode": "stack",
+            "direction": "horizontal",
+            "justify": "center",
+            "align": "center"
+          }
+        },
+        "children": [
+          {
+            "id": "ammo_label",
+            "kind": {
+              "widget": "label",
+              "loc_key": "hud.weapon.ammo"
+            },
+            "style": { "font_token": "hud.mono", "text_align": "center" }
+          }
+        ]
+      },
+      {
+        "id": "subtitle_box",
+        "kind": {
+          "widget": "dialog_subtitle",
+          "speaker_key": "hud.dialog.speaker",
+          "body_key": "hud.dialog.line",
+          "typewriter_cps": 48.0
+        },
+        "style_classes": ["hud_plate"],
+        "layout": {
+          "anchor_preset": "bottom_center",
+          "offset": [0.0, -92.0],
+          "constraints": {
+            "width": { "unit": "fixed", "value": 620.0 },
+            "height": { "unit": "fixed", "value": 74.0 }
+          }
+        }
+      },
+      {
+        "id": "toast_stack",
+        "kind": {
+          "widget": "notification_toast",
+          "max_visible": 3,
+          "gap": 8.0,
+          "toast_height": 56.0
+        },
+        "style_classes": ["hud_plate"],
+        "layout": {
+          "anchor_preset": "top_center",
+          "constraints": {
+            "width": { "unit": "fixed", "value": 340.0 },
+            "height": { "unit": "fixed", "value": 184.0 }
+          }
+        }
+      },
+      {
+        "id": "crosshair",
+        "kind": {
+          "widget": "crosshair",
+          "style": "cross",
+          "base_gap": 6.0,
+          "max_spread_px": 22.0,
+          "arm_length": 10.0,
+          "thickness": 2.0,
+          "center_dot": true,
+          "spread_binding": "weapon.spread",
+          "hit_marker_binding": "weapon.hit_marker"
+        },
+        "style": { "foreground": { "r": 0.96, "g": 0.98, "b": 1.0, "a": 0.92 } },
+        "layout": {
+          "anchor_preset": "center",
+          "mirror_in_rtl": false,
+          "z_index": 20
+        }
+      },
+      {
+        "id": "damage_numbers",
+        "kind": {
+          "widget": "damage_numbers",
+          "base_font_size": 22.0,
+          "crit_scale": 1.45,
+          "max_active": 24
+        },
+        "layout": {
+          "anchor_preset": "full_rect",
+          "respect_safe_area": false,
+          "z_index": 25
+        }
+      },
+      {
+        "id": "ability_tooltip",
+        "kind": {
+          "widget": "tooltip",
+          "title_key": "hud.tip.title",
+          "body_key": "hud.tip.body",
+          "visible_binding": "hud.tooltip_open",
+          "anchor_widget_id": "ability_dash"
+        },
+        "style_classes": ["hud_plate"],
+        "layout": {
+          "anchor_preset": "bottom_left",
+          "constraints": {
+            "width": { "unit": "fixed", "value": 240.0 },
+            "height": { "unit": "fixed", "value": 84.0 }
+          },
+          "z_index": 40
+        }
+      },
+      {
+        "id": "weapon_wheel",
+        "kind": {
+          "widget": "radial_menu",
+          "inner_radius": 56.0,
+          "outer_radius": 152.0,
+          "deadzone": 0.25,
+          "open_binding": "hud.radial_open",
+          "slices": [
+            { "action_id": "equip_rifle", "label_key": "hud.wheel.rifle", "icon": "textures/T_Hud_Rifle.png" },
+            { "action_id": "equip_blade", "label_key": "hud.wheel.blade", "icon": "textures/T_Hud_Blade.png" },
+            { "action_id": "equip_emp", "label_key": "hud.wheel.grenade", "icon": "textures/T_Hud_Emp.png" },
+            { "action_id": "use_medkit", "label_key": "hud.wheel.medkit", "icon": "textures/T_Hud_Medkit.png" }
+          ]
+        },
+        "style_classes": ["hud_plate"],
+        "layout": {
+          "anchor_preset": "center",
+          "mirror_in_rtl": false,
+          "z_index": 50
+        }
+      }
+    ]
+  }
+}

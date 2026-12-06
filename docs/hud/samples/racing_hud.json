@@ -1,0 +1,350 @@
+{
+  "schema": "aether.hud.v1",
+  "schema_version": 1,
+  "name": "racing_telemetry_hud",
+  "scale_mode": {
+    "mode": "scale_with_screen_size",
+    "reference": [1920.0, 1080.0],
+    "match_mode": { "kind": "match_width_or_height", "weight": 0.5 }
+  },
+  "aspect_mode": {
+    "mode": "clamp_aspect",
+    "min_aspect": 1.333,
+    "max_aspect": 2.388
+  },
+  "safe_area": {
+    "mode": "preset",
+    "preset": "console_action_safe"
+  },
+  "theme": {
+    "name": "apex_carbon",
+    "assumed_world_backdrop": { "r": 0.06, "g": 0.07, "b": 0.10, "a": 1.0 },
+    "colors": {
+      "bg.carbon": { "r": 0.05, "g": 0.06, "b": 0.09, "a": 0.90 },
+      "bg.track": { "r": 0.09, "g": 0.11, "b": 0.15, "a": 0.94 },
+      "fg.primary": { "r": 0.97, "g": 0.98, "b": 1.0, "a": 1.0 },
+      "accent.nitro": { "r": 0.22, "g": 0.80, "b": 1.0, "a": 1.0 },
+      "accent.redline": { "r": 0.98, "g": 0.26, "b": 0.22, "a": 1.0 },
+      "border.carbon": { "r": 0.34, "g": 0.40, "b": 0.48, "a": 0.80 }
+    },
+    "fonts": {
+      "speed.hero": { "family": "Orbitron", "size": 36.0, "weight": "bold", "line_height": 1.1, "letter_spacing": 1.0 },
+      "telemetry.mono": { "family": "JetBrainsMono", "size": 18.0, "weight": "bold", "line_height": 1.2, "letter_spacing": 0.4 },
+      "telemetry.label": { "family": "Inter", "size": 15.0, "weight": "semi_bold", "line_height": 1.2, "letter_spacing": 0.2 }
+    },
+    "classes": {
+      "telemetry_card": {
+        "background_token": "bg.carbon",
+        "foreground_token": "fg.primary",
+        "border_color_token": "border.carbon",
+        "border_width": 1.5,
+        "corner_radius": 8.0,
+        "padding": { "top": 10.0, "right": 14.0, "bottom": 10.0, "left": 14.0 },
+        "font_token": "telemetry.label"
+      },
+      "pit_control": {
+        "background_token": "bg.carbon",
+        "foreground_token": "fg.primary",
+        "border_color_token": "border.carbon",
+        "border_width": 1.5,
+        "corner_radius": 6.0,
+        "padding": { "top": 8.0, "right": 12.0, "bottom": 8.0, "left": 12.0 },
+        "font_token": "telemetry.label",
+        "states": {
+          "focused": {
+            "border_color_token": "accent.nitro",
+            "border_width": 2.5
+          }
+        }
+      }
+    }
+  },
+  "locale": {
+    "active_locale": "en-US",
+    "fallback_locale": "en-US",
+    "entries": {
+      "en-US": {
+        "race.pos": "POS {race.position} / {race.racers}",
+        "race.lap": "LAP {race.lap} / {race.total_laps}",
+        "race.time": "{race.lap_time}",
+        "race.speed": "{vehicle.speed_kph:.0} KM/H",
+        "race.gear": "GEAR {vehicle.gear}",
+        "race.tcs": "Traction Control",
+        "race.brake_bias": "Brake Bias",
+        "race.pit_req": "Request Pit"
+      }
+    }
+  },
+  "initial_data": {
+    "values": {
+      "race.position": { "type": "int", "value": 2 },
+      "race.racers": { "type": "int", "value": 12 },
+      "race.lap": { "type": "int", "value": 3 },
+      "race.total_laps": { "type": "int", "value": 5 },
+      "race.lap_time": { "type": "text", "value": "01:24.382" },
+      "vehicle.speed_kph": { "type": "float", "value": 264.0 },
+      "vehicle.gear": { "type": "int", "value": 5 },
+      "vehicle.rpm": { "type": "float", "value": 7600.0 },
+      "vehicle.max_rpm": { "type": "float", "value": 9000.0 },
+      "vehicle.nitro": { "type": "float", "value": 74.0 },
+      "vehicle.max_nitro": { "type": "float", "value": 100.0 },
+      "vehicle.pos": { "type": "vec2", "value": [310.0, 92.0] },
+      "vehicle.heading": { "type": "float", "value": 1.15 },
+      "track.zoom": { "type": "float", "value": 0.85 },
+      "assist.tcs": { "type": "bool", "value": true },
+      "assist.brake_bias": { "type": "float", "value": 0.54 }
+    }
+  },
+  "root": {
+    "id": "root",
+    "kind": { "widget": "panel" },
+    "layout": {
+      "anchor_preset": "full_rect",
+      "respect_safe_area": false
+    },
+    "children": [
+      {
+        "id": "race_standing_panel",
+        "kind": { "widget": "panel" },
+        "style_classes": ["telemetry_card"],
+        "layout": {
+          "anchor_preset": "top_left",
+          "constraints": {
+            "width": { "unit": "fixed", "value": 260.0 },
+            "height": { "unit": "fixed", "value": 104.0 }
+          },
+          "children_layout": {
+            "mode": "stack",
+            "direction": "vertical",
+            "gap": 6.0
+          }
+        },
+        "children": [
+          {
+            "id": "pos_label",
+            "kind": { "widget": "label", "loc_key": "race.pos" },
+            "style": { "font_token": "telemetry.mono", "foreground_token": "accent.nitro" }
+          },
+          {
+            "id": "lap_label",
+            "kind": { "widget": "label", "loc_key": "race.lap" },
+            "style": { "font_token": "telemetry.mono" }
+          },
+          {
+            "id": "time_label",
+            "kind": { "widget": "label", "loc_key": "race.time" },
+            "style": { "font_token": "telemetry.mono" }
+          }
+        ]
+      },
+      {
+        "id": "track_map_panel",
+        "kind": { "widget": "panel" },
+        "style_classes": ["telemetry_card"],
+        "layout": {
+          "anchor_preset": "top_right",
+          "constraints": {
+            "width": { "unit": "fixed", "value": 210.0 },
+            "height": { "unit": "fixed", "value": 210.0 }
+          }
+        },
+        "children": [
+          {
+            "id": "track_minimap",
+            "kind": {
+              "widget": "minimap_hook",
+              "shape": "rect",
+              "rotate_with_player": false,
+              "zoom_binding": "track.zoom",
+              "player_pos_binding": "vehicle.pos",
+              "player_heading_binding": "vehicle.heading"
+            },
+            "layout": { "anchor_preset": "full_rect", "mirror_in_rtl": false }
+          }
+        ]
+      },
+      {
+        "id": "split_toasts",
+        "kind": {
+          "widget": "notification_toast",
+          "max_visible": 2,
+          "gap": 8.0,
+          "toast_height": 54.0
+        },
+        "style_classes": ["telemetry_card"],
+        "layout": {
+          "anchor_preset": "top_center",
+          "constraints": {
+            "width": { "unit": "fixed", "value": 300.0 },
+            "height": { "unit": "fixed", "value": 120.0 }
+          }
+        }
+      },
+      {
+        "id": "pit_mfd",
+        "kind": { "widget": "panel" },
+        "style_classes": ["telemetry_card"],
+        "layout": {
+          "anchor_preset": "bottom_left",
+          "constraints": {
+            "width": { "unit": "fixed", "value": 270.0 },
+            "height": { "unit": "fixed", "value": 182.0 }
+          },
+          "children_layout": {
+            "mode": "stack",
+            "direction": "vertical",
+            "gap": 8.0,
+            "align": "stretch"
+          }
+        },
+        "children": [
+          {
+            "id": "tcs_toggle",
+            "kind": {
+              "widget": "toggle",
+              "loc_key": "race.tcs",
+              "binding": "assist.tcs",
+              "default_checked": true
+            },
+            "style_classes": ["pit_control"],
+            "focusable": true,
+            "layout": {
+              "constraints": {
+                "width": { "unit": "fill" },
+                "height": { "unit": "fixed", "value": 46.0 }
+              }
+            }
+          },
+          {
+            "id": "brake_bias_slider",
+            "kind": {
+              "widget": "slider",
+              "loc_key": "race.brake_bias",
+              "binding": "assist.brake_bias",
+              "min": 0.4,
+              "max": 0.7,
+              "step": 0.02,
+              "default_value": 0.54
+            },
+            "style_classes": ["pit_control"],
+            "focusable": true,
+            "layout": {
+              "constraints": {
+                "width": { "unit": "fill" },
+                "height": { "unit": "fixed", "value": 52.0 }
+              }
+            }
+          },
+          {
+            "id": "pit_button",
+            "kind": {
+              "widget": "button",
+              "loc_key": "race.pit_req",
+              "action_id": "request_pit_stop"
+            },
+            "style_classes": ["pit_control"],
+            "focusable": true,
+            "layout": {
+              "constraints": {
+                "width": { "unit": "fill" },
+                "height": { "unit": "fixed", "value": 46.0 }
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "tachometer_cluster",
+        "kind": { "widget": "panel" },
+        "style_classes": ["telemetry_card"],
+        "layout": {
+          "anchor_preset": "bottom_right",
+          "constraints": {
+            "width": { "unit": "fixed", "value": 340.0 },
+            "height": { "unit": "fixed", "value": 152.0 }
+          },
+          "children_layout": {
+            "mode": "stack",
+            "direction": "vertical",
+            "gap": 8.0,
+            "align": "stretch"
+          }
+        },
+        "children": [
+          {
+            "id": "speed_readout",
+            "kind": { "widget": "label", "loc_key": "race.speed" },
+            "style": { "font_token": "speed.hero", "text_align": "end" }
+          },
+          {
+            "id": "gear_readout",
+            "kind": { "widget": "label", "loc_key": "race.gear" },
+            "style": { "font_token": "telemetry.mono", "foreground_token": "accent.nitro", "text_align": "end" }
+          },
+          {
+            "id": "rpm_bar",
+            "kind": {
+              "widget": "progress_bar",
+              "binding": { "path": "vehicle.rpm", "max_path": "vehicle.max_rpm" },
+              "segments": 9,
+              "fill_color": { "r": 0.96, "g": 0.62, "b": 0.14, "a": 1.0 },
+              "delayed_ghost": false
+            },
+            "style": { "background_token": "bg.track", "corner_radius": 3.0 },
+            "layout": {
+              "constraints": {
+                "width": { "unit": "fill" },
+                "height": { "unit": "fixed", "value": 24.0 }
+              }
+            },
+            "state_machine": {
+              "initial": "normal",
+              "transitions": [
+                {
+                  "to": "alert",
+                  "condition": {
+                    "trigger": "data_ratio_threshold",
+                    "path": "vehicle.rpm",
+                    "max_path": "vehicle.max_rpm",
+                    "op": "ge",
+                    "ratio": 0.88
+                  }
+                },
+                {
+                  "from": "alert",
+                  "to": "normal",
+                  "condition": {
+                    "trigger": "data_ratio_threshold",
+                    "path": "vehicle.rpm",
+                    "max_path": "vehicle.max_rpm",
+                    "op": "lt",
+                    "ratio": 0.88
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "id": "nitro_bar",
+            "kind": {
+              "widget": "progress_bar",
+              "binding": { "path": "vehicle.nitro", "max_path": "vehicle.max_nitro" },
+              "segments": 4,
+              "fill_color": { "r": 0.22, "g": 0.80, "b": 1.0, "a": 1.0 },
+              "delayed_ghost": true,
+              "ghost_delay_s": 0.25,
+              "ghost_drain_per_sec": 0.8
+            },
+            "style": { "background_token": "bg.track", "corner_radius": 3.0 },
+            "layout": {
+              "constraints": {
+                "width": { "unit": "fill" },
+                "height": { "unit": "fixed", "value": 18.0 }
+              }
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

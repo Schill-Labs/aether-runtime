@@ -1,0 +1,12 @@
+[package]
+name = "aether-hud"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Data-driven, render-agnostic in-game UI/HUD layout, widget kit, focus navigation, data binding, WCAG validation, and deterministic draw-list engine"
+
+[dependencies]
+aether-diag = { path = "../aether-diag" }
+serde.workspace = true
+serde_json.workspace = true
