@@ -4,7 +4,7 @@ on:
   push:
     branches: [main, 'cursor/**']
   pull_request:
-    branches: [main]
+    branches: [main, 'claude/engine-systems']
 
 jobs:
   js-benches:
