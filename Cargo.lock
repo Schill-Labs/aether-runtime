@@ -152,6 +152,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "aether-gi"
+version = "0.1.0"
+dependencies = [
+ "aether-diag",
+ "glam 0.33.12",
+ "naga",
+]
+
+[[package]]
 name = "aether-host"
 version = "0.1.0"
 dependencies = [
