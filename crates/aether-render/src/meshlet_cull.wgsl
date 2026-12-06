@@ -184,7 +184,7 @@ fn cs_cull_pass1(@builtin(global_invocation_id) gid: vec3<u32>) {
     let scale = max(abs(inst.roughness_scale.y), 1.0e-4);
     let cam = cull.camera_pos_fov_scale.xyz;
     let proj_scale = cull.camera_pos_fov_scale.w;
-    let threshold = max(cull.params.x * max(inst.roughness_scale.z, 0.1), 0.05);
+    let threshold = max(cull.params.x * max(abs(inst.roughness_scale.z), 0.1), 0.05);
     let znear = max(cull.params.y, 0.01);
 
     // 1. Continuous Nanite-style DAG Cluster LOD Cut (pop-free monotonic cut).
@@ -213,7 +213,7 @@ fn cs_cull_pass1(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
 
     // 3. Normal-Cone Backface Culling (conservatively checks against sphere radius).
-    if cull.params.z > 0.5 && m.cone.w < 0.99 {
+    if cull.params.z > 0.5 && inst.roughness_scale.z >= 0.0 && m.cone.w < 0.99 {
         let to_center = world_center - cam;
         let dist = length(to_center);
         if dist > world_radius + 0.05 {
