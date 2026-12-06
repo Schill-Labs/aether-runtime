@@ -27,7 +27,7 @@ pub struct CodeInfo {
 }
 
 impl CodeInfo {
-    /// `IMP`, `VAL`, `COOK`, `GEN`, or `REF`.
+    /// The area segment of a registered code.
     pub fn area(self) -> &'static str {
         match self.code.split('-').nth(1) {
             Some("IMP") => "IMP",
@@ -35,6 +35,7 @@ impl CodeInfo {
             Some("COOK") => "COOK",
             Some("GEN") => "GEN",
             Some("REF") => "REF",
+            Some("SQ") => "SQ",
             _ => "UNK",
         }
     }
@@ -253,7 +254,17 @@ codes! {
     (REF_UNKNOWN, "AE-REF-0009", Severity::Error, "The asset id or path is not in the graph.", Some("check_path"), false, false),
 }
 
-/// Every registered code: the shared table, presets, binary FBX, game-ready, then the asset graph.
+codes! {
+    SEQUENCER_CODES;
+    (SQ_TIME, "AE-SQ-0001", Severity::Error, "A sequencer range or time mapping is invalid.", None, false, false),
+    (SQ_CURVE, "AE-SQ-0002", Severity::Error, "A sequencer key or interpolation segment is invalid.", None, false, false),
+    (SQ_TRACK, "AE-SQ-0003", Severity::Error, "A sequencer track has invalid authored data.", None, false, false),
+    (SQ_SEQUENCE, "AE-SQ-0004", Severity::Error, "A sequencer asset id or subsequence graph is invalid.", None, false, false),
+    (SQ_TAKE, "AE-SQ-0005", Severity::Error, "A recorded take has invalid metadata.", None, false, false),
+    (SQ_RENDER, "AE-SQ-0006", Severity::Error, "A movie render job has invalid settings.", None, false, false),
+}
+
+/// Every registered code in catalog order.
 pub fn iter_codes() -> impl Iterator<Item = &'static CodeInfo> {
     CODES
         .iter()
@@ -261,6 +272,7 @@ pub fn iter_codes() -> impl Iterator<Item = &'static CodeInfo> {
         .chain(FBX_BINARY_CODES.iter())
         .chain(GAMEREADY_CODES.iter())
         .chain(REF_CODES.iter())
+        .chain(SEQUENCER_CODES.iter())
 }
 
 /// Look up `code`.
