@@ -909,6 +909,86 @@
       "reserved": false,
       "severity": "error",
       "summary": "The asset id or path is not in the graph."
+    },
+    {
+      "area": "UNK",
+      "code": "AE-GR-0001",
+      "docs": "docs/diag/codes.json#AE-GR-0001",
+      "fix_auto": false,
+      "fix_kind": null,
+      "reserved": false,
+      "severity": "error",
+      "summary": "The visual script document could not be read or written."
+    },
+    {
+      "area": "UNK",
+      "code": "AE-GR-0002",
+      "docs": "docs/diag/codes.json#AE-GR-0002",
+      "fix_auto": false,
+      "fix_kind": null,
+      "reserved": false,
+      "severity": "error",
+      "summary": "A visual script declaration is invalid or does not resolve."
+    },
+    {
+      "area": "UNK",
+      "code": "AE-GR-0003",
+      "docs": "docs/diag/codes.json#AE-GR-0003",
+      "fix_auto": false,
+      "fix_kind": null,
+      "reserved": false,
+      "severity": "error",
+      "summary": "A visual script pin has a missing, ambiguous, or incompatible connection."
+    },
+    {
+      "area": "UNK",
+      "code": "AE-GR-0004",
+      "docs": "docs/diag/codes.json#AE-GR-0004",
+      "fix_auto": false,
+      "fix_kind": null,
+      "reserved": false,
+      "severity": "error",
+      "summary": "A visual script data or execution path is invalid."
+    },
+    {
+      "area": "UNK",
+      "code": "AE-GR-0005",
+      "docs": "docs/diag/codes.json#AE-GR-0005",
+      "fix_auto": false,
+      "fix_kind": null,
+      "reserved": false,
+      "severity": "error",
+      "summary": "A visual script resource limit was exceeded."
+    },
+    {
+      "area": "UNK",
+      "code": "AE-GR-0006",
+      "docs": "docs/diag/codes.json#AE-GR-0006",
+      "fix_auto": false,
+      "fix_kind": null,
+      "reserved": false,
+      "severity": "error",
+      "summary": "Visual script arithmetic or a tick calculation failed."
+    },
+    {
+      "area": "UNK",
+      "code": "AE-GR-0007",
+      "docs": "docs/diag/codes.json#AE-GR-0007",
+      "fix_auto": false,
+      "fix_kind": null,
+      "reserved": false,
+      "severity": "error",
+      "summary": "A visual script runtime input or activation operation is invalid."
+    },
+    {
+      "area": "UNK",
+      "code": "AE-GR-0008",
+      "docs": "docs/diag/codes.json#AE-GR-0008",
+      "fix_auto": false,
+      "fix_kind": null,
+      "reserved": false,
+      "severity": "error",
+      "summary": "A visual script update is incompatible with live activations."
     }
   ],
   "schema": "aether.diag.catalog.v1"

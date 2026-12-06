@@ -6,6 +6,7 @@ members = [
   "crates/aether-design",
   "crates/aether-validate",
   "crates/aether-assetgraph",
+  "crates/aether-graph",
   "crates/aether-assetkit",
   "crates/aether-editor",
   "crates/aether-agent",
