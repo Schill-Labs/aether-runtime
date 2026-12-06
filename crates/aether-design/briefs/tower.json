@@ -1,0 +1,42 @@
+{
+  "schema": "aether.levelbrief.v1",
+  "name": "vertical_tower",
+  "seed": 11,
+  "snap": 1,
+  "pillars": ["climb the tower", "each landing is a beat"],
+  "player_fantasy": "a climber who earns the roof",
+  "metrics": {
+    "capsule_height": 1.8,
+    "capsule_radius": 0.3,
+    "jump_height": 1.2,
+    "jump_distance": 3.0,
+    "walk_speed": 4.5,
+    "sprint_speed": 7.0,
+    "step_height": 0.4,
+    "max_slope_deg": 40.0,
+    "crouch_height": 1.1
+  },
+  "spaces": [
+    { "id": "base", "kind": "vertical", "size": [8, 4, 8] },
+    { "id": "mid", "kind": "vertical", "size": [8, 4, 8] },
+    { "id": "top", "kind": "vertical", "size": [8, 4, 8] }
+  ],
+  "connections": [
+    { "from": "base", "to": "mid", "kind": "stairs" },
+    { "from": "mid", "to": "top", "kind": "stairs" }
+  ],
+  "beats": [
+    { "id": "ground", "space": "base", "intensity": 0.2, "encounter": "none" },
+    { "id": "landing", "space": "mid", "intensity": 0.5, "encounter": "skirmish" },
+    { "id": "roof", "space": "top", "intensity": 0.85, "encounter": "boss" }
+  ],
+  "sightlines": { "max_m": 20 },
+  "cover_density": 0.0,
+  "paths": { "critical": ["base", "mid", "top"], "optional": [] },
+  "landmarks": [{ "id": "beacon", "space": "top", "at": [0.5, 0.2] }],
+  "spawns": [
+    { "id": "player", "space": "base", "role": "player", "at": [0.3, 0.7] }
+  ],
+  "objectives": [{ "id": "roof", "space": "top", "at": [0.6, 0.4] }],
+  "time_to_traverse": { "critical_s": 60, "min_s": 1, "speed": "walk" }
+}
