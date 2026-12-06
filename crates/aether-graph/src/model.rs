@@ -1,6 +1,7 @@
 use crate::GraphError;
 use aether_diag::codes::{GR_DECLARATION, GR_FORMAT, GR_LIMIT};
 use serde::{Deserialize, Serialize};
+use std::io::{self, Write};
 use std::sync::Arc;
 
 pub const SCHEMA: &str = "aether.graph.v1";
@@ -147,12 +148,12 @@ impl Graph {
     /// Serializes source in authoring order. Validates graph semantics before writing.
     pub fn to_json(&self) -> Result<String, GraphError> {
         self.validate()?;
-        let json = serde_json::to_string_pretty(self)
-            .map_err(|error| GraphError::new(&GR_FORMAT, error.to_string()))?;
-        if json.len() > MAX_JSON_BYTES {
-            return Err(GraphError::new(&GR_LIMIT, "graph JSON exceeds 8 MiB"));
-        }
-        Ok(json)
+        let mut json = GraphJson(Vec::new());
+        serde_json::to_writer_pretty(&mut json, self).map_err(|error| {
+            let code = if error.is_io() { &GR_LIMIT } else { &GR_FORMAT };
+            GraphError::new(code, error.to_string())
+        })?;
+        String::from_utf8(json.0).map_err(|error| GraphError::new(&GR_FORMAT, error.to_string()))
     }
 
     pub(crate) fn check_schema(&self) -> Result<(), GraphError> {
@@ -194,6 +195,22 @@ impl Graph {
                 },
             )
             .map_err(|error| error.at(node_span(&routine.name, id)))
+    }
+}
+
+struct GraphJson(Vec<u8>);
+
+impl Write for GraphJson {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if bytes.len() > MAX_JSON_BYTES - self.0.len() {
+            return Err(io::Error::other("graph JSON exceeds 8 MiB"));
+        }
+        self.0.extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
     }
 }
 

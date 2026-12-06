@@ -187,3 +187,45 @@ fn typed_catalog_is_current() {
         include_str!("../../../docs/diag/codes.json").replace("\r\n", "\n")
     );
 }
+
+#[test]
+fn json_write_stops_at_the_same_size_limit_as_read() {
+    let text = Value::Text("x".repeat(MAX_TEXT_BYTES).into());
+    let mut nodes = vec![Node::new(0, NodeKind::Entry {})];
+    nodes.extend((1..=128).map(|id| {
+        Node::new(
+            id,
+            NodeKind::Constant {
+                value: text.clone(),
+            },
+        )
+    }));
+    let source = event(nodes, vec![]);
+    source.validate().unwrap();
+    assert_eq!(
+        source.to_json().unwrap_err().diagnostic().code,
+        "AE-GR-0005"
+    );
+}
+
+#[test]
+fn value_routines_cannot_exit_without_a_result() {
+    let mut graph = event(vec![Node::new(1, NodeKind::Entry {})], vec![]);
+    graph.routines[0].kind = RoutineKind::Function;
+    graph.routines[0].result = Some(Type::Float);
+    assert!(invalid(&graph, "AE-GR-0004")
+        .to_string()
+        .contains("without a return value"));
+    graph.routines[0].nodes.push(Node {
+        id: 2,
+        kind: NodeKind::Return {},
+        defaults: vec![DefaultInput {
+            pin: 1,
+            value: Value::Float(f64::NAN),
+        }],
+    });
+    graph.routines[0].wires.push(wire((1, 0), (2, 0)));
+    invalid(&graph, "AE-GR-0003");
+    graph.routines[0].nodes[1].defaults[0].value = Value::Float(7.0);
+    graph.validate().unwrap();
+}

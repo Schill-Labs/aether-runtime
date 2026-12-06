@@ -96,6 +96,28 @@ fn requested(stop: Stop) -> AsyncRequest {
     request
 }
 
+#[test]
+fn documented_graph_runs_on_explicit_ticks() {
+    let guide = include_str!("../../../docs/scripting/visual-scripting.md").replace("\r\n", "\n");
+    let source = guide
+        .split_once("```json\n")
+        .unwrap()
+        .1
+        .split_once("\n```")
+        .unwrap()
+        .0;
+    let mut vm = Vm::new(compile(&Graph::from_json(source).unwrap()).unwrap());
+    vm.advance_to(100).unwrap();
+    let event = vm.start("begin_play", &[Value::Entity(42)]).unwrap();
+    assert_eq!(vm.run(event, 256).unwrap(), Stop::Sleeping { until: 102 });
+    vm.advance_to(102).unwrap();
+    assert_eq!(
+        vm.run(event, 256).unwrap(),
+        emitted("door_ready", Value::Entity(42))
+    );
+    assert_eq!(vm.run(event, 256).unwrap(), Stop::Finished);
+}
+
 fn counter() -> Graph {
     let mut event = routine("increment", RoutineKind::Event);
     event.parameters.push(param("limit", Type::Int));
@@ -422,7 +444,9 @@ fn ticks_and_async_completions_are_explicit_and_stale_tokens_fail() {
         error.diagnostic().span.as_deref(),
         Some("routines[\"loot\"].nodes[4]")
     );
+    let cancelled = requested(vm.run(second, 1000).unwrap());
     assert!(vm.cancel(second));
+    assert!(vm.complete(cancelled.id, Value::Bool(true)).is_err());
     assert!(vm.ready().next().is_none());
 }
 
@@ -452,7 +476,7 @@ fn reload_pins_waiting_code_and_preserves_compatible_globals_atomically() {
         .find(|node| node.id == 2)
         .unwrap()
         .kind = emit("received_v2", Some(Type::Text));
-    vm.reload(&updated).unwrap();
+    vm.install(compile(&updated).unwrap()).unwrap();
     assert_eq!(vm.global("count"), Some(&Value::Int(8)));
     assert_eq!(vm.global("new"), Some(&Value::Bool(true)));
 
@@ -601,4 +625,112 @@ fn invalid_macro_cycles_and_transitive_function_latency_are_rejected() {
     .wire((4, 0), (101, 1));
     body.wires[0].to.node = 101;
     assert!(compile(&graph).unwrap_err().to_string().contains("cycle"));
+}
+
+#[test]
+fn delay_zero_falls_through_and_negative_or_overflowing_delays_fault() {
+    let mut body = routine("timer", RoutineKind::Event);
+    body.parameters.push(param("ticks", Type::Int));
+    body.node(1, NodeKind::Delay {})
+        .node(2, NodeKind::Parameter { index: 0 })
+        .wire((0, 0), (1, 0))
+        .wire((2, 0), (1, 1));
+    let mut vm = Vm::new(compile(&graph(vec![body])).unwrap());
+    vm.advance_to(u64::MAX).unwrap();
+    let zero = vm.start("timer", &[Value::Int(0)]).unwrap();
+    assert_eq!(vm.run(zero, 100).unwrap(), Stop::Finished);
+    for ticks in [-1, 1] {
+        let id = vm.start("timer", &[Value::Int(ticks)]).unwrap();
+        assert_eq!(vm.run(id, 100).unwrap_err().diagnostic().code, "AE-GR-0006");
+    }
+    assert_eq!(vm.tick(), u64::MAX);
+}
+
+#[test]
+fn pure_dependencies_are_iterative_and_bounded() {
+    let mut body = routine("chain", RoutineKind::Event);
+    body.node(1, emit("answer", Some(Type::Bool)))
+        .wire((0, 0), (1, 0));
+    for node in 2..4098 {
+        body.node(node, NodeKind::Not {});
+        if node == 2 {
+            body.input(node, 0, Value::Bool(true));
+        } else {
+            body.wire((node - 1, 0), (node, 0));
+        }
+    }
+    body.wire((4097, 0), (1, 1));
+    let mut source = graph(vec![body]);
+    let mut vm = Vm::new(compile(&source).unwrap());
+    let id = vm.start("chain", &[]).unwrap();
+    assert_eq!(
+        vm.run(id, 20_000).unwrap(),
+        emitted("answer", Value::Bool(true))
+    );
+    let body = &mut source.routines[0];
+    body.wires.pop();
+    body.node(4098, NodeKind::Not {})
+        .wire((4097, 0), (4098, 0))
+        .wire((4098, 0), (1, 1));
+    assert_eq!(
+        compile(&source).unwrap_err().diagnostic().code,
+        "AE-GR-0005"
+    );
+}
+
+#[test]
+fn irreducible_control_flow_matches_a_path_cut_oracle() {
+    const COUNT: usize = 24;
+    let mut seed = 533_u64;
+    let mut valid = 0;
+    let mut invalid = 0;
+    for _ in 0..128 {
+        let mut ids: Vec<_> = (1..=COUNT).collect();
+        shuffle(&mut ids, &mut seed);
+        let (producer, consumer) = (ids[0], ids[1]);
+        let mut body = routine("check", RoutineKind::Event);
+        let mut edges = vec![vec![1]; COUNT + 1];
+        body.wire((0, 0), (1, 0));
+        for (id, successors) in edges.iter_mut().enumerate().skip(1) {
+            let id_wire = id as NodeId;
+            let next = id % COUNT + 1;
+            *successors = vec![next];
+            body.wire((id_wire, 0), (next as NodeId, 0));
+            if id == producer {
+                body.node(
+                    id_wire,
+                    NodeKind::Await {
+                        operation: "value".into(),
+                        parameters: vec![],
+                        result: Type::Int,
+                    },
+                )
+                .wire((id_wire, 1), (consumer as NodeId, 1));
+            } else if id == consumer {
+                body.node(id_wire, emit("answer", Some(Type::Int)));
+            } else {
+                let alt = ids[id - 1];
+                successors.push(alt);
+                body.node(id_wire, NodeKind::Branch {})
+                    .input(id_wire, 1, Value::Bool(false))
+                    .wire((id_wire, 1), (alt as NodeId, 0));
+            }
+        }
+        let mut work = vec![0];
+        let mut seen = [false; COUNT + 1];
+        while let Some(id) = work.pop() {
+            if id != producer && !std::mem::replace(&mut seen[id], true) {
+                work.extend(&edges[id]);
+            }
+        }
+        let compiled = compile(&graph(vec![body]));
+        if seen[consumer] {
+            invalid += 1;
+            assert_eq!(compiled.unwrap_err().diagnostic().code, "AE-GR-0004");
+        } else {
+            valid += 1;
+            compiled.unwrap();
+        }
+    }
+    assert!(valid > 0 && invalid > 0);
 }

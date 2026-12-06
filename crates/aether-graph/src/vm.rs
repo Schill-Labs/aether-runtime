@@ -301,7 +301,13 @@ impl Vm {
     /// Atomically installs a new program for future activations. Every live activation
     /// keeps its original program and shares compatible globals with the new program.
     pub fn reload(&mut self, graph: &Graph) -> Result<(), GraphError> {
-        let next = Arc::new(compile(graph)?);
+        self.install(compile(graph)?)
+    }
+
+    /// Installs a precompiled revision using the same migration rules as `reload`.
+    /// A host can compile once and share the resulting program across instances.
+    pub fn install(&mut self, program: impl Into<Arc<Program>>) -> Result<(), GraphError> {
+        let next = program.into();
         let mut globals: BTreeMap<_, _> = next.globals.iter().cloned().collect();
         let mut inspected = BTreeSet::new();
         for activation in self.activations.values() {
