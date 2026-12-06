@@ -74,6 +74,14 @@ struct CullStats {
 @group(0) @binding(7) var<storage, read_write> group_counts: array<atomic<u32>>;
 @group(0) @binding(8) var<storage, read_write> occluded_list: array<u32>;
 
+// Integrated scenes use binding 4 for [jobs][page mappings]. Standalone draws
+// use it as their visible-instance list.
+fn page_record(index: u32) -> vec4<u32> {
+    let i = index * 4u;
+    return vec4<u32>(visible_instances[i], visible_instances[i + 1u],
+                     visible_instances[i + 2u], visible_instances[i + 3u]);
+}
+
 fn project_error(error: f32, sphere_center: vec3<f32>, sphere_radius: f32, cam_pos: vec3<f32>, proj_scale: f32, znear: f32) -> f32 {
     if error >= 1.0e18 {
         return 1.0e18;
@@ -166,9 +174,17 @@ fn cs_cull_pass1(@builtin(global_invocation_id) gid: vec3<u32>) {
 
     var inst_idx = 0u;
     var meshlet_idx = 0u;
+    var page = vec4<u32>(0u);
+    var double_sided = false;
     if multi_mat {
-        meshlet_idx = idx;
-        inst_idx = u32(meshlets[meshlet_idx].error_lod.w + 0.5);
+        let job = page_record(idx);
+        page = page_record(meshlet_count + job.y);
+        if page.x == 0u {
+            return;
+        }
+        meshlet_idx = page.x - 1u + job.z;
+        inst_idx = job.x;
+        double_sided = job.w != 0u;
         if inst_idx >= cull.counts.y {
             return;
         }
@@ -187,16 +203,27 @@ fn cs_cull_pass1(@builtin(global_invocation_id) gid: vec3<u32>) {
     let threshold = max(cull.params.x * max(inst.roughness_scale.z, 0.1), 0.05);
     let znear = max(cull.params.y, 0.01);
 
-    // 1. Continuous Nanite-style DAG Cluster LOD Cut (pop-free monotonic cut).
-    // A cluster renders iff its own projected error <= threshold AND its parent's projected error > threshold.
+    // A complete region level replaces its parent. When the finer level is
+    // absent, the finest available level still covers the whole region.
     let world_center = transform_point(inst, m.sphere.xyz);
     let world_radius = m.sphere.w * scale;
     let parent_world_center = transform_point(inst, m.parent_sphere.xyz);
     let parent_world_radius = m.parent_sphere.w * scale;
 
-    let self_proj = project_error(m.error_lod.x * scale, world_center, world_radius, cam, proj_scale, znear);
+    var lod_center = world_center;
+    var lod_radius = world_radius;
+    var finest_resident = false;
+    if multi_mat {
+        lod_center = parent_world_center;
+        lod_radius = parent_world_radius;
+        finest_resident = true;
+        if page.w != 0xffffffffu {
+            finest_resident = page_record(meshlet_count + page.w).x == 0u;
+        }
+    }
+    let self_proj = project_error(m.error_lod.x * scale, lod_center, lod_radius, cam, proj_scale, znear);
     let parent_proj = project_error(m.error_lod.y * scale, parent_world_center, parent_world_radius, cam, proj_scale, znear);
-    if !(self_proj <= threshold && parent_proj > threshold) {
+    if !((self_proj <= threshold || finest_resident) && parent_proj > threshold) {
         atomicAdd(&stats.lod_culled, 1u);
         return;
     }
@@ -213,7 +240,7 @@ fn cs_cull_pass1(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
 
     // 3. Normal-Cone Backface Culling (conservatively checks against sphere radius).
-    if cull.params.z > 0.5 && m.cone.w < 0.99 {
+    if cull.params.z > 0.5 && m.cone.w < 0.99 && !double_sided {
         let to_center = world_center - cam;
         let dist = length(to_center);
         if dist > world_radius + 0.05 {
@@ -255,8 +282,8 @@ fn cs_cull_pass1(@builtin(global_invocation_id) gid: vec3<u32>) {
             indirect_args[out_idx] = DrawIndexedIndirect(
                 m.draw_info.y,
                 1u,
-                m.draw_info.x,
-                i32(m.draw_info.z),
+                page.y + m.draw_info.x,
+                i32(page.z + m.draw_info.z),
                 inst_idx,
             );
         }
@@ -286,9 +313,15 @@ fn cs_cull_pass2(@builtin(global_invocation_id) gid: vec3<u32>) {
 
     var inst_idx = 0u;
     var meshlet_idx = 0u;
+    var page = vec4<u32>(0u);
     if multi_mat {
-        meshlet_idx = idx;
-        inst_idx = u32(meshlets[meshlet_idx].error_lod.w + 0.5);
+        let job = page_record(idx);
+        page = page_record(meshlet_count + job.y);
+        if page.x == 0u {
+            return;
+        }
+        meshlet_idx = page.x - 1u + job.z;
+        inst_idx = job.x;
         if inst_idx >= cull.counts.y {
             return;
         }
@@ -328,8 +361,8 @@ fn cs_cull_pass2(@builtin(global_invocation_id) gid: vec3<u32>) {
             indirect_args[out_idx] = DrawIndexedIndirect(
                 m.draw_info.y,
                 1u,
-                m.draw_info.x,
-                i32(m.draw_info.z),
+                page.y + m.draw_info.x,
+                i32(page.z + m.draw_info.z),
                 inst_idx,
             );
         }

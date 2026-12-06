@@ -8,6 +8,7 @@
 //! - GPU compute culling (`meshlet_cull.wgsl`) -> compacted `DrawIndexedIndirect` buffer
 //! - Real GPU indirect rasterization + exact GPU culling telemetry
 
+use crate::meshlet_pages::{CookedMeshletAsset, MeshletPageStreamer, MeshletStreamingFallback, MeshletStreamingStats, PageIo};
 use crate::pso::PsoDeviceExt;
 use crate::{pbr::DrawVertex, Camera, Light, MeshInstance, RenderError, Vertex};
 use bytemuck::{bytes_of, cast_slice, Pod, Zeroable};
@@ -467,23 +468,8 @@ impl MeshletVert for DrawVertex {
     }
 }
 
-/// Partition an indexed mesh into hardware-aligned spatial meshlets (<=64 verts, <=124 tris).
-#[allow(clippy::too_many_arguments)]
-fn build_level_meshlets<V: MeshletVert>(
-    vertices: &[V],
-    indices: &[u32],
-    lod_level: u32,
-    self_error: f32,
-    owner_inst: f32,
-    double_sided: bool,
-    out_vertices: &mut Vec<V>,
-    out_indices: &mut Vec<u32>,
-) -> Vec<MeshletGpu> {
+pub(crate) fn spatial_triangle_order<V: MeshletVert>(vertices: &[V], indices: &[u32]) -> Vec<(u32, usize)> {
     let tri_count = indices.len() / 3;
-    if tri_count == 0 {
-        return Vec::new();
-    }
-
     // Spatial Morton-like sort of triangles by quantized centroid so clusters are spatially tight.
     let mut min_p = Vec3::splat(f32::INFINITY);
     let mut max_p = Vec3::splat(f32::NEG_INFINITY);
@@ -514,7 +500,29 @@ fn build_level_meshlets<V: MeshletVert>(
             | (expand_bits(q.z as u32) << 2);
         tri_order.push((code, t));
     }
-    tri_order.sort_unstable_by_key(|&(code, _)| code);
+    tri_order.sort_unstable();
+
+    tri_order
+}
+
+/// Partition an indexed mesh into hardware-aligned spatial meshlets (<=64 verts, <=124 tris).
+#[allow(clippy::too_many_arguments)]
+fn build_level_meshlets<V: MeshletVert>(
+    vertices: &[V],
+    indices: &[u32],
+    lod_level: u32,
+    self_error: f32,
+    owner_inst: f32,
+    double_sided: bool,
+    out_vertices: &mut Vec<V>,
+    out_indices: &mut Vec<u32>,
+) -> Vec<MeshletGpu> {
+    let tri_count = indices.len() / 3;
+    if tri_count == 0 {
+        return Vec::new();
+    }
+
+    let tri_order = spatial_triangle_order(vertices, indices);
 
     let mut meshlets = Vec::new();
     let mut local_map: HashMap<u32, u32> = HashMap::with_capacity(MAX_MESHLET_VERTICES);
@@ -1112,7 +1120,7 @@ fn decimate_for_dag_level<V: MeshletVert>(
 
 /// Append one mesh's monotonic Cluster LOD DAG into shared vertex/index/meshlet buffers.
 #[allow(clippy::too_many_arguments)]
-fn append_mesh_dag<V: MeshletVert>(
+pub(crate) fn append_mesh_dag<V: MeshletVert>(
     vertices: &[V],
     indices: &[u32],
     max_levels: u32,
@@ -2486,10 +2494,9 @@ pub(crate) struct MicroMeshSceneGpu {
     cull_uniform_buf: wgpu::Buffer,
     pub vertex_buf: wgpu::Buffer,
     pub index_buf: wgpu::Buffer,
-    meshlet_buf: wgpu::Buffer,
+    pages: MeshletPageStreamer,
     pub instance_buf: wgpu::Buffer,
     pub indirect_buf: wgpu::Buffer,
-    pub visible_instances_buf: wgpu::Buffer,
     occluded_list_buf: wgpu::Buffer,
     pass2_dispatch_buf: wgpu::Buffer,
     pub stats_buf: wgpu::Buffer,
@@ -2508,8 +2515,7 @@ pub(crate) struct MicroMeshSceneGpu {
 }
 
 pub(crate) struct MicroMeshInputSlice {
-    pub vertices: std::ops::Range<usize>,
-    pub indices: std::ops::Range<u32>,
+    pub asset: Option<Arc<CookedMeshletAsset>>,
     pub material: Option<Arc<wgpu::BindGroup>>,
     pub double_sided: bool,
     pub alpha_masked: bool,
@@ -2517,29 +2523,25 @@ pub(crate) struct MicroMeshInputSlice {
 }
 
 impl MicroMeshSceneGpu {
-    /// Build a unified multi-material MicroMesh DAG from `Renderer`'s indexed `DrawVertex` geometry.
+    /// Build the scene's bounded geometry arena and GPU draw metadata.
+    #[allow(clippy::too_many_arguments)]
     pub fn build(
         device: &wgpu::Device,
+        queue: &wgpu::Queue,
         render_width: u32,
         render_height: u32,
         depth_view: &wgpu::TextureView,
-        all_draw_vertices: &[DrawVertex],
-        all_draw_indices: &[u32],
         mesh_slices: &[MicroMeshInputSlice],
+        stats: &mut MeshletStreamingStats,
+        previous: Option<Self>,
     ) -> Option<Self> {
-        if mesh_slices.is_empty() {
-            return None;
-        }
-        let mut dag_verts: Vec<DrawVertex> = Vec::new();
-        let mut dag_indices: Vec<u32> = Vec::new();
-        let mut dag_meshlets: Vec<MeshletGpu> = Vec::new();
         let mut groups: Vec<MicroMeshGroupMeta> = Vec::new();
         let mut group_map: HashMap<(usize, bool, bool, bool), u32> = HashMap::new();
         let mut mesh_groups: Vec<u32> = Vec::with_capacity(mesh_slices.len());
         let mut group_max_meshlets: Vec<u32> = Vec::new();
         let mut total_lod0_tris = 0u32;
 
-        for (mesh_idx, slice) in mesh_slices.iter().enumerate() {
+        for slice in mesh_slices {
             let bg_ptr = slice.material.as_ref().map_or(0usize, |a| Arc::as_ptr(a) as usize);
             let gkey = (bg_ptr, slice.double_sided, slice.alpha_masked, slice.alpha_blend);
             let gid = *group_map.entry(gkey).or_insert_with(|| {
@@ -2555,54 +2557,34 @@ impl MicroMeshSceneGpu {
             });
             mesh_groups.push(gid);
 
-            let sub_verts = &all_draw_vertices[slice.vertices.clone()];
-            let sub_indices = &all_draw_indices[slice.indices.start as usize..slice.indices.end as usize];
-            let (_, lod0_tris, lod0_m) = append_mesh_dag(
-                sub_verts,
-                sub_indices,
-                4,
-                mesh_idx as f32,
-                slice.double_sided,
-                &mut dag_verts,
-                &mut dag_indices,
-                &mut dag_meshlets,
-            );
-            total_lod0_tris = total_lod0_tris.saturating_add(lod0_tris);
-            group_max_meshlets[gid as usize] = group_max_meshlets[gid as usize].saturating_add(lod0_m.max(1));
+            if let Some(asset) = &slice.asset {
+                let (lod0_tris, draw_capacity) = asset.draw_capacity();
+                total_lod0_tris = total_lod0_tris.saturating_add(lod0_tris);
+                group_max_meshlets[gid as usize] = group_max_meshlets[gid as usize].saturating_add(draw_capacity);
+            }
         }
 
-        if dag_meshlets.is_empty() || groups.is_empty() {
+        let group_stride = group_max_meshlets.iter().copied().max()?.max(1);
+        let total_indirect = u64::from(group_stride) * groups.len() as u64;
+        let indirect_buf_size = total_indirect * 2 * 20;
+        let instance_count = u32::try_from(mesh_slices.len()).ok()?;
+        let instance_buf_size = u64::from(instance_count.max(1)) * size_of::<MeshletInstanceGpu>() as u64;
+        let limits = device.limits();
+        let max_binding = limits.max_buffer_size.min(limits.max_storage_buffer_binding_size);
+        // Visibility IDs reserve seven bits for the triangle and zero for the background.
+        if total_indirect * 2 >= (1 << 25)
+            || indirect_buf_size > max_binding || instance_buf_size > max_binding
+            || group_stride.div_ceil(64) > limits.max_compute_workgroups_per_dimension
+            || groups.len() as u64 > u64::from(limits.max_compute_workgroups_per_dimension)
+        {
+            stats.fallback = Some(MeshletStreamingFallback::DeviceLimits);
             return None;
         }
-
-        let meshlet_count = dag_meshlets.len() as u32;
-        let instance_count = mesh_slices.len() as u32;
-        let group_stride = group_max_meshlets
-            .iter()
-            .copied()
-            .max()
-            .unwrap_or(1)
-            .clamp(1, 65_536);
-        let total_indirect = (groups.len() as u32).saturating_mul(group_stride);
-        let occluded_cap = u64::from(meshlet_count).clamp(1, 1_048_576);
-
-        let vertex_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("aether-mm-scene-vb"),
-            contents: cast_slice(&dag_verts),
-            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::STORAGE,
-        });
-        let index_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("aether-mm-scene-ib"),
-            contents: cast_slice(&dag_indices),
-            usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::STORAGE,
-        });
-        let meshlet_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("aether-mm-scene-meshlets"),
-            contents: cast_slice(&dag_meshlets),
-            usage: wgpu::BufferUsages::STORAGE,
-        });
-        let instance_buf_size =
-            u64::from(instance_count.max(1)) * std::mem::size_of::<MeshletInstanceGpu>() as u64;
+        let inputs: Vec<_> = mesh_slices.iter().map(|s| (s.asset.clone(), s.double_sided)).collect();
+        let mut pages = MeshletPageStreamer::build(device, queue, &inputs, stats, previous.map(|scene| scene.pages))?;
+        let meshlet_count = pages.job_count();
+        let occluded_cap = u64::from(meshlet_count);
+        let [vertex_buf, index_buf, meshlet_buf] = pages.geometry.clone();
         let instance_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("aether-mm-scene-insts"),
             size: instance_buf_size,
@@ -2610,19 +2592,12 @@ impl MicroMeshSceneGpu {
             mapped_at_creation: false,
         });
         // Disjoint Pass-1 [0..G*group_stride) and Pass-2 [G*group_stride..2*G*group_stride).
-        let indirect_buf_size = u64::from(total_indirect.max(1)) * 2 * 20;
         let indirect_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("aether-mm-scene-indirect"),
             size: indirect_buf_size,
             usage: wgpu::BufferUsages::STORAGE
                 | wgpu::BufferUsages::INDIRECT
                 | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let visible_instances_buf = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("aether-mm-scene-vis"),
-            size: 16,
-            usage: wgpu::BufferUsages::STORAGE,
             mapped_at_creation: false,
         });
         let occluded_list_size = occluded_cap * 4;
@@ -2680,7 +2655,7 @@ impl MicroMeshSceneGpu {
             &meshlet_buf,
             &instance_buf,
             &indirect_buf,
-            &visible_instances_buf,
+            &pages.table,
             &stats_buf,
             &hiz.full_view,
             &group_counts_buf,
@@ -2714,14 +2689,11 @@ impl MicroMeshSceneGpu {
         let (prep_pass2_pipeline, prep_pass2_bg) =
             create_prep_pass2_pipeline(device, &stats_buf, &pass2_dispatch_buf, &occluded_list_buf);
 
-        let tracked_bytes = (dag_verts.len() * std::mem::size_of::<DrawVertex>()) as u64
-            + (dag_indices.len() * std::mem::size_of::<u32>()) as u64
-            + (dag_meshlets.len() * std::mem::size_of::<MeshletGpu>()) as u64
-            + instance_buf_size
-            + indirect_buf_size
-            + occluded_list_size
-            + group_counts_size
-            + stats_size * 2;
+        let tracked_bytes = [&instance_buf, &indirect_buf, &occluded_list_buf, &pass2_dispatch_buf,
+            &stats_buf, &stats_readback_buf, &group_counts_buf, &cull_uniform_buf]
+            .iter().map(|buf| buf.size()).sum();
+        pages.set_scene_metadata_bytes(tracked_bytes);
+        *stats = pages.stats();
 
         Some(Self {
             cull_pass1_pipeline,
@@ -2733,10 +2705,9 @@ impl MicroMeshSceneGpu {
             cull_uniform_buf,
             vertex_buf,
             index_buf,
-            meshlet_buf,
+            pages,
             instance_buf,
             indirect_buf,
-            visible_instances_buf,
             occluded_list_buf,
             pass2_dispatch_buf,
             stats_buf,
@@ -2793,10 +2764,10 @@ impl MicroMeshSceneGpu {
             device,
             &self.cull_bgl,
             &self.cull_uniform_buf,
-            &self.meshlet_buf,
+            &self.pages.geometry[2],
             &self.instance_buf,
             &self.indirect_buf,
-            &self.visible_instances_buf,
+            &self.pages.table,
             &self.stats_buf,
             &self.hiz.full_view,
             &self.group_counts_buf,
@@ -2818,14 +2789,21 @@ impl MicroMeshSceneGpu {
             mw = (mw / 2).max(1);
             mh = (mh / 2).max(1);
         }
-        self.tracked_bytes + hiz_bytes
+        self.tracked_bytes + self.pages.geometry.iter().map(wgpu::Buffer::size).sum::<u64>()
+            + self.pages.table.size() + hiz_bytes
+    }
+
+    pub fn streaming_stats(&self) -> MeshletStreamingStats {
+        self.pages.stats()
     }
 
     /// Upload current instance transforms & dispatch Pass-1 GPU compute cull
     /// (LOD + Frustum + Cone + prior-frame Hi-Z).
     #[allow(clippy::too_many_arguments)]
     pub fn cull_pass1(
-        &self,
+        &mut self,
+        io: &PageIo,
+        device: &wgpu::Device,
         queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
         vp: Mat4,
@@ -2846,6 +2824,8 @@ impl MicroMeshSceneGpu {
             gpu_insts.push(MeshletInstanceGpu::from_instance(inst, 1.0, gid as f32));
         }
         self.cull_pass1_raw(
+            io,
+            device,
             queue,
             encoder,
             vp,
@@ -2862,7 +2842,9 @@ impl MicroMeshSceneGpu {
     /// Pass-1 GPU compute cull (LOD + Frustum + Cone + prior-frame Hi-Z).
     #[allow(clippy::too_many_arguments)]
     pub fn cull_pass1_raw(
-        &self,
+        &mut self,
+        io: &PageIo,
+        device: &wgpu::Device,
         queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
         vp: Mat4,
@@ -2886,6 +2868,10 @@ impl MicroMeshSceneGpu {
         queue.write_buffer(&self.instance_buf, 0, cast_slice(&gpu_insts));
 
         let proj_scale = 0.5 * render_height.max(1) as f32 / (fovy_deg.to_radians() * 0.5).tan().max(1e-4);
+        let planes = extract_frustum_planes(vp);
+        self.pages.update(
+            io, device, encoder, planes, eye, proj_scale, znear.max(0.01), &gpu_insts, pixel_error,
+        );
         let (prev_vp, hiz_en) = match self.prev_vp {
             Some(p) => (p, 1.0),
             None => (vp, 0.0),
@@ -2893,7 +2879,7 @@ impl MicroMeshSceneGpu {
         let cull_u = CullUniformsGpu {
             view_proj: vp.to_cols_array_2d(),
             prev_view_proj: prev_vp.to_cols_array_2d(),
-            frustum_planes: extract_frustum_planes(vp),
+            frustum_planes: planes,
             camera_pos_fov_scale: [eye.x, eye.y, eye.z, proj_scale],
             params: [pixel_error.max(0.1), znear.max(0.01), 1.0, 1.0],
             hiz_params: [
@@ -2986,292 +2972,6 @@ impl MicroMeshSceneGpu {
 }
 
 /// Binary magic tag for cooked `.apak` virtualized meshlet DAG pages (`"AMLP"`).
-pub const MESHLET_PAGE_MAGIC: [u8; 4] = *b"AMLP";
-
-/// Fixed target cluster page size (64 KB) for GPU virtualized geometry streaming.
-pub const MESHLET_PAGE_TARGET_BYTES: usize = 64 * 1024;
-
-/// Metadata header for a single streamable meshlet cluster page.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct MeshletPageHeader {
-    pub page_id: u32,
-    pub lod_level: u32,
-    pub cluster_offset: u32,
-    pub cluster_count: u32,
-    pub bounds_center: [f32; 3],
-    pub bounds_radius: f32,
-    pub max_error: f32,
-    pub payload_bytes: u32,
-}
-
-/// Streamable 64 KB-aligned virtualized meshlet page ready for `.apak` storage or GPU upload.
-#[derive(Clone, Debug, PartialEq)]
-pub struct MeshletPage {
-    pub header: MeshletPageHeader,
-    pub payload: Vec<u8>,
-}
-
-/// Real-time telemetry from [`MeshletPageStreamer`].
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct MeshletStreamingStats {
-    pub budget_bytes: u64,
-    pub resident_bytes: u64,
-    pub total_pages: u32,
-    pub resident_pages: u32,
-    pub active_lod_clusters: u32,
-    pub pages_streamed_total: u64,
-    pub evictions_total: u64,
-}
-
-/// Nanite-class LRU GPU cluster page streamer with continuous screen-space error LOD cuts
-/// and strict VRAM budget eviction.
-#[derive(Clone, Debug)]
-pub struct MeshletPageStreamer {
-    budget_bytes: u64,
-    pages: Vec<MeshletPageHeader>,
-    resident: HashMap<u32, u64>,
-    resident_bytes: u64,
-    frame_clock: u64,
-    pages_streamed_total: u64,
-    evictions_total: u64,
-    last_active_clusters: u32,
-}
-
-impl Default for MeshletPageStreamer {
-    fn default() -> Self {
-        Self::new(256 * 1024 * 1024)
-    }
-}
-
-impl MeshletPageStreamer {
-    pub fn new(budget_bytes: u64) -> Self {
-        Self {
-            budget_bytes: budget_bytes.max(16 * 1024),
-            pages: Vec::new(),
-            resident: HashMap::new(),
-            resident_bytes: 0,
-            frame_clock: 0,
-            pages_streamed_total: 0,
-            evictions_total: 0,
-            last_active_clusters: 0,
-        }
-    }
-
-    pub fn set_budget_bytes(&mut self, budget_bytes: u64) {
-        self.budget_bytes = budget_bytes.max(16 * 1024);
-        self.enforce_budget();
-    }
-
-    /// Partition a [`MeshletDag`] into streamable 64 KB cluster pages and cook binary payloads.
-    pub fn cook_meshlet_pages(dag: &MeshletDag) -> Vec<MeshletPage> {
-        let cluster_stride = std::mem::size_of::<MeshletGpu>().max(64);
-        let clusters_per_page = (MESHLET_PAGE_TARGET_BYTES / cluster_stride).clamp(1, 256);
-        let mut out = Vec::new();
-        for (page_idx, chunk) in dag.meshlets.chunks(clusters_per_page).enumerate() {
-            let mut center = Vec3::ZERO;
-            let mut max_err = 0.0_f32;
-            let mut lod_level = 0u32;
-            for m in chunk {
-                center += Vec3::new(m.sphere[0], m.sphere[1], m.sphere[2]);
-                max_err = max_err.max(m.error_lod[0]);
-                lod_level = lod_level.max(m.error_lod[2].max(0.0) as u32);
-            }
-            if !chunk.is_empty() {
-                center /= chunk.len() as f32;
-            }
-            let mut radius = 0.1_f32;
-            for m in chunk {
-                let d = (Vec3::new(m.sphere[0], m.sphere[1], m.sphere[2]) - center).length()
-                    + m.sphere[3].max(0.05);
-                radius = radius.max(d);
-            }
-            let payload = cast_slice(chunk).to_vec();
-            out.push(MeshletPage {
-                header: MeshletPageHeader {
-                    page_id: page_idx as u32,
-                    lod_level,
-                    cluster_offset: (page_idx * clusters_per_page) as u32,
-                    cluster_count: chunk.len() as u32,
-                    bounds_center: center.to_array(),
-                    bounds_radius: radius,
-                    max_error: max_err,
-                    payload_bytes: payload.len() as u32,
-                },
-                payload,
-            });
-        }
-        out
-    }
-
-    /// Serialize cooked meshlet pages into a compact binary `.apak` geometry stream blob.
-    pub fn serialize_pages(pages: &[MeshletPage]) -> Vec<u8> {
-        let mut buf = Vec::with_capacity(16 + pages.len() * 64);
-        buf.extend_from_slice(&MESHLET_PAGE_MAGIC);
-        buf.extend_from_slice(&(pages.len() as u32).to_le_bytes());
-        for p in pages {
-            buf.extend_from_slice(&p.header.page_id.to_le_bytes());
-            buf.extend_from_slice(&p.header.lod_level.to_le_bytes());
-            buf.extend_from_slice(&p.header.cluster_offset.to_le_bytes());
-            buf.extend_from_slice(&p.header.cluster_count.to_le_bytes());
-            for c in p.header.bounds_center {
-                buf.extend_from_slice(&c.to_le_bytes());
-            }
-            buf.extend_from_slice(&p.header.bounds_radius.to_le_bytes());
-            buf.extend_from_slice(&p.header.max_error.to_le_bytes());
-            buf.extend_from_slice(&(p.payload.len() as u32).to_le_bytes());
-            buf.extend_from_slice(&p.payload);
-        }
-        buf
-    }
-
-    /// Deserialize cooked meshlet pages from an `.apak` geometry stream blob.
-    pub fn deserialize_pages(bytes: &[u8]) -> Result<Vec<MeshletPage>, String> {
-        if bytes.len() < 8 || bytes[0..4] != MESHLET_PAGE_MAGIC {
-            return Err("invalid AMLP meshlet page stream header".to_string());
-        }
-        let count = u32::from_le_bytes(bytes[4..8].try_into().unwrap()) as usize;
-        let mut cursor = 8usize;
-        let mut pages = Vec::with_capacity(count);
-        let read_u32 = |c: &mut usize| -> Result<u32, String> {
-            if *c + 4 > bytes.len() {
-                return Err("truncated AMLP meshlet page stream".to_string());
-            }
-            let v = u32::from_le_bytes(bytes[*c..*c + 4].try_into().unwrap());
-            *c += 4;
-            Ok(v)
-        };
-        let read_f32 = |c: &mut usize| -> Result<f32, String> {
-            Ok(f32::from_bits(read_u32(c)?))
-        };
-        for _ in 0..count {
-            let page_id = read_u32(&mut cursor)?;
-            let lod_level = read_u32(&mut cursor)?;
-            let cluster_offset = read_u32(&mut cursor)?;
-            let cluster_count = read_u32(&mut cursor)?;
-            let bounds_center = [
-                read_f32(&mut cursor)?,
-                read_f32(&mut cursor)?,
-                read_f32(&mut cursor)?,
-            ];
-            let bounds_radius = read_f32(&mut cursor)?;
-            let max_error = read_f32(&mut cursor)?;
-            let payload_bytes = read_u32(&mut cursor)?;
-            let end = cursor + payload_bytes as usize;
-            if end > bytes.len() {
-                return Err("truncated AMLP meshlet page payload".to_string());
-            }
-            let payload = bytes[cursor..end].to_vec();
-            cursor = end;
-            pages.push(MeshletPage {
-                header: MeshletPageHeader {
-                    page_id,
-                    lod_level,
-                    cluster_offset,
-                    cluster_count,
-                    bounds_center,
-                    bounds_radius,
-                    max_error,
-                    payload_bytes,
-                },
-                payload,
-            });
-        }
-        Ok(pages)
-    }
-
-    pub fn register_pages(&mut self, pages: &[MeshletPage]) {
-        self.pages = pages.iter().map(|p| p.header).collect();
-        self.resident.clear();
-        self.resident_bytes = 0;
-        self.last_active_clusters = 0;
-    }
-
-    /// Evaluate continuous screen-space error LOD cut and promote/evict LRU cluster pages.
-    pub fn stream_frame(
-        &mut self,
-        camera_pos: [f32; 3],
-        fovy_deg: f32,
-        screen_height: u32,
-        error_threshold_px: f32,
-    ) -> MeshletStreamingStats {
-        self.frame_clock = self.frame_clock.saturating_add(1);
-        let cam = Vec3::from_array(camera_pos);
-        let proj_scale =
-            (screen_height.max(1) as f32) / (2.0 * (fovy_deg.to_radians() * 0.5).tan().max(0.05));
-        let mut active_clusters = 0u32;
-
-        let mut needed: Vec<(f32, MeshletPageHeader)> = Vec::new();
-        for &hdr in &self.pages {
-            let dist = ((Vec3::from_array(hdr.bounds_center) - cam).length() - hdr.bounds_radius)
-                .max(0.25);
-            let screen_err = (hdr.max_error.max(0.002) * proj_scale) / dist;
-            if screen_err >= error_threshold_px.max(0.25) || hdr.lod_level == 0 {
-                needed.push((screen_err, hdr));
-            }
-        }
-        needed.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(Ordering::Equal));
-
-        for (_err, hdr) in needed {
-            let bytes = u64::from(hdr.payload_bytes.max(64));
-            if let Some(ts) = self.resident.get_mut(&hdr.page_id) {
-                *ts = self.frame_clock;
-                active_clusters = active_clusters.saturating_add(hdr.cluster_count);
-                continue;
-            }
-            if bytes <= self.budget_bytes {
-                while self.resident_bytes + bytes > self.budget_bytes {
-                    if !self.evict_oldest() {
-                        break;
-                    }
-                }
-                if self.resident_bytes + bytes <= self.budget_bytes {
-                    self.resident.insert(hdr.page_id, self.frame_clock);
-                    self.resident_bytes += bytes;
-                    self.pages_streamed_total += 1;
-                    active_clusters = active_clusters.saturating_add(hdr.cluster_count);
-                }
-            }
-        }
-        self.last_active_clusters = active_clusters;
-        self.stats()
-    }
-
-    fn evict_oldest(&mut self) -> bool {
-        let Some((&oldest_id, _)) = self.resident.iter().min_by_key(|(_, &ts)| ts) else {
-            return false;
-        };
-        self.resident.remove(&oldest_id);
-        let sz = self
-            .pages
-            .iter()
-            .find(|p| p.page_id == oldest_id)
-            .map_or(0, |p| u64::from(p.payload_bytes.max(64)));
-        self.resident_bytes = self.resident_bytes.saturating_sub(sz);
-        self.evictions_total += 1;
-        true
-    }
-
-    fn enforce_budget(&mut self) {
-        while self.resident_bytes > self.budget_bytes {
-            if !self.evict_oldest() {
-                break;
-            }
-        }
-    }
-
-    pub fn stats(&self) -> MeshletStreamingStats {
-        MeshletStreamingStats {
-            budget_bytes: self.budget_bytes,
-            resident_bytes: self.resident_bytes,
-            total_pages: self.pages.len() as u32,
-            resident_pages: self.resident.len() as u32,
-            active_lod_clusters: self.last_active_clusters,
-            pages_streamed_total: self.pages_streamed_total,
-            evictions_total: self.evictions_total,
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3619,41 +3319,4 @@ mod tests {
         run_meshlet_2pass_hiz_disocclusion(wgpu::Backends::VULKAN, "Vulkan");
     }
 
-    #[test]
-    fn meshlet_page_streamer_lru_budget_and_apak_roundtrip() {
-        let mut dag = MeshletDag {
-            vertices: Vec::new(),
-            indices: Vec::new(),
-            meshlets: Vec::new(),
-            lod_levels: 2,
-            lod0_triangles: 400,
-            lod0_meshlets: 400,
-        };
-        for i in 0..400u32 {
-            dag.meshlets.push(MeshletGpu {
-                sphere: [(i % 20) as f32, 0.0, (i / 20) as f32, 0.5],
-                parent_sphere: [(i % 20) as f32, 0.0, (i / 20) as f32, 1.0],
-                cone: [0.0, 1.0, 0.0, 1.0],
-                error_lod: [0.05 + (i % 4) as f32 * 0.02, 0.25, (i % 2) as f32, 0.0],
-                draw_info: [i * 3, 3, 0, 1],
-            });
-        }
-        let pages = MeshletPageStreamer::cook_meshlet_pages(&dag);
-        assert!(pages.len() >= 2, "expected multiple 64KB cluster pages");
-        let blob = MeshletPageStreamer::serialize_pages(&pages);
-        let decoded = MeshletPageStreamer::deserialize_pages(&blob).expect("decode AMLP");
-        assert_eq!(decoded.len(), pages.len());
-        assert_eq!(decoded[0].header, pages[0].header);
-
-        let single_page_bytes = u64::from(pages[0].header.payload_bytes);
-        let mut streamer = MeshletPageStreamer::new(single_page_bytes + 64);
-        streamer.register_pages(&decoded);
-        let st = streamer.stream_frame([0.0, 2.0, 0.0], 55.0, 1080, 0.1);
-        assert!(st.resident_bytes <= st.budget_bytes);
-        assert!(
-            st.evictions_total >= 1,
-            "tight VRAM budget must evict LRU pages: {st:?}"
-        );
-        assert!(st.active_lod_clusters > 0);
-    }
 }
