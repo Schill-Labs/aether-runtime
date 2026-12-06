@@ -746,7 +746,9 @@ pub struct OpenWorldRuntime {
     pub fly_mode: bool,
     pub sim_time_s: f64,
     walk_accum_s: f32,
+    #[cfg_attr(not(windows), allow(dead_code))]
     pub active_render_origin: WorldPos,
+    #[cfg_attr(not(windows), allow(dead_code))]
     pending_build: Option<PendingFrameBuild>,
     pub render_cfg: OpenWorldRenderConfig,
 }
@@ -935,6 +937,7 @@ impl OpenWorldRuntime {
 
     /// Cut the nearest intact tree to `player_pos` within `12 m` across the player's cell and
     /// its 8 neighboring loaded cells (in memory; no writes to `world_dir`).
+    #[cfg_attr(not(windows), allow(dead_code))]
     pub fn cut_nearest_tree_in_memory(&mut self) -> Option<aether_core::forest::TreeInstanceId> {
         let p = self.player_pos;
         let center = self.streamer.manifest.terrain_config.coord_for_world(p.0[0], p.0[2]);
