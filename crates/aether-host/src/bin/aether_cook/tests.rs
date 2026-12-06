@@ -365,6 +365,7 @@ fn second_cook_is_skipped_and_an_edit_recooks_only_that_asset() {
     let warm = run_cook(&cfg).unwrap();
     assert_eq!(warm["warm_skip"], true, "nothing changed: the pak must not be rebuilt");
     assert_eq!(warm["apak_id"], cold["apak_id"]);
+    assert_eq!(warm["cache"]["assets_cooked"], 0, "warm skip must report zero re-cooked assets");
 
     // Same size, different bytes: must be noticed even though the stat index is fresh.
     tiny_png(&in_dir.join("b_albedo.png"), 16, 16, 200);

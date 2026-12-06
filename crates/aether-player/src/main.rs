@@ -13,6 +13,7 @@ use aether_render::{preferred_instance_descriptor, Renderer};
 use cli::{parse_env_args, usage_text, BackendChoice, CliAction, CliConfig};
 use pak_loader::{load_pak_from_path, LoadedPak};
 use scene_runtime::RuntimeState;
+#[cfg(windows)]
 use std::time::Instant;
 
 fn main() {
