@@ -62,15 +62,26 @@ impl MeshSdf {
             .map(|n| n.min(longest_axis_cells as f64).ceil() as usize + 3);
         let mut values = Vec::with_capacity(grid_len(dimensions, MAX_VOXELS)?);
         let [width, height, depth] = dimensions;
+        let mut crossings = Vec::new();
         for z in 0..depth {
             for y in 0..height {
+                let mut p = origin + spacing * DVec3::new(0.0, y as f64, z as f64);
+                if kind == DistanceKind::Solid {
+                    mesh.x_crossings(p.y, p.z, &mut crossings);
+                }
+                let mut remaining = crossings.as_slice();
+                let mut winding = 0;
                 for x in 0..width {
-                    let p = origin + spacing * DVec3::new(x as f64, y as f64, z as f64);
+                    p.x = origin.x + spacing * x as f64;
+                    while let Some((&(t, orientation), rest)) = remaining.split_first() {
+                        if t > p.x {
+                            break;
+                        }
+                        winding += orientation;
+                        remaining = rest;
+                    }
                     let d = mesh.closest(p, f64::INFINITY, |_| true).unwrap().1.sqrt();
-                    let inside = kind == DistanceKind::Solid
-                        && d > 0.0
-                        && bounds.distance_squared(p) == 0.0
-                        && inside_shell(mesh, p);
+                    let inside = winding != 0 && d > 0.0 && bounds.distance_squared(p) == 0.0;
                     values.push(if inside { -d } else { d } as f32);
                 }
             }
@@ -126,19 +137,4 @@ impl MeshSdf {
             })
             .sum()
     }
-}
-
-fn inside_shell(mesh: &Mesh, p: DVec3) -> bool {
-    // shortcut: exact winding visits every face per interior voxel, use hierarchical winding for large cooks.
-    let angle: f64 = mesh
-        .triangles
-        .iter()
-        .map(|t| {
-            let [a, b, c] = t.vertices.map(|v| (v - p).normalize());
-            2.0 * a
-                .dot(b.cross(c))
-                .atan2(1.0 + a.dot(b) + b.dot(c) + c.dot(a))
-        })
-        .sum();
-    angle.abs() > std::f64::consts::TAU
 }

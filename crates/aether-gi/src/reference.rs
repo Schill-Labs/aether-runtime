@@ -6,9 +6,10 @@ const LIGHT_ERROR: GiError = GiError::new(
     codes::GI_LIGHTING,
     "invalid RGB energy, reflectance, light position, or material count",
 );
+pub(crate) const RADIANCE_LIMIT: f32 = 1.0e36;
 
 pub(crate) fn valid_radiance(value: Vec3) -> bool {
-    value.is_finite() && value.min_element() >= 0.0 && value.max_element() <= 1.0e36
+    value.is_finite() && value.min_element() >= 0.0 && value.max_element() <= RADIANCE_LIMIT
 }
 
 /// Incoming linear RGB radiance and first-hit distance, or the trace range on a miss.
@@ -35,6 +36,10 @@ impl TraceSample {
 
     pub fn distance(self) -> f32 {
         self.distance
+    }
+
+    pub(crate) fn resolved(radiance: Vec3, distance: f32) -> Self {
+        Self { radiance, distance }
     }
 }
 
@@ -321,7 +326,7 @@ impl ReferenceIntegrator {
         }
     }
 
-    fn direct(&self, scene: &Scene, lighting: &Lighting, surface: Surface) -> Vec3 {
+    pub(crate) fn direct(&self, scene: &Scene, lighting: &Lighting, surface: Surface) -> Vec3 {
         if surface.material.albedo == Vec3::ZERO {
             return Vec3::ZERO;
         }

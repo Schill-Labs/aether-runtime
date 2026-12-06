@@ -299,6 +299,59 @@ fn reflection_chain_uses_the_first_available_source() {
     assert_eq!(result.sample.radiance(), lights.environment());
     cards.invalidate(0..2).unwrap();
     assert!(cards.lookup(Vec3::ZERO, Vec3::Y, 0.01).is_none());
+    let unresolved = ReflectionSources {
+        screen: None,
+        software: Some((&clip, &cards, 64)),
+        world: None,
+        lighting: &lights,
+    }
+    .resolve(bounce, |_| None);
+    assert_eq!(unresolved.source, ReflectionSource::UnlitSurface);
+    assert_eq!(unresolved.sample.radiance(), Vec3::ZERO);
+    assert!(unresolved.sample.distance() < bounce.interval()[1]);
+}
+
+#[test]
+fn card_and_world_snapshots_transfer_changed_lighting() {
+    let scene = plane(Material::new(Vec3::splat(0.5), Vec3::ZERO).unwrap());
+    let sdf = Arc::new(MeshSdf::bake(scene.mesh(), DistanceKind::Unsigned, 64).unwrap());
+    let instance = SdfInstance::new(sdf, Vec3::ZERO, Quat::IDENTITY, 1.0).unwrap();
+    let clip = GlobalSdf::new(Vec3::ZERO, 32, 2, 0.25, vec![instance]).unwrap();
+    let mut world = WorldCache::new(WorldGrid {
+        origin: Vec3::splat(-2.0),
+        dimensions: [2, 2, 2],
+        spacing: 4.0,
+        trace_distance: 10.0,
+        visibility_bias: 0.1,
+    })
+    .unwrap();
+    let mut cards = SurfaceCache::new(&scene, 4).unwrap();
+    let integrator = integrator(0);
+    for sky in [Vec3::X, Vec3::Z] {
+        let lights = Lighting::new(sky, Vec::new()).unwrap();
+        cards
+            .relight_from_probes(0..2, &lights, &integrator, None)
+            .unwrap();
+        assert_eq!(
+            cards.lookup(Vec3::ZERO, Vec3::Y, 0.01).unwrap().radiance,
+            Vec3::ZERO
+        );
+        let sources = ReflectionSources {
+            screen: None,
+            software: Some((&clip, &cards, 64)),
+            world: None,
+            lighting: &lights,
+        };
+        world
+            .update(0..8, 0.0, |ray| sources.resolve(ray, |_| None).sample)
+            .unwrap();
+        cards
+            .relight_from_probes(0..2, &lights, &integrator, Some(&world))
+            .unwrap();
+        let outgoing = cards.lookup(Vec3::ZERO, Vec3::Y, 0.01).unwrap().radiance;
+        assert!(outgoing.dot(sky) > 0.25);
+        assert_eq!(outgoing * (Vec3::ONE - sky), Vec3::ZERO);
+    }
 }
 
 #[test]

@@ -2,6 +2,7 @@ use crate::{
     GlobalSdf, Lighting, Ray, ScreenBuffer, ScreenTrace, SdfTrace, SurfaceCache, TraceSample,
     WorldCache,
 };
+use glam::Vec3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReflectionSource {
@@ -10,6 +11,8 @@ pub enum ReflectionSource {
     SurfaceCard,
     WorldProbe,
     Environment,
+    /// Geometry occluded the ray, but no cache covered its radiance.
+    UnlitSurface,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -51,15 +54,13 @@ impl ReflectionSources<'_> {
                 source: ReflectionSource::Offscreen,
             };
         }
-        let mut distance = ray.max;
+        let mut occluder = None;
         if let Some((sdf, cards, steps)) = self.software {
             if let SdfTrace::Hit(hit) = sdf.trace(ray, steps) {
-                distance = hit.distance;
+                occluder = Some(hit.distance);
                 if let Some(card) = cards.lookup(hit.position, hit.normal, hit.tolerance) {
-                    let sample = TraceSample::new(card.radiance, distance)
-                        .expect("validated card energy and ray");
                     return Reflection {
-                        sample,
+                        sample: TraceSample::resolved(card.radiance, hit.distance),
                         source: ReflectionSource::SurfaceCard,
                     };
                 }
@@ -69,17 +70,19 @@ impl ReflectionSources<'_> {
             .world
             .and_then(|world| world.radiance(ray.origin, ray.direction))
         {
-            let sample = TraceSample::new(radiance, distance)
-                .expect("filtered probe energy and validated ray");
             return Reflection {
-                sample,
+                sample: TraceSample::resolved(radiance, occluder.unwrap_or(ray.max)),
                 source: ReflectionSource::WorldProbe,
             };
         }
-        let sample = TraceSample::new(self.lighting.environment(), distance)
-            .expect("validated lighting and ray");
+        if let Some(distance) = occluder {
+            return Reflection {
+                sample: TraceSample::resolved(Vec3::ZERO, distance),
+                source: ReflectionSource::UnlitSurface,
+            };
+        }
         Reflection {
-            sample,
+            sample: TraceSample::resolved(self.lighting.environment(), ray.max),
             source: ReflectionSource::Environment,
         }
     }

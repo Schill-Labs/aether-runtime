@@ -21,6 +21,11 @@ pub use screen::{ScreenBuffer, ScreenPixel, ScreenProbes, ScreenTrace};
 pub use sdf::{DistanceKind, MeshSdf};
 pub use surface::{SurfaceCache, SurfaceLookup};
 
+/// Storage-buffer compute pass for ray marching the global SDF.
+pub const CLIPMAP_WGSL: &str = include_str!("../shaders/clipmap.wgsl");
+/// Storage-buffer compute pass for visibility-weighted world-probe gathering.
+pub const WORLD_GATHER_WGSL: &str = include_str!("../shaders/world_gather.wgsl");
+
 use aether_diag::{codes, CodeInfo};
 use glam::Vec3;
 use std::fmt;

@@ -1,3 +1,4 @@
+use crate::reference::RADIANCE_LIMIT;
 use crate::{
     codes, corners, grid_index, grid_len, unit, valid_position, GiError, Ray, TraceSample,
     MAX_COORD,
@@ -341,6 +342,7 @@ impl WorldCache {
         self.gather(position, |_, probe| {
             (probe.sample_oct(direction).radiance, 1.0)
         })
+        .map(|radiance| radiance.clamp(Vec3::ZERO, Vec3::splat(RADIANCE_LIMIT)))
     }
 
     fn gather(

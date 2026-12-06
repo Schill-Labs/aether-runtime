@@ -1,5 +1,8 @@
-use crate::reference::Surface;
-use crate::{codes, grid_len, unit, valid_position, GiError, Lighting, ReferenceIntegrator, Scene};
+use crate::reference::{Surface, RADIANCE_LIMIT};
+use crate::{
+    codes, grid_len, unit, valid_position, GiError, Lighting, ReferenceIntegrator, Scene,
+    WorldCache,
+};
 use glam::{DVec3, Vec2, Vec3};
 use std::ops::Range;
 
@@ -66,6 +69,36 @@ impl<'a> SurfaceCache<'a> {
         integrator: &ReferenceIntegrator,
         seed: u64,
     ) -> Result<(), GiError> {
+        self.capture(range, |scene, surface, slot| {
+            integrator.outgoing(scene, lighting, surface, seed.wrapping_add(slot as u64))
+        })
+    }
+
+    /// Seed cards from emission and direct light, or add one diffuse bounce from
+    /// an immutable world-probe snapshot. Read back the new card atlas into the
+    /// probes before the next bounce.
+    pub fn relight_from_probes(
+        &mut self,
+        range: Range<usize>,
+        lighting: &Lighting,
+        integrator: &ReferenceIntegrator,
+        previous: Option<&WorldCache>,
+    ) -> Result<(), GiError> {
+        self.capture(range, |scene, surface, _| {
+            let irradiance = previous
+                .and_then(|world| world.irradiance(surface.position, surface.normal))
+                .unwrap_or(Vec3::ZERO);
+            surface.material.emission()
+                + integrator.direct(scene, lighting, surface)
+                + surface.material.albedo() * (irradiance / std::f32::consts::PI)
+        })
+    }
+
+    fn capture(
+        &mut self,
+        range: Range<usize>,
+        mut shade: impl FnMut(&Scene, Surface, usize) -> Vec3,
+    ) -> Result<(), GiError> {
         if self.valid.get(range.clone()).is_none() {
             return Err(CARD_ERROR);
         }
@@ -88,12 +121,8 @@ impl<'a> SurfaceCache<'a> {
                         material,
                     };
                     let slot = base + texel;
-                    self.atlas[slot] = integrator.outgoing(
-                        self.scene,
-                        lighting,
-                        surface,
-                        seed.wrapping_add(slot as u64),
-                    );
+                    self.atlas[slot] =
+                        shade(self.scene, surface, slot).min(Vec3::splat(RADIANCE_LIMIT));
                 }
             }
             self.valid[i] = true;

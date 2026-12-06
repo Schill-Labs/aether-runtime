@@ -1,33 +1,28 @@
 use aether_gi::{DistanceKind, Mesh, MeshSdf, Ray};
 use glam::Vec3;
 
-fn cube() -> Mesh {
-    let vertices = std::array::from_fn::<_, 8, _>(|i| {
-        Vec3::new((i & 1) as f32, ((i >> 1) & 1) as f32, (i >> 2) as f32)
-    });
-    Mesh::new(
-        &vertices,
-        &[
-            [0, 2, 3],
-            [0, 3, 1],
-            [4, 5, 7],
-            [4, 7, 6],
-            [0, 1, 5],
-            [0, 5, 4],
-            [2, 6, 7],
-            [2, 7, 3],
-            [0, 4, 6],
-            [0, 6, 2],
-            [1, 3, 7],
-            [1, 7, 5],
-        ],
-    )
-    .unwrap()
+const CUBE_INDICES: [[u32; 3]; 12] = [
+    [0, 2, 3],
+    [0, 3, 1],
+    [4, 5, 7],
+    [4, 7, 6],
+    [0, 1, 5],
+    [0, 5, 4],
+    [2, 6, 7],
+    [2, 7, 3],
+    [0, 4, 6],
+    [0, 6, 2],
+    [1, 3, 7],
+    [1, 7, 5],
+];
+
+fn cube_vertices() -> [Vec3; 8] {
+    std::array::from_fn(|i| Vec3::new((i & 1) as f32, ((i >> 1) & 1) as f32, (i >> 2) as f32))
 }
 
 #[test]
 fn signed_cube_and_shared_edge_hit_are_repeatable() {
-    let mesh = cube();
+    let mesh = Mesh::new(&cube_vertices(), &CUBE_INDICES).unwrap();
     let sdf = MeshSdf::bake(&mesh, DistanceKind::Solid, 8).unwrap();
     let repeat = MeshSdf::bake(&mesh, DistanceKind::Solid, 8).unwrap();
     assert_eq!(sdf.values(), repeat.values());
@@ -39,6 +34,32 @@ fn signed_cube_and_shared_edge_hit_are_repeatable() {
     assert_eq!(hit.triangle, 8);
     assert_eq!(hit.distance, 1.0);
     assert_eq!(hit.normal, -Vec3::X);
+}
+
+#[test]
+fn signed_scanline_counts_shared_edges_once_and_preserves_cavities() {
+    let mut vertices = cube_vertices().to_vec();
+    vertices.extend(cube_vertices().map(|v| v * 0.5 + Vec3::splat(0.25)));
+    let mut indices = CUBE_INDICES.to_vec();
+    indices.extend(CUBE_INDICES.map(|[a, b, c]| [a + 8, c + 8, b + 8]));
+    let mesh = Mesh::new(&vertices, &indices).unwrap();
+    let sdf = MeshSdf::bake(&mesh, DistanceKind::Solid, 16).unwrap();
+    for z in [0.4375, 0.5, 0.5625] {
+        assert_eq!(sdf.sample(Vec3::new(0.125, 0.5, z)), Some(-0.125));
+        assert_eq!(sdf.sample(Vec3::new(0.375, 0.5, z)), Some(0.125));
+        assert_eq!(sdf.sample(Vec3::new(0.875, 0.5, z)), Some(-0.125));
+    }
+    let flipped = indices
+        .iter()
+        .map(|&[a, b, c]| [a, c, b])
+        .collect::<Vec<_>>();
+    let inverted = Mesh::new(&vertices, &flipped).unwrap();
+    assert_eq!(
+        sdf.values(),
+        MeshSdf::bake(&inverted, DistanceKind::Solid, 16)
+            .unwrap()
+            .values()
+    );
 }
 
 #[test]
@@ -71,6 +92,20 @@ fn open_geometry_requires_unsigned_bake_and_bad_inputs_have_codes() {
             .code,
         "AE-GI-0004"
     );
+}
+
+#[test]
+fn signed_tetrahedron_matches_slanted_plane_distance() {
+    let mesh = Mesh::new(
+        &[Vec3::ZERO, Vec3::X, Vec3::Y, Vec3::Z],
+        &[[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3]],
+    )
+    .unwrap();
+    let sdf = MeshSdf::bake(&mesh, DistanceKind::Solid, 16).unwrap();
+    assert_eq!(sdf.sample(Vec3::splat(0.125)), Some(-0.125));
+    let outside = sdf.sample(Vec3::splat(0.5)).unwrap();
+    assert!((outside - 0.5 / 3.0_f32.sqrt()).abs() < 1.0e-6);
+    assert!(sdf.sample(Vec3::new(0.5, 0.25, 0.25)).unwrap().abs() < 1.0e-6);
 }
 
 #[test]

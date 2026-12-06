@@ -1,5 +1,5 @@
 use crate::{codes, unit, valid_position, GiError, MAX_COORD};
-use glam::{DVec3, Vec3};
+use glam::{DVec2, DVec3, Vec3};
 
 /// A normalized world-space ray with an inclusive distance interval in meters.
 #[derive(Clone, Copy, Debug)]
@@ -110,6 +110,26 @@ pub(crate) struct Triangle {
 }
 
 impl Triangle {
+    fn x_crossing(self, y: f64, z: f64) -> Option<(f64, i64)> {
+        if self.normal.x == 0.0 {
+            return None;
+        }
+        let [a, b, c] = self.vertices.map(|v| DVec2::new(v.y - y, v.z - z));
+        let orientation = self.normal.x.signum();
+        let weight = |mut u: DVec2, mut v: DVec2| {
+            if orientation < 0.0 {
+                std::mem::swap(&mut u, &mut v);
+            }
+            let edge = u.perp_dot(v);
+            // The half-open rule assigns an exact shared-edge crossing to one face.
+            let inclusive = v.x > u.x || (v.x == u.x && v.y < u.y);
+            (edge > 0.0 || (edge == 0.0 && inclusive)).then_some(edge)
+        };
+        let weights = DVec3::new(weight(b, c)?, weight(c, a)?, weight(a, b)?);
+        let area = weights.element_sum();
+        (area > 0.0).then(|| (self.point(weights / area).x, orientation as i64))
+    }
+
     fn bounds(self) -> Bounds {
         let [a, b, c] = self.vertices;
         Bounds {
@@ -268,6 +288,32 @@ impl Mesh {
 
     pub fn triangle_count(&self) -> usize {
         self.triangles.len()
+    }
+
+    pub(crate) fn x_crossings(&self, y: f64, z: f64, out: &mut Vec<(f64, i64)>) {
+        out.clear();
+        self.collect_x_crossings(0, y, z, out);
+        out.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+    }
+
+    fn collect_x_crossings(&self, node: usize, y: f64, z: f64, out: &mut Vec<(f64, i64)>) {
+        let Node { bounds, kind } = &self.nodes[node];
+        if y < bounds.min.y || y > bounds.max.y || z < bounds.min.z || z > bounds.max.z {
+            return;
+        }
+        match kind {
+            NodeKind::Leaf(range) => {
+                out.extend(
+                    self.order[range.clone()]
+                        .iter()
+                        .filter_map(|&i| self.triangles[i].x_crossing(y, z)),
+                );
+            }
+            NodeKind::Split(left, right) => {
+                self.collect_x_crossings(*left, y, z, out);
+                self.collect_x_crossings(*right, y, z, out);
+            }
+        }
     }
 
     // Median splits limit tree depth to the bit width of usize.
