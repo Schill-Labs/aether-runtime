@@ -15,7 +15,7 @@ struct CullUniforms {
     camera_pos_fov_scale: vec4<f32>,   // xyz = camera_pos, w = proj_scale (0.5 * height / tan(fovy/2))
     params: vec4<f32>,                 // x = pixel_error_threshold, y = znear, z = enable_cone_cull, w = enable_frustum_cull
     hiz_params: vec4<f32>,             // x = enable_hiz, y = hiz_width, z = hiz_height, w = hiz_max_mip
-    counts: vec4<u32>,                 // x = meshlet_count, y = instance_count, z = max_draws, w = group_stride (0 = single-group, >0 = multi-material)
+    counts: vec4<u32>,                 // x = meshlet/job count, y = instance count, z = max draws (0 = snapshot), w = group stride (0 = single group)
 };
 
 struct MeshletGpu {
@@ -153,6 +153,30 @@ fn is_hiz_occluded(vp: mat4x4<f32>, world_center: vec3<f32>, world_radius: f32) 
     return min_z > max_occ_z + 0.0005;
 }
 
+// Snapshot rows in binding 4 are [job prefix, asset meshlet start, material slot, double-sided].
+fn resolve_job(idx: u32) -> vec3<u32> {
+    if cull.counts.w == 0u {
+        return vec3(idx % cull.counts.x, idx / cull.counts.x, 0u);
+    }
+    if cull.counts.z != 0u {
+        return vec3(idx, u32(meshlets[idx].error_lod.w + 0.5), 0u);
+    }
+
+    // Find the instance whose contiguous job range contains this thread.
+    var lo = 0u;
+    var hi = cull.counts.y;
+    while hi - lo > 1u {
+        let mid = lo + (hi - lo) / 2u;
+        if visible_instances[mid * 4u] <= idx {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    let row = lo * 4u;
+    return vec3(visible_instances[row + 1u] + (idx - visible_instances[row]), lo, visible_instances[row + 3u]);
+}
+
 @compute @workgroup_size(64, 1, 1)
 fn cs_cull_pass1(@builtin(global_invocation_id) gid: vec3<u32>) {
     let group_stride = cull.counts.w;
@@ -164,17 +188,11 @@ fn cs_cull_pass1(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
 
-    var inst_idx = 0u;
-    var meshlet_idx = 0u;
-    if multi_mat {
-        meshlet_idx = idx;
-        inst_idx = u32(meshlets[meshlet_idx].error_lod.w + 0.5);
-        if inst_idx >= cull.counts.y {
-            return;
-        }
-    } else {
-        inst_idx = idx / meshlet_count;
-        meshlet_idx = idx - inst_idx * meshlet_count;
+    let job = resolve_job(idx);
+    let meshlet_idx = job.x;
+    let inst_idx = job.y;
+    if inst_idx >= cull.counts.y {
+        return;
     }
 
     atomicAdd(&stats.total_tested, 1u);
@@ -213,7 +231,7 @@ fn cs_cull_pass1(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
 
     // 3. Normal-Cone Backface Culling (conservatively checks against sphere radius).
-    if cull.params.z > 0.5 && m.cone.w < 0.99 {
+    if cull.params.z > 0.5 && m.cone.w < 0.99 && job.z == 0u {
         let to_center = world_center - cam;
         let dist = length(to_center);
         if dist > world_radius + 0.05 {
@@ -284,17 +302,11 @@ fn cs_cull_pass2(@builtin(global_invocation_id) gid: vec3<u32>) {
     let meshlet_count = cull.counts.x;
     let idx = occluded_list[gid.x];
 
-    var inst_idx = 0u;
-    var meshlet_idx = 0u;
-    if multi_mat {
-        meshlet_idx = idx;
-        inst_idx = u32(meshlets[meshlet_idx].error_lod.w + 0.5);
-        if inst_idx >= cull.counts.y {
-            return;
-        }
-    } else {
-        inst_idx = idx / meshlet_count;
-        meshlet_idx = idx - inst_idx * meshlet_count;
+    let job = resolve_job(idx);
+    let meshlet_idx = job.x;
+    let inst_idx = job.y;
+    if inst_idx >= cull.counts.y {
+        return;
     }
 
     let m = meshlets[meshlet_idx];

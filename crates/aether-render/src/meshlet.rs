@@ -1218,6 +1218,199 @@ pub fn build_meshlet_dag(vertices: &[Vertex], indices: &[u32], max_levels: u32) 
     }
 }
 
+/// Snapshot mesh identity within a renderer's asset namespace.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct MicroMeshAssetVersion {
+    pub mesh: crate::RenderMeshHandle,
+    pub generation: u64,
+}
+
+impl MicroMeshAssetVersion {
+    /// Page numbers are local to an asset version.
+    pub fn page(self, page: u32) -> MicroMeshPageId {
+        MicroMeshPageId { asset: self, page }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct MicroMeshPageId {
+    pub asset: MicroMeshAssetVersion,
+    pub page: u32,
+}
+
+/// Material-independent, asset-local snapshot geometry. Cooking needs no device or renderer.
+/// Asset pipelines can prepare this on a worker and hand it to the renderer before snapshot sync.
+pub struct PreparedMicroMesh {
+    version: MicroMeshAssetVersion,
+    pub(crate) vertices: Vec<DrawVertex>,
+    pub(crate) indices: Vec<u32>,
+    pub(crate) meshlets: Vec<MeshletGpu>,
+    pub(crate) lod0_triangles: u32,
+}
+
+impl PreparedMicroMesh {
+    pub fn cook(mesh: &crate::RenderMeshAsset) -> Option<Self> {
+        if mesh.indices.is_empty()
+            || !mesh.indices.len().is_multiple_of(3)
+            || mesh
+                .indices
+                .iter()
+                .any(|&i| i as usize >= mesh.vertices.len())
+        {
+            return None;
+        }
+        let vertices: Vec<_> = mesh
+            .vertices
+            .iter()
+            .enumerate()
+            .map(|(i, &vertex)| DrawVertex {
+                vertex,
+                uv: mesh.texcoords.get(i).copied().unwrap_or_default(),
+                tangent: mesh.tangents.get(i).copied().unwrap_or_default(),
+            })
+            .collect();
+        let mut prepared = Self {
+            version: MicroMeshAssetVersion {
+                mesh: mesh.handle,
+                generation: mesh.generation,
+            },
+            vertices: Vec::new(),
+            indices: Vec::new(),
+            meshlets: Vec::new(),
+            lod0_triangles: 0,
+        };
+        let (_, triangles, _) = append_mesh_dag(
+            &vertices,
+            &mesh.indices,
+            4,
+            0.0,
+            false,
+            &mut prepared.vertices,
+            &mut prepared.indices,
+            &mut prepared.meshlets,
+        );
+        prepared.lod0_triangles = triangles;
+        Some(prepared)
+    }
+
+    pub fn version(&self) -> MicroMeshAssetVersion {
+        self.version
+    }
+
+    /// Serialize one fully resident asset for offline cooking. This format uses
+    /// little-endian 32-bit words and contains asset-local draw offsets.
+    pub fn to_cooked_bytes(&self) -> Vec<u8> {
+        let mut bytes = b"AMM1".to_vec();
+        bytes.extend_from_slice(&self.version.mesh.0.to_le_bytes());
+        bytes.extend_from_slice(&self.version.generation.to_le_bytes());
+        for count in [self.vertices.len(), self.indices.len(), self.meshlets.len()] {
+            bytes.extend_from_slice(&(count as u64).to_le_bytes());
+        }
+        for words in [
+            cast_slice::<DrawVertex, u32>(&self.vertices),
+            &self.indices,
+            cast_slice::<MeshletGpu, u32>(&self.meshlets),
+        ] {
+            if cfg!(target_endian = "little") {
+                bytes.extend_from_slice(cast_slice(words));
+            } else {
+                for word in words {
+                    bytes.extend_from_slice(&word.to_le_bytes());
+                }
+            }
+        }
+        bytes
+    }
+
+    /// Read cooked geometry without running the hierarchy builder. Invalid
+    /// payloads and payloads for a different asset version are rejected.
+    pub fn from_cooked_bytes(version: MicroMeshAssetVersion, bytes: &[u8]) -> Option<Self> {
+        let header = bytes.get(..40)?;
+        if &header[..4] != b"AMM1"
+            || header[4..8] != version.mesh.0.to_le_bytes()
+            || header[8..16] != version.generation.to_le_bytes()
+        {
+            return None;
+        }
+        let count = |offset| {
+            let n = u64::from_le_bytes(header.get(offset..offset + 8)?.try_into().ok()?);
+            let n = u32::try_from(n).ok()?;
+            Some(n as usize)
+        };
+        let index_offset = 40usize.checked_add(count(16)?.checked_mul(size_of::<DrawVertex>())?)?;
+        let meshlet_offset = index_offset.checked_add(count(24)?.checked_mul(size_of::<u32>())?)?;
+        let end = meshlet_offset.checked_add(count(32)?.checked_mul(size_of::<MeshletGpu>())?)?;
+        if bytes.len() != end {
+            return None;
+        }
+        let vertices: Vec<DrawVertex> = decode_cooked_words(&bytes[40..index_offset]);
+        if !cast_slice::<DrawVertex, f32>(&vertices)
+            .iter()
+            .all(|value| value.is_finite())
+        {
+            return None;
+        }
+        let indices: Vec<u32> = decode_cooked_words(&bytes[index_offset..meshlet_offset]);
+        let meshlets: Vec<MeshletGpu> = decode_cooked_words(&bytes[meshlet_offset..]);
+        let mut lod0_triangles = 0u32;
+        for cluster in &meshlets {
+            let [first, index_count, base, triangles] = cluster.draw_info;
+            if !(1..=MAX_MESHLET_TRIANGLES as u32).contains(&triangles)
+                || index_count != triangles * 3
+                || base > i32::MAX as u32
+                || !cluster
+                    .sphere
+                    .iter()
+                    .chain(&cluster.parent_sphere)
+                    .chain(&cluster.cone)
+                    .chain(&cluster.error_lod)
+                    .all(|v| v.is_finite())
+            {
+                return None;
+            }
+            let cluster_indices =
+                indices.get(first as usize..first.checked_add(index_count)? as usize)?;
+            if cluster_indices.iter().any(|&index| {
+                index as usize >= MAX_MESHLET_VERTICES
+                    || u64::from(base) + u64::from(index) >= vertices.len() as u64
+            }) {
+                return None;
+            }
+            if cluster.error_lod[2] == 0.0 {
+                lod0_triangles = lod0_triangles.checked_add(triangles)?;
+            }
+        }
+        if lod0_triangles == 0 {
+            return None;
+        }
+        Some(Self {
+            version,
+            vertices,
+            indices,
+            meshlets,
+            lod0_triangles,
+        })
+    }
+}
+
+fn decode_cooked_words<T: Pod>(bytes: &[u8]) -> Vec<T> {
+    if cfg!(target_endian = "little") {
+        bytes
+            .chunks_exact(size_of::<T>())
+            .map(bytemuck::pod_read_unaligned)
+            .collect()
+    } else {
+        let words: Vec<_> = bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .copied()
+            .map(u32::from_le_bytes)
+            .collect();
+        cast_slice(&words).to_vec()
+    }
+}
+
 /// Procedural multi-octave micro-displacement along surface normals with smooth normal recomputation.
 pub fn displace_mesh_micro(
     vertices: &mut [Vertex],
@@ -2464,6 +2657,7 @@ impl MeshletGpuEngine {
 }
 
 /// Metadata describing one material/pipeline group inside a unified `MicroMeshSceneGpu`.
+#[derive(Clone)]
 pub(crate) struct MicroMeshGroupMeta {
     pub material: Option<Arc<wgpu::BindGroup>>,
     pub double_sided: bool,
@@ -2504,7 +2698,9 @@ pub(crate) struct MicroMeshSceneGpu {
     pub group_stride: u32,
     pub lod0_triangles: u32,
     mesh_groups: Vec<u32>,
-    tracked_bytes: u64,
+    snapshot_instances: Vec<MeshletInstanceGpu>,
+    snapshot_jobs: Vec<[u32; 4]>,
+    pub shared_geometry: bool,
 }
 
 pub(crate) struct MicroMeshInputSlice {
@@ -2583,9 +2779,6 @@ impl MicroMeshSceneGpu {
             .max()
             .unwrap_or(1)
             .clamp(1, 65_536);
-        let total_indirect = (groups.len() as u32).saturating_mul(group_stride);
-        let occluded_cap = u64::from(meshlet_count).clamp(1, 1_048_576);
-
         let vertex_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("aether-mm-scene-vb"),
             contents: cast_slice(&dag_verts),
@@ -2601,8 +2794,49 @@ impl MicroMeshSceneGpu {
             contents: cast_slice(&dag_meshlets),
             usage: wgpu::BufferUsages::STORAGE,
         });
+        Some(Self::new(
+            device,
+            render_width,
+            render_height,
+            depth_view,
+            [vertex_buf, index_buf, meshlet_buf],
+            groups,
+            meshlet_count,
+            instance_count,
+            group_stride,
+            total_lod0_tris,
+            mesh_groups,
+        ))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        device: &wgpu::Device,
+        render_width: u32,
+        render_height: u32,
+        depth_view: &wgpu::TextureView,
+        [vertex_buf, index_buf, meshlet_buf]: [wgpu::Buffer; 3],
+        groups: Vec<MicroMeshGroupMeta>,
+        meshlet_count: u32,
+        instance_count: u32,
+        group_stride: u32,
+        lod0_triangles: u32,
+        mesh_groups: Vec<u32>,
+    ) -> Self {
+        let shared_geometry = mesh_groups.is_empty();
+        let total_indirect = (groups.len() as u32).saturating_mul(group_stride);
+        let occluded_cap = if shared_geometry {
+            u64::from(meshlet_count.next_power_of_two())
+        } else {
+            u64::from(meshlet_count).clamp(1, 1_048_576)
+        };
+        let instance_capacity = if shared_geometry {
+            instance_count.next_power_of_two()
+        } else {
+            instance_count.max(1)
+        };
         let instance_buf_size =
-            u64::from(instance_count.max(1)) * std::mem::size_of::<MeshletInstanceGpu>() as u64;
+            u64::from(instance_capacity) * std::mem::size_of::<MeshletInstanceGpu>() as u64;
         let instance_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("aether-mm-scene-insts"),
             size: instance_buf_size,
@@ -2621,8 +2855,12 @@ impl MicroMeshSceneGpu {
         });
         let visible_instances_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("aether-mm-scene-vis"),
-            size: 16,
-            usage: wgpu::BufferUsages::STORAGE,
+            size: if shared_geometry {
+                u64::from(instance_capacity) * 16
+            } else {
+                16
+            },
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
         let occluded_list_size = occluded_cap * 4;
@@ -2714,16 +2952,7 @@ impl MicroMeshSceneGpu {
         let (prep_pass2_pipeline, prep_pass2_bg) =
             create_prep_pass2_pipeline(device, &stats_buf, &pass2_dispatch_buf, &occluded_list_buf);
 
-        let tracked_bytes = (dag_verts.len() * std::mem::size_of::<DrawVertex>()) as u64
-            + (dag_indices.len() * std::mem::size_of::<u32>()) as u64
-            + (dag_meshlets.len() * std::mem::size_of::<MeshletGpu>()) as u64
-            + instance_buf_size
-            + indirect_buf_size
-            + occluded_list_size
-            + group_counts_size
-            + stats_size * 2;
-
-        Some(Self {
+        Self {
             cull_pass1_pipeline,
             cull_pass2_pipeline,
             prep_pass2_pipeline,
@@ -2749,10 +2978,12 @@ impl MicroMeshSceneGpu {
             meshlet_count,
             instance_count,
             group_stride,
-            lod0_triangles: total_lod0_tris,
+            lod0_triangles,
             mesh_groups,
-            tracked_bytes,
-        })
+            snapshot_instances: Vec::new(),
+            snapshot_jobs: Vec::new(),
+            shared_geometry,
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -2789,6 +3020,11 @@ impl MicroMeshSceneGpu {
     pub fn resize_hiz(&mut self, device: &wgpu::Device, w: u32, h: u32, depth_view: &wgpu::TextureView) {
         self.hiz = HizPyramid::new(device, w.max(1), h.max(1));
         self.hiz_copy_bg = self.hiz.make_copy_bg(device, depth_view);
+        self.rebind_cull(device);
+        self.prev_vp = None;
+    }
+
+    fn rebind_cull(&mut self, device: &wgpu::Device) {
         self.cull_bind_group = Self::make_cull_bg(
             device,
             &self.cull_bgl,
@@ -2802,7 +3038,103 @@ impl MicroMeshSceneGpu {
             &self.group_counts_buf,
             &self.occluded_list_buf,
         );
-        self.prev_vp = None;
+    }
+
+    pub fn sync_snapshot(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        [vertices, indices, meshlets]: [wgpu::Buffer; 3],
+        frame: &crate::snapshot_micromesh::SnapshotFrame,
+    ) -> (bool, u64) {
+        let geometry_changed = self.vertex_buf != vertices
+            || self.index_buf != indices
+            || self.meshlet_buf != meshlets;
+        if geometry_changed {
+            [self.vertex_buf, self.index_buf, self.meshlet_buf] = [vertices, indices, meshlets];
+        }
+        let grow = |buf: &mut wgpu::Buffer, size, usage| {
+            if size <= buf.size() {
+                return false;
+            }
+            *buf = device.create_buffer(&wgpu::BufferDescriptor {
+                label: None,
+                size,
+                usage: usage | wgpu::BufferUsages::STORAGE,
+                mapped_at_creation: false,
+            });
+            true
+        };
+        let count = frame.instances.len() as u32;
+        let instance_capacity = u64::from(count.next_power_of_two());
+        let inst_replaced = grow(
+            &mut self.instance_buf,
+            instance_capacity * size_of::<MeshletInstanceGpu>() as u64,
+            wgpu::BufferUsages::COPY_DST,
+        );
+        let jobs_replaced = grow(
+            &mut self.visible_instances_buf,
+            instance_capacity * size_of::<[u32; 4]>() as u64,
+            wgpu::BufferUsages::COPY_DST,
+        );
+        let indirect_replaced = grow(
+            &mut self.indirect_buf,
+            u64::from(frame.group_stride) * frame.groups.len() as u64 * 2 * 20,
+            wgpu::BufferUsages::INDIRECT | wgpu::BufferUsages::COPY_DST,
+        );
+        let occluded_replaced = grow(
+            &mut self.occluded_list_buf,
+            u64::from(frame.total_jobs.next_power_of_two()) * 4,
+            wgpu::BufferUsages::empty(),
+        );
+        if occluded_replaced {
+            (self.prep_pass2_pipeline, self.prep_pass2_bg) = create_prep_pass2_pipeline(
+                device,
+                &self.stats_buf,
+                &self.pass2_dispatch_buf,
+                &self.occluded_list_buf,
+            );
+        }
+        let group_count_changed = self.groups.len() != frame.groups.len();
+        if group_count_changed {
+            self.group_counts_buf = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("aether-mm-scene-gcounts"),
+                size: frame.groups.len() as u64 * 8,
+                usage: wgpu::BufferUsages::STORAGE
+                    | wgpu::BufferUsages::INDIRECT
+                    | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+        }
+        let vis_binding_changed = geometry_changed
+            || inst_replaced
+            || jobs_replaced
+            || indirect_replaced
+            || group_count_changed
+            || self.group_stride != frame.group_stride;
+        if vis_binding_changed || occluded_replaced {
+            self.rebind_cull(device);
+        }
+        self.group_stride = frame.group_stride;
+        self.groups.clone_from(&frame.groups);
+        self.instance_count = count;
+        self.meshlet_count = frame.total_jobs;
+        self.lod0_triangles = frame.lod0_triangles;
+        let instance_bytes = crate::snapshot_micromesh::write_changes(
+            queue,
+            &self.instance_buf,
+            &mut self.snapshot_instances,
+            &frame.instances,
+            inst_replaced,
+        );
+        let job_bytes = crate::snapshot_micromesh::write_changes(
+            queue,
+            &self.visible_instances_buf,
+            &mut self.snapshot_jobs,
+            &frame.jobs,
+            jobs_replaced,
+        );
+        (vis_binding_changed, instance_bytes + job_bytes)
     }
 
     pub fn reset_hiz(&mut self) {
@@ -2818,7 +3150,24 @@ impl MicroMeshSceneGpu {
             mw = (mw / 2).max(1);
             mh = (mh / 2).max(1);
         }
-        self.tracked_bytes + hiz_bytes
+        hiz_bytes
+            + [
+                &self.vertex_buf,
+                &self.index_buf,
+                &self.meshlet_buf,
+                &self.instance_buf,
+                &self.indirect_buf,
+                &self.visible_instances_buf,
+                &self.occluded_list_buf,
+                &self.pass2_dispatch_buf,
+                &self.stats_buf,
+                &self.stats_readback_buf,
+                &self.group_counts_buf,
+                &self.cull_uniform_buf,
+            ]
+            .into_iter()
+            .map(wgpu::Buffer::size)
+            .sum::<u64>()
     }
 
     /// Upload current instance transforms & dispatch Pass-1 GPU compute cull
@@ -2885,6 +3234,32 @@ impl MicroMeshSceneGpu {
         }
         queue.write_buffer(&self.instance_buf, 0, cast_slice(&gpu_insts));
 
+        self.dispatch_pass1(
+            queue,
+            encoder,
+            vp,
+            eye,
+            fovy_deg,
+            znear,
+            render_height,
+            active_insts as u32,
+            pixel_error,
+        );
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn dispatch_pass1(
+        &self,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        vp: Mat4,
+        eye: Vec3,
+        fovy_deg: f32,
+        znear: f32,
+        render_height: u32,
+        active_insts: u32,
+        pixel_error: f32,
+    ) {
         let proj_scale = 0.5 * render_height.max(1) as f32 / (fovy_deg.to_radians() * 0.5).tan().max(1e-4);
         let (prev_vp, hiz_en) = match self.prev_vp {
             Some(p) => (p, 1.0),
@@ -2902,7 +3277,16 @@ impl MicroMeshSceneGpu {
                 self.hiz.height as f32,
                 self.hiz.mip_count.saturating_sub(1) as f32,
             ],
-            counts: [self.meshlet_count, active_insts as u32, self.group_stride, self.group_stride],
+            counts: [
+                self.meshlet_count,
+                active_insts,
+                if self.shared_geometry {
+                    0
+                } else {
+                    self.group_stride
+                },
+                self.group_stride,
+            ],
         };
         let zero_stats = MeshletCullStats::default();
         let zero_counts = vec![0u32; self.groups.len().max(1) * 2];
