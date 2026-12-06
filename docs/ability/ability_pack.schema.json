@@ -1,0 +1,1960 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "AbilityDef": {
+      "additionalProperties": false,
+      "description": "Data-driven gameplay ability definition (GAS `UGameplayAbility`).",
+      "properties": {
+        "ability_tags": {
+          "default": [],
+          "description": "Tags identifying this ability (checked by `cancel_abilities_with_tag` and `block_abilities_with_tag`).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
+        "activation_blocked_tags": {
+          "default": [],
+          "description": "Owner must possess NONE of these tags to activate.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
+        "activation_owned_tags": {
+          "default": [],
+          "description": "Tags granted to the owner while this ability is active (removed on end or cancel).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
+        "activation_required_tags": {
+          "default": [],
+          "description": "Owner must possess ALL of these tags to activate.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
+        "attribute_costs": {
+          "default": [],
+          "description": "Optional inline attribute costs checked and deducted on commit.",
+          "items": {
+            "$ref": "#/definitions/AttributeCostDef"
+          },
+          "type": "array"
+        },
+        "block_abilities_with_tag": {
+          "default": [],
+          "description": "While this ability is active, blocks activation of other abilities whose `ability_tags` match.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
+        "cancel_abilities_with_tag": {
+          "default": [],
+          "description": "Activating this ability cancels any active ability on the same actor whose `ability_tags` match.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
+        "cancel_on_tags": {
+          "default": [],
+          "description": "If the owner acquires ANY of these tags while the ability is running, cancel it immediately.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
+        "cooldown": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/CooldownDef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional cooldown definition started on commit."
+        },
+        "cost_effect": {
+          "default": null,
+          "description": "Optional GAS cost gameplay effect applied on commit (negative modifiers are pre-checked).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "description": "Unique ability identifier.",
+          "type": "string"
+        },
+        "input_binding": {
+          "default": null,
+          "description": "Optional logical input binding id (e.g. `\"Input.Skill1\"`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "instancing": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/InstancingPolicy"
+            }
+          ],
+          "default": "instanced_per_actor",
+          "description": "Instancing policy (`non_instanced`, `instanced_per_actor`, `instanced_per_execution`)."
+        },
+        "queue_window_ticks": {
+          "default": 0,
+          "description": "If `> 0`, activations blocked by cooldown or active abilities are buffered for up to this many ticks.",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "source_blocked_tags": {
+          "default": [],
+          "description": "Source (activator) blocked tags.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
+        "source_required_tags": {
+          "default": [],
+          "description": "Source (activator) required tags.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
+        "steps": {
+          "default": [],
+          "description": "Ordered steps and latent tasks executed during the ability lifecycle.",
+          "items": {
+            "$ref": "#/definitions/AbilityStepDef"
+          },
+          "type": "array"
+        },
+        "target_blocked_tags": {
+          "default": [],
+          "description": "Primary target blocked tags (checked when a target actor is supplied).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
+        "target_required_tags": {
+          "default": [],
+          "description": "Primary target required tags (checked when a target actor is supplied).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "AbilitySetDef": {
+      "additionalProperties": false,
+      "description": "Reusable Lyra-style bundle of attribute sets, abilities, and initial tags attachable to actors.",
+      "properties": {
+        "abilities": {
+          "default": [],
+          "description": "Granted abilities included in this set.",
+          "items": {
+            "$ref": "#/definitions/AbilitySetEntry"
+          },
+          "type": "array"
+        },
+        "attribute_sets": {
+          "default": [],
+          "description": "Attribute set ids instantiated on actors using this set.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "id": {
+          "description": "Unique ability set identifier (e.g. `\"Archetype.FireMage\"`).",
+          "type": "string"
+        },
+        "initial_tags": {
+          "default": [],
+          "description": "Initial loose tags granted with count 1.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "AbilitySetEntry": {
+      "additionalProperties": false,
+      "description": "One ability entry inside a Lyra-style modular [`AbilitySetDef`].",
+      "properties": {
+        "ability_id": {
+          "description": "Ability definition id declared in [`AbilityPack::abilities`].",
+          "type": "string"
+        },
+        "level": {
+          "default": 1,
+          "description": "Initial granted ability level (`>= 1`).",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "ability_id"
+      ],
+      "type": "object"
+    },
+    "AbilityStepDef": {
+      "description": "Declarative execution step or latent ability task inside an [`AbilityDef`].",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Commit resources (cost + cooldown). If omitted from `steps`, commit occurs automatically on activation.",
+          "properties": {
+            "step": {
+              "enum": [
+                "commit"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "step"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Apply one or more [`crate::effects::EffectDef`] ids to `target`.",
+          "properties": {
+            "effects": {
+              "description": "Ordered list of effect ids to apply.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "set_by_caller": {
+              "additionalProperties": {
+                "format": "double",
+                "type": "number"
+              },
+              "default": {},
+              "description": "Optional `set_by_caller` overrides forwarded to each applied effect.",
+              "type": "object"
+            },
+            "step": {
+              "enum": [
+                "apply_effects"
+              ],
+              "type": "string"
+            },
+            "target": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/EffectTarget"
+                }
+              ],
+              "default": "self_actor",
+              "description": "Recipient selector (`self_actor`, `primary_target`, `all_targets`)."
+            }
+          },
+          "required": [
+            "effects",
+            "step"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Latent task: pause ability progression for `ticks` simulation ticks (GAS `WaitDelay`).",
+          "properties": {
+            "step": {
+              "enum": [
+                "wait_ticks"
+              ],
+              "type": "string"
+            },
+            "ticks": {
+              "description": "Number of ticks to wait (`>= 1`).",
+              "format": "uint64",
+              "minimum": 0.0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "step",
+            "ticks"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Latent task: suspend until a tag is added to or removed from the owner (GAS `WaitGameplayTagAdded`/`Removed`).",
+          "properties": {
+            "event": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/TagWaitKind"
+                }
+              ],
+              "description": "Wait for `added` or `removed`."
+            },
+            "step": {
+              "enum": [
+                "wait_for_tag"
+              ],
+              "type": "string"
+            },
+            "tag": {
+              "description": "Hierarchical tag to observe on the owner.",
+              "type": "string"
+            },
+            "timeout_ticks": {
+              "default": null,
+              "description": "Optional timeout in ticks; if exceeded, the ability ends cleanly.",
+              "format": "uint64",
+              "minimum": 0.0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "event",
+            "step",
+            "tag"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Latent task: suspend until an abstract gameplay / animation montage event arrives via `SendGameplayEvent` (GAS `WaitGameplayEvent` / `PlayMontageAndWait` event hook).",
+          "properties": {
+            "cancel_on_timeout": {
+              "default": false,
+              "description": "If `true`, timing out cancels the ability instead of advancing past the step.",
+              "type": "boolean"
+            },
+            "event_tag": {
+              "description": "Hierarchical event tag (e.g. `Montage.Fireball.Release`).",
+              "type": "string"
+            },
+            "step": {
+              "enum": [
+                "wait_for_event"
+              ],
+              "type": "string"
+            },
+            "timeout_ticks": {
+              "default": null,
+              "description": "Optional timeout in ticks.",
+              "format": "uint64",
+              "minimum": 0.0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "event_tag",
+            "step"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Emit an abstract gameplay cue event (VFX/SFX presentation hook decoupled from simulation).",
+          "properties": {
+            "cue_tag": {
+              "description": "Cue tag (e.g. `Cue.Spell.Fireball.Cast`).",
+              "type": "string"
+            },
+            "step": {
+              "enum": [
+                "emit_cue"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "cue_tag",
+            "step"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "AttributeCaptureDef": {
+      "additionalProperties": false,
+      "description": "Attribute capture specification (GAS `FGameplayEffectAttributeCaptureDefinition`).",
+      "properties": {
+        "attribute": {
+          "description": "Attribute id to capture.",
+          "type": "string"
+        },
+        "snapshot": {
+          "default": false,
+          "description": "When `true`, the value is frozen at effect application time (snapshot). When `false`, the value is read live on every evaluation or periodic tick.",
+          "type": "boolean"
+        },
+        "source": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/CaptureSource"
+            }
+          ],
+          "description": "Whether to capture from the source or target actor."
+        },
+        "use_base": {
+          "default": false,
+          "description": "When `true`, captures the attribute's `base` value rather than `current`.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "attribute",
+        "source"
+      ],
+      "type": "object"
+    },
+    "AttributeCostDef": {
+      "additionalProperties": false,
+      "description": "Inline attribute cost subtracted from an attribute's base value on ability commit.",
+      "properties": {
+        "amount": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/MagnitudeSpec"
+            }
+          ],
+          "description": "Positive amount required and deducted on commit."
+        },
+        "attribute": {
+          "description": "Attribute to spend (e.g. `\"Combat.Mana\"` or `\"Combat.Stamina\"`).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "amount",
+        "attribute"
+      ],
+      "type": "object"
+    },
+    "AttributeDef": {
+      "additionalProperties": false,
+      "description": "Data-driven schema definition for a single gameplay attribute.",
+      "properties": {
+        "base_value": {
+          "description": "Initial base value when the attribute set is instantiated on an actor.",
+          "format": "double",
+          "type": "number"
+        },
+        "clamp_base": {
+          "default": true,
+          "description": "Whether `base` is also clamped to bounds during direct mutations and bound reductions (prevents phantom vital pool overflow when a MaxHealth buff expires).",
+          "type": "boolean"
+        },
+        "derived": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/DerivedFormula"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional derived formula; when set, base value is computed from dependencies every recalc."
+        },
+        "id": {
+          "description": "Unique attribute identifier across the pack (e.g. `\"Combat.Health\"`).",
+          "type": "string"
+        },
+        "max_attribute": {
+          "default": null,
+          "description": "Optional dynamic upper-bound attribute (e.g. `\"Combat.MaxHealth\"`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "max_value": {
+          "default": null,
+          "description": "Optional static inclusive maximum bound.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "min_attribute": {
+          "default": null,
+          "description": "Optional dynamic lower-bound attribute (uses that attribute's `current` value).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "min_value": {
+          "default": null,
+          "description": "Optional static inclusive minimum bound.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "base_value",
+        "id"
+      ],
+      "type": "object"
+    },
+    "AttributeSetDef": {
+      "additionalProperties": false,
+      "description": "Named group of attributes that can be attached to actors (GAS `UAttributeSet`).",
+      "properties": {
+        "attributes": {
+          "description": "Attributes declared in this set.",
+          "items": {
+            "$ref": "#/definitions/AttributeDef"
+          },
+          "type": "array"
+        },
+        "id": {
+          "description": "Unique attribute set identifier (e.g. `\"CombatSet\"`).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "attributes",
+        "id"
+      ],
+      "type": "object"
+    },
+    "CaptureSource": {
+      "description": "Which actor an attribute capture reads from.",
+      "oneOf": [
+        {
+          "description": "Read from the instigator/caster actor.",
+          "enum": [
+            "source"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Read from the recipient actor.",
+          "enum": [
+            "target"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "CooldownDef": {
+      "description": "Cooldown specification for a [`AbilityDef`].",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Classic GAS cooldown backed by a duration [`crate::effects::EffectDef`] granting cooldown tags.",
+          "properties": {
+            "effect_id": {
+              "description": "Effect id applied to self on commit.",
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "effect"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "effect_id",
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Lightweight built-in cooldown granting `tags` to the caster for `duration_ticks`.",
+          "properties": {
+            "duration_ticks": {
+              "description": "Cooldown length in ticks (`>= 1`).",
+              "format": "uint64",
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "kind": {
+              "enum": [
+                "simple"
+              ],
+              "type": "string"
+            },
+            "tags": {
+              "default": [],
+              "description": "Cooldown tags granted while active (e.g. `Cooldown.Ability.Fireball`).",
+              "items": {
+                "type": "string"
+              },
+              "type": "array",
+              "uniqueItems": true
+            }
+          },
+          "required": [
+            "duration_ticks",
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "CurveDef": {
+      "additionalProperties": false,
+      "description": "Pure deterministic lookup curve using only IEEE-754 elementary arithmetic (no `libm`).",
+      "properties": {
+        "id": {
+          "description": "Unique curve identifier inside the ability pack.",
+          "type": "string"
+        },
+        "interp": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/CurveInterp"
+            }
+          ],
+          "default": "linear",
+          "description": "Interpolation mode between keyframes."
+        },
+        "keys": {
+          "description": "Keyframes ordered by non-decreasing `x`.",
+          "items": {
+            "$ref": "#/definitions/CurveKeyframe"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "keys"
+      ],
+      "type": "object"
+    },
+    "CurveInterp": {
+      "description": "Interpolation mode for a [`CurveDef`].",
+      "oneOf": [
+        {
+          "description": "Piecewise linear interpolation between adjacent keyframes.",
+          "enum": [
+            "linear"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Constant step value held from each keyframe until the next.",
+          "enum": [
+            "step"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "CurveKeyframe": {
+      "additionalProperties": false,
+      "description": "One `(x, y)` sample point inside a [`CurveDef`].",
+      "properties": {
+        "x": {
+          "description": "Domain input (e.g. ability level or captured stat value).",
+          "format": "double",
+          "type": "number"
+        },
+        "y": {
+          "description": "Range output scalar.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x",
+        "y"
+      ],
+      "type": "object"
+    },
+    "DerivedFormula": {
+      "description": "Pure deterministic formula computing a derived attribute's base value from other attributes.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "`bias + sum(term.coefficient * value(term.attribute))`.",
+          "properties": {
+            "bias": {
+              "default": 0.0,
+              "description": "Constant additive offset.",
+              "format": "double",
+              "type": "number"
+            },
+            "kind": {
+              "enum": [
+                "linear"
+              ],
+              "type": "string"
+            },
+            "terms": {
+              "description": "Linearly combined source terms.",
+              "items": {
+                "$ref": "#/definitions/DerivedTerm"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "terms"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "`(numerator / denominator) * scale`, or `zero_fallback` when `denominator == 0.0`.",
+          "properties": {
+            "denominator": {
+              "description": "Denominator attribute id.",
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "ratio"
+              ],
+              "type": "string"
+            },
+            "numerator": {
+              "description": "Numerator attribute id.",
+              "type": "string"
+            },
+            "scale": {
+              "default": 1.0,
+              "description": "Output multiplier (defaults to `1.0`).",
+              "format": "double",
+              "type": "number"
+            },
+            "zero_fallback": {
+              "default": 0.0,
+              "description": "Fallback returned when denominator is zero.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "denominator",
+            "kind",
+            "numerator"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "`scale * product(attributes)`.",
+          "properties": {
+            "attributes": {
+              "description": "Attribute ids multiplied together.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "kind": {
+              "enum": [
+                "product"
+              ],
+              "type": "string"
+            },
+            "scale": {
+              "default": 1.0,
+              "description": "Scalar multiplier (defaults to `1.0`).",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "attributes",
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Minimum current value across `attributes`.",
+          "properties": {
+            "attributes": {
+              "description": "Attribute ids to compare.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "kind": {
+              "enum": [
+                "min"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "attributes",
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Maximum current value across `attributes`.",
+          "properties": {
+            "attributes": {
+              "description": "Attribute ids to compare.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "kind": {
+              "enum": [
+                "max"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "attributes",
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Clamps a single source attribute to `[min, max]`.",
+          "properties": {
+            "kind": {
+              "enum": [
+                "clamp"
+              ],
+              "type": "string"
+            },
+            "max": {
+              "description": "Inclusive upper bound.",
+              "format": "double",
+              "type": "number"
+            },
+            "min": {
+              "description": "Inclusive lower bound.",
+              "format": "double",
+              "type": "number"
+            },
+            "source": {
+              "description": "Source attribute id.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "max",
+            "min",
+            "source"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "DerivedTerm": {
+      "additionalProperties": false,
+      "description": "One term in a [`DerivedFormula::Linear`] expression.",
+      "properties": {
+        "attribute": {
+          "description": "Referenced attribute id.",
+          "type": "string"
+        },
+        "coefficient": {
+          "description": "Scalar multiplier applied to the referenced attribute value.",
+          "format": "double",
+          "type": "number"
+        },
+        "use_base": {
+          "default": false,
+          "description": "If `true`, reads the attribute's `base` value instead of `current`.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "attribute",
+        "coefficient"
+      ],
+      "type": "object"
+    },
+    "EffectDef": {
+      "additionalProperties": false,
+      "description": "Data-driven gameplay effect definition (GAS `UGameplayEffect`).",
+      "properties": {
+        "application_immunity_tags": {
+          "default": [],
+          "description": "If the target has any of these tags, application is blocked as immune.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
+        "application_tag_requirements": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/TagRequirements"
+            }
+          ],
+          "default": {
+            "blocked_tags": [],
+            "exact": false,
+            "query": null,
+            "require_tags": []
+          },
+          "description": "Target tag requirements checked at application time."
+        },
+        "asset_tags": {
+          "default": [],
+          "description": "Tags describing the effect itself (used for cleanse/removal and execution inspection).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
+        "cue_tags": {
+          "default": [],
+          "description": "Abstract gameplay cue tags emitted for presentation layers.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
+        "duration": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/EffectDurationPolicy"
+            }
+          ],
+          "description": "Lifetime policy (`instant`, `has_duration`, `infinite`)."
+        },
+        "executions": {
+          "default": [],
+          "description": "Pure-Rust execution calculations invoked on instant application or each periodic tick.",
+          "items": {
+            "$ref": "#/definitions/ExecutionRef"
+          },
+          "type": "array"
+        },
+        "granted_tags": {
+          "default": [],
+          "description": "Tags granted to the target actor while this effect is active and not inhibited.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
+        "id": {
+          "description": "Unique effect identifier.",
+          "type": "string"
+        },
+        "modifiers": {
+          "default": [],
+          "description": "Attribute modifiers evaluated continuously (duration/infinite without period) or applied to base (instant/periodic).",
+          "items": {
+            "$ref": "#/definitions/EffectModifierDef"
+          },
+          "type": "array"
+        },
+        "ongoing_tag_requirements": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/TagRequirements"
+            }
+          ],
+          "default": {
+            "blocked_tags": [],
+            "exact": false,
+            "query": null,
+            "require_tags": []
+          },
+          "description": "Target tag requirements checked continuously; if unmet, active modifiers and granted tags are inhibited."
+        },
+        "periodic": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/PeriodicPolicy"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional periodic execution settings (only valid on duration or infinite effects)."
+        },
+        "remove_effects_with_tags": {
+          "default": [],
+          "description": "Existing active effects on the target whose `asset_tags` or `granted_tags` match any of these are removed upon application.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
+        "stacking": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/StackingPolicy"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional stacking settings (only valid on duration or infinite effects)."
+        }
+      },
+      "required": [
+        "duration",
+        "id"
+      ],
+      "type": "object"
+    },
+    "EffectDurationPolicy": {
+      "description": "Lifetime class of a [`EffectDef`].",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Permanently mutates base values and runs executions immediately; never remains active.",
+          "properties": {
+            "policy": {
+              "enum": [
+                "instant"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "policy"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Remains active for a fixed number of simulation ticks.",
+          "properties": {
+            "duration_ticks": {
+              "description": "Lifetime in integer simulation ticks (`>= 1`).",
+              "format": "uint64",
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "policy": {
+              "enum": [
+                "has_duration"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "duration_ticks",
+            "policy"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Remains active until explicitly removed by handle, tag removal, or actor despawn.",
+          "properties": {
+            "policy": {
+              "enum": [
+                "infinite"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "policy"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "EffectModifierDef": {
+      "additionalProperties": false,
+      "description": "One attribute modifier belonging to a [`EffectDef`].",
+      "properties": {
+        "attribute": {
+          "description": "Target attribute id on the recipient actor.",
+          "type": "string"
+        },
+        "channel": {
+          "default": 0,
+          "description": "Evaluation channel (`0..=9`, evaluated ascending).",
+          "format": "uint8",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "magnitude": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/MagnitudeSpec"
+            }
+          ],
+          "description": "How the modifier magnitude is computed."
+        },
+        "op": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/ModifierOp"
+            }
+          ],
+          "description": "Mathematical operation (`add`, `multiply`, `divide`, `override`)."
+        },
+        "priority": {
+          "default": 0,
+          "description": "Ordering priority inside the channel.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "scale_by_stacks": {
+          "default": false,
+          "description": "When `true`, scales the modifier with active stack count: `Add` multiplies by `stacks`; `Multiply`/`Divide` scale linearly as `1 + (m - 1) * stacks`.",
+          "type": "boolean"
+        },
+        "source_tags": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/TagRequirements"
+            }
+          ],
+          "default": {
+            "blocked_tags": [],
+            "exact": false,
+            "query": null,
+            "require_tags": []
+          },
+          "description": "Optional tags required/blocked on the source actor for this modifier to apply."
+        },
+        "target_tags": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/TagRequirements"
+            }
+          ],
+          "default": {
+            "blocked_tags": [],
+            "exact": false,
+            "query": null,
+            "require_tags": []
+          },
+          "description": "Optional tags required/blocked on the target actor for this modifier to apply."
+        }
+      },
+      "required": [
+        "attribute",
+        "magnitude",
+        "op"
+      ],
+      "type": "object"
+    },
+    "EffectTarget": {
+      "description": "Which actor(s) receive effects applied by [`AbilityStepDef::ApplyEffects`].",
+      "oneOf": [
+        {
+          "description": "Apply effects to the activating actor itself.",
+          "enum": [
+            "self_actor"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Apply effects to the primary target resolved from [`TargetingData`].",
+          "enum": [
+            "primary_target"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Apply effects to every target resolved from [`TargetingData`] (in deterministic order).",
+          "enum": [
+            "all_targets"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "ExecutionRef": {
+      "additionalProperties": false,
+      "description": "Reference to a pure-Rust [`ExecutionCalculation`] invoked by an instant or periodic effect.",
+      "properties": {
+        "captures": {
+          "default": [],
+          "description": "Attributes captured (snapshot or live) and exposed via [`ExecutionContext`].",
+          "items": {
+            "$ref": "#/definitions/AttributeCaptureDef"
+          },
+          "type": "array"
+        },
+        "id": {
+          "description": "Registered execution id in [`ExecutionRegistry`].",
+          "type": "string"
+        },
+        "params": {
+          "additionalProperties": {
+            "format": "double",
+            "type": "number"
+          },
+          "default": {},
+          "description": "Data-driven numeric tuning parameters passed to the execution.",
+          "type": "object"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "InstancingPolicy": {
+      "description": "Instancing policy controlling concurrent/stateful executions (GAS `EGameplayAbilityInstancingPolicy`).",
+      "oneOf": [
+        {
+          "description": "Stateless single-tick execution; cannot suspend on latent wait tasks.",
+          "enum": [
+            "non_instanced"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "At most one active instance per `(actor, ability_id)` at a time.",
+          "enum": [
+            "instanced_per_actor"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Spawns a fresh independent [`AbilityInstance`] per activation (supports concurrent casts).",
+          "enum": [
+            "instanced_per_execution"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "MagnitudeSpec": {
+      "description": "Data-driven magnitude specification for effect modifiers (GAS `FGameplayEffectModifierMagnitude`).",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Constant scalar, optionally multiplied by a curve sampled at the effect's `level`.",
+          "properties": {
+            "curve": {
+              "default": null,
+              "description": "Optional curve id evaluated at `level as f64`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kind": {
+              "enum": [
+                "scalable_float"
+              ],
+              "type": "string"
+            },
+            "value": {
+              "description": "Base scalar value.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Derived from a snapshotted or live captured attribute: `raw = (captured + pre_multiply_add) * coefficient + post_multiply_add`, optionally mapped through `curve`.",
+          "properties": {
+            "capture": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/AttributeCaptureDef"
+                }
+              ],
+              "description": "Attribute capture specification."
+            },
+            "coefficient": {
+              "default": 1.0,
+              "description": "Linear multiplier applied after `pre_multiply_add`.",
+              "format": "double",
+              "type": "number"
+            },
+            "curve": {
+              "default": null,
+              "description": "Optional curve id applied to the computed value.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kind": {
+              "enum": [
+                "attribute_based"
+              ],
+              "type": "string"
+            },
+            "post_multiply_add": {
+              "default": 0.0,
+              "description": "Constant added after multiplying by `coefficient`.",
+              "format": "double",
+              "type": "number"
+            },
+            "pre_multiply_add": {
+              "default": 0.0,
+              "description": "Constant added before multiplying by `coefficient`.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "capture",
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Magnitude injected at runtime by the caller/ability via `set_by_caller[key]`.",
+          "properties": {
+            "default": {
+              "default": 0.0,
+              "description": "Fallback scalar if the key was not supplied.",
+              "format": "double",
+              "type": "number"
+            },
+            "key": {
+              "description": "Key in the effect application's `set_by_caller` map.",
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "set_by_caller"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "key",
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ModifierOp": {
+      "description": "Mathematical operation performed by an attribute modifier inside its channel.",
+      "oneOf": [
+        {
+          "description": "Adds magnitude to the running channel value (`v + m`).",
+          "enum": [
+            "add"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Multiplies the running channel value (`v * m`, e.g. `1.25` for +25%).",
+          "enum": [
+            "multiply"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Divides the running channel value (`v / m`); zero magnitudes are ignored safely.",
+          "enum": [
+            "divide"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Hard-sets the channel output (`m`), superseding Add/Multiply/Divide in the same channel.",
+          "enum": [
+            "override"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "PeriodicPolicy": {
+      "additionalProperties": false,
+      "description": "Periodic ticking configuration for DoTs, HoTs, and pulsed auras.",
+      "properties": {
+        "execute_on_application": {
+          "default": false,
+          "description": "When `true`, fires one periodic execution immediately upon application (GAS `bExecutePeriodicEffectOnApplication`).",
+          "type": "boolean"
+        },
+        "period_ticks": {
+          "description": "Interval in ticks between periodic executions (`>= 1`).",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "period_ticks"
+      ],
+      "type": "object"
+    },
+    "StackDurationRefresh": {
+      "description": "How an active stacked effect's remaining duration behaves when another stack is applied.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Reset remaining duration back to the effect's base `duration_ticks`.",
+          "properties": {
+            "policy": {
+              "enum": [
+                "refresh_on_application"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "policy"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Extend remaining duration by `duration_ticks`, optionally clamped to `max_duration_ticks`.",
+          "properties": {
+            "max_duration_ticks": {
+              "default": null,
+              "description": "Optional upper cap on remaining ticks after extension.",
+              "format": "uint64",
+              "minimum": 0.0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "policy": {
+              "enum": [
+                "extend_by_duration"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "policy"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Do not modify the existing expiration tick.",
+          "properties": {
+            "policy": {
+              "enum": [
+                "never_refresh"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "policy"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "StackExpiration": {
+      "description": "What happens when a stacked effect's duration expires.",
+      "oneOf": [
+        {
+          "description": "Remove the entire effect and all stacks at once.",
+          "enum": [
+            "clear_entire_stack"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Decrement `stacks` by 1 and refresh duration if stacks remain (`stacks > 1`).",
+          "enum": [
+            "remove_single_stack_and_refresh"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "StackPeriodReset": {
+      "description": "How an active stacked periodic effect's period timer behaves when another stack is applied.",
+      "oneOf": [
+        {
+          "description": "Reset the next periodic tick to `current_tick + period_ticks` (prevents stack-spam tick clipping).",
+          "enum": [
+            "reset_on_application"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Leave the periodic tick schedule untouched.",
+          "enum": [
+            "never_reset"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "StackingPolicy": {
+      "additionalProperties": false,
+      "description": "Complete stacking configuration for a duration or infinite gameplay effect.",
+      "properties": {
+        "deny_overflow_application": {
+          "default": false,
+          "description": "When `true`, overflow applications neither refresh duration nor reset period.",
+          "type": "boolean"
+        },
+        "duration_refresh": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/StackDurationRefresh"
+            }
+          ],
+          "default": {
+            "policy": "refresh_on_application"
+          },
+          "description": "Duration refresh or extension behavior on re-application."
+        },
+        "expiration": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/StackExpiration"
+            }
+          ],
+          "default": "clear_entire_stack",
+          "description": "Expiration behavior when remaining duration reaches zero."
+        },
+        "kind": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/StackingType"
+            }
+          ],
+          "description": "Aggregation scope (`none`, `aggregate_by_source`, `aggregate_by_target`)."
+        },
+        "limit": {
+          "description": "Maximum allowed stack count (`>= 1`).",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "overflow_effects": {
+          "default": [],
+          "description": "Secondary effects applied to the target whenever an application overflows `limit`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "period_reset": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/StackPeriodReset"
+            }
+          ],
+          "default": "reset_on_application",
+          "description": "Periodic timer reset behavior on re-application."
+        }
+      },
+      "required": [
+        "kind",
+        "limit"
+      ],
+      "type": "object"
+    },
+    "StackingType": {
+      "description": "How repeated applications of the same effect aggregate into stacks.",
+      "oneOf": [
+        {
+          "description": "Each application creates an independent active effect handle.",
+          "enum": [
+            "none"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Applications from the same `(source_actor, effect_id)` share one stack pool on the target.",
+          "enum": [
+            "aggregate_by_source"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "All applications of `effect_id` on the target share one stack pool regardless of source.",
+          "enum": [
+            "aggregate_by_target"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "TagDecl": {
+      "additionalProperties": false,
+      "description": "One declared tag entry in an [`AbilityPack`] tag dictionary.",
+      "properties": {
+        "description": {
+          "default": null,
+          "description": "Optional author description.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tag": {
+          "description": "Hierarchical tag string (e.g. `\"Combat.Damage.Fire\"`).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tag"
+      ],
+      "type": "object"
+    },
+    "TagQuery": {
+      "description": "Composable boolean tag query expression (GAS `FGameplayTagQuery`).",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Matches if all specified tags are present hierarchically.",
+          "properties": {
+            "op": {
+              "enum": [
+                "all"
+              ],
+              "type": "string"
+            },
+            "tags": {
+              "description": "Tags that must all match.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array",
+              "uniqueItems": true
+            }
+          },
+          "required": [
+            "op",
+            "tags"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Matches if at least one specified tag is present hierarchically.",
+          "properties": {
+            "op": {
+              "enum": [
+                "any"
+              ],
+              "type": "string"
+            },
+            "tags": {
+              "description": "Tags of which at least one must match.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array",
+              "uniqueItems": true
+            }
+          },
+          "required": [
+            "op",
+            "tags"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Matches if none of the specified tags are present hierarchically.",
+          "properties": {
+            "op": {
+              "enum": [
+                "none"
+              ],
+              "type": "string"
+            },
+            "tags": {
+              "description": "Tags that must not match.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array",
+              "uniqueItems": true
+            }
+          },
+          "required": [
+            "op",
+            "tags"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Logical conjunction of sub-queries.",
+          "properties": {
+            "op": {
+              "enum": [
+                "and"
+              ],
+              "type": "string"
+            },
+            "queries": {
+              "description": "Sub-queries that must all succeed.",
+              "items": {
+                "$ref": "#/definitions/TagQuery"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "op",
+            "queries"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Logical disjunction of sub-queries.",
+          "properties": {
+            "op": {
+              "enum": [
+                "or"
+              ],
+              "type": "string"
+            },
+            "queries": {
+              "description": "Sub-queries of which at least one must succeed.",
+              "items": {
+                "$ref": "#/definitions/TagQuery"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "op",
+            "queries"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Logical negation of a sub-query.",
+          "properties": {
+            "op": {
+              "enum": [
+                "not"
+              ],
+              "type": "string"
+            },
+            "query": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/TagQuery"
+                }
+              ],
+              "description": "Sub-query to negate."
+            }
+          },
+          "required": [
+            "op",
+            "query"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "TagRequirements": {
+      "additionalProperties": false,
+      "description": "Required and blocked tag gates (GAS `FGameplayTagRequirements`).",
+      "properties": {
+        "blocked_tags": {
+          "default": [],
+          "description": "None of these tags may match (hierarchically unless `exact` is true).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
+        "exact": {
+          "default": false,
+          "description": "When `true`, `require_tags` and `blocked_tags` use exact tag matching.",
+          "type": "boolean"
+        },
+        "query": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/TagQuery"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional composable tag query that must also evaluate to `true`."
+        },
+        "require_tags": {
+          "default": [],
+          "description": "All of these tags must match (hierarchically unless `exact` is true).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
+        }
+      },
+      "type": "object"
+    },
+    "TagWaitKind": {
+      "description": "Tag transition condition for [`AbilityStepDef::WaitForTag`].",
+      "oneOf": [
+        {
+          "description": "Resume when the actor acquires a matching tag (hierarchical match).",
+          "enum": [
+            "added"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Resume when the actor loses all matching tags (hierarchical match).",
+          "enum": [
+            "removed"
+          ],
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "description": "Top-level JSON content pack describing tags, curves, attributes, effects, and abilities.",
+  "properties": {
+    "abilities": {
+      "default": [],
+      "description": "Gameplay ability definitions.",
+      "items": {
+        "$ref": "#/definitions/AbilityDef"
+      },
+      "type": "array"
+    },
+    "ability_sets": {
+      "default": [],
+      "description": "Optional Lyra-style reusable ability sets bundling attribute sets, abilities, and tags.",
+      "items": {
+        "$ref": "#/definitions/AbilitySetDef"
+      },
+      "type": "array"
+    },
+    "attribute_sets": {
+      "default": [],
+      "description": "Attribute set templates attachable to actors.",
+      "items": {
+        "$ref": "#/definitions/AttributeSetDef"
+      },
+      "type": "array"
+    },
+    "curves": {
+      "default": [],
+      "description": "Named piecewise lookup curves for level/stat scaling.",
+      "items": {
+        "$ref": "#/definitions/CurveDef"
+      },
+      "type": "array"
+    },
+    "effects": {
+      "default": [],
+      "description": "Gameplay effect definitions.",
+      "items": {
+        "$ref": "#/definitions/EffectDef"
+      },
+      "type": "array"
+    },
+    "pack_id": {
+      "description": "Stable pack identifier (e.g. `\"fantasy_combat\"`).",
+      "type": "string"
+    },
+    "schema_version": {
+      "description": "Must equal [`ABILITY_PACK_SCHEMA_VERSION`] (`1`).",
+      "format": "uint32",
+      "minimum": 0.0,
+      "type": "integer"
+    },
+    "strict_tags": {
+      "default": true,
+      "description": "When `true` and `tags` is non-empty, every tag referenced by effects/abilities must be declared in `tags` (or be an ancestor of a declared tag).",
+      "type": "boolean"
+    },
+    "tags": {
+      "default": [],
+      "description": "Optional authoritative tag dictionary.",
+      "items": {
+        "$ref": "#/definitions/TagDecl"
+      },
+      "type": "array"
+    },
+    "ticks_per_second": {
+      "default": 60,
+      "description": "Nominal fixed simulation tick rate in Hz (metadata for tooling/UI; simulation runs on integer ticks).",
+      "format": "uint32",
+      "minimum": 0.0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "pack_id",
+    "schema_version"
+  ],
+  "title": "AbilityPack",
+  "type": "object"
+}

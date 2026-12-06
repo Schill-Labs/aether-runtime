@@ -1,0 +1,14 @@
+[package]
+name = "aether-ability"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Data-driven, deterministic gameplay ability framework (GAS-class tags, attributes, effects, abilities, rollback)"
+
+[dependencies]
+aether-diag = { path = "../aether-diag" }
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true

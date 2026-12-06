@@ -909,6 +909,166 @@
       "reserved": false,
       "severity": "error",
       "summary": "The asset id or path is not in the graph."
+    },
+    {
+      "area": "ABL",
+      "code": "AE-ABL-0001",
+      "docs": "docs/diag/codes.json#AE-ABL-0001",
+      "fix_auto": false,
+      "fix_kind": "fix_ability_json",
+      "reserved": false,
+      "severity": "error",
+      "summary": "An ability pack JSON document could not be parsed."
+    },
+    {
+      "area": "ABL",
+      "code": "AE-ABL-0002",
+      "docs": "docs/diag/codes.json#AE-ABL-0002",
+      "fix_auto": false,
+      "fix_kind": "update_ability_schema_version",
+      "reserved": false,
+      "severity": "error",
+      "summary": "An ability pack uses an unsupported schema_version."
+    },
+    {
+      "area": "ABL",
+      "code": "AE-ABL-0003",
+      "docs": "docs/diag/codes.json#AE-ABL-0003",
+      "fix_auto": false,
+      "fix_kind": "fix_ability_id",
+      "reserved": false,
+      "severity": "error",
+      "summary": "An ability pack identifier is empty or contains invalid characters."
+    },
+    {
+      "area": "ABL",
+      "code": "AE-ABL-0004",
+      "docs": "docs/diag/codes.json#AE-ABL-0004",
+      "fix_auto": false,
+      "fix_kind": "deduplicate_ability_id",
+      "reserved": false,
+      "severity": "error",
+      "summary": "An ability pack declares a duplicate identifier."
+    },
+    {
+      "area": "ABL",
+      "code": "AE-ABL-0005",
+      "docs": "docs/diag/codes.json#AE-ABL-0005",
+      "fix_auto": false,
+      "fix_kind": "fix_gameplay_tag",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A hierarchical gameplay tag is empty or malformed."
+    },
+    {
+      "area": "ABL",
+      "code": "AE-ABL-0006",
+      "docs": "docs/diag/codes.json#AE-ABL-0006",
+      "fix_auto": false,
+      "fix_kind": "declare_attribute",
+      "reserved": false,
+      "severity": "error",
+      "summary": "An effect, ability, or derived formula references an undeclared attribute."
+    },
+    {
+      "area": "ABL",
+      "code": "AE-ABL-0007",
+      "docs": "docs/diag/codes.json#AE-ABL-0007",
+      "fix_auto": false,
+      "fix_kind": "declare_effect",
+      "reserved": false,
+      "severity": "error",
+      "summary": "An ability or effect references an undeclared gameplay effect."
+    },
+    {
+      "area": "ABL",
+      "code": "AE-ABL-0008",
+      "docs": "docs/diag/codes.json#AE-ABL-0008",
+      "fix_auto": false,
+      "fix_kind": "declare_ability",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A reference points to an undeclared gameplay ability."
+    },
+    {
+      "area": "ABL",
+      "code": "AE-ABL-0009",
+      "docs": "docs/diag/codes.json#AE-ABL-0009",
+      "fix_auto": false,
+      "fix_kind": "register_execution",
+      "reserved": false,
+      "severity": "error",
+      "summary": "An effect references an unregistered execution calculation."
+    },
+    {
+      "area": "ABL",
+      "code": "AE-ABL-0010",
+      "docs": "docs/diag/codes.json#AE-ABL-0010",
+      "fix_auto": false,
+      "fix_kind": "fix_attribute_bounds",
+      "reserved": false,
+      "severity": "error",
+      "summary": "An attribute has non-finite values or invalid min/max clamping bounds."
+    },
+    {
+      "area": "ABL",
+      "code": "AE-ABL-0011",
+      "docs": "docs/diag/codes.json#AE-ABL-0011",
+      "fix_auto": false,
+      "fix_kind": "break_derived_cycle",
+      "reserved": false,
+      "severity": "error",
+      "summary": "Derived attribute definitions contain a cyclic dependency."
+    },
+    {
+      "area": "ABL",
+      "code": "AE-ABL-0012",
+      "docs": "docs/diag/codes.json#AE-ABL-0012",
+      "fix_auto": false,
+      "fix_kind": "fix_effect_timing",
+      "reserved": false,
+      "severity": "error",
+      "summary": "An effect has an invalid duration, period, or stacking configuration."
+    },
+    {
+      "area": "ABL",
+      "code": "AE-ABL-0013",
+      "docs": "docs/diag/codes.json#AE-ABL-0013",
+      "fix_auto": false,
+      "fix_kind": "fix_ability_curve",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A curve table is empty, non-finite, or has non-monotonic keys."
+    },
+    {
+      "area": "ABL",
+      "code": "AE-ABL-0014",
+      "docs": "docs/diag/codes.json#AE-ABL-0014",
+      "fix_auto": false,
+      "fix_kind": "fix_effect_modifier",
+      "reserved": false,
+      "severity": "error",
+      "summary": "An effect modifier has an invalid channel, curve reference, or non-finite magnitude."
+    },
+    {
+      "area": "ABL",
+      "code": "AE-ABL-0015",
+      "docs": "docs/diag/codes.json#AE-ABL-0015",
+      "fix_auto": false,
+      "fix_kind": "fix_ability_definition",
+      "reserved": false,
+      "severity": "error",
+      "summary": "An ability definition has invalid cost, cooldown, task, or instancing rules."
+    },
+    {
+      "area": "ABL",
+      "code": "AE-ABL-0016",
+      "docs": "docs/diag/codes.json#AE-ABL-0016",
+      "fix_auto": false,
+      "fix_kind": "declare_gameplay_tag",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A tag used in a strict ability pack is not declared in the pack tag table."
     }
   ],
   "schema": "aether.diag.catalog.v1"

@@ -28,6 +28,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "aether-ability"
+version = "0.1.0"
+dependencies = [
+ "aether-diag",
+ "schemars",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "aether-agent"
 version = "0.1.0"
 dependencies = [
