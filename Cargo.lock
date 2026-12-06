@@ -73,6 +73,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "aether-bots"
+version = "0.1.0"
+dependencies = [
+ "aether-crash",
+ "aether-diag",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "aether-core"
 version = "0.1.0"
 dependencies = [

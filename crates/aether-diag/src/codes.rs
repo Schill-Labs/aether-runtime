@@ -27,7 +27,7 @@ pub struct CodeInfo {
 }
 
 impl CodeInfo {
-    /// `IMP`, `VAL`, `COOK`, `GEN`, `REF`, or `LVL`.
+    /// `IMP`, `VAL`, `COOK`, `GEN`, `REF`, `LVL`, or `BOT`.
     pub fn area(self) -> &'static str {
         match self.code.split('-').nth(1) {
             Some("IMP") => "IMP",
@@ -36,6 +36,7 @@ impl CodeInfo {
             Some("GEN") => "GEN",
             Some("REF") => "REF",
             Some("LVL") => "LVL",
+            Some("BOT") => "BOT",
             _ => "UNK",
         }
     }
@@ -270,7 +271,25 @@ codes! {
     (REF_UNKNOWN, "AE-REF-0009", Severity::Error, "The asset id or path is not in the graph.", Some("check_path"), false, false),
 }
 
-/// Every registered code: the shared table, presets, binary FBX, game-ready, level greybox, then the asset graph.
+// Automated playtest bots (`aether-bots`). Own contiguous block.
+codes! {
+    BOT_CODES;
+    (BOT_INVALID_CONFIG, "AE-BOT-0001", Severity::Error, "Playtest bot runner configuration is invalid.", Some("fix_bot_config"), false, false),
+    (BOT_REPLAY_EXHAUSTED, "AE-BOT-0002", Severity::Info, "Replay policy reached the end of its recorded input trace before the tick budget expired.", None, false, false),
+    (BOT_STUCK_NO_PROGRESS, "AE-BOT-0101", Severity::Error, "Playtest bot made insufficient spatial progress while attempting to move.", Some("inspect_nav_blocker"), false, false),
+    (BOT_STUCK_OSCILLATION, "AE-BOT-0102", Severity::Warning, "Playtest bot oscillated within a bounded pocket without escaping.", Some("inspect_nav_pocket"), false, false),
+    (BOT_FALL_OUT_OF_WORLD, "AE-BOT-0103", Severity::Error, "Playtest bot fell below the world kill plane or into an unguarded pit.", Some("seal_world_hole"), false, false),
+    (BOT_CLIPPING, "AE-BOT-0104", Severity::Error, "Playtest bot penetrated or tunneled through solid world geometry.", Some("fix_collider_gap"), false, false),
+    (BOT_FRAME_SPIKE, "AE-BOT-0201", Severity::Warning, "Frame tick duration exceeded the configured hitch threshold or rolling baseline multiplier.", Some("profile_frame_spike"), false, false),
+    (BOT_FRAME_BUDGET_EXCEEDED, "AE-BOT-0202", Severity::Error, "High-percentile frame time exceeded the CI performance budget.", Some("profile_frame_spike"), false, false),
+    (BOT_PANIC_CAPTURED, "AE-BOT-0301", Severity::Error, "A runtime panic occurred during playtest bot execution and was captured.", Some("inspect_crash_report"), false, false),
+    (BOT_NON_FINITE_TRANSFORM, "AE-BOT-0302", Severity::Error, "An entity or bot transform contained NaN or infinite values.", Some("sanitize_transform"), false, false),
+    (BOT_SOFT_LOCK, "AE-BOT-0401", Severity::Error, "No remaining required objectives are reachable from the bot's current state.", Some("fix_soft_lock"), false, false),
+    (BOT_LOW_COVERAGE, "AE-BOT-0402", Severity::Warning, "Playtest bot explored fewer walkable cells than the target coverage fraction.", Some("check_level_reachability"), false, false),
+    (BOT_UNREACHABLE_OBJECTIVE, "AE-BOT-0403", Severity::Warning, "An active objective has no valid navigation path from the bot's current position.", Some("inspect_nav_blocker"), false, false),
+}
+
+/// Every registered code: the shared table, presets, binary FBX, game-ready, level greybox, asset graph, then playtest bots.
 pub fn iter_codes() -> impl Iterator<Item = &'static CodeInfo> {
     CODES
         .iter()
@@ -279,6 +298,7 @@ pub fn iter_codes() -> impl Iterator<Item = &'static CodeInfo> {
         .chain(GAMEREADY_CODES.iter())
         .chain(LEVEL_CODES.iter())
         .chain(REF_CODES.iter())
+        .chain(BOT_CODES.iter())
 }
 
 /// Look up `code`.

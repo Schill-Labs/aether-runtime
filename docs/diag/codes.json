@@ -909,6 +909,136 @@
       "reserved": false,
       "severity": "error",
       "summary": "The asset id or path is not in the graph."
+    },
+    {
+      "area": "BOT",
+      "code": "AE-BOT-0001",
+      "docs": "docs/diag/codes.json#AE-BOT-0001",
+      "fix_auto": false,
+      "fix_kind": "fix_bot_config",
+      "reserved": false,
+      "severity": "error",
+      "summary": "Playtest bot runner configuration is invalid."
+    },
+    {
+      "area": "BOT",
+      "code": "AE-BOT-0002",
+      "docs": "docs/diag/codes.json#AE-BOT-0002",
+      "fix_auto": false,
+      "fix_kind": null,
+      "reserved": false,
+      "severity": "info",
+      "summary": "Replay policy reached the end of its recorded input trace before the tick budget expired."
+    },
+    {
+      "area": "BOT",
+      "code": "AE-BOT-0101",
+      "docs": "docs/diag/codes.json#AE-BOT-0101",
+      "fix_auto": false,
+      "fix_kind": "inspect_nav_blocker",
+      "reserved": false,
+      "severity": "error",
+      "summary": "Playtest bot made insufficient spatial progress while attempting to move."
+    },
+    {
+      "area": "BOT",
+      "code": "AE-BOT-0102",
+      "docs": "docs/diag/codes.json#AE-BOT-0102",
+      "fix_auto": false,
+      "fix_kind": "inspect_nav_pocket",
+      "reserved": false,
+      "severity": "warning",
+      "summary": "Playtest bot oscillated within a bounded pocket without escaping."
+    },
+    {
+      "area": "BOT",
+      "code": "AE-BOT-0103",
+      "docs": "docs/diag/codes.json#AE-BOT-0103",
+      "fix_auto": false,
+      "fix_kind": "seal_world_hole",
+      "reserved": false,
+      "severity": "error",
+      "summary": "Playtest bot fell below the world kill plane or into an unguarded pit."
+    },
+    {
+      "area": "BOT",
+      "code": "AE-BOT-0104",
+      "docs": "docs/diag/codes.json#AE-BOT-0104",
+      "fix_auto": false,
+      "fix_kind": "fix_collider_gap",
+      "reserved": false,
+      "severity": "error",
+      "summary": "Playtest bot penetrated or tunneled through solid world geometry."
+    },
+    {
+      "area": "BOT",
+      "code": "AE-BOT-0201",
+      "docs": "docs/diag/codes.json#AE-BOT-0201",
+      "fix_auto": false,
+      "fix_kind": "profile_frame_spike",
+      "reserved": false,
+      "severity": "warning",
+      "summary": "Frame tick duration exceeded the configured hitch threshold or rolling baseline multiplier."
+    },
+    {
+      "area": "BOT",
+      "code": "AE-BOT-0202",
+      "docs": "docs/diag/codes.json#AE-BOT-0202",
+      "fix_auto": false,
+      "fix_kind": "profile_frame_spike",
+      "reserved": false,
+      "severity": "error",
+      "summary": "High-percentile frame time exceeded the CI performance budget."
+    },
+    {
+      "area": "BOT",
+      "code": "AE-BOT-0301",
+      "docs": "docs/diag/codes.json#AE-BOT-0301",
+      "fix_auto": false,
+      "fix_kind": "inspect_crash_report",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A runtime panic occurred during playtest bot execution and was captured."
+    },
+    {
+      "area": "BOT",
+      "code": "AE-BOT-0302",
+      "docs": "docs/diag/codes.json#AE-BOT-0302",
+      "fix_auto": false,
+      "fix_kind": "sanitize_transform",
+      "reserved": false,
+      "severity": "error",
+      "summary": "An entity or bot transform contained NaN or infinite values."
+    },
+    {
+      "area": "BOT",
+      "code": "AE-BOT-0401",
+      "docs": "docs/diag/codes.json#AE-BOT-0401",
+      "fix_auto": false,
+      "fix_kind": "fix_soft_lock",
+      "reserved": false,
+      "severity": "error",
+      "summary": "No remaining required objectives are reachable from the bot's current state."
+    },
+    {
+      "area": "BOT",
+      "code": "AE-BOT-0402",
+      "docs": "docs/diag/codes.json#AE-BOT-0402",
+      "fix_auto": false,
+      "fix_kind": "check_level_reachability",
+      "reserved": false,
+      "severity": "warning",
+      "summary": "Playtest bot explored fewer walkable cells than the target coverage fraction."
+    },
+    {
+      "area": "BOT",
+      "code": "AE-BOT-0403",
+      "docs": "docs/diag/codes.json#AE-BOT-0403",
+      "fix_auto": false,
+      "fix_kind": "inspect_nav_blocker",
+      "reserved": false,
+      "severity": "warning",
+      "summary": "An active objective has no valid navigation path from the bot's current position."
     }
   ],
   "schema": "aether.diag.catalog.v1"
