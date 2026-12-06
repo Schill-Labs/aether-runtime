@@ -542,7 +542,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(bad["ok"], false);
-        assert!(bad["diagnostics"].as_array().unwrap().len() >= 1);
+        assert!(!bad["diagnostics"].as_array().unwrap().is_empty());
         // without the entity the same document is only parsed
         let loose = call_read(
             "jiggle_validate",

@@ -971,6 +971,11 @@ struct Particle {
     gravity_scale: f32,
     angle_limit: f32,
     distance_slack: f32,
+    /// Per-substep constants for the current substep length (see `prepare_frame`).
+    damp_k: f32,
+    drag_k: f32,
+    stiff_k: f32,
+    cos_limit: f32,
 }
 
 #[derive(Clone, Debug)]
@@ -1022,6 +1027,12 @@ pub struct JiggleSim {
     accum: f64,
     time: f32,
     ready: bool,
+    /// Substep length the particle constants were computed for.
+    cache_h: f32,
+    /// Direction of each bone from its parent in the animated pose, per particle slot.
+    anim_dir: Vec<Vec3>,
+    /// Wind sampled for each particle slot at the start of the fixed step.
+    wind_cache: Vec<Vec3>,
 }
 
 impl JiggleSim {
@@ -1050,6 +1061,10 @@ impl JiggleSim {
                     gravity_scale: params.gravity_scale,
                     angle_limit: params.angle_limit_deg.to_radians(),
                     distance_slack: params.distance_slack,
+                    damp_k: 0.0,
+                    drag_k: 0.0,
+                    stiff_k: 0.0,
+                    cos_limit: params.angle_limit_deg.to_radians().cos(),
                 });
             }
             chains.push(ChainRt {
@@ -1083,6 +1098,7 @@ impl JiggleSim {
             .copied()
             .map(Col::from_authored)
             .collect();
+        let particles_len = particles.len();
         Ok(Self {
             lod: vec![false; chains.len()],
             driven: vec![false; slots],
@@ -1098,6 +1114,9 @@ impl JiggleSim {
             accum: 0.0,
             time: 0.0,
             ready: false,
+            cache_h: f32::NAN,
+            anim_dir: vec![Vec3::NEG_Y; particles_len],
+            wind_cache: vec![Vec3::ZERO; particles_len],
         })
     }
 
@@ -1395,11 +1414,40 @@ impl JiggleSim {
         self.apply_inertia(animated);
         let sub = self.cfg.substeps.max(1);
         let h = self.cfg.fixed_dt / sub as f32;
+        self.prepare_frame(animated, h);
         for _ in 0..sub {
             self.substep(animated, h);
             self.time += h;
         }
         self.store_prev_anim(animated);
+    }
+
+    /// Everything the substeps would otherwise recompute: the exponentials of the per-particle
+    /// constants (only when the substep length changes), the animated bone directions and the
+    /// wind at each particle (the animated pose is the same across a fixed step's substeps).
+    fn prepare_frame(&mut self, animated: &[BoneWorld], h: f32) {
+        if self.cache_h != h {
+            for p in &mut self.particles {
+                p.damp_k = (-p.damping * h).exp();
+                p.drag_k = (1.0 - (-p.drag * h).exp()).clamp(0.0, 1.0);
+                p.stiff_k = (1.0 - (-p.stiffness * 60.0 * h).exp()).clamp(0.0, 1.0);
+            }
+            self.cache_h = h;
+        }
+        let wind = Vec3::from_array(self.cfg.wind);
+        let variation = self.cfg.wind_variation;
+        for ci in 0..self.chains.len() {
+            let first = self.chains[ci].first;
+            for k in 1..self.chains[ci].bones.len() {
+                let b = self.chains[ci].bones[k];
+                let parent_b = self.chains[ci].bones[k - 1];
+                self.anim_dir[first + k] = unit_or(
+                    animated[b].translation - animated[parent_b].translation,
+                    Vec3::NEG_Y,
+                );
+                self.wind_cache[first + k] = sample_wind(wind, variation, self.time, first + k);
+            }
+        }
     }
 
     fn apply_inertia(&mut self, animated: &[BoneWorld]) {
@@ -1423,9 +1471,6 @@ impl JiggleSim {
 
     fn substep(&mut self, animated: &[BoneWorld], h: f32) {
         let gravity = Vec3::from_array(self.cfg.gravity);
-        let wind = Vec3::from_array(self.cfg.wind);
-        let variation = self.cfg.wind_variation;
-        let time = self.time;
         let has_col = !self.colliders.is_empty();
         for ci in 0..self.chains.len() {
             if self.lod[ci] {
@@ -1446,17 +1491,17 @@ impl JiggleSim {
                 let parent_b = self.chains[ci].bones[k - 1];
                 let anim_pos = animated[b].translation;
                 let anim_parent = animated[parent_b].translation;
-                let wind_i = sample_wind(wind, variation, time, first + k);
+                let wind_i = self.wind_cache[first + k];
+                let anim_dir = self.anim_dir[first + k];
                 let parent_pos = self.particles[first + k - 1].pos;
                 {
                     let p = &mut self.particles[first + k];
                     let mut vel = p.pos - p.prev;
-                    vel *= (-p.damping * h).exp();
+                    vel *= p.damp_k;
                     // `vel` is the displacement per substep, so accelerations scale with h*h and
                     // the wind (a velocity in m/s) with h
                     vel += gravity * p.gravity_scale * (h * h);
-                    let wind_follow = 1.0 - (-p.drag * h).exp();
-                    vel = vel.lerp(wind_i * h, wind_follow.clamp(0.0, 1.0));
+                    vel = vel.lerp(wind_i * h, p.drag_k);
                     let sp = vel.length();
                     let max_step = MAX_PARTICLE_SPEED * h;
                     if sp > max_step {
@@ -1464,10 +1509,8 @@ impl JiggleSim {
                     }
                     p.prev = p.pos;
                     p.pos += vel;
-                    let anim_dir = unit_or(anim_pos - anim_parent, Vec3::NEG_Y);
                     let target = parent_pos + anim_dir * p.rest.max(1.0e-4);
-                    let follow = 1.0 - (-p.stiffness * 60.0 * h).exp();
-                    p.pos = p.pos.lerp(target, follow.clamp(0.0, 1.0));
+                    p.pos = p.pos.lerp(target, p.stiff_k);
                 }
                 self.project_one(first, k, anim_pos, anim_parent);
                 if has_col {
@@ -1483,6 +1526,7 @@ impl JiggleSim {
     }
 
     fn project_one(&mut self, first: usize, k: usize, anim_pos: Vec3, anim_parent: Vec3) {
+        let axis_n = self.anim_dir[first + k];
         let parent_pos = self.particles[first + k - 1].pos;
         let p = &mut self.particles[first + k];
         let rest = p.rest.max(1.0e-4);
@@ -1491,9 +1535,8 @@ impl JiggleSim {
         let dist = delta.length().max(1.0e-6);
         let target_l = dist.clamp(rest * (1.0 - slack), rest * (1.0 + slack));
         let mut dir = delta / dist;
-        let anim_delta = anim_pos - anim_parent;
-        if anim_delta.length_squared() > 1.0e-8 {
-            dir = clamp_cone(dir, anim_delta, p.angle_limit);
+        if (anim_pos - anim_parent).length_squared() > 1.0e-8 {
+            dir = clamp_cone_n(dir, axis_n, p.angle_limit, p.cos_limit);
         }
         p.pos = parent_pos + dir * target_l;
     }
@@ -1933,8 +1976,8 @@ fn unit_or(v: Vec3, fallback: Vec3) -> Vec3 {
     }
 }
 
-fn clamp_cone(dir: Vec3, axis: Vec3, limit_rad: f32) -> Vec3 {
-    let axis_n = unit_or(axis, Vec3::Y);
+/// Clamp `dir` into the cone around the unit `axis_n`; `min_dot` is the limit's cosine.
+fn clamp_cone_n(dir: Vec3, axis_n: Vec3, limit_rad: f32, min_dot: f32) -> Vec3 {
     let dir_n = unit_or(dir, axis_n);
     if limit_rad >= std::f32::consts::PI - 1.0e-4 {
         return dir_n;
@@ -1942,7 +1985,6 @@ fn clamp_cone(dir: Vec3, axis: Vec3, limit_rad: f32) -> Vec3 {
     if limit_rad <= 1.0e-4 {
         return axis_n;
     }
-    let min_dot = limit_rad.cos();
     let d = dir_n.dot(axis_n).clamp(-1.0, 1.0);
     if d >= min_dot {
         return dir_n;
