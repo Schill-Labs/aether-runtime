@@ -389,10 +389,7 @@ impl ContainerResolver {
                 }
 
                 let effective_avoid = (*avoid_repeat_count).min(positive_count.saturating_sub(1));
-                let history = self
-                    .random_history
-                    .entry(container.id.clone())
-                    .or_default();
+                let history = self.random_history.entry(container.id.clone()).or_default();
                 while history.len() > effective_avoid {
                     history.pop_front();
                 }
@@ -419,10 +416,7 @@ impl ContainerResolver {
 
                 if let Some(idx) = picked {
                     if effective_avoid > 0 {
-                        let history = self
-                            .random_history
-                            .entry(container.id.clone())
-                            .or_default();
+                        let history = self.random_history.entry(container.id.clone()).or_default();
                         history.push_back(idx);
                         while history.len() > effective_avoid {
                             history.pop_front();
@@ -444,10 +438,7 @@ impl ContainerResolver {
                 if len == 0 {
                     return;
                 }
-                let cursor = self
-                    .sequence_state
-                    .entry(container.id.clone())
-                    .or_default();
+                let cursor = self.sequence_state.entry(container.id.clone()).or_default();
 
                 if let (Some(timeout), Some(last_s)) = (reset_after_s, cursor.last_trigger_s) {
                     if *timeout >= 0.0 && (ctx.now_s - last_s) > *timeout {

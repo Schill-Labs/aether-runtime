@@ -40,7 +40,8 @@ impl MemoryAssetCatalog {
 
     /// Register an existing asset path with unknown frame count.
     pub fn add_asset(&mut self, rel_path: impl Into<String>) -> &mut Self {
-        self.assets.insert(normalize_rel_path(&rel_path.into()), None);
+        self.assets
+            .insert(normalize_rel_path(&rel_path.into()), None);
         self
     }
 
@@ -62,7 +63,10 @@ impl AssetCatalog for MemoryAssetCatalog {
     }
 
     fn asset_total_frames(&self, rel_path: &str) -> Option<u64> {
-        self.assets.get(&normalize_rel_path(rel_path)).copied().flatten()
+        self.assets
+            .get(&normalize_rel_path(rel_path))
+            .copied()
+            .flatten()
     }
 }
 
@@ -485,7 +489,10 @@ pub fn validate_bank(
                     diags.push(
                         Diagnostic::new(
                             &codes::SND_EMPTY_CONTAINER,
-                            format!("random container '{}' has no positive-weight children", c.id),
+                            format!(
+                                "random container '{}' has no positive-weight children",
+                                c.id
+                            ),
                         )
                         .with_asset(asset_label)
                         .with_span(&span_prefix),
@@ -706,7 +713,10 @@ pub fn validate_bank(
                         diags.push(
                             Diagnostic::new(
                                 &codes::SND_INVALID_RANGE,
-                                format!("event '{}' action[{i}] has invalid delay/fade/offset", e.id),
+                                format!(
+                                    "event '{}' action[{i}] has invalid delay/fade/offset",
+                                    e.id
+                                ),
                             )
                             .with_asset(asset_label)
                             .with_span(&act_span),
@@ -733,7 +743,10 @@ pub fn validate_bank(
                         diags.push(
                             Diagnostic::new(
                                 &codes::SND_INVALID_RANGE,
-                                format!("event '{}' action[{i}] fade_out_s must be finite >= 0", e.id),
+                                format!(
+                                    "event '{}' action[{i}] fade_out_s must be finite >= 0",
+                                    e.id
+                                ),
                             )
                             .with_asset(asset_label)
                             .with_span(&act_span),
@@ -1146,10 +1159,7 @@ pub fn validate_bus_graph(graph: &MixBusGraph) -> Report {
                 diags.push(
                     Diagnostic::new(
                         &codes::SND_UNRESOLVED_REF,
-                        format!(
-                            "mix snapshot '{}' overrides unknown bus '{bus_id}'",
-                            s.id
-                        ),
+                        format!("mix snapshot '{}' overrides unknown bus '{bus_id}'", s.id),
                     )
                     .with_span(format!("{span}.bus_overrides[{bus_id}]")),
                 );
@@ -1189,7 +1199,8 @@ pub fn validate_music_system(
         music.id.as_str()
     };
 
-    if music.schema != ADAPTIVE_MUSIC_SCHEMA || music.schema_version != ADAPTIVE_MUSIC_SCHEMA_VERSION
+    if music.schema != ADAPTIVE_MUSIC_SCHEMA
+        || music.schema_version != ADAPTIVE_MUSIC_SCHEMA_VERSION
     {
         diags.push(
             Diagnostic::new(
@@ -1287,7 +1298,10 @@ pub fn validate_music_system(
                 diags.push(
                     Diagnostic::new(
                         &codes::SND_DUPLICATE_ID,
-                        format!("segment '{}' has duplicate or empty stem id '{}'", seg.id, stem.id),
+                        format!(
+                            "segment '{}' has duplicate or empty stem id '{}'",
+                            seg.id, stem.id
+                        ),
                     )
                     .with_asset(label)
                     .with_span(format!("{span}.stems[{si}]")),
@@ -1501,12 +1515,7 @@ pub fn validate_music_system(
     Report::from_diagnostics(diags)
 }
 
-fn validate_quantization(
-    q: &Quantization,
-    asset: &str,
-    span: &str,
-    diags: &mut Vec<Diagnostic>,
-) {
+fn validate_quantization(q: &Quantization, asset: &str, span: &str, diags: &mut Vec<Diagnostic>) {
     if let Quantization::NextGrid { subdivision_beats } = q {
         if !subdivision_beats.is_finite() || *subdivision_beats <= 0.0 {
             diags.push(
@@ -1590,9 +1599,7 @@ fn validate_voice_rules(
         diags.push(
             Diagnostic::new(
                 &codes::SND_INVALID_RANGE,
-                format!(
-                    "voice rules at {span} have priority > 100 or non-finite threshold/offset"
-                ),
+                format!("voice rules at {span} have priority > 100 or non-finite threshold/offset"),
             )
             .with_asset(asset)
             .with_span(span),
@@ -1690,16 +1697,9 @@ fn container_child_ids(c: &crate::bank::ContainerDef) -> Vec<&str> {
     out
 }
 
-fn detect_container_cycles(
-    bank: &SoundBankManifest,
-    asset: &str,
-    diags: &mut Vec<Diagnostic>,
-) {
-    let map: HashMap<&str, &crate::bank::ContainerDef> = bank
-        .containers
-        .iter()
-        .map(|c| (c.id.as_str(), c))
-        .collect();
+fn detect_container_cycles(bank: &SoundBankManifest, asset: &str, diags: &mut Vec<Diagnostic>) {
+    let map: HashMap<&str, &crate::bank::ContainerDef> =
+        bank.containers.iter().map(|c| (c.id.as_str(), c)).collect();
     let mut color: HashMap<&str, u8> = HashMap::new();
     let mut stack: Vec<&str> = Vec::new();
     let mut reported: HashSet<String> = HashSet::new();

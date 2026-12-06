@@ -803,7 +803,12 @@ impl MixRuntime {
         }
 
         // 2. Update sidechain ducking envelopes (attack -> hold -> release).
-        for (rule, state) in self.graph.duck_rules.iter().zip(self.duck_states.iter_mut()) {
+        for (rule, state) in self
+            .graph
+            .duck_rules
+            .iter()
+            .zip(self.duck_states.iter_mut())
+        {
             let trigger_db = bus_levels_db
                 .get(&rule.trigger_bus)
                 .copied()

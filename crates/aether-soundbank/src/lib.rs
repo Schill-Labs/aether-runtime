@@ -13,6 +13,7 @@ pub mod math;
 pub mod mixer;
 pub mod music;
 pub mod validate;
+pub mod voice;
 
 pub use bank::{
     AttenuationCurve, AttenuationProfile, BankDependency, BlendTrack, ContainerDef, ContainerKind,
@@ -42,6 +43,7 @@ pub use validate::{
     validate_bank, validate_bank_set, validate_bus_graph, validate_music_system, AssetCatalog,
     FsAssetCatalog, MemoryAssetCatalog,
 };
+pub use voice::{ActiveVoice, StolenVoice, VoicePool, VoiceRequest, VoiceSpawnOutcome, VoiceState};
 
 use aether_diag::{codes, Diagnostic, Report};
 

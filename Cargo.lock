@@ -248,6 +248,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "aether-soundbank"
+version = "0.1.0"
+dependencies = [
+ "aether-diag",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "aether-studio"
 version = "0.1.0"
 dependencies = [

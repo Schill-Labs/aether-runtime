@@ -120,7 +120,11 @@ pub struct MusicStem {
 
 impl MusicStem {
     /// Compute this stem's linear gain given current RTPC values.
-    pub fn eval_gain(&self, rtpcs: &BTreeMap<String, f32>, defaults: &BTreeMap<String, f32>) -> f32 {
+    pub fn eval_gain(
+        &self,
+        rtpcs: &BTreeMap<String, f32>,
+        defaults: &BTreeMap<String, f32>,
+    ) -> f32 {
         let mut gain = db_to_linear(self.base_gain_db);
         for mapping in &self.rtpc_curves {
             let val = rtpcs
@@ -1139,9 +1143,10 @@ impl AdaptiveMusicScheduler {
         // Next playlist rollover if the active state has multiple segments.
         if let (Some(active), Some(state_id)) = (&self.active, &self.current_state) {
             if !active.in_transition_segment {
-                if let (Some(state), Some(seg)) =
-                    (self.system.state(state_id), self.system.segment(&active.segment_id))
-                {
+                if let (Some(state), Some(seg)) = (
+                    self.system.state(state_id),
+                    self.system.segment(&active.segment_id),
+                ) {
                     if state.segments.len() > 1 {
                         let loop_dur = seg.playable_duration_s();
                         if loop_dur > TIME_EPS {
@@ -1268,7 +1273,13 @@ impl AdaptiveMusicScheduler {
                         let elapsed_beats =
                             active.entry_offset_beats + elapsed_s / seg.beat_duration_s();
                         let (b, bt) = seg.bar_and_beat(elapsed_beats);
-                        (Some(active.segment_id.clone()), b, bt, elapsed_beats, elapsed_s)
+                        (
+                            Some(active.segment_id.clone()),
+                            b,
+                            bt,
+                            elapsed_beats,
+                            elapsed_s,
+                        )
                     } else {
                         (Some(active.segment_id.clone()), 1, 1.0, 0.0, 0.0)
                     }
@@ -1289,11 +1300,11 @@ impl AdaptiveMusicScheduler {
         }
 
         let from_state = self.current_state.clone();
-        let bridge_seg = pending
-            .rule
-            .transition_segment
-            .as_ref()
-            .and_then(|id| self.system.segment(id).map(|s| (id.clone(), s.playable_duration_s())));
+        let bridge_seg = pending.rule.transition_segment.as_ref().and_then(|id| {
+            self.system
+                .segment(id)
+                .map(|s| (id.clone(), s.playable_duration_s()))
+        });
 
         if let Some((bridge_id, bridge_dur)) = bridge_seg {
             let dest_start_s = self.time_s + bridge_dur;

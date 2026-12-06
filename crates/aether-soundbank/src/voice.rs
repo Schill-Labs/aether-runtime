@@ -263,7 +263,12 @@ impl VoicePool {
             match req.voice_rules.virtual_voice_behavior {
                 VirtualVoiceBehavior::Kill => return VoiceSpawnOutcome::CulledBelowThreshold,
                 VirtualVoiceBehavior::ContinueVirtual | VirtualVoiceBehavior::RestartOnReal => {
-                    let id = self.alloc_voice(req, VoiceState::Virtual, attenuated_db, effective_priority);
+                    let id = self.alloc_voice(
+                        req,
+                        VoiceState::Virtual,
+                        attenuated_db,
+                        effective_priority,
+                    );
                     return VoiceSpawnOutcome::SpawnedVirtual { voice_id: id };
                 }
                 VirtualVoiceBehavior::KeepReal => {}
@@ -507,7 +512,8 @@ impl VoicePool {
         }
         match req.voice_rules.virtual_voice_behavior {
             VirtualVoiceBehavior::ContinueVirtual | VirtualVoiceBehavior::RestartOnReal => {
-                let id = self.alloc_voice(req, VoiceState::Virtual, attenuated_db, effective_priority);
+                let id =
+                    self.alloc_voice(req, VoiceState::Virtual, attenuated_db, effective_priority);
                 VoiceSpawnOutcome::SpawnedVirtual { voice_id: id }
             }
             VirtualVoiceBehavior::Kill | VirtualVoiceBehavior::KeepReal => {
@@ -563,50 +569,38 @@ impl VoicePool {
         };
 
         let victim_idx = match behavior {
-            StealBehavior::KillOldest => pool
-                .iter()
-                .copied()
-                .min_by(|&a, &b| {
-                    let va = &self.voices[a];
-                    let vb = &self.voices[b];
-                    va.start_time_s
-                        .total_cmp(&vb.start_time_s)
-                        .then_with(|| va.id.cmp(&vb.id))
-                })?,
-            StealBehavior::KillQuietest => pool
-                .iter()
-                .copied()
-                .min_by(|&a, &b| {
-                    let va = &self.voices[a];
-                    let vb = &self.voices[b];
-                    va.attenuated_db
-                        .total_cmp(&vb.attenuated_db)
-                        .then_with(|| va.start_time_s.total_cmp(&vb.start_time_s))
-                        .then_with(|| va.id.cmp(&vb.id))
-                })?,
-            StealBehavior::KillLowestPriority => pool
-                .iter()
-                .copied()
-                .min_by(|&a, &b| {
-                    let va = &self.voices[a];
-                    let vb = &self.voices[b];
-                    va.effective_priority
-                        .total_cmp(&vb.effective_priority)
-                        .then_with(|| va.attenuated_db.total_cmp(&vb.attenuated_db))
-                        .then_with(|| va.start_time_s.total_cmp(&vb.start_time_s))
-                        .then_with(|| va.id.cmp(&vb.id))
-                })?,
-            StealBehavior::KillFarthest => pool
-                .iter()
-                .copied()
-                .max_by(|&a, &b| {
-                    let va = &self.voices[a];
-                    let vb = &self.voices[b];
-                    va.distance_m
-                        .total_cmp(&vb.distance_m)
-                        .then_with(|| vb.start_time_s.total_cmp(&va.start_time_s))
-                        .then_with(|| vb.id.cmp(&va.id))
-                })?,
+            StealBehavior::KillOldest => pool.iter().copied().min_by(|&a, &b| {
+                let va = &self.voices[a];
+                let vb = &self.voices[b];
+                va.start_time_s
+                    .total_cmp(&vb.start_time_s)
+                    .then_with(|| va.id.cmp(&vb.id))
+            })?,
+            StealBehavior::KillQuietest => pool.iter().copied().min_by(|&a, &b| {
+                let va = &self.voices[a];
+                let vb = &self.voices[b];
+                va.attenuated_db
+                    .total_cmp(&vb.attenuated_db)
+                    .then_with(|| va.start_time_s.total_cmp(&vb.start_time_s))
+                    .then_with(|| va.id.cmp(&vb.id))
+            })?,
+            StealBehavior::KillLowestPriority => pool.iter().copied().min_by(|&a, &b| {
+                let va = &self.voices[a];
+                let vb = &self.voices[b];
+                va.effective_priority
+                    .total_cmp(&vb.effective_priority)
+                    .then_with(|| va.attenuated_db.total_cmp(&vb.attenuated_db))
+                    .then_with(|| va.start_time_s.total_cmp(&vb.start_time_s))
+                    .then_with(|| va.id.cmp(&vb.id))
+            })?,
+            StealBehavior::KillFarthest => pool.iter().copied().max_by(|&a, &b| {
+                let va = &self.voices[a];
+                let vb = &self.voices[b];
+                va.distance_m
+                    .total_cmp(&vb.distance_m)
+                    .then_with(|| vb.start_time_s.total_cmp(&va.start_time_s))
+                    .then_with(|| vb.id.cmp(&va.id))
+            })?,
             StealBehavior::RejectNew => return None,
         };
 
