@@ -97,4 +97,3 @@ The decoder checks table lengths, cluster coverage and page sizes, child orderin
 Run the synthetic CPU suite with `cargo test -p aether-vgeo`. It covers deterministic builds and serialized bytes, original triangle coverage, mixed LOD raster coverage during incremental page arrival, curved patch error, seam retention, occlusion, clipping and invalid mesh, view, page and index data.
 
 Renderer integration owns GPU decode and dispatch, depth-pyramid scheduling, asynchronous fetch and eviction, and the cooker hook. The CPU results characterize geometry and reference raster correctness. Comparative GPU throughput, memory budgets, frame time and temporal LOD transition quality require a renderer integration and representative captures. Material and attribute seams are preserved topologically. The simplifier bounds positional displacement, while shading drift and self-intersections call for separate content validation.
-
