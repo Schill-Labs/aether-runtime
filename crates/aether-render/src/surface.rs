@@ -632,6 +632,8 @@ impl<'window> SurfaceRenderer<'window> {
         after_draw: impl FnOnce(&Renderer, &wgpu::TextureView) -> Result<(), RenderError>,
     ) -> Result<bool, RenderError> {
         use wgpu::CurrentSurfaceTexture as Acquire;
+        let acquire_start = (draw.is_some() && self.renderer.geometry.readbacks.is_some())
+            .then(std::time::Instant::now);
         let (frame, reconfigure) = match self.surface.get_current_texture() {
             Acquire::Success(frame) => (frame, false),
             Acquire::Suboptimal(frame) => (frame, true),
@@ -646,6 +648,7 @@ impl<'window> SurfaceRenderer<'window> {
                 return Err(RenderError::Surface("frame acquire validation failed"))
             }
         };
+        let acquire_ns = acquire_start.map(crate::geometry_telemetry::elapsed_ns);
         let view = frame.texture.create_view(&Default::default());
         if let Some(draw_post) = draw {
             self.renderer.upload_and_draw(Some(&view), draw_post);
@@ -661,7 +664,12 @@ impl<'window> SurfaceRenderer<'window> {
             return Err(error);
         }
         drop(view);
+        let present_start = acquire_ns.map(|_| std::time::Instant::now());
         self.renderer.gpu.as_ref().unwrap().queue.present(frame);
+        if let (Some(start), Some(sample)) = (present_start, &mut self.renderer.geometry.last) {
+            sample.surface_acquire_ns = acquire_ns;
+            sample.surface_present_ns = Some(crate::geometry_telemetry::elapsed_ns(start));
+        }
         crate::startup::mark("first_frame_presented");
         if reconfigure {
             self.reset_temporal_history();

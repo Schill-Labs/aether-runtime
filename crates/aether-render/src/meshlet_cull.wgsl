@@ -62,6 +62,7 @@ struct CullStats {
     pass1_visible: atomic<u32>,   // offset 36 (_pad[0])
     pass2_visible: atomic<u32>,   // offset 40 (_pad[1])
     pass1_occluded: atomic<u32>,  // offset 44 (_pad[2])
+    dropped_indirect_triangles: atomic<u32>,
 };
 
 @group(0) @binding(0) var<uniform> cull: CullUniforms;
@@ -259,6 +260,8 @@ fn cs_cull_pass1(@builtin(global_invocation_id) gid: vec3<u32>) {
                 i32(m.draw_info.z),
                 inst_idx,
             );
+        } else {
+            atomicAdd(&stats.dropped_indirect_triangles, m.draw_info.w);
         }
     } else if p1_slot < cull.counts.z {
         indirect_args[p1_slot] = DrawIndexedIndirect(
@@ -269,6 +272,8 @@ fn cs_cull_pass1(@builtin(global_invocation_id) gid: vec3<u32>) {
             p1_slot,
         );
         visible_instances[p1_slot] = inst_idx;
+    } else {
+        atomicAdd(&stats.dropped_indirect_triangles, m.draw_info.w);
     }
 }
 
@@ -332,6 +337,8 @@ fn cs_cull_pass2(@builtin(global_invocation_id) gid: vec3<u32>) {
                 i32(m.draw_info.z),
                 inst_idx,
             );
+        } else {
+            atomicAdd(&stats.dropped_indirect_triangles, m.draw_info.w);
         }
     } else if p2_slot < cull.counts.z {
         let out_slot = cull.counts.z + p2_slot;
@@ -343,5 +350,7 @@ fn cs_cull_pass2(@builtin(global_invocation_id) gid: vec3<u32>) {
             out_slot,
         );
         visible_instances[out_slot] = inst_idx;
+    } else {
+        atomicAdd(&stats.dropped_indirect_triangles, m.draw_info.w);
     }
 }
