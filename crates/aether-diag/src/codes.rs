@@ -27,7 +27,7 @@ pub struct CodeInfo {
 }
 
 impl CodeInfo {
-    /// `IMP`, `VAL`, `COOK`, `GEN`, `REF`, or `LVL`.
+    /// `IMP`, `VAL`, `COOK`, `GEN`, `REF`, `LVL`, or `LKD`.
     pub fn area(self) -> &'static str {
         match self.code.split('-').nth(1) {
             Some("IMP") => "IMP",
@@ -36,6 +36,7 @@ impl CodeInfo {
             Some("GEN") => "GEN",
             Some("REF") => "REF",
             Some("LVL") => "LVL",
+            Some("LKD") => "LKD",
             _ => "UNK",
         }
     }
@@ -270,7 +271,25 @@ codes! {
     (REF_UNKNOWN, "AE-REF-0009", Severity::Error, "The asset id or path is not in the graph.", Some("check_path"), false, false),
 }
 
-/// Every registered code: the shared table, presets, binary FBX, game-ready, level greybox, then the asset graph.
+// Lighting & look-dev standards and preset validation (aether-lookdev). Own block so AE-LKD stays isolated.
+codes! {
+    LOOKDEV_CODES;
+    (LKD_PARSE, "AE-LKD-0001", Severity::Error, "The look-dev preset JSON could not be parsed.", Some("fix_lookdev_json"), false, false),
+    (LKD_UNSUPPORTED_VERSION, "AE-LKD-0002", Severity::Error, "The look-dev preset schema version is not supported.", Some("upgrade_lookdev_schema"), false, false),
+    (LKD_NON_FINITE, "AE-LKD-0101", Severity::Error, "A lighting, exposure, or post-process parameter is NaN or infinite.", Some("sanitize_lookdev_numbers"), false, false),
+    (LKD_UNIT_OUT_OF_RANGE, "AE-LKD-0102", Severity::Error, "A photometric lighting or camera unit (lux, nits, lumens, candelas, Kelvin, EV100, f-stop, shutter, ISO) is outside physical or supported bounds.", Some("clamp_photometric_unit"), true, false),
+    (LKD_POST_OUT_OF_RANGE, "AE-LKD-0103", Severity::Error, "A post-process parameter (bloom, vignette, grain, colour grading, LUT, DoF, motion blur, AO, or fog) is outside valid bounds.", Some("clamp_post_param"), true, false),
+    (LKD_COLOR_SPACE_MISMATCH, "AE-LKD-0104", Severity::Error, "Display colour management settings are inconsistent with the output colour space or luminance headroom.", Some("fix_color_management"), false, false),
+    (LKD_EXPOSURE_INCONSISTENT, "AE-LKD-0201", Severity::Error, "Camera exposure (manual EV100 or auto-exposure range) is inconsistent with the scene light intensities.", Some("recalibrate_exposure"), true, false),
+    (LKD_CLIPPED_WHITES, "AE-LKD-0202", Severity::Warning, "CPU look-dev probe estimates clipped highlights on diffuse white reference targets.", Some("lower_exposure_or_lights"), false, false),
+    (LKD_CRUSHED_BLACKS, "AE-LKD-0203", Severity::Warning, "CPU look-dev probe estimates crushed shadows on dark diffuse reference targets.", Some("raise_exposure_or_fill"), false, false),
+    (LKD_EXPOSURE_RANGE_INVERTED, "AE-LKD-0204", Severity::Error, "Auto-exposure EV bounds, histogram percentiles, or adaptation speeds are inverted or non-positive.", Some("repair_exposure_bounds"), true, false),
+    (LKD_LIGHT_BUDGET, "AE-LKD-0301", Severity::Warning, "Lighting rig count exceeds the target platform tier or renderer local-light budget.", Some("trim_light_rig"), false, false),
+    (LKD_HDRI_DESCRIPTOR, "AE-LKD-0302", Severity::Error, "HDRI environment descriptor has an invalid path, projection resolution, or luminance calibration.", Some("fix_hdri_descriptor"), false, false),
+    (LKD_SCENE_MISSING_REF, "AE-LKD-0401", Severity::Error, "Look-dev calibration stage is missing required reference geometry, material cards, or turntable camera.", Some("restore_lookdev_stage"), false, false),
+}
+
+/// Every registered code: the shared table, presets, binary FBX, game-ready, level greybox, asset graph, then look-dev.
 pub fn iter_codes() -> impl Iterator<Item = &'static CodeInfo> {
     CODES
         .iter()
@@ -279,6 +298,7 @@ pub fn iter_codes() -> impl Iterator<Item = &'static CodeInfo> {
         .chain(GAMEREADY_CODES.iter())
         .chain(LEVEL_CODES.iter())
         .chain(REF_CODES.iter())
+        .chain(LOOKDEV_CODES.iter())
 }
 
 /// Look up `code`.
