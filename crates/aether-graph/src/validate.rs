@@ -7,6 +7,7 @@ const MAX_NODES: usize = 65_536;
 const MAX_WIRES: usize = 262_144;
 const MAX_VARIABLES: usize = 4096;
 const MAX_EVALUATIONS: usize = 1_000_000;
+const MAX_NODE_EVALUATIONS: usize = 4096;
 const MAX_EXPANSION_DEPTH: usize = 32;
 
 #[derive(Clone, Copy)]
@@ -27,6 +28,7 @@ pub(crate) struct CheckedNode<'a> {
 pub(crate) struct Body<'a> {
     pub(crate) routine: &'a Routine,
     pub(crate) nodes: Vec<CheckedNode<'a>>,
+    pub(crate) execution: Vec<usize>,
     pub(crate) entry: usize,
     pub(crate) locals: BTreeMap<&'a str, &'a Value>,
 }
@@ -311,9 +313,15 @@ impl<'a> Body<'a> {
             });
         }
 
+        let execution = nodes
+            .iter()
+            .enumerate()
+            .filter_map(|(index, node)| node.exec.then_some(index))
+            .collect();
         let mut body = Self {
             routine,
             nodes,
+            execution,
             entry,
             locals,
         };
@@ -368,8 +376,8 @@ impl<'a> Body<'a> {
                 }
             }
         }
-        for (index, node) in self.nodes.iter().enumerate() {
-            if node.exec && !seen[index] {
+        for &index in &self.execution {
+            if !seen[index] {
                 return Err(self.flow_error(index, "execution node is unreachable from entry"));
             }
         }
@@ -383,6 +391,16 @@ impl<'a> Body<'a> {
             while let Some((index, exit)) = work.pop() {
                 if exit {
                     evaluation.push(index);
+                    if evaluation.len() > MAX_NODE_EVALUATIONS {
+                        return Err(GraphError::new(
+                            &GR_LIMIT,
+                            "node exceeds 4096 pure dependencies",
+                        )
+                        .at(node_span(
+                            &self.routine.name,
+                            self.nodes[consumer].source.id,
+                        )));
+                    }
                     continue;
                 }
                 if std::mem::replace(&mut visited[index], consumer) == consumer {

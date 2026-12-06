@@ -1,9 +1,13 @@
 //! Typed gameplay graphs for an explicitly ticked, deterministic runtime.
 #![forbid(unsafe_code)]
 
+mod bytecode;
 mod model;
 mod validate;
+mod vm;
+pub use bytecode::{compile, Location, NodeRef, Program};
 pub use model::*;
+pub use vm::{ActivationId, AsyncRequest, FrameView, RequestId, Stop, Vm};
 
 use aether_diag::{CodeInfo, Diagnostic};
 use std::fmt;
