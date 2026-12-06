@@ -138,6 +138,45 @@ fn hole_in_cut_section_stays_open() {
 }
 
 #[test]
+fn enclosed_cavity_survives_cooking_before_and_through_its_boundary() {
+    let mut hollow = cube();
+    let mut cavity = cube();
+    cavity
+        .positions
+        .iter_mut()
+        .for_each(|p| *p = p.map(|v| v * 0.5 + 0.25));
+    for face in &mut cavity.triangles {
+        face.indices.swap(1, 2);
+        face.indices = face.indices.map(|id| id + hollow.positions.len() as u32);
+    }
+    hollow.positions.extend(cavity.positions);
+    hollow.triangles.extend(cavity.triangles);
+    let asset = FractureAsset::cook(
+        &hollow,
+        Pattern::Planes(&[plane([0.125, 0., 0.], [1., 0., 0.])]),
+        INTERIOR,
+        1.0,
+    )
+    .unwrap();
+    assert_eq!(asset.pieces().len(), 2);
+    measure(asset.pieces(), 0.875);
+    assert_eq!(
+        FractureAsset::from_bytes(&asset.to_bytes().unwrap()).unwrap(),
+        asset
+    );
+    let through = FractureAsset::cook(
+        &hollow,
+        Pattern::Planes(&[plane([0.5, 0., 0.], [1., 0., 0.])]),
+        INTERIOR,
+        1.0,
+    )
+    .unwrap();
+    assert_eq!(through.pieces().len(), 2);
+    measure(through.pieces(), 0.875);
+    assert!((through.bonds()[0].area - 0.75).abs() < 1e-12);
+}
+
+#[test]
 fn concave_mesh_splits_into_separate_connected_pieces() {
     let u = prism(
         &[
@@ -504,7 +543,7 @@ fn asset_round_trips_and_rejects_bad_records() {
 
 #[test]
 fn seeded_voronoi_cook_and_destruction_replay_are_identical() {
-    for seed in [1_u64, 42, 991, 9001] {
+    for seed in [1_u64, 42, 73, 251, 663, 991, 1201, 9001] {
         let mut rng = seed;
         let mut next = || {
             rng = rng.wrapping_mul(6364136223846793005).wrapping_add(1);
@@ -519,7 +558,19 @@ fn seeded_voronoi_cook_and_destruction_replay_are_identical() {
         let repeat = bake();
         assert_eq!(asset.pieces().len(), 12);
         measure(asset.pieces(), 1.0);
-        assert_eq!(asset.to_bytes().unwrap(), repeat.to_bytes().unwrap());
+        let bytes = asset.to_bytes().unwrap();
+        assert_eq!(bytes, repeat.to_bytes().unwrap());
+        assert_eq!(asset, FractureAsset::from_bytes(&bytes).unwrap());
+        for (piece, site) in asset.pieces().iter().zip(&sites) {
+            let center = DVec3::from(*site);
+            for &position in &piece.positions {
+                let point = DVec3::from(position);
+                let distance = point.distance_squared(center);
+                assert!(sites
+                    .iter()
+                    .all(|other| distance <= point.distance_squared((*other).into()) + 1e-9));
+            }
+        }
         assert!(asset.bonds().len() > 12);
         for piece in 0..12 {
             assert!(asset

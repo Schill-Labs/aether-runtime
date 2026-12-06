@@ -13,6 +13,8 @@ pub use runtime::{
     BreakReport, DebrisEvent, DebrisPolicy, Destruction, Island, Motion, Split, Strain,
 };
 
+use std::collections::BTreeMap;
+
 use aether_diag::CodeInfo;
 use glam::DVec3;
 
@@ -85,17 +87,19 @@ pub fn fracture_mesh(
     interior: Interior,
 ) -> Result<Vec<Mesh>, Error> {
     Ok(cook(source, pattern, interior)?
-        .0
+        .solids
         .into_iter()
         .map(|solid| solid.mesh)
         .collect())
 }
 
-fn cook(
-    source: &Mesh,
-    pattern: Pattern<'_>,
-    interior: Interior,
-) -> Result<(Vec<mesh::Solid>, f64), Error> {
+struct Cooked {
+    solids: Vec<mesh::Solid>,
+    frames: BTreeMap<usize, cut::Frame>,
+    eps: f64,
+}
+
+fn cook(source: &Mesh, pattern: Pattern<'_>, interior: Interior) -> Result<Cooked, Error> {
     if !interior.uv_per_unit.is_finite() || interior.uv_per_unit <= 0.0 {
         return Err(Error::new(
             SETTINGS,
@@ -108,6 +112,8 @@ fn cook(
     let volume: f64 = input.iter().map(|part| part.mesh.signed_volume()).sum();
     let mut budget = MAX_OPERATIONS;
     let mut pieces = Vec::new();
+    let mut frames = BTreeMap::new();
+    let mut triangle_count = 0;
     match pattern {
         Pattern::Planes(planes) => {
             if planes.len() > 256 {
@@ -116,28 +122,35 @@ fn cook(
             pieces = input;
             for (id, raw) in planes.iter().enumerate() {
                 let frame = cut::Frame::new(raw.point.into(), raw.normal.into())?;
+                frames.insert(id, frame);
                 let mut next = Vec::new();
+                triangle_count = 0;
                 for solid in pieces {
                     cut::charge(&mut budget, solid.mesh.triangles.len())?;
                     match frame.split(&solid, id, interior, eps)? {
                         Some((negative, positive)) => {
-                            next.extend(negative.components(eps, CUT)?);
-                            next.extend(positive.components(eps, CUT)?);
+                            append_pieces(
+                                &mut next,
+                                &mut triangle_count,
+                                negative.components(eps, CUT)?,
+                            )?;
+                            append_pieces(
+                                &mut next,
+                                &mut triangle_count,
+                                positive.components(eps, CUT)?,
+                            )?;
                         }
-                        None => next.push(solid),
-                    }
-                    if next.len() > MAX_PIECES {
-                        return Err(Error::new(LIMIT, "too many pieces"));
+                        None => append_pieces(&mut next, &mut triangle_count, [solid])?,
                     }
                 }
                 pieces = next;
             }
         }
         Pattern::Voronoi(raw_sites) => {
-            let sites: Vec<DVec3> = raw_sites.iter().copied().map(DVec3::from).collect();
-            if sites.len() > 256 {
+            if raw_sites.len() > 256 {
                 return Err(Error::new(LIMIT, "more than 256 Voronoi sites"));
             }
+            let sites: Vec<DVec3> = raw_sites.iter().copied().map(DVec3::from).collect();
             if sites.is_empty() || sites.iter().any(|site| !mesh::valid_position(*site)) {
                 return Err(Error::new(
                     SETTINGS,
@@ -145,31 +158,34 @@ fn cook(
                 ));
             }
             for (i, &site) in sites.iter().enumerate() {
-                for &other in &sites[..i] {
+                for (j, &other) in sites[..i].iter().enumerate() {
                     if (site - other).length() <= eps {
                         return Err(Error::new(SETTINGS, "coincident Voronoi sites"));
                     }
+                    let frame = cut::Frame::new((site + other) * 0.5, site - other)?;
+                    frames.insert(j * sites.len() + i, frame);
                 }
             }
-            for (i, &site) in sites.iter().enumerate() {
+            for i in 0..sites.len() {
                 for source in &input {
                     let mut solid = source.clone();
-                    for (j, &other) in sites.iter().enumerate() {
+                    for j in 0..sites.len() {
                         if i == j {
                             continue;
                         }
                         let (lo, hi) = (i.min(j), i.max(j));
-                        let frame = cut::Frame::new((site + other) * 0.5, sites[hi] - sites[lo])?;
+                        let cut = lo * sites.len() + hi;
                         cut::charge(&mut budget, solid.mesh.triangles.len())?;
-                        solid = frame.keep(solid, lo * sites.len() + hi, i == lo, interior, eps)?;
+                        solid = frames[&cut].keep(solid, cut, i == lo, interior, eps)?;
                         if solid.mesh.triangles.is_empty() {
                             break;
                         }
                     }
-                    pieces.extend(solid.components(eps, CUT)?);
-                    if pieces.len() > MAX_PIECES {
-                        return Err(Error::new(LIMIT, "too many pieces"));
-                    }
+                    append_pieces(
+                        &mut pieces,
+                        &mut triangle_count,
+                        solid.components(eps, CUT)?,
+                    )?;
                 }
             }
         }
@@ -178,13 +194,24 @@ fn cook(
     if pieces.is_empty() || (volume - total).abs() > volume * 1e-7 {
         return Err(Error::new(CUT, "fracture did not conserve signed volume"));
     }
-    if pieces
-        .iter()
-        .map(|part| part.mesh.triangles.len())
-        .sum::<usize>()
-        > MAX_TRIANGLES
-    {
-        return Err(Error::new(LIMIT, "too many output triangles"));
+    Ok(Cooked {
+        solids: pieces,
+        frames,
+        eps,
+    })
+}
+
+fn append_pieces(
+    pieces: &mut Vec<mesh::Solid>,
+    triangle_count: &mut usize,
+    new_pieces: impl IntoIterator<Item = mesh::Solid>,
+) -> Result<(), Error> {
+    for piece in new_pieces {
+        *triangle_count += piece.mesh.triangles.len();
+        if pieces.len() == MAX_PIECES || *triangle_count > MAX_TRIANGLES {
+            return Err(Error::new(LIMIT, "too many output pieces or triangles"));
+        }
+        pieces.push(piece);
     }
-    Ok((pieces, eps))
+    Ok(())
 }

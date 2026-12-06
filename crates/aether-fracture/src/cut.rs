@@ -8,8 +8,8 @@ use crate::{Error, Interior, Triangle, CUT, LIMIT, MAX_TRIANGLES, SETTINGS};
 
 #[derive(Clone, Copy)]
 pub(crate) struct Frame {
-    pub(crate) point: DVec3,
-    pub(crate) normal: DVec3,
+    point: DVec3,
+    normal: DVec3,
     u: DVec3,
     v: DVec3,
 }
@@ -40,7 +40,11 @@ impl Frame {
     }
 
     pub(crate) fn project(&self, point: DVec3) -> DVec2 {
-        let delta = point - self.point;
+        self.project_relative(point, self.point)
+    }
+
+    pub(crate) fn project_relative(&self, point: DVec3, origin: DVec3) -> DVec2 {
+        let delta = point - origin;
         DVec2::new(delta.dot(self.u), delta.dot(self.v))
     }
 
@@ -199,9 +203,10 @@ impl Frame {
         seam: Seam,
         interior: Interior,
     ) -> Result<(), Error> {
-        if boundary.is_empty() {
+        let Some((&(first, _), _)) = boundary.first_key_value() else {
             return Ok(());
-        }
+        };
+        let origin = solid.mesh.point(first);
         let mut cdt = ConstrainedDelaunayTriangulation::<Point2<f64>>::new();
         let mut handles = BTreeMap::new();
         let mut vertices = Vec::new();
@@ -210,10 +215,10 @@ impl Frame {
                 return Err(Error::new(CUT, "non-manifold section edge"));
             }
             for id in [a, b] {
-                let (handle, degree) = match handles.entry(id) {
+                let (_, degree) = match handles.entry(id) {
                     std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
                     std::collections::btree_map::Entry::Vacant(entry) => {
-                        let p = self.project(solid.mesh.point(id));
+                        let p = self.project_relative(solid.mesh.point(id), origin);
                         let handle = cdt
                             .insert(Point2::new(p.x, p.y))
                             .map_err(|e| Error::new(CUT, e.to_string()))?;
@@ -225,7 +230,6 @@ impl Frame {
                     }
                 };
                 *degree += 1;
-                let _ = handle;
             }
         }
         if handles.values().any(|(_, degree)| *degree != 2) {

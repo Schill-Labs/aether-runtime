@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use glam::DVec3;
 use serde::{Deserialize, Serialize};
 
-use crate::{Error, LIMIT, MAX_PIECES, MAX_TRIANGLES, MESH};
+use crate::{cut, Error, LIMIT, MAX_OPERATIONS, MAX_PIECES, MAX_TRIANGLES, MESH};
 
 /// Indexed surface topology with independent UVs at each triangle corner.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -26,7 +26,8 @@ pub struct Triangle {
 impl Mesh {
     /// Checks indexed topology, attributes, and winding of closed solid shells.
     pub fn validate(&self) -> Result<(), Error> {
-        Solid::source(self).components(self.extent()? * 1e-10, MESH)?;
+        let eps = self.extent()? * 1e-10;
+        Solid::source(self).components(eps, MESH)?;
         Ok(())
     }
 
@@ -208,6 +209,7 @@ impl Solid {
         let mut visited = vec![false; mesh.triangles.len()];
         let mut remap = vec![u32::MAX; mesh.positions.len()];
         let mut parts = Vec::new();
+        let mut cavities = Vec::new();
         for start in 0..mesh.triangles.len() {
             if std::mem::replace(&mut visited[start], true) {
                 continue;
@@ -229,22 +231,74 @@ impl Solid {
                     }
                 }
             }
-            // Separate material solids may have tunnels. Disjoint inward
-            // shells representing enclosed voids need containment to assign.
             let volume = part.mesh.signed_volume();
-            if !volume.is_finite() || volume <= eps.powi(3) {
-                return Err(Error::new(
-                    code,
-                    "shell must enclose positive volume with outward winding",
-                ));
+            if !volume.is_finite() || volume.abs() <= eps.powi(3) {
+                return Err(Error::new(code, "shell must enclose a measurable volume"));
             }
-            parts.push(part);
-            if parts.len() > MAX_PIECES {
+            if volume > 0.0 {
+                parts.push((volume, part));
+            } else {
+                cavities.push((volume, part));
+            }
+            if parts.len() + cavities.len() > MAX_PIECES {
                 return Err(Error::new(LIMIT, "too many connected shells"));
             }
         }
-        Ok(parts)
+
+        let mut budget = MAX_OPERATIONS;
+        for (volume, mut cavity) in cavities {
+            let point = cavity.mesh.point(0);
+            let mut owner = None;
+            let mut smallest = f64::INFINITY;
+            for (id, (outer_volume, outer)) in parts.iter().enumerate() {
+                if *outer_volume <= -volume || *outer_volume >= smallest {
+                    continue;
+                }
+                cut::charge(&mut budget, outer.mesh.triangles.len())?;
+                if contains(&outer.mesh, point) {
+                    owner = Some(id);
+                    smallest = *outer_volume;
+                }
+            }
+            let id = owner
+                .ok_or_else(|| Error::new(code, "inward shell needs an enclosing outward shell"))?;
+            let outer = &mut parts[id].1;
+            let offset = outer.mesh.positions.len() as u32;
+            for triangle in &mut cavity.mesh.triangles {
+                triangle.indices = triangle.indices.map(|index| index + offset);
+            }
+            outer.mesh.positions.append(&mut cavity.mesh.positions);
+            outer.mesh.triangles.append(&mut cavity.mesh.triangles);
+            outer.seams.append(&mut cavity.seams);
+        }
+        let solids: Vec<_> = parts.into_iter().map(|(_, part)| part).collect();
+        if solids
+            .iter()
+            .any(|part| part.mesh.signed_volume() <= eps.powi(3))
+        {
+            return Err(Error::new(
+                code,
+                "cavities must leave positive solid volume",
+            ));
+        }
+        Ok(solids)
     }
+}
+
+fn contains(mesh: &Mesh, point: DVec3) -> bool {
+    // Oriented solid angle cancels outside a shell and winds by 4π inside.
+    let half_angle: f64 = mesh
+        .triangles
+        .iter()
+        .map(|triangle| {
+            let [a, b, c] = triangle
+                .indices
+                .map(|id| (mesh.point(id) - point).normalize());
+            a.dot(b.cross(c))
+                .atan2(1.0 + a.dot(b) + b.dot(c) + c.dot(a))
+        })
+        .sum();
+    half_angle > std::f64::consts::PI
 }
 
 fn remap_triangle(

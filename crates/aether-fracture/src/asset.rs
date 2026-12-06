@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use glam::DVec2;
 use serde::{Deserialize, Serialize};
 
-use crate::cut::{self, Frame};
+use crate::cut;
 use crate::mesh::Solid;
 use crate::{
     cook, DebrisPolicy, Error, Interior, Mesh, Pattern, ASSET, LIMIT, MAX_OPERATIONS, MAX_PIECES,
@@ -113,8 +113,9 @@ impl FractureAsset {
         strength: f64,
     ) -> Result<Self, Error> {
         positive(strength, SETTINGS, "bond strength per unit area")?;
-        let (solids, eps) = cook(source, pattern, interior)?;
-        let bonds = make_bonds(&solids, eps, strength)?;
+        let cooked = cook(source, pattern, interior)?;
+        let bonds = make_bonds(&cooked, strength)?;
+        let solids = cooked.solids;
         let hierarchy = Hierarchy {
             cluster_parents: vec![None],
             piece_parents: vec![0; solids.len()],
@@ -252,9 +253,9 @@ fn positive(value: f64, code: &'static str, name: &str) -> Result<(), Error> {
     Ok(())
 }
 
-fn make_bonds(solids: &[Solid], eps: f64, strength: f64) -> Result<Vec<Bond>, Error> {
+fn make_bonds(cooked: &crate::Cooked, strength: f64) -> Result<Vec<Bond>, Error> {
     let mut seams = BTreeMap::<usize, [Vec<_>; 2]>::new();
-    for (piece, solid) in solids.iter().enumerate() {
+    for (piece, solid) in cooked.solids.iter().enumerate() {
         for (triangle, seam) in solid.mesh.triangles.iter().zip(&solid.seams) {
             if let Some(seam) = seam {
                 let positions = triangle.indices.map(|id| solid.mesh.point(id));
@@ -266,13 +267,13 @@ fn make_bonds(solids: &[Solid], eps: f64, strength: f64) -> Result<Vec<Bond>, Er
 
     let mut areas = BTreeMap::<[usize; 2], f64>::new();
     let mut budget = MAX_OPERATIONS;
-    for [positive, negative] in seams.into_values() {
-        let Some((_, [a, b, c])) = negative.first() else {
+    for (cut_id, [positive, negative]) in seams {
+        let Some(&(_, [origin, ..])) = negative.first() else {
             continue;
         };
-        let frame = Frame::new(*a, (*b - *a).cross(*c - *a))?;
+        let frame = cooked.frames[&cut_id];
         let project = |(piece, points): (_, [_; 3])| {
-            let points = points.map(|point| frame.project(point));
+            let points = points.map(|point| frame.project_relative(point, origin));
             (piece, points, bounds(points))
         };
         let negative: Vec<_> = negative.into_iter().map(project).collect();
@@ -294,7 +295,7 @@ fn make_bonds(solids: &[Solid], eps: f64, strength: f64) -> Result<Vec<Bond>, Er
     }
     areas
         .into_iter()
-        .filter(|&(_, area)| area > eps * eps * 1e10)
+        .filter(|&(_, area)| area > cooked.eps * cooked.eps * 1e10)
         .map(|(pieces, area)| {
             let threshold = area * strength;
             positive(threshold, SETTINGS, "area-scaled bond threshold")?;
@@ -312,11 +313,16 @@ fn bounds([a, b, c]: [DVec2; 3]) -> [DVec2; 2] {
 }
 
 fn overlap(triangle: [DVec2; 3], clip: [DVec2; 3]) -> f64 {
-    let mut a = [DVec2::ZERO; 6];
+    // Each clip pass can at most double the vertex count.
+    let mut a = [DVec2::ZERO; 24];
     let mut b = a;
     a[..3].copy_from_slice(&triangle);
     let mut count = 3;
-    let winding = (clip[1] - clip[0]).perp_dot(clip[2] - clip[0]).signum();
+    let orientation = (clip[1] - clip[0]).perp_dot(clip[2] - clip[0]);
+    if orientation == 0.0 {
+        return 0.0;
+    }
+    let winding = orientation.signum();
     for i in 0..3 {
         let origin = clip[i];
         let edge = clip[(i + 1) % 3] - origin;
