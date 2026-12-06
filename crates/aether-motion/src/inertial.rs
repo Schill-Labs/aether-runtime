@@ -78,7 +78,14 @@ impl Inertialization {
         } else {
             rotation
         };
-        let log = shortest.to_scaled_axis();
+        let vector = DVec3::new(shortest.x, shortest.y, shortest.z);
+        let length = vector.length();
+        let log = if length < 1.0e-8 {
+            // The small-angle limit retains offsets below glam's axis-angle cutoff.
+            2.0 * vector
+        } else {
+            vector * (2.0 * length.atan2(shortest.w) / length)
+        };
         let angular =
             outgoing.angular_velocity.as_dvec3() - shortest * incoming.angular_velocity.as_dvec3();
         Ok(Self {

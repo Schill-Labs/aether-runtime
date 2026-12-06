@@ -398,6 +398,19 @@ fn assert_joint_near(actual: JointMotion, expected: JointMotion) {
 }
 
 #[test]
+fn small_rotation_residual_survives_a_cut() {
+    let outgoing = JointMotion {
+        rotation: Quat::from_rotation_x(1.0e-9),
+        ..JOINT
+    };
+    let blend = Inertialization::new(outgoing, JOINT, 0.125).unwrap();
+    let cut = blend.sample(JOINT, 0.0).unwrap();
+    assert!((cut.rotation.x - outgoing.rotation.x).abs() < 1.0e-16);
+    let halfway = blend.sample(JOINT, 0.125).unwrap();
+    assert!((halfway.rotation.x - 0.5 * outgoing.rotation.x).abs() < 1.0e-16);
+}
+
+#[test]
 fn validation_rejects_malformed_schema_clips_queries_and_blends() {
     for (bones, future) in [
         (vec![], vec![]),
