@@ -3488,14 +3488,17 @@ mod tests {
 
     fn run_meshlet_2pass_hiz_disocclusion(backends: wgpu::Backends, label: &str) {
         let instance = wgpu::Instance::new(crate::preferred_instance_descriptor(backends));
-        let Ok(adapter) = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::HighPerformance,
             force_fallback_adapter: false,
             compatible_surface: None,
             apply_limit_buckets: false,
-        })) else {
+        }));
+        let Ok(adapter) = adapter else {
+            eprintln!("{label}: skipping meshlet Hi-Z test: {adapter:?}");
             return;
         };
+        eprintln!("{label}: meshlet Hi-Z test on {}", adapter.get_info().name);
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("meshlet-2pass-hiz-test"),
             required_features: adapter.features() & wgpu::Features::MULTI_DRAW_INDIRECT_COUNT,
@@ -3573,6 +3576,11 @@ mod tests {
             stats1.pass1_visible(),
             "{label}: static visible meshlets must equal pass1_visible"
         );
+        assert_eq!(
+            stats1.pass1_occluded(),
+            stats1.occlusion_culled,
+            "{label}: every deferred static cluster must remain culled: {stats1:?}"
+        );
 
         // Frame 2 (disocclusion): move occluder far off-frustum while keeping side_anchor + center_target.
         // Pass 1 sees prior-frame Hi-Z blocking center_target -> pushes center_target to occluded_list,
@@ -3617,6 +3625,101 @@ mod tests {
     fn gpu_meshlet_2pass_hiz_disocclusion_recovers_without_double_draw_dx12_and_vulkan() {
         run_meshlet_2pass_hiz_disocclusion(wgpu::Backends::DX12, "DX12");
         run_meshlet_2pass_hiz_disocclusion(wgpu::Backends::VULKAN, "Vulkan");
+    }
+
+    #[test]
+    fn gpu_meshlet_hiz_samples_the_entire_footprint() {
+        let instance = wgpu::Instance::new(crate::preferred_instance_descriptor(wgpu::Backends::VULKAN));
+        let adapter = pollster::block_on(instance.request_adapter(&Default::default()));
+        let Ok(adapter) = adapter else {
+            eprintln!("skipping Hi-Z footprint test: {adapter:?}");
+            return;
+        };
+        eprintln!("Vulkan: Hi-Z footprint test on {}", adapter.get_info().name);
+        let (device, queue) = pollster::block_on(adapter.request_device(&Default::default()))
+            .expect("Hi-Z footprint test device");
+
+        let depth = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("Hi-Z footprint fixture"),
+            size: wgpu::Extent3d { width: 13, height: 13, depth_or_array_layers: 1 },
+            mip_level_count: 3,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::R8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        // Mip 2's rows cover base pixels 0..4, 4..8 and 8..13. Only the middle row is clear.
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo { mip_level: 2, ..depth.as_image_copy() },
+            &[64, 64, 64, 255, 255, 255, 64, 64, 64],
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(3), rows_per_image: Some(3) },
+            wgpu::Extent3d { width: 3, height: 3, depth_or_array_layers: 1 },
+        );
+        let uniforms = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: None,
+            contents: bytes_of(&CullUniformsGpu {
+                view_proj: Mat4::from_scale(Vec3::new(1.0, 1.0, 0.1)).to_cols_array_2d(),
+                hiz_params: [1.0, 13.0, 13.0, 2.0],
+                ..CullUniformsGpu::zeroed()
+            }),
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
+        let result = device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: 12,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+            mapped_at_creation: false,
+        });
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: None,
+            source: wgpu::ShaderSource::Wgsl(concat!(include_str!("meshlet_cull.wgsl"), r#"
+@group(0) @binding(9) var<storage, read_write> result: array<u32, 3>;
+
+@compute @workgroup_size(1)
+fn check_footprints() {
+    // Base Y = 1.875..4.125 crosses the real row boundary at 4, before the normalized one at 13/3.
+    result[0] = u32(is_hiz_occluded(cull.view_proj, vec3<f32>(0.0, 7.0 / 13.0, 5.0), 2.25 / 13.0));
+    // Base Y = 0.875..3.125 lies entirely in the first row.
+    result[1] = u32(is_hiz_occluded(cull.view_proj, vec3<f32>(0.0, 9.0 / 13.0, 5.0), 2.25 / 13.0));
+    // Base Y = 0.5..12.5 spans all three rows at the capped mip.
+    result[2] = u32(is_hiz_occluded(cull.view_proj, vec3<f32>(0.0, 0.0, 5.0), 12.0 / 13.0));
+}
+"#).into()),
+        });
+        let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: None,
+            layout: None,
+            module: &shader,
+            entry_point: Some("check_footprints"),
+            compilation_options: Default::default(),
+            cache: None,
+        });
+        let view = depth.create_view(&Default::default());
+        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &pipeline.get_bind_group_layout(0),
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: uniforms.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(&view) },
+                wgpu::BindGroupEntry { binding: 9, resource: result.as_entire_binding() },
+            ],
+        });
+        let mut encoder = device.create_command_encoder(&Default::default());
+        {
+            let mut pass = encoder.begin_compute_pass(&Default::default());
+            pass.set_pipeline(&pipeline);
+            pass.set_bind_group(0, &bind_group, &[]);
+            pass.dispatch_workgroups(1, 1, 1);
+        }
+        queue.submit([encoder.finish()]);
+        let (tx, rx) = std::sync::mpsc::channel();
+        wgpu::util::DownloadBuffer::read_buffer(&device, &queue, &result.slice(..), move |data| {
+            tx.send(data).expect("Hi-Z footprint receiver");
+        });
+        device.poll(wgpu::PollType::wait_indefinitely()).expect("Hi-Z footprint dispatch");
+        let data = rx.recv().expect("Hi-Z footprint result").expect("Hi-Z footprint readback");
+        assert_eq!(bytemuck::cast_slice::<u8, u32>(&data), [0, 1, 0]);
     }
 
     #[test]

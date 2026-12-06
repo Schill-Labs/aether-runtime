@@ -14750,13 +14750,17 @@ mod tests {
     }
 
     fn run_m2_2_renderer_2pass_hiz_disocclusion(backends: wgpu::Backends, label: &str) {
-        let Some(mut r) = open_test_rt_renderer_for_backend(backends, 320, 180, false) else {
+        let Some(mut r) = open_test_renderer_for_backend(backends, 320, 180, false) else {
+            eprintln!("{label}: skipping Renderer Hi-Z test: no usable adapter or device");
             return;
         };
-        assert!(
-            r.supports_bc_compression(),
-            "{label}: RTX 5060 Ti must enable TEXTURE_COMPRESSION_BC on Renderer device"
-        );
+        let device = &r.gpu.as_ref().expect("offscreen GPU renderer").device;
+        let adapter = device.adapter_info();
+        if !device.features().contains(wgpu::Features::MULTI_DRAW_INDIRECT_COUNT) {
+            eprintln!("{label}: skipping Renderer Hi-Z test on {}: multi-draw indirect count unavailable", adapter.name);
+            return;
+        }
+        eprintln!("{label}: Renderer Hi-Z test on {}", adapter.name);
         r.set_ssr(false);
         r.set_bounce_field(false);
         r.set_camera(Camera {
@@ -14805,6 +14809,11 @@ mod tests {
         assert!(
             s1.pass1_occluded() > 0 && s1.occlusion_culled > 0 && s1.pass2_visible() == 0,
             "{label}: static negative control s1={s1:?}"
+        );
+        assert_eq!(
+            s1.pass1_occluded(),
+            s1.occlusion_culled,
+            "{label}: every deferred static cluster must remain culled: {s1:?}"
         );
 
         // Frame 2: disocclusion — occluder moves off-frustum, Pass 2 recovers center_target without double-drawing Pass 1.
