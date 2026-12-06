@@ -5,6 +5,8 @@ Cross-engine reporting requires the strict 1:1 preflight described in the [hando
 [Engine competitor releases and capabilities](engine-competitors.md) tracks shipping features, prereleases, and announced work as of December 1, 2026.
 [Matched browser fixture](matched-browser-benchmark.md) reports the first paired Aether and PlayCanvas runs with common geometry, lighting, and camera paths.
 
+[MicroMesh geometry residency](micromesh-streaming.md) documents page allocation and the native GPU streaming test.
+
 ## Status of every comparison in this document (read first)
 
 - **Aether's own timings** below were recorded on the author's machines and are kept as history. Every benchmark now samples GPU utilisation first and writes `contended: true` when another process was using more than 10% of the GPU. A contended run is never saved under the normal evidence name as passing.

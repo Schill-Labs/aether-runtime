@@ -35,6 +35,7 @@ pub mod intel_framegen;
 mod knee_frame;
 pub mod mat_graph;
 pub mod meshlet;
+mod meshlet_pages;
 pub mod movie_render_queue;
 #[cfg(windows)]
 pub mod native_dlss_dx12;
@@ -138,6 +139,10 @@ pub use meshlet::{
     MeshletDag, MeshletGpu, MeshletGpuEngine, MeshletInstanceGpu, MAX_MESHLET_TRIANGLES,
     MAX_MESHLET_VERTICES,
 };
+pub use meshlet_pages::{
+    CookedMeshletAsset, MeshletPageHeader, MeshletStreamingFallback, MeshletStreamingStats,
+    MESHLET_PAGE_MAGIC, MESHLET_PAGE_TARGET_BYTES,
+};
 pub use oit::{OitGlassDraw, OitGlassPass, OitVertex};
 pub use openxr_loader::{
     probe_openxr_runtime, OpenXrFrameViews, OpenXrGraphicsApi, OpenXrHandControllerState,
@@ -219,9 +224,6 @@ pub enum RenderBackend {
 }
 
 pub use cinema_post::CinemaPostConfig;
-pub use meshlet::{
-    MeshletPage, MeshletPageHeader, MeshletPageStreamer, MeshletStreamingStats,
-};
 pub use path_tracer::PathTracerConfig;
 pub use reference_pt::{
     open_rt_device_for_reference, render_reference_scene_on_device,
@@ -525,6 +527,22 @@ fn create_frame_bind_group(
     })
 }
 
+impl GpuState {
+    fn take_micromesh(&mut self) -> Option<MicroMeshSceneGpu> {
+        let scene = self.micromesh.take()?;
+        if let Some(vis) = &mut self.visbuffer {
+            vis.invalidate_scene_binding();
+        }
+        let _ = self.device.poll(wgpu::PollType::wait_indefinitely());
+        Some(scene)
+    }
+
+    fn retire_micromesh(&mut self) {
+        self.take_micromesh();
+    }
+}
+
+
 /// Offscreen renderer: wgpu when possible, CPU stub otherwise.
 pub struct Renderer {
     backend: RenderBackend,
@@ -609,7 +627,9 @@ pub struct Renderer {
     snapshot_mm_entities: Vec<usize>,
     snapshot_default_ground: bool,
     openxr_state: Option<OpenXrSessionState>,
-    meshlet_streamer: meshlet::MeshletPageStreamer,
+    meshlet_streaming: MeshletStreamingStats,
+    meshlet_io: Option<meshlet_pages::PageIo>,
+    micromesh_assets: std::collections::HashMap<u64, Arc<CookedMeshletAsset>>,
     gpu: Option<GpuState>,
     /// Stub path keeps a CPU framebuffer so capture still works for agent verify.
     stub_rgba: Option<Vec<u8>>,
@@ -740,7 +760,12 @@ impl Renderer {
             snapshot_mm_entities: Vec::new(),
             snapshot_default_ground: false,
             openxr_state: None,
-            meshlet_streamer: meshlet::MeshletPageStreamer::default(),
+            meshlet_streaming: MeshletStreamingStats {
+                budget_bytes: meshlet_pages::DEFAULT_BUDGET,
+                ..Default::default()
+            },
+            meshlet_io: None,
+            micromesh_assets: Default::default(),
             gpu: None,
             stub_rgba: Some(vec![0; n]),
         }
@@ -1807,7 +1832,12 @@ impl Renderer {
             snapshot_mm_entities: Vec::new(),
             snapshot_default_ground: false,
             openxr_state: None,
-            meshlet_streamer: meshlet::MeshletPageStreamer::default(),
+            meshlet_streaming: MeshletStreamingStats {
+                budget_bytes: meshlet_pages::DEFAULT_BUDGET,
+                ..Default::default()
+            },
+            meshlet_io: None,
+            micromesh_assets: Default::default(),
             gpu: Some(GpuState {
                 _pso_guard: pso::DeviceGuard(device.clone()),
                 device,
@@ -3127,8 +3157,12 @@ impl Renderer {
         } else {
             self.snapshot_mm_sig = 0;
             self.snapshot_mm_entities.clear();
+            self.meshlet_streaming = MeshletStreamingStats {
+                budget_bytes: self.meshlet_streaming.budget_bytes,
+                ..Default::default()
+            };
             if let Some(gpu) = self.gpu.as_mut() {
-                gpu.micromesh = None;
+                gpu.retire_micromesh();
             }
         }
     }
@@ -3169,42 +3203,53 @@ impl Renderer {
         let Some(gpu) = self.gpu.as_mut() else {
             return;
         };
+        gpu.retire_micromesh();
+        self.meshlet_streaming = MeshletStreamingStats {
+            budget_bytes: self.meshlet_streaming.budget_bytes,
+            ..Default::default()
+        };
         let Some(indexed) = gpu.pbr.indexed.as_ref() else {
-            gpu.micromesh = None;
             return;
         };
-        let slices: Vec<_> = indexed
-            .draws
-            .iter()
-            .enumerate()
-            .map(|(i, d)| {
-                let overridden = self.indexed_draw_material_graphs.contains_key(&i);
-                MicroMeshInputSlice {
-                    vertices: if overridden {
-                        0..0
-                    } else {
-                        d.vertices.start as usize..d.vertices.end as usize
-                    },
-                    indices: if overridden { 0..0 } else { d.indices.clone() },
-                    material: if overridden { None } else { d.material.clone() },
-                    double_sided: if overridden { false } else { d.double_sided },
-                    alpha_masked: if overridden { false } else { d.alpha_masked },
-                    alpha_blend: if overridden { false } else { d.alpha_blend },
-                }
-            })
-            .collect();
+        if !gpu.device.features().contains(wgpu::Features::MULTI_DRAW_INDIRECT_COUNT) {
+            self.meshlet_streaming.fallback = Some(MeshletStreamingFallback::AdapterUnsupported);
+            return;
+        }
+        let mut slices = Vec::with_capacity(indexed.draws.len());
+        for (i, d) in indexed.draws.iter().enumerate() {
+            let overridden = self.indexed_draw_material_graphs.contains_key(&i);
+            let asset = if overridden || d.indices.is_empty() {
+                None
+            } else {
+                let Ok(cooked) = CookedMeshletAsset::cook_indexed(
+                    i as u64,
+                    0,
+                    &indexed.cpu_vertices[d.vertices.start as usize..d.vertices.end as usize],
+                    &indexed.cpu_indices[d.indices.start as usize..d.indices.end as usize],
+                ) else {
+                    self.meshlet_streaming.fallback = Some(MeshletStreamingFallback::InvalidSource);
+                    return;
+                };
+                Some(Arc::new(cooked))
+            };
+            slices.push(MicroMeshInputSlice {
+                asset,
+                material: if overridden { None } else { d.material.clone() },
+                double_sided: !overridden && d.double_sided,
+                alpha_masked: !overridden && d.alpha_masked,
+                alpha_blend: !overridden && d.alpha_blend,
+            });
+        }
         gpu.micromesh = MicroMeshSceneGpu::build(
             &gpu.device,
+            &gpu.queue,
             self.render_width,
             self.render_height,
             &gpu.pbr.depth_view,
-            &indexed.cpu_vertices,
-            &indexed.cpu_indices,
             &slices,
+            &mut self.meshlet_streaming,
+            None,
         );
-        if let Some(vis) = gpu.visbuffer.as_mut() {
-            vis.invalidate_scene_binding();
-        }
     }
 
     fn rebuild_micromesh_from_snapshot(&mut self, snapshot: &RenderSceneSnapshot) {
@@ -3212,15 +3257,15 @@ impl Renderer {
         let Some(gpu) = self.gpu.as_mut() else {
             return;
         };
-        if !self.micromesh_enabled
-            || !gpu
-                .device
-                .features()
-                .contains(wgpu::Features::MULTI_DRAW_INDIRECT_COUNT)
-        {
+        if !gpu.device.features().contains(wgpu::Features::MULTI_DRAW_INDIRECT_COUNT) {
             self.snapshot_mm_sig = 0;
             self.snapshot_mm_entities.clear();
-            gpu.micromesh = None;
+            gpu.retire_micromesh();
+            self.meshlet_streaming = MeshletStreamingStats {
+                budget_bytes: self.meshlet_streaming.budget_bytes,
+                fallback: Some(MeshletStreamingFallback::AdapterUnsupported),
+                ..Default::default()
+            };
             return;
         }
         let has_skinned = gpu
@@ -3230,7 +3275,11 @@ impl Renderer {
         if has_skinned || !self.water_volumes.is_empty() {
             self.snapshot_mm_sig = 0;
             self.snapshot_mm_entities.clear();
-            gpu.micromesh = None;
+            gpu.retire_micromesh();
+            self.meshlet_streaming = MeshletStreamingStats {
+                budget_bytes: self.meshlet_streaming.budget_bytes,
+                ..Default::default()
+            };
             return;
         }
 
@@ -3253,17 +3302,23 @@ impl Renderer {
             e.visible.hash(&mut hasher);
         }
         let sig = hasher.finish();
-        if sig == self.snapshot_mm_sig && gpu.micromesh.is_some() {
+        if sig == self.snapshot_mm_sig {
             return;
         }
+
+        let previous = gpu.take_micromesh();
+        self.snapshot_mm_sig = sig;
+        self.snapshot_mm_entities.clear();
+        self.meshlet_streaming = MeshletStreamingStats {
+            budget_bytes: self.meshlet_streaming.budget_bytes,
+            ..Default::default()
+        };
 
         let mesh_map: std::collections::HashMap<u32, &bindless::RenderMeshAsset> =
             snapshot.meshes.iter().map(|m| (m.handle.0, m)).collect();
         let mat_map: std::collections::HashMap<u32, &bindless::RenderMaterialDesc> =
             snapshot.materials.iter().map(|m| (m.handle.0, m)).collect();
 
-        let mut all_verts: Vec<DrawVertex> = Vec::new();
-        let mut all_indices: Vec<u32> = Vec::new();
         let mut slices: Vec<MicroMeshInputSlice> = Vec::new();
         let mut vis_sources: Vec<visbuffer::VisIndexedMaterialSource> = Vec::new();
         let mut active_indices: Vec<usize> = Vec::new();
@@ -3275,27 +3330,19 @@ impl Renderer {
             let Some(mesh) = mesh_map.get(&ent.mesh.0).copied() else {
                 continue;
             };
-            if mesh.indices.is_empty()
-                || mesh.indices.len() % 3 != 0
-                || mesh.indices.iter().any(|&i| i as usize >= mesh.vertices.len())
-            {
-                continue;
-            }
-
-            let v_start = all_verts.len();
-            for (vi, v) in mesh.vertices.iter().enumerate() {
-                let uv = mesh.texcoords.get(vi).copied().unwrap_or([0.0, 0.0]);
-                let tangent = mesh.tangents.get(vi).copied().unwrap_or([0.0; 4]);
-                all_verts.push(DrawVertex {
-                    vertex: *v,
-                    uv,
-                    tangent,
-                });
-            }
-            let v_end = all_verts.len();
-            let i_start = all_indices.len() as u32;
-            all_indices.extend_from_slice(&mesh.indices);
-            let i_end = all_indices.len() as u32;
+            let asset_id = u64::from(mesh.handle.0);
+            let asset = match self.micromesh_assets.get(&asset_id) {
+                Some(asset) if asset.generation() == mesh.generation => asset.clone(),
+                _ => {
+                    let Ok(asset) = CookedMeshletAsset::cook(mesh) else {
+                        self.meshlet_streaming.fallback = Some(MeshletStreamingFallback::InvalidSource);
+                        return;
+                    };
+                    let asset = Arc::new(asset);
+                    self.micromesh_assets.insert(asset_id, asset.clone());
+                    asset
+                }
+            };
 
             let mat = mat_map.get(&ent.material.0).copied();
             let double_sided = mat.is_some_and(|m| m.double_sided);
@@ -3307,8 +3354,7 @@ impl Renderer {
             let alpha_blend = mat.is_some_and(|m| m.alpha_blend);
 
             slices.push(MicroMeshInputSlice {
-                vertices: v_start..v_end,
-                indices: i_start..i_end,
+                asset: Some(asset),
                 material: None,
                 double_sided,
                 alpha_masked,
@@ -3357,27 +3403,20 @@ impl Renderer {
             active_indices.push(ei);
         }
 
-        if slices.is_empty() {
-            self.snapshot_mm_sig = sig;
-            self.snapshot_mm_entities.clear();
-            gpu.micromesh = None;
-            return;
-        }
-
         gpu.micromesh = MicroMeshSceneGpu::build(
             &gpu.device,
+            &gpu.queue,
             self.render_width,
             self.render_height,
             &gpu.pbr.depth_view,
-            &all_verts,
-            &all_indices,
             &slices,
+            &mut self.meshlet_streaming,
+            previous,
         );
         if let Some(vis) = gpu.visbuffer.as_mut() {
             vis.sync_materials(&gpu.device, &gpu.pbr.material, &vis_sources);
             vis.invalidate_scene_binding();
         }
-        self.snapshot_mm_sig = sig;
         self.snapshot_mm_entities = active_indices;
     }
 
@@ -3773,14 +3812,53 @@ impl Renderer {
         tel
     }
 
-    /// Configure VRAM byte budget for the virtualized meshlet DAG LRU page streamer.
+    /// Configure the byte limit for the MicroMesh GPU geometry arena.
     pub fn configure_meshlet_streaming_budget(&mut self, budget_bytes: u64) {
-        self.meshlet_streamer.set_budget_bytes(budget_bytes);
+        if self.meshlet_streaming.budget_bytes == budget_bytes {
+            return;
+        }
+        self.meshlet_streaming = MeshletStreamingStats { budget_bytes, ..Default::default() };
+        if self.micromesh_enabled {
+            self.set_micromesh_enabled(true);
+        }
     }
 
-    /// Current virtualized meshlet DAG page streaming telemetry.
+    /// Register prepared geometry for the matching snapshot mesh handle and generation.
+    /// The conventional mesh remains available for fallback and non-MicroMesh passes.
+    pub fn register_micromesh_asset(&mut self, asset: Arc<CookedMeshletAsset>) {
+        let active = self.last_snapshot.as_ref().is_some_and(|snapshot| {
+            snapshot.meshes.iter().any(|mesh| {
+                u64::from(mesh.handle.0) == asset.asset_id() && mesh.generation == asset.generation()
+            })
+        });
+        self.micromesh_assets.insert(asset.asset_id(), asset);
+        if active && self.snapshot_active && self.micromesh_enabled {
+            self.set_micromesh_enabled(true);
+        }
+    }
+
+    /// Geometry arena, metadata, staging and request counters for the current scene.
     pub fn meshlet_streaming_stats(&self) -> MeshletStreamingStats {
-        self.meshlet_streamer.stats()
+        let mut stats = self.gpu.as_ref().and_then(|gpu| gpu.micromesh.as_ref()).map_or(
+            MeshletStreamingStats {
+                budget_bytes: self.meshlet_streaming.budget_bytes,
+                fallback: self.meshlet_streaming.fallback,
+                minimum_budget_bytes: self.meshlet_streaming.minimum_budget_bytes,
+                total_payload_bytes: self.meshlet_streaming.total_payload_bytes,
+                total_pages: self.meshlet_streaming.total_pages,
+                ..Default::default()
+            },
+            MicroMeshSceneGpu::streaming_stats,
+        );
+        if let Some(gpu) = &self.gpu {
+            if let Some(indexed) = &gpu.pbr.indexed {
+                stats.conventional_geometry_bytes += indexed.vertices.size() + indexed.indices.size();
+            }
+            if let Some(bindless) = &gpu.bindless {
+                stats.conventional_geometry_bytes += bindless.vertex_buf().size() + bindless.index_buf().size();
+            }
+        }
+        stats
     }
 
     /// Set active diagnostic debug viewmode (`Lit`, `WorldNormals`, `Roughness`, `ShaderComplexity`, `Meshlets`, etc.).
@@ -4684,7 +4762,7 @@ impl Renderer {
         let gpu = self.gpu.as_mut().ok_or(RenderError::NoAdapter)?;
         if meshes.is_empty() {
             gpu.pbr.indexed = None;
-            gpu.micromesh = None;
+            gpu.retire_micromesh();
             self.indexed_draw_wind_weights.clear();
             self.wind_weights_dirty = true;
             if let Some(shadows) = &mut gpu.pbr.ray_shadows {
@@ -4976,7 +5054,7 @@ impl Renderer {
         if self.micromesh_enabled {
             self.rebuild_micromesh_scene();
         } else if let Some(gpu) = self.gpu.as_mut() {
-            gpu.micromesh = None;
+            gpu.retire_micromesh();
         }
         self.indexed_draw_wind_weights = auto_wind_weights;
         self.wind_weights_dirty = true;
@@ -6042,8 +6120,11 @@ impl Renderer {
         if use_micromesh {
             aether_core::profile_scope!("render.micromesh_visbuffer", "render");
             if let Some(mm) = &mut gpu.micromesh {
+                let io = self.meshlet_io.get_or_insert_with(meshlet_pages::PageIo::new);
                 if self.snapshot_active {
                     mm.cull_pass1_raw(
+                        io,
+                        &gpu.device,
                         &gpu.queue,
                         &mut encoder,
                         unjittered,
@@ -6056,6 +6137,8 @@ impl Renderer {
                     );
                 } else {
                     mm.cull_pass1(
+                        io,
+                        &gpu.device,
                         &gpu.queue,
                         &mut encoder,
                         unjittered,
@@ -8091,6 +8174,11 @@ impl Renderer {
             self.set_local_fog_volumes(&snapshot.fog_volumes);
         }
 
+        let mesh_versions: std::collections::HashMap<_, _> = snapshot.meshes.iter()
+            .map(|mesh| (u64::from(mesh.handle.0), mesh.generation)).collect();
+        self.micromesh_assets.retain(|id, asset| {
+            mesh_versions.get(id) == Some(&asset.generation())
+        });
         self.last_snapshot = Some(snapshot.clone());
         self.water_volumes = snapshot.water_volumes.clone();
 
@@ -8137,7 +8225,7 @@ impl Renderer {
             self.snapshot_mm_sig = 0;
             self.snapshot_mm_entities.clear();
             if let Some(gpu) = self.gpu.as_mut() {
-                gpu.micromesh = None;
+                gpu.retire_micromesh();
             }
         }
         Ok(sync_stats)

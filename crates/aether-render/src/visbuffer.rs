@@ -225,7 +225,10 @@ fn cs_build_vis_indirect(@builtin(global_invocation_id) gid: vec3<u32>) {
 
     let slot = (pass_idx * num_groups + g) * stride + gslot;
     let src = indirect_in[slot];
-    let inst_idx = select(src.first_instance, visible_instances[slot], single_group);
+    var inst_idx = src.first_instance;
+    if single_group {
+        inst_idx = visible_instances[slot];
+    }
     var mat_slot = 0u;
     if inst_idx < arrayLength(&inst_mat_slots) {
         mat_slot = inst_mat_slots[inst_idx];
@@ -2541,6 +2544,9 @@ impl VisBufferPass {
 
     pub fn invalidate_scene_binding(&mut self) {
         self.bound_mm_ptr = 0;
+        self.vis_prep_p1_bg = None;
+        self.vis_prep_p2_bg = None;
+        self.vis_write_bg = None;
         self.vis_resolve_data_bg = None;
     }
 
@@ -2661,7 +2667,7 @@ impl VisBufferPass {
                 entries: &[
                     wgpu::BindGroupEntry { binding: 0, resource: u_buf.as_entire_binding() },
                     wgpu::BindGroupEntry { binding: 1, resource: mm.indirect_buf.as_entire_binding() },
-                    wgpu::BindGroupEntry { binding: 2, resource: mm.visible_instances_buf.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 2, resource: mm.stats_buf.as_entire_binding() },
                     wgpu::BindGroupEntry { binding: 3, resource: mm.stats_buf.as_entire_binding() },
                     wgpu::BindGroupEntry { binding: 4, resource: mm.group_counts_buf.as_entire_binding() },
                     wgpu::BindGroupEntry { binding: 5, resource: self.inst_mat_slots_buf.as_entire_binding() },
