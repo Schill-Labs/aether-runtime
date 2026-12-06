@@ -3224,6 +3224,14 @@
     "tool": "native_chaos_destruction"
   },
   {
+    "class": "unaudited",
+    "handler": "crates/aether-host/src/app.rs dispatch arm \"native_chaos_scene\"",
+    "module": "",
+    "note": "registered tool the audit has not read yet",
+    "surface": "aether-host",
+    "tool": "native_chaos_scene"
+  },
+  {
     "class": "partial",
     "handler": "crates/aether-host/src/app.rs dispatch arm \"native_character_ai\"",
     "module": "crates/aether-host/src/editor.rs",

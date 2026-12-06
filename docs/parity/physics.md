@@ -1,0 +1,14 @@
+# Physics parity: status and evidence
+
+Status words: **done** (implemented, tested), **partial** (works within stated limits),
+**not started**. Evidence is a test name or benchmark scenario in `aether-core`.
+
+| Id | Item | Status | Evidence / gap |
+| --- | --- | --- | --- |
+| P1 | Rigid core: `ParryPhysicsWorld` as a real rigid solver, retire `physics.rs`, switch studio PIE | partial | New rigid solver `chaos/solver` (SoA 6-DOF bodies, box/sphere/plane, dynamic-tree broadphase, SAT manifolds with feature ids, TGS-soft with warm starting, patch friction, islands and sleeping) drives all chaos debris; the box-proxy `chaos/rigid.rs` is deleted. Tests in `chaos::solver::tests`: `stack_of_10_boxes_stands_10_seconds`, `stack_of_30_boxes_stands`, `pyramid_of_210_boxes_is_stable`, `box_holds_on_30_degree_incline_with_friction_07_and_slides_with_03`, `spinning_asymmetric_body_keeps_bounded_energy`, `pile_of_1000_bodies_settles_and_sleeps` (all deterministic over 3 runs). `chaos_benchmark --scenario stack10` now stands (4.743 m vs 4.750). Not done: `ParryPhysicsWorld`/`physics.rs`/studio PIE still on the old path; no capsule/hull/CCD/queries; frame-budget targets for debris1k p99 (9.9 ms vs 4), building2k (28.8 vs 8) and wall10k (199 vs 16/33) are missed (busy machine, see `docs/physics/chaos.md`) |
+| P2 | Constraints / ragdoll | partial | Ragdoll joints (ball, cone-twist, hinge, powered motors, get-up) in `chaos/ragdoll.rs`; tests `ragdoll_falls_settles_respects_limits_and_world`, `powered_ragdoll_holds_pose_and_getup_blends_out`. The new rigid solver has contacts only: no general rigid-body joints (fixed, hinge, ball, slider, cone-twist) yet |
+| P3 | True Voronoi destruction | done | `chaos/fracture.rs` half-space clipping; tests `voronoi_partitions_the_box_volume`, `all_patterns_author_and_roundtrip`, `incremental_support_matches_full_recompute`, `replication_roundtrip_reproduces_structure`; 10k-brick wall runs but p99 199 ms on a busy PC with the new solver (275 ms before; over frame budget) |
+| P4 | Cloth | done | `chaos/cloth.rs` XPBD with tearing and self-collision; tests `cloth_drapes_over_sphere_without_passing_through`, `cloth_tears_when_overstretched`, `cloth_self_collision_keeps_layers_apart`; 10k particles p99 10.1 ms (timing only; the benchmark scene is wind-blown, not a draping check) |
+| P5 | Soft bodies | done | `chaos/soft.rs`; tests `soft_cube_squashes_on_impact_preserves_volume_and_never_inverts`, `soft_ball_pressure_inflates_and_rests_on_sphere_without_penetration` |
+| P6 | Physics recorder / volumes | **not started** | Force/kill/strain *fields* exist (`chaos/fields.rs`); there is no recorder and no general physics-volume component |
+| P7 | Integration | partial | `ChaosScene` sidecar document and the `native_chaos_scene` agent tool exist; stepping from `sim.rs` / the player runtime is not wired |

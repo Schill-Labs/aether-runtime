@@ -32,6 +32,7 @@ pub mod audio;
 pub mod audio_device;
 pub mod bench_support;
 pub mod building;
+pub mod chaos;
 pub mod chaos_physics;
 pub mod character_ai;
 pub mod cinematics;

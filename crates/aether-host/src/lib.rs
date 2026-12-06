@@ -19,6 +19,7 @@ pub mod hot_reload;
 pub mod jpeg;
 pub(crate) mod lazy_renderer;
 pub mod license;
+pub mod chaos_tools;
 pub mod mcp_schemas;
 pub mod orb_rush;
 pub mod pipeline_tools; // agent tools for inspect, validate, fix, plan, gameready, cook
