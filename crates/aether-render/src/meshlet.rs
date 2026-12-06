@@ -268,9 +268,16 @@ pub struct MeshletCullStats {
     pub lod_coarse_drawn: u32,
     pub occlusion_culled: u32,
     pub _pad: [u32; 3],
+    /// Selected triangles whose indirect draw did not fit in the command buffer.
+    pub dropped_indirect_triangles: u32,
 }
 
 impl MeshletCullStats {
+    /// Triangles written into valid indirect draw slots, across both cull passes.
+    pub fn indirect_triangles(&self) -> u32 {
+        self.visible_triangles.saturating_sub(self.dropped_indirect_triangles)
+    }
+
     /// Clusters surviving Pass-1 cull (drawn before Pass-1 Hi-Z build).
     #[inline]
     pub fn pass1_visible(&self) -> u32 {
@@ -2505,6 +2512,7 @@ pub(crate) struct MicroMeshSceneGpu {
     pub lod0_triangles: u32,
     mesh_groups: Vec<u32>,
     tracked_bytes: u64,
+    allocation_id: u64,
 }
 
 pub(crate) struct MicroMeshInputSlice {
@@ -2722,6 +2730,8 @@ impl MicroMeshSceneGpu {
             + occluded_list_size
             + group_counts_size
             + stats_size * 2;
+        static NEXT_ALLOCATION_ID: std::sync::atomic::AtomicU64 =
+            std::sync::atomic::AtomicU64::new(1);
 
         Some(Self {
             cull_pass1_pipeline,
@@ -2752,6 +2762,7 @@ impl MicroMeshSceneGpu {
             lod0_triangles: total_lod0_tris,
             mesh_groups,
             tracked_bytes,
+            allocation_id: NEXT_ALLOCATION_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
         })
     }
 
@@ -2819,6 +2830,24 @@ impl MicroMeshSceneGpu {
             mh = (mh / 2).max(1);
         }
         self.tracked_bytes + hiz_bytes
+    }
+
+    pub(crate) fn geometry_allocation(&self) -> crate::MicroMeshAllocation {
+        crate::MicroMeshAllocation {
+            id: self.allocation_id,
+            vertex_bytes: self.vertex_buf.size(),
+            index_bytes: self.index_buf.size(),
+            descriptor_bytes: self.meshlet_buf.size(),
+            instance_bytes: self.instance_buf.size(),
+            scratch_buffer_bytes: self.cull_uniform_buf.size()
+                + self.indirect_buf.size()
+                + self.visible_instances_buf.size()
+                + self.occluded_list_buf.size()
+                + self.pass2_dispatch_buf.size()
+                + self.stats_buf.size()
+                + self.group_counts_buf.size(),
+            diagnostics_readback_bytes: self.stats_readback_buf.size(),
+        }
     }
 
     /// Upload current instance transforms & dispatch Pass-1 GPU compute cull
@@ -3023,8 +3052,7 @@ pub struct MeshletStreamingStats {
     pub evictions_total: u64,
 }
 
-/// Nanite-class LRU GPU cluster page streamer with continuous screen-space error LOD cuts
-/// and strict VRAM budget eviction.
+/// CPU model of cluster page selection and LRU accounting. It never loads or evicts GPU data.
 #[derive(Clone, Debug)]
 pub struct MeshletPageStreamer {
     budget_bytes: u64,

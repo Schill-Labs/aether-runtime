@@ -24,6 +24,7 @@ mod environment;
 pub mod froxel_fog; // WEATHER HOOK
 pub mod gizmo;
 pub mod gpu_particles;
+mod geometry_telemetry;
 mod gpu_timing;
 pub mod weather_render; // WEATHER HOOK
 pub mod hair_groom;
@@ -130,6 +131,10 @@ pub use substrate::{
 };
 pub use water::{
     water_shader_wgsl, GpuWaterUniforms, GpuWaterWaveBand, WaterRenderConfig, MAX_GPU_WATER_BANDS,
+};
+pub use geometry_telemetry::{
+    AdapterClass, GeometryCapabilities, GeometryFallback, GeometryFrame, GeometryGpuSample,
+    GeometryPageActivity, GeometryPath, MicroMeshAllocation, SourceGeometry,
 };
 pub use gpu_timing::GpuFrameTime;
 pub use knee_frame::KneeFrame;
@@ -610,6 +615,7 @@ pub struct Renderer {
     snapshot_default_ground: bool,
     openxr_state: Option<OpenXrSessionState>,
     meshlet_streamer: meshlet::MeshletPageStreamer,
+    geometry: geometry_telemetry::GeometryTelemetry,
     gpu: Option<GpuState>,
     /// Stub path keeps a CPU framebuffer so capture still works for agent verify.
     stub_rgba: Option<Vec<u8>>,
@@ -741,6 +747,7 @@ impl Renderer {
             snapshot_default_ground: false,
             openxr_state: None,
             meshlet_streamer: meshlet::MeshletPageStreamer::default(),
+            geometry: Default::default(),
             gpu: None,
             stub_rgba: Some(vec![0; n]),
         }
@@ -978,7 +985,7 @@ impl Renderer {
         } else {
             wgpu::Features::empty()
         };
-        let multi_draw = adapter_features & wgpu::Features::MULTI_DRAW_INDIRECT_COUNT;
+        let multi_draw = adapter_features & geometry_telemetry::INDIRECT;
         let bc_compression = adapter_features & wgpu::Features::TEXTURE_COMPRESSION_BC;
         let pipeline_cache = adapter_features & wgpu::Features::PIPELINE_CACHE;
         let device_result = adapter
@@ -1808,6 +1815,7 @@ impl Renderer {
             snapshot_default_ground: false,
             openxr_state: None,
             meshlet_streamer: meshlet::MeshletPageStreamer::default(),
+            geometry: Default::default(),
             gpu: Some(GpuState {
                 _pso_guard: pso::DeviceGuard(device.clone()),
                 device,
@@ -3216,7 +3224,7 @@ impl Renderer {
             || !gpu
                 .device
                 .features()
-                .contains(wgpu::Features::MULTI_DRAW_INDIRECT_COUNT)
+                .contains(geometry_telemetry::INDIRECT)
         {
             self.snapshot_mm_sig = 0;
             self.snapshot_mm_entities.clear();
@@ -3773,12 +3781,12 @@ impl Renderer {
         tel
     }
 
-    /// Configure VRAM byte budget for the virtualized meshlet DAG LRU page streamer.
+    /// Configure the metadata page model's budget. This does not constrain GPU allocations.
     pub fn configure_meshlet_streaming_budget(&mut self, budget_bytes: u64) {
         self.meshlet_streamer.set_budget_bytes(budget_bytes);
     }
 
-    /// Current virtualized meshlet DAG page streaming telemetry.
+    /// Accounting-only counters from the metadata page model.
     pub fn meshlet_streaming_stats(&self) -> MeshletStreamingStats {
         self.meshlet_streamer.stats()
     }
@@ -5436,6 +5444,31 @@ impl Renderer {
                     if let Some(buf) = self.stub_rgba.as_mut() {
                         fill_rgba(buf, self.clear);
                     }
+                    self.geometry.last = Some(GeometryFrame {
+                        frame_id: self.geometry.last.map_or(0, |f| f.frame_id + 1),
+                        gpu_submitted: false,
+                        micromesh: GeometryPath::decision(
+                            false, self.micromesh_enabled, Some(GeometryFallback::CpuStub),
+                        ),
+                        visibility_buffer: GeometryPath::decision(
+                            false, self.visbuffer_enabled, Some(GeometryFallback::CpuStub),
+                        ),
+                        pixel_error: self.micromesh_pixel_error,
+                        snapshot: self.snapshot_active,
+                        has_skinned_geometry: false,
+                        water_pass: false,
+                        micromesh_instances: 0,
+                        micromesh_instance_upload_bytes: 0,
+                        source: self.last_snapshot.as_ref().map(SourceGeometry::snapshot),
+                        allocation: None,
+                        page_activity: None,
+                        accounting_only: self.meshlet_streamer.stats(),
+                        cpu_prepare_ns: None,
+                        cpu_submit_ns: None,
+                        surface_target: false,
+                        surface_acquire_ns: None,
+                        surface_present_ns: None,
+                    });
                     FrameStats {
                         backend: RenderBackend::Stub,
                         width: self.width,
@@ -5515,6 +5548,7 @@ impl Renderer {
         queries: Option<gpu_timing::FrameQueries<'_>>,
     ) {
         aether_core::profile_scope!("Renderer::draw_timed_ex", "render");
+        let prepare_start = self.geometry.readbacks.as_ref().map(|_| std::time::Instant::now());
         self.flush_pending_skinning_and_refits();
 
         let aspect = self.width as f32 / self.height.max(1) as f32;
@@ -5869,6 +5903,11 @@ impl Renderer {
         if let Some(q) = queries {
             encoder.write_timestamp(q.set, q.base);
         }
+        let readback = self.geometry.readbacks.as_mut()
+            .and_then(|ring| ring.iter_mut().find(|slot| slot.available()));
+        if let Some(slot) = readback.as_ref() {
+            slot.begin(&mut encoder);
+        }
         {
             aether_core::profile_scope!("render.atmosphere", "render");
             gpu.atmosphere.prepare_and_dispatch(
@@ -5900,29 +5939,47 @@ impl Renderer {
                 .skinning_rt
                 .as_ref()
                 .is_some_and(|sr| !sr.entries().is_empty());
-        let use_micromesh = if self.snapshot_active {
-            !has_skinned_snapshot
-                && self.water_volumes.is_empty()
-                && self.micromesh_enabled
-                && self.visbuffer_enabled
-                && gpu.micromesh.is_some()
-                && gpu.visbuffer.is_some()
-                && !self.snapshot_mm_entities.is_empty()
-                && gpu
-                    .device
-                    .features()
-                    .contains(wgpu::Features::MULTI_DRAW_INDIRECT_COUNT)
+        let has_skinned_geometry = if self.snapshot_active {
+            has_skinned_snapshot
         } else {
-            !has_skinned_indexed
-                && self.micromesh_enabled
-                && gpu.micromesh.is_some()
-                && count > 0
-                && gpu
-                    .device
-                    .features()
-                    .contains(wgpu::Features::MULTI_DRAW_INDIRECT_COUNT)
+            has_skinned_indexed
         };
-        let use_visbuffer = use_micromesh && self.visbuffer_enabled && gpu.visbuffer.is_some();
+        let features = gpu.device.features();
+        let supported = features.contains(geometry_telemetry::INDIRECT);
+        use GeometryFallback as Fallback;
+        let blocker = if !features.contains(wgpu::Features::MULTI_DRAW_INDIRECT_COUNT) {
+            Some(Fallback::MissingIndirectCount)
+        } else if !features.contains(wgpu::Features::INDIRECT_FIRST_INSTANCE) {
+            Some(Fallback::MissingIndirectFirstInstance)
+        } else if has_skinned_geometry {
+            Some(Fallback::SkinnedGeometry)
+        } else if self.snapshot_active && !self.water_volumes.is_empty() {
+            Some(Fallback::WaterVolumes)
+        } else if self.snapshot_active && !self.visbuffer_enabled {
+            Some(Fallback::SnapshotNeedsVisibilityBuffer)
+        } else if self.snapshot_active && gpu.visbuffer.is_none() {
+            Some(Fallback::VisibilityBufferUnavailable)
+        } else if gpu.micromesh.is_none()
+            || (self.snapshot_active && self.snapshot_mm_entities.is_empty())
+            || (!self.snapshot_active && count == 0)
+        {
+            Some(Fallback::NoEligibleGeometry)
+        } else {
+            None
+        };
+        let micromesh = GeometryPath::decision(supported, self.micromesh_enabled, blocker);
+        let use_micromesh = micromesh.active;
+        let vis_blocker = if !use_micromesh {
+            Some(micromesh.fallback
+                .filter(|reason| *reason != Fallback::Disabled)
+                .unwrap_or(Fallback::MicroMeshInactive))
+        } else if gpu.visbuffer.is_none() {
+            Some(Fallback::VisibilityBufferUnavailable)
+        } else {
+            None
+        };
+        let visibility_buffer = GeometryPath::decision(supported, self.visbuffer_enabled, vis_blocker);
+        let use_visbuffer = visibility_buffer.active;
         let (snap_has_ground, snap_ground_y) = self
             .last_snapshot
             .as_ref()
@@ -7168,10 +7225,11 @@ impl Renderer {
         }
 
         // Pass 1D: Volumetric Water Refraction, Beer-Lambert Depth Absorption & Dual-Layer Caustics
-        if !self.water_volumes.is_empty()
+        let has_water = !self.water_volumes.is_empty()
             || !water_entity_draws.is_empty()
-            || !water_indexed_draws.is_empty()
-        {
+            || !water_indexed_draws.is_empty();
+        let water_pass_active = has_water && gpu.water_pass.is_some();
+        if has_water {
             if let Some(water_pass) = &mut gpu.water_pass {
                 let load_target = |view| {
                     Some(wgpu::RenderPassColorAttachment {
@@ -7822,7 +7880,61 @@ impl Renderer {
         if let Some(q) = queries {
             encoder.write_timestamp(q.set, q.base + 5);
         }
-        gpu.queue.submit(Some(encoder.finish()));
+        let frame_id = self.geometry.last.map_or(0, |f| f.frame_id + 1);
+        let mm = gpu.micromesh.as_ref();
+        let cull = mm.filter(|_| use_micromesh).map(|mm| &mm.stats_buf);
+        if let Some(slot) = readback.as_ref() {
+            slot.end(&mut encoder, cull);
+        } else if prepare_start.is_some() {
+            self.geometry.dropped += 1;
+        }
+        let commands = encoder.finish();
+        let cpu_prepare_ns = prepare_start.map(geometry_telemetry::elapsed_ns);
+        let submit_start = prepare_start.map(|_| std::time::Instant::now());
+        gpu.queue.submit(Some(commands));
+        let cpu_submit_ns = submit_start.map(geometry_telemetry::elapsed_ns);
+        if let Some(slot) = readback {
+            slot.submitted(frame_id, cull.is_some());
+        }
+        let source = prepare_start.and_then(|_| if self.snapshot_active {
+            self.last_snapshot.as_ref().map(SourceGeometry::snapshot)
+        } else {
+            gpu.pbr.indexed.as_ref().map(|indexed| {
+                let instances = self.instances.len().min(indexed.draws.len());
+                SourceGeometry {
+                    instances: instances as u64,
+                    potential_full_detail_triangles: indexed.draws[..instances].iter()
+                        .map(|draw| (draw.indices.len() / 3) as u64).sum(),
+                    ..Default::default()
+                }
+            })
+        });
+        let micromesh_instances = mm.filter(|_| use_micromesh).map_or(0, |mm| {
+            let instances = if self.snapshot_active { snap_mm_insts.len() as u32 } else { count };
+            instances.min(mm.instance_count)
+        });
+        self.geometry.last = Some(GeometryFrame {
+            frame_id,
+            gpu_submitted: true,
+            micromesh,
+            visibility_buffer,
+            pixel_error: self.micromesh_pixel_error,
+            snapshot: self.snapshot_active,
+            has_skinned_geometry,
+            water_pass: water_pass_active,
+            micromesh_instances,
+            micromesh_instance_upload_bytes: u64::from(micromesh_instances)
+                * size_of::<meshlet::MeshletInstanceGpu>() as u64,
+            source,
+            allocation: mm.map(MicroMeshSceneGpu::geometry_allocation),
+            page_activity: None,
+            accounting_only: self.meshlet_streamer.stats(),
+            cpu_prepare_ns,
+            cpu_submit_ns,
+            surface_target: output_view.is_some(),
+            surface_acquire_ns: None,
+            surface_present_ns: None,
+        });
         self.prev_weather_state = Some(self.weather_state);
     }
 
