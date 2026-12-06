@@ -1109,6 +1109,16 @@ fn eval_charlie_sheen(
 }
 
 // Helper: Procedural multi-octave animated water wave normal & chromatic dispersion caustics.
+fn aether_rebuild_encoded_normal(s: vec3<f32>) -> vec3<f32> {
+    // BC5 samples as (x, y, 0): rebuild Z. Valid RGBA normals have B >= 0.5 and pass through.
+    if s.z < 0.02 {
+        let xy = s.xy * 2.0 - vec2<f32>(1.0);
+        let z = sqrt(max(1.0 - dot(xy, xy), 0.0));
+        return vec3<f32>(s.xy, z * 0.5 + 0.5);
+    }
+    return s;
+}
+
 fn water_wave_height(xz: vec2<f32>, t: f32) -> f32 {
     let w1 = sin(xz.x * 1.9 + t * 1.7 + cos(xz.y * 1.4 - t * 1.2)) * 0.5;
     let w2 = sin(xz.y * 3.1 - t * 2.3 + sin(xz.x * 2.7 + t * 1.6)) * 0.3;
@@ -1168,7 +1178,7 @@ fn shade_core(
 
     let mr = textureSampleGrad(metallic_roughness_map, material_sampler, shade_uv, uv_dx, uv_dy);
     let emissive_sample = textureSampleGrad(emissive_map, material_sampler, shade_uv, uv_dx, uv_dy);
-    let encoded_normal = textureSampleGrad(normal_map, material_sampler, shade_uv, uv_dx, uv_dy).xyz;
+    let encoded_normal = aether_rebuild_encoded_normal(textureSampleGrad(normal_map, material_sampler, shade_uv, uv_dx, uv_dy).xyz);
 
     var n = geometric;
     var strand_tangent = normalize(select(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 0.0, 1.0), abs(geometric.x) > 0.9));

@@ -5,9 +5,11 @@
 //!   assets are read back from the local derived-data cache; when nothing at all changed the
 //!   output pak is not even rewritten.
 //! * Parallel across assets and, for large textures, across block rows.
-//! * Honours `--target`: texture size caps per platform, an unknown target is an error, targets
-//!   that need ASTC are refused (no ASTC encoder exists), and `server` drops everything a
-//!   headless server never reads (textures, audio, shaders) and keeps collision geometry.
+//! * Honours `--target`: texture size caps per platform, an unknown target is an error, ASTC
+//!   targets (Quest 3, Vision Pro) cook ASTC 6x6 (normals ASTC 4x4 luminance+alpha) and every other
+//!   target cooks BC7 (normals BC5). `--texture-format` and `--texture-quality` override the
+//!   choice. Already-compressed KTX2 inputs are repacked without re-encoding. `server` drops
+//!   everything a headless server never reads (textures, audio, shaders) and keeps collision geometry.
 //! * Writes APAK v3 (memory-mappable, per-entry LZ4, SHA-256, optional authenticated encryption).
 //!
 //! Subcommands: `package`, `patch`, `verify`, `synth`, `symbolicate` (see `--help`).
@@ -27,8 +29,9 @@ use aether_pak::{sha256, to_hex, CompressionMode, Pak, PakStack, PakWriter, Writ
 use aether_render::asset_cook::{
     build_provenance_manifest, is_linear_only_stem, ProvenanceAssetRecord,
 };
+use aether_render::tex_codec::{self, TexFormat, TexQuality};
 use aether_render::{
-    compress_rgba_to_bc1, compress_rgba_to_bc7_mode6, cook_audio_bytes, cook_mesh_lods,
+    cook_audio_bytes, cook_mesh_lods,
     generate_mip_chain_rgba8, pack_atlas_into_apak, pack_rgba_atlas, validate_orm_directory,
     validate_orm_meta, ApakReader, ApakWriter, AtlasPackConfig, AtlasSpriteInput, PlatformTarget,
 };
@@ -44,7 +47,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
 /// Bump when the cooked output of any asset kind can change for the same inputs.
-pub const COOKER_VERSION: &str = concat!("aether-cook/", env!("CARGO_PKG_VERSION"), "/pipeline-3");
+pub const COOKER_VERSION: &str = concat!("aether-cook/", env!("CARGO_PKG_VERSION"), "/pipeline-4");
 const DEFAULT_CACHE_MB: u64 = 4096;
 
 // ---------------------------------------------------------------------------------------------
@@ -107,6 +110,10 @@ pub struct CookCliConfig {
     pub scene: Option<PathBuf>,
     pub force: bool,
     pub ffmpeg: bool,
+    /// BC7/ASTC encoder effort.
+    pub texture_quality: TexQuality,
+    /// `auto`, `bc`, `bc1`, `bc7` or `astcNxM` (4x4, 6x6, 8x8 ...).
+    pub texture_format: String,
 }
 
 impl CookCliConfig {
@@ -131,6 +138,8 @@ impl CookCliConfig {
             scene: None,
             force: false,
             ffmpeg: false,
+            texture_quality: TexQuality::Normal,
+            texture_format: "auto".to_string(),
         }
     }
 }
@@ -143,16 +152,23 @@ pub struct TargetSpec {
     pub server: bool,
     /// Largest texture edge this platform budgets for.
     pub max_texture_dim: u32,
+    /// The platform samples ASTC, not BC (mobile and XR).
+    pub astc: bool,
+    /// The platform samples ETC2/EAC (GLES 3 class devices).
+    pub etc2: bool,
 }
 
 pub fn resolve_target(name: &str) -> Result<TargetSpec, String> {
     let n = name.trim().to_ascii_lowercase().replace('-', "_");
     if n == "server" || n == "dedicated_server" {
-        return Ok(TargetSpec { canonical: "server".to_string(), server: true, max_texture_dim: 0 });
+        return Ok(TargetSpec { canonical: "server".to_string(), server: true, max_texture_dim: 0, astc: false, etc2: false });
+    }
+    if matches!(n.as_str(), "android" | "android_gles" | "gles" | "gles3") {
+        return Ok(TargetSpec { canonical: "AndroidGles".to_string(), server: false, max_texture_dim: 2048, astc: false, etc2: true });
     }
     let Some(pt) = PlatformTarget::from_name(&n) else {
         return Err(format!(
-            "unknown --target '{name}': use server, windows, linux, steam_deck, macos, xbox, xbox_series_s, ps5, ps5_pro, switch, switch_handheld, switch2, switch2_handheld, pcvr, psvr2"
+            "unknown --target '{name}': use server, android_gles, windows, linux, steam_deck, macos, xbox, xbox_series_s, ps5, ps5_pro, switch, switch_handheld, switch2, switch2_handheld, pcvr, psvr2"
         ));
     };
     let max = match pt {
@@ -169,18 +185,15 @@ pub fn resolve_target(name: &str) -> Result<TargetSpec, String> {
         | PlatformTarget::Switch2Handheld
         | PlatformTarget::PlayStationVr2 => 2048,
         PlatformTarget::SwitchDocked | PlatformTarget::SwitchHandheld => 1024,
-        PlatformTarget::MetaQuest3 | PlatformTarget::AppleVisionPro => {
-            return Err(format!(
-                "target '{name}' needs ASTC textures and aether-cook has no ASTC encoder yet; refusing to ship BC textures to it"
-            ));
-        }
+        PlatformTarget::MetaQuest3 | PlatformTarget::AppleVisionPro => 2048,
     };
-    Ok(TargetSpec { canonical: format!("{pt:?}"), server: false, max_texture_dim: max })
+    let astc = matches!(pt, PlatformTarget::MetaQuest3 | PlatformTarget::AppleVisionPro);
+    Ok(TargetSpec { canonical: format!("{pt:?}"), server: false, max_texture_dim: max, astc, etc2: false })
 }
 
 fn print_usage() {
     eprintln!(
-        "usage: aether-cook --input <file_or_dir> --output <out_dir> [--target <platform|server>] [--config <debug|development|test|shipping>] [--texture-dim <px>] [--lods <1.0,0.75,0.5,0.25>] [--validate-orm] [--provenance] [--strict] [--pack-atlas <name>] [--scene <file.aether>] [--cache-dir <dir>] [--cache-mb <N>] [--no-cache] [--force] [--threads <N>] [--compress <none|lz4>] [--key-hex <64hex> | --key-env <VAR> | --key-file <path>] [--ffmpeg]\n\
+        "usage: aether-cook --input <file_or_dir> --output <out_dir> [--target <platform|server>] [--config <debug|development|test|shipping>] [--texture-dim <px>] [--texture-quality <fast|normal|slow>] [--texture-format <auto|bc|bc1|bc7|etc2|astc4x4|astc6x6|astc8x8>] [--lods <1.0,0.75,0.5,0.25>] [--validate-orm] [--provenance] [--strict] [--pack-atlas <name>] [--scene <file.aether>] [--cache-dir <dir>] [--cache-mb <N>] [--no-cache] [--force] [--threads <N>] [--compress <none|lz4>] [--key-hex <64hex> | --key-env <VAR> | --key-file <path>] [--ffmpeg]\n\
          subcommands:\n  \
          aether-cook package --target <t> --input <dir> --output <dir> [--name <Game>] [--bin-dir <dir>] [--zip] [--encrypt] [--smoke] [cook flags]\n  \
          aether-cook patch --base <base.apak> --new <new.apak> --output <patch.apak> [--key-hex <64hex>]\n  \
@@ -255,6 +268,24 @@ fn parse_args(
                     }
                 };
                 texture_dim_explicit = true;
+            }
+            "--texture-quality" => {
+                let val = need!("--texture-quality", "fast, normal or slow");
+                cfg.texture_quality = match TexQuality::from_name(&val) {
+                    Some(q) => q,
+                    None => {
+                        eprintln!("aether-cook error: invalid --texture-quality '{val}' (fast, normal, slow)");
+                        return Err(2);
+                    }
+                };
+            }
+            "--texture-format" => {
+                let val = need!("--texture-format", "auto, bc, bc1, bc7 or astcNxM");
+                if let Err(e) = parse_texture_format(&val) {
+                    eprintln!("aether-cook error: {e}");
+                    return Err(2);
+                }
+                cfg.texture_format = val.to_ascii_lowercase();
             }
             "--lods" => {
                 let val = need!("--lods", "comma-separated ratios");
@@ -885,6 +916,7 @@ impl CookedAsset {
 // Per-kind cooking
 // ---------------------------------------------------------------------------------------------
 
+#[cfg(test)]
 fn pad_to_multiple_of_4_rgba8(w: u32, h: u32, rgba: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
     if w == 0 || h == 0 {
         return Err("cannot pad zero-dimension RGBA8 texture".to_string());
@@ -927,58 +959,128 @@ fn pad_to_multiple_of_4_rgba8(w: u32, h: u32, rgba: &[u8]) -> Result<(u32, u32, 
     Ok((pw, ph, out))
 }
 
-/// Block-compress one mip level, splitting block rows across threads. BC blocks are independent
-/// 4x4 tiles, so a band of whole block rows encodes to exactly the bytes a single call would.
-fn compress_level(w: u32, h: u32, rgba: &[u8], bc1: bool) -> Vec<u8> {
-    const BAND_ROWS: usize = 64; // pixels, a multiple of 4
+/// `--texture-format` choices.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FormatChoice {
+    Auto,
+    Bc,
+    Bc1,
+    Bc7,
+    Astc(u8, u8),
+    Etc2,
+}
+
+fn parse_texture_format(v: &str) -> Result<FormatChoice, String> {
+    let l = v.trim().to_ascii_lowercase();
+    match l.as_str() {
+        "auto" => Ok(FormatChoice::Auto),
+        "bc" => Ok(FormatChoice::Bc),
+        "bc1" => Ok(FormatChoice::Bc1),
+        "bc7" => Ok(FormatChoice::Bc7),
+        "etc2" => Ok(FormatChoice::Etc2),
+        _ => match TexFormat::from_ext(&l) {
+            Some(TexFormat::Astc { bx, by }) => Ok(FormatChoice::Astc(bx, by)),
+            _ => Err(format!("invalid --texture-format '{v}' (auto, bc, bc1, bc7, astc4x4, astc6x6, astc8x8, ...)")),
+        },
+    }
+}
+
+/// The block format for one texture. Normals get the two-channel format of the family.
+fn pick_format(cfg: &CookCliConfig, target: &TargetSpec, normal: bool, wants_bc1: bool) -> Result<TexFormat, String> {
+    let choice = match parse_texture_format(&cfg.texture_format)? {
+        FormatChoice::Auto if target.astc => FormatChoice::Astc(6, 6),
+        FormatChoice::Auto if target.etc2 => FormatChoice::Etc2,
+        FormatChoice::Auto if wants_bc1 => FormatChoice::Bc1,
+        FormatChoice::Auto | FormatChoice::Bc | FormatChoice::Bc7 => FormatChoice::Bc7,
+        other => other,
+    };
+    Ok(match (choice, normal) {
+        // Normals: BC5 (BC family) or luminance+alpha ASTC always at 4x4 for the best precision.
+        (FormatChoice::Astc(..), true) => TexFormat::AstcNormal { bx: 4, by: 4 },
+        (FormatChoice::Etc2, true) => TexFormat::EacRg,
+        (FormatChoice::Etc2, false) => TexFormat::Etc2Rgba,
+        (FormatChoice::Astc(bx, by), false) => TexFormat::Astc { bx, by },
+        (_, true) => TexFormat::Bc5,
+        (FormatChoice::Bc1, false) => TexFormat::Bc1,
+        _ => TexFormat::Bc7,
+    })
+}
+
+/// Block-compress one mip level, splitting block rows across threads. Blocks are independent, so
+/// a band of whole block rows encodes to exactly the bytes a single call would.
+/// ETC2 RGBA8 carries an alpha plane; opaque images use the half-size RGB8 form.
+fn opaque_downgrade(fmt: TexFormat, rgba: &[u8]) -> TexFormat {
+    #[allow(clippy::chunks_exact_to_as_chunks)]
+    if fmt == TexFormat::Etc2Rgba && rgba.chunks_exact(4).all(|p| p[3] == 255) {
+        TexFormat::Etc2Rgb
+    } else {
+        fmt
+    }
+}
+
+fn compress_level(fmt: TexFormat, quality: TexQuality, w: u32, h: u32, rgba: &[u8]) -> Vec<u8> {
+    const BAND_ROWS: usize = 96; // texels; a multiple of every block height used (4, 6, 8, 12)
+    // Benchmark baseline only: the pre-wp/tex mode-6-only encoder (`AETHER_COOK_LEGACY_BC7=1`).
+    let legacy = fmt == TexFormat::Bc7 && std::env::var_os("AETHER_COOK_LEGACY_BC7").is_some();
     let enc = |bw: u32, bh: u32, d: &[u8]| {
-        if bc1 {
-            compress_rgba_to_bc1(bw, bh, d)
+        if legacy {
+            aether_render::asset_cook::compress_rgba_to_bc7_mode6(bw, bh, d)
         } else {
-            compress_rgba_to_bc7_mode6(bw, bh, d)
+            tex_codec::encode_level(fmt, quality, bw, bh, d)
         }
     };
     let row_bytes = (w as usize) * 4;
     if (h as usize) <= BAND_ROWS * 2 {
         return enc(w, h, rgba);
     }
-    rgba.par_chunks(row_bytes * BAND_ROWS)
+    let bands: Vec<Vec<u8>> = rgba
+        .par_chunks(row_bytes * BAND_ROWS)
         .map(|band| enc(w, (band.len() / row_bytes) as u32, band))
-        .collect::<Vec<_>>()
-        .concat()
+        .collect();
+    bands.concat()
 }
 
-fn encode_bc_mips(
+/// Rescale the XY of a mip level of a tangent-space normal map so the vector is unit length again
+/// (box filtering shortens it).
+fn renormalize_normal_level(rgba: &mut [u8]) {
+    #[allow(clippy::chunks_exact_to_as_chunks)]
+    for p in rgba.chunks_exact_mut(4) {
+        let x = f32::from(p[0]) / 127.5 - 1.0;
+        let y = f32::from(p[1]) / 127.5 - 1.0;
+        let z = (1.0 - x * x - y * y).max(0.0).sqrt();
+        let len = (x * x + y * y + z * z).sqrt().max(1e-6);
+        p[0] = (((x / len) * 0.5 + 0.5) * 255.0 + 0.5) as u8;
+        p[1] = (((y / len) * 0.5 + 0.5) * 255.0 + 0.5) as u8;
+    }
+}
+
+/// Mip chain plus block encode of every level; levels run in parallel and big levels in bands.
+fn encode_tex_mips(
     w: u32,
     h: u32,
     rgba: &[u8],
     is_srgb: bool,
-    use_bc1_for_mips: bool,
+    fmt: TexFormat,
+    quality: TexQuality,
 ) -> Result<(Vec<u8>, usize), String> {
-    let (pw, ph, padded) = pad_to_multiple_of_4_rgba8(w, h, rgba)?;
-    let mips = generate_mip_chain_rgba8(pw, ph, &padded, is_srgb);
-    let mip_count = mips.len();
-    // Pad every level, then encode levels in parallel (and each big level in bands).
-    let levels: Vec<(usize, u32, u32, Vec<u8>)> = mips
-        .into_iter()
-        .enumerate()
-        .map(|(idx, (mw, mh, data))| {
-            pad_to_multiple_of_4_rgba8(mw, mh, &data).map(|(bw, bh, d)| (idx, bw, bh, d))
-        })
-        .collect::<Result<_, _>>()?;
-    let encoded: Vec<(u32, u32, Vec<u8>)> = levels
-        .into_par_iter()
-        .map(|(idx, bw, bh, d)| (bw, bh, compress_level(bw, bh, &d, idx > 0 && use_bc1_for_mips)))
-        .collect();
-    let mut blob = Vec::with_capacity(4 + encoded.iter().map(|e| e.2.len() + 12).sum::<usize>());
-    blob.extend_from_slice(&(mip_count as u32).to_le_bytes());
-    for (bw, bh, c) in encoded {
-        blob.extend_from_slice(&bw.to_le_bytes());
-        blob.extend_from_slice(&bh.to_le_bytes());
-        blob.extend_from_slice(&(c.len() as u32).to_le_bytes());
-        blob.extend_from_slice(&c);
+    let expected = (w as usize) * (h as usize) * 4;
+    if w == 0 || h == 0 || rgba.len() < expected {
+        return Err(format!("RGBA8 buffer truncated or empty ({w}x{h}, {} bytes)", rgba.len()));
     }
-    Ok((blob, mip_count))
+    let mut mips = generate_mip_chain_rgba8(w, h, &rgba[..expected], is_srgb);
+    if fmt.is_normal() {
+        for (_, _, d) in mips.iter_mut().skip(1) {
+            renormalize_normal_level(d);
+        }
+    }
+    let encoded: Vec<(u32, u32, Vec<u8>)> = mips
+        .into_par_iter()
+        .map(|(mw, mh, d)| (mw, mh, compress_level(fmt, quality, mw, mh, &d)))
+        .collect();
+    let levels: Vec<(u32, u32, std::borrow::Cow<'_, [u8]>)> =
+        encoded.iter().map(|(mw, mh, d)| (*mw, *mh, std::borrow::Cow::Borrowed(d.as_slice()))).collect();
+    let count = levels.len();
+    Ok((tex_codec::pack_mip_blob(&levels), count))
 }
 
 /// Halve (2x2 box) until both edges fit `cap`. Only used when a platform's budget is smaller
@@ -1089,18 +1191,21 @@ fn cook_mesh(job: &Job, cfg: &CookCliConfig, target: &TargetSpec) -> Result<Cook
             });
             let (w, h, rgba) =
                 downscale_to_cap(img.width, img.height, img.rgba.clone(), target.max_texture_dim);
-            let (blob, mips) = encode_bc_mips(w, h, &rgba, !is_linear, false)?;
+            let is_normal = scene.parts.iter().any(|p| p.normal == Some(img_idx));
+            let fmt = opaque_downgrade(pick_format(cfg, target, is_normal, false)?, &rgba);
+            let (blob, mips) = encode_tex_mips(w, h, &rgba, !is_linear, fmt, cfg.texture_quality)?;
             tex_meta.push(json!({
                 "entry_idx": entries.len(),
                 "width": w,
                 "height": h,
                 "mips": mips,
                 "srgb": !is_linear,
+                "format": fmt.ext(),
             }));
             entries.push(CookedEntry {
                 prefix: "textures".to_string(),
                 stem: format!("{}_tex{img_idx}", job.stem),
-                ext: "bc7".to_string(),
+                ext: fmt.ext(),
                 data: blob,
             });
         }
@@ -1116,22 +1221,132 @@ fn cook_mesh(job: &Job, cfg: &CookCliConfig, target: &TargetSpec) -> Result<Cook
     })
 }
 
-fn cook_texture(job: &Job, target: &TargetSpec) -> Result<CookedAsset, String> {
+/// True when the file stem names a tangent-space normal map (`_n`, `normal`, `nrm`, `nor`).
+fn is_normal_stem(lower_stem: &str) -> bool {
+    lower_stem.split(['_', '-', '.']).any(|tok| matches!(tok, "n" | "normal" | "normals" | "nrm" | "nor" | "norm"))
+}
+
+/// VkFormat values of block formats a KTX2 can carry, with the cooked format and sRGB flag.
+fn ktx2_vk_format(vk: u32) -> Option<(TexFormat, bool)> {
+    let astc = |bx: u8, by: u8, srgb: bool| Some((TexFormat::Astc { bx, by }, srgb));
+    match vk {
+        131 | 133 => Some((TexFormat::Bc1, false)),
+        132 | 134 => Some((TexFormat::Bc1, true)),
+        139 => Some((TexFormat::Bc4, false)),
+        141 => Some((TexFormat::Bc5, false)),
+        145 => Some((TexFormat::Bc7, false)),
+        146 => Some((TexFormat::Bc7, true)),
+        147 => Some((TexFormat::Etc2Rgb, false)),
+        148 => Some((TexFormat::Etc2Rgb, true)),
+        151 => Some((TexFormat::Etc2Rgba, false)),
+        152 => Some((TexFormat::Etc2Rgba, true)),
+        153 => Some((TexFormat::EacR, false)),
+        155 => Some((TexFormat::EacRg, false)),
+        157 => astc(4, 4, false),
+        158 => astc(4, 4, true),
+        159 => astc(5, 4, false),
+        160 => astc(5, 4, true),
+        161 => astc(5, 5, false),
+        162 => astc(5, 5, true),
+        163 => astc(6, 5, false),
+        164 => astc(6, 5, true),
+        165 => astc(6, 6, false),
+        166 => astc(6, 6, true),
+        167 => astc(8, 5, false),
+        168 => astc(8, 5, true),
+        169 => astc(8, 6, false),
+        170 => astc(8, 6, true),
+        171 => astc(8, 8, false),
+        172 => astc(8, 8, true),
+        _ => None,
+    }
+}
+
+/// Repack an already block-compressed KTX2 (BCn or ASTC, uncompressed levels, 2D, one face) as a
+/// cooked texture without re-encoding. `None` means "not eligible": the caller decodes and encodes
+/// as usual (wrong family for the target, supercompressed, cube/array/3D, unknown format).
+fn ktx2_passthrough(job: &Job, target: &TargetSpec) -> Result<Option<CookedAsset>, String> {
+    let bytes = fs::read(&job.path).map_err(|e| format!("read '{}': {e}", job.path.display()))?;
+    let Ok(reader) = ktx2::Reader::new(&bytes) else { return Ok(None) };
+    let h = reader.header();
+    if h.supercompression_scheme.is_some()
+        || h.face_count > 1
+        || h.layer_count > 1
+        || h.pixel_depth > 1
+        || h.pixel_height == 0
+        || h.pixel_width == 0
+    {
+        return Ok(None);
+    }
+    let Some((fmt, srgb)) = h.format.and_then(|f| ktx2_vk_format(f.value())) else { return Ok(None) };
+    let is_astc = matches!(fmt, TexFormat::Astc { .. });
+    let is_etc = matches!(fmt, TexFormat::Etc2Rgb | TexFormat::Etc2Rgba | TexFormat::EacR | TexFormat::EacRg);
+    if is_astc != target.astc || is_etc != target.etc2 {
+        return Ok(None);
+    }
+    let levels: Vec<&[u8]> = reader.levels().map(|l| l.data).collect();
+    if levels.is_empty() {
+        return Ok(None);
+    }
+    let (mut w, mut hgt) = (h.pixel_width, h.pixel_height);
+    let mut kept: Vec<(u32, u32, &[u8])> = Vec::new();
+    let mut skipped = 0usize;
+    for (i, data) in levels.iter().enumerate() {
+        let (lw, lh) = ((w >> i).max(1), (hgt >> i).max(1));
+        if data.len() != fmt.level_bytes(lw, lh) {
+            return Ok(None);
+        }
+        // Honour the platform's texture budget by dropping the largest levels.
+        let over = target.max_texture_dim > 0 && (lw > target.max_texture_dim || lh > target.max_texture_dim);
+        if over && i + 1 < levels.len() {
+            skipped += 1;
+            continue;
+        }
+        kept.push((lw, lh, data));
+    }
+    w = kept[0].0;
+    hgt = kept[0].1;
+    let cow: Vec<(u32, u32, std::borrow::Cow<'_, [u8]>)> =
+        kept.iter().map(|(lw, lh, d)| (*lw, *lh, std::borrow::Cow::Borrowed(*d))).collect();
+    Ok(Some(CookedAsset {
+        entries: vec![CookedEntry {
+            prefix: "textures".to_string(),
+            stem: job.stem.clone(),
+            ext: fmt.ext(),
+            data: tex_codec::pack_mip_blob(&cow),
+        }],
+        meta: json!({
+            "width": w, "height": hgt, "mips": kept.len(), "srgb": srgb,
+            "format": fmt.ext(), "passthrough": true, "dropped_levels": skipped,
+        }),
+    }))
+}
+
+fn cook_texture(job: &Job, cfg: &CookCliConfig, target: &TargetSpec) -> Result<CookedAsset, String> {
+    if job.path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("ktx2")) {
+        if let Some(asset) = ktx2_passthrough(job, target)? {
+            return Ok(asset);
+        }
+    }
     let img = decode_image_file(&job.path)?;
     let lower_stem = job.stem.to_ascii_lowercase();
-    let is_linear = is_linear_only_stem(&lower_stem)
+    let is_normal = is_normal_stem(&lower_stem);
+    let is_linear = is_normal
+        || is_linear_only_stem(&lower_stem)
         || lower_stem.split(['_', '-', '.']).any(|tok| matches!(tok, "n" | "ao" | "occlusion"));
-    let use_bc1 = lower_stem.split(['_', '-', '.']).any(|tok| tok == "bc1");
+    let wants_bc1 = lower_stem.split(['_', '-', '.']).any(|tok| tok == "bc1");
+    let fmt = pick_format(cfg, target, is_normal, wants_bc1)?;
     let (w, h, rgba) = downscale_to_cap(img.width, img.height, img.rgba, target.max_texture_dim);
-    let (blob, mips) = encode_bc_mips(w, h, &rgba, !is_linear, use_bc1)?;
+    let fmt = opaque_downgrade(fmt, &rgba);
+    let (blob, mips) = encode_tex_mips(w, h, &rgba, !is_linear, fmt, cfg.texture_quality)?;
     Ok(CookedAsset {
         entries: vec![CookedEntry {
             prefix: "textures".to_string(),
             stem: job.stem.clone(),
-            ext: if use_bc1 { "bc1" } else { "bc7" }.to_string(),
+            ext: fmt.ext(),
             data: blob,
         }],
-        meta: json!({ "width": w, "height": h, "mips": mips, "srgb": !is_linear }),
+        meta: json!({ "width": w, "height": h, "mips": mips, "srgb": !is_linear, "format": fmt.ext() }),
     })
 }
 
@@ -1182,7 +1397,7 @@ fn cook_scene(job: &Job) -> Result<CookedAsset, String> {
 fn cook_job(job: &Job, cfg: &CookCliConfig, target: &TargetSpec) -> Result<CookedAsset, String> {
     match job.kind {
         Kind::Mesh => cook_mesh(job, cfg, target),
-        Kind::Texture => cook_texture(job, target),
+        Kind::Texture => cook_texture(job, cfg, target),
         Kind::Audio => cook_audio(job),
         Kind::Scene => cook_scene(job),
     }
@@ -1413,6 +1628,8 @@ fn run_cook(cfg: &CookCliConfig) -> Result<Value, String> {
     let effective_dim = cfg.texture_dim.to_string();
     let lods_key = format!("{:?}", cfg.lods);
     let tool_key = if cfg.ffmpeg { "ffmpeg" } else { "pure" };
+    let tex_quality_key = cfg.texture_quality.name();
+    let tex_format_key = cfg.texture_format.as_str();
     for ((kind, path), res) in kinded.iter().zip(per_job) {
         let (deps, main) = match res {
             Ok(v) => v,
@@ -1439,6 +1656,9 @@ fn run_cook(cfg: &CookCliConfig) -> Result<Value, String> {
                     ("lods", lods_key.as_str()),
                     ("tools", tool_key),
                     ("stem", stem_lc.as_str()),
+                    ("tex_codec", tex_codec::ENCODER_VERSION),
+                    ("tex_quality", tex_quality_key),
+                    ("tex_format", tex_format_key),
                 ],
             },
             &main.sha,
@@ -1628,6 +1848,7 @@ fn run_cook(cfg: &CookCliConfig) -> Result<Value, String> {
                                 "height": tm["height"],
                                 "mips": tm["mips"],
                                 "srgb": tm["srgb"],
+                                "format": tm["format"],
                             }));
                         }
                         mesh_reports.push(json!({
@@ -1644,6 +1865,8 @@ fn run_cook(cfg: &CookCliConfig) -> Result<Value, String> {
                         "height": asset.meta["height"],
                         "mips": asset.meta["mips"],
                         "srgb": asset.meta["srgb"],
+                        "format": asset.meta["format"],
+                        "passthrough": asset.meta["passthrough"],
                     })),
                     Kind::Audio => audio_reports.push(json!({
                         "entry": names[0],

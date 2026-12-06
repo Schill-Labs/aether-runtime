@@ -1809,10 +1809,22 @@ impl RayShadows {
             t.generation.hash(&mut tex_hasher);
         }
         let tex_hash = tex_hasher.finish();
+        let tex_pixels: Vec<std::borrow::Cow<'_, [u8]>> = snapshot
+            .textures
+            .iter()
+            .map(|t| {
+                if tex_hash != self.snapshot_tex_hash && t.rgba.is_empty() {
+                    crate::compressed_tex::cpu_rgba(&t.rgba, t.compressed.as_deref())
+                } else {
+                    std::borrow::Cow::Borrowed(&t.rgba[..])
+                }
+            })
+            .collect();
         let tex_map: HashMap<u32, (&[u8], u32, u32)> = snapshot
             .textures
             .iter()
-            .map(|t| (t.handle.0, (t.rgba.as_slice(), t.width, t.height)))
+            .zip(&tex_pixels)
+            .map(|(t, px)| (t.handle.0, (&px[..], t.width, t.height)))
             .collect();
         let mat_map: HashMap<u32, &RenderMaterialDesc> = snapshot
             .materials

@@ -1,8 +1,9 @@
 use crate::cli::TitleKey;
 use aether_core::world_doc::{EntityId, MaterialGraphDef, MeshRef, Transform, UnifiedEntity, UnifiedScene};
 use aether_pak::{Pak, PakStack};
+use aether_render::tex_codec::{decode_cooked_texture, TexFormat};
 use aether_render::{
-    decode_bc6h_ufloat, decode_bc7_mode6, ApakReader, PrecompiledShaderBundle, ShaderBytecodeKind,
+    decode_bc6h_ufloat, ApakReader, PrecompiledShaderBundle, ShaderBytecodeKind,
     APAK_ENCRYPTED_VERSION, APAK_MAGIC, APAK_VERSION,
 };
 use serde::{Deserialize, Serialize};
@@ -32,8 +33,11 @@ pub struct CookedTextureData {
     pub name: String,
     pub width: u32,
     pub height: u32,
+    /// RGBA8 pixels; empty when `compressed` holds the cooked blocks.
     pub rgba: Vec<u8>,
     pub srgb: bool,
+    /// Cooked block data (all mips), uploaded to the GPU without expansion when supported.
+    pub compressed: Option<std::sync::Arc<aether_render::compressed_tex::CompressedTexture>>,
 }
 
 #[derive(Clone, Debug)]
@@ -229,23 +233,48 @@ fn load_from_source(reader: Source<'_>, version: u32) -> Result<LoadedPak, Strin
         .and_then(Value::as_u64)
         .map(|v| v as u32);
 
+    let cook_manifest = match reader.get("cook_manifest.json")? {
+        Some(raw) => serde_json::from_slice::<Value>(&raw).ok(),
+        None => None,
+    };
     let mut textures = Vec::new();
     let mut names: Vec<String> = reader.names();
     names.sort();
     for name in &names {
-        if name.starts_with("textures/") && name.ends_with(".bc7") {
-            if let Some(bc7_bytes) = reader.get(name)? {
-                let (w, h) = resolve_bc7_dims(name, bc7_bytes.len(), manifest.as_ref(), default_tex_dim)?;
-                let rgba = decode_bc7_mode6(w, h, &bc7_bytes);
-                let srgb = name.contains("albedo") || name.contains("base_color");
-                textures.push(CookedTextureData {
-                    name: name.clone(),
-                    width: w,
-                    height: h,
-                    rgba,
-                    srgb,
-                });
-            }
+        let Some(ext) = name.strip_prefix("textures/").and_then(|n| n.rsplit_once('.')).map(|(_, e)| e) else {
+            continue;
+        };
+        let Some(fmt) = TexFormat::from_ext(ext) else { continue };
+        let Some(bytes) = reader.get(name)? else { continue };
+        // Cooked entries (aether-cook) are mip blobs of any block format; raw single-level BC7
+        // (editor and test packs) is the legacy form.
+        let report = cook_manifest
+            .as_ref()
+            .and_then(|m| m.get("textures"))
+            .and_then(Value::as_array)
+            .and_then(|a| a.iter().find(|t| t.get("entry").and_then(Value::as_str) == Some(name.as_str())));
+        let extent = report
+            .and_then(|t| Some((t.get("width")?.as_u64()? as u32, t.get("height")?.as_u64()? as u32)))
+            .filter(|_| decode_cooked_texture(fmt, &bytes, None).is_some());
+        if let Some((w, h, rgba)) = decode_cooked_texture(fmt, &bytes, extent) {
+            let srgb = match report.and_then(|t| t.get("srgb")).and_then(Value::as_bool) {
+                Some(s) => s,
+                None => !fmt.is_normal() && (name.contains("albedo") || name.contains("base_color")),
+            };
+            // Keep the blocks (all mips) and skip the RGBA expansion when the header size is the
+            // true size; the renderer uploads them directly or decodes as its fallback.
+            let compressed = aether_render::compressed_tex::CompressedTexture::from_blob(fmt, &bytes)
+                .filter(|c| (c.width(), c.height()) == (w, h))
+                .map(std::sync::Arc::new);
+            let rgba = if compressed.is_some() { Vec::new() } else { rgba };
+            textures.push(CookedTextureData { name: name.clone(), width: w, height: h, rgba, srgb, compressed });
+        } else if fmt == TexFormat::Bc7 {
+            let (w, h) = resolve_bc7_dims(name, bytes.len(), manifest.as_ref(), default_tex_dim)?;
+            let rgba = aether_render::tex_codec::bc7::decode_bc7(w, h, &bytes);
+            let srgb = name.contains("albedo") || name.contains("base_color");
+            textures.push(CookedTextureData { name: name.clone(), width: w, height: h, rgba, srgb, compressed: None });
+        } else {
+            return Err(format!("texture '{name}' is not a valid {ext} mip blob"));
         }
     }
 
@@ -625,6 +654,58 @@ mod v3_tests {
         // Without the patch next to it the base loads as it was.
         std::fs::remove_file(&p1).unwrap();
         assert_eq!(load_pak_from_path(&base, None).unwrap().scene.entities.len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn loads_cooked_mip_blobs_of_every_texture_format_and_rebuilds_normal_z() {
+        use aether_render::tex_codec::{encode_level, pack_mip_blob, TexFormat};
+        let (w, h) = (24u32, 20u32);
+        let mut rgba = Vec::new();
+        for y in 0..h {
+            for x in 0..w {
+                let (nx, ny) = (0.5 * (x as f32 / 6.0).sin(), 0.5 * (y as f32 / 5.0).cos());
+                let nz = (1.0f32 - nx * nx - ny * ny).sqrt();
+                rgba.extend_from_slice(&[((nx * 0.5 + 0.5) * 255.0) as u8, ((ny * 0.5 + 0.5) * 255.0) as u8, ((nz * 0.5 + 0.5) * 255.0) as u8, 255]);
+            }
+        }
+        let dir = scratch("textures");
+        let path = dir.join("t.apak");
+        let formats = [
+            ("textures/n.bc5", TexFormat::Bc5),
+            ("textures/a_albedo.bc7", TexFormat::Bc7),
+            ("textures/q.astc6x6", TexFormat::Astc { bx: 6, by: 6 }),
+            ("textures/qn.astc4x4n", TexFormat::AstcNormal { bx: 4, by: 4 }),
+        ];
+        let mut wr = PakWriter::create(&path, WriterOptions::default()).unwrap();
+        wr.add("scene.aether", scene_text("Tex").as_bytes()).unwrap();
+        for (name, fmt) in formats {
+            let blob = pack_mip_blob(&[(w, h, Cow::Owned(encode_level(fmt, aether_render::tex_codec::TexQuality::Normal, w, h, &rgba)))]);
+            wr.add(name, &blob).unwrap();
+        }
+        wr.add(
+            "cook_manifest.json",
+            br#"{"textures":[{"entry":"textures/a_albedo.bc7","width":24,"height":20,"srgb":true},{"entry":"textures/n.bc5","width":24,"height":20,"srgb":false}]}"#,
+        )
+        .unwrap();
+        wr.finish().unwrap();
+        let l = load_pak_from_path(&path, None).unwrap();
+        assert_eq!(l.textures.len(), 4);
+        for t in &l.textures {
+            assert_eq!((t.width, t.height), (w, h), "{}", t.name);
+            let c = t.compressed.as_ref().expect("cooked blobs stay compressed");
+            assert!(t.rgba.is_empty(), "no RGBA expansion at load: {}", t.name);
+            assert_eq!(c.decode_rgba().len(), (w * h * 4) as usize);
+            assert_eq!(t.srgb, t.name.ends_with("a_albedo.bc7"), "{}", t.name);
+        }
+        for name in ["textures/n.bc5", "textures/qn.astc4x4n"] {
+            let t = l.textures.iter().find(|t| t.name == name).unwrap();
+            let decoded = t.compressed.as_ref().unwrap().decode_rgba();
+            #[allow(clippy::chunks_exact_to_as_chunks)]
+            for (got, want) in decoded.chunks_exact(4).zip(rgba.chunks_exact(4)) {
+                assert!((i32::from(got[2]) - i32::from(want[2])).abs() <= 12, "{name}: Z {} vs {}", got[2], want[2]);
+            }
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 

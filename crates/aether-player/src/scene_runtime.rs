@@ -180,16 +180,35 @@ impl RuntimeState {
         let mut textures = Vec::new();
         let mut texture_handles_by_name = BTreeMap::new();
         if let Some(p) = pak {
+            // Texture streaming budget hook: `AETHER_TEXTURE_BUDGET_MB` keeps only as many top mips
+            // as fit (smaller textures first stay whole).
+            let mut resident: Vec<Option<aether_render::compressed_tex::CompressedTexture>> =
+                p.textures.iter().map(|t| t.compressed.as_deref().cloned()).collect();
+            if let Some(mb) = std::env::var("AETHER_TEXTURE_BUDGET_MB").ok().and_then(|v| v.parse::<usize>().ok()) {
+                let mut idxs: Vec<usize> = Vec::new();
+                let mut list = Vec::new();
+                for (i, r) in resident.iter_mut().enumerate() {
+                    if let Some(c) = r.take() {
+                        idxs.push(i);
+                        list.push(c);
+                    }
+                }
+                aether_render::compressed_tex::apply_texture_budget(&mut list, mb * 1024 * 1024);
+                for (i, c) in idxs.into_iter().zip(list) {
+                    resident[i] = Some(c);
+                }
+            }
             for (idx, tex) in p.textures.iter().enumerate() {
                 let handle = RenderTextureHandle((idx + 1) as u32);
                 texture_handles_by_name.insert(tex.name.clone(), handle);
                 textures.push(RenderTextureAsset {
                     handle,
-                    width: tex.width,
-                    height: tex.height,
+                    width: resident[idx].as_ref().map_or(tex.width, |c| c.width()),
+                    height: resident[idx].as_ref().map_or(tex.height, |c| c.height()),
                     rgba: tex.rgba.clone(),
                     srgb: tex.srgb,
                     generation: 1,
+                    compressed: resident[idx].take().map(std::sync::Arc::new),
                 });
             }
         }

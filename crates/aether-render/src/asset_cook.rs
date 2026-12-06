@@ -4555,61 +4555,68 @@ pub fn generate_mip_chain_rgba8(
         return Vec::new();
     }
 
-    let mut chain = Vec::new();
-    let mut cur_w = width;
-    let mut cur_h = height;
-    let mut cur_data = rgba.to_vec();
-    chain.push((cur_w, cur_h, cur_data.clone()));
-
-    while cur_w > 1 || cur_h > 1 {
-        let next_w = (cur_w / 2).max(1);
-        let next_h = (cur_h / 2).max(1);
-        let mut next_data = vec![0u8; (next_w as usize) * (next_h as usize) * 4];
-
-        for ny in 0..next_h {
-            let sy0 = (ny * 2).min(cur_h - 1);
-            let sy1 = (ny * 2 + 1).min(cur_h - 1);
-            for nx in 0..next_w {
-                let sx0 = (nx * 2).min(cur_w - 1);
-                let sx1 = (nx * 2 + 1).min(cur_w - 1);
-                let coords = [(sx0, sy0), (sx1, sy0), (sx0, sy1), (sx1, sy1)];
-
-                let mut acc = [0.0f32; 4];
-                for &(sx, sy) in &coords {
-                    let idx = ((sy * cur_w + sx) as usize) * 4;
-                    if is_srgb {
-                        acc[0] += srgb_u8_to_linear(cur_data[idx]);
-                        acc[1] += srgb_u8_to_linear(cur_data[idx + 1]);
-                        acc[2] += srgb_u8_to_linear(cur_data[idx + 2]);
-                    } else {
-                        acc[0] += f32::from(cur_data[idx]);
-                        acc[1] += f32::from(cur_data[idx + 1]);
-                        acc[2] += f32::from(cur_data[idx + 2]);
+    let lut = srgb_decode_lut();
+    let enc = srgb_encode_lut();
+    let mut chain: Vec<(u32, u32, Vec<u8>)> = Vec::with_capacity(16);
+    chain.push((width, height, rgba.to_vec()));
+    while chain.last().is_some_and(|l| l.0 > 1 || l.1 > 1) {
+        let (cur_w, cur_h, next) = {
+            let (cw, ch, cd) = chain.last().expect("chain is never empty");
+            let (nw, nh) = ((*cw / 2).max(1), (*ch / 2).max(1));
+            let mut out = vec![0u8; (nw as usize) * (nh as usize) * 4];
+            let (cwz, wz) = (*cw as usize, nw as usize);
+            for ny in 0..nh as usize {
+                let sy0 = (ny * 2).min(*ch as usize - 1);
+                let sy1 = (ny * 2 + 1).min(*ch as usize - 1);
+                let (r0, r1) = (&cd[sy0 * cwz * 4..(sy0 + 1) * cwz * 4], &cd[sy1 * cwz * 4..(sy1 + 1) * cwz * 4]);
+                let dst_row = &mut out[ny * wz * 4..(ny + 1) * wz * 4];
+                for nx in 0..wz {
+                    let sx0 = (nx * 2).min(cwz - 1) * 4;
+                    let sx1 = (nx * 2 + 1).min(cwz - 1) * 4;
+                    let taps = [&r0[sx0..sx0 + 4], &r0[sx1..sx1 + 4], &r1[sx0..sx0 + 4], &r1[sx1..sx1 + 4]];
+                    let d = &mut dst_row[nx * 4..nx * 4 + 4];
+                    for c in 0..3 {
+                        if is_srgb {
+                            let acc = lut[usize::from(taps[0][c])] + lut[usize::from(taps[1][c])] + lut[usize::from(taps[2][c])] + lut[usize::from(taps[3][c])];
+                            d[c] = enc[((acc * 0.25).clamp(0.0, 1.0) * 16383.0 + 0.5) as usize];
+                        } else {
+                            let acc = u32::from(taps[0][c]) + u32::from(taps[1][c]) + u32::from(taps[2][c]) + u32::from(taps[3][c]);
+                            d[c] = ((acc + 2) >> 2) as u8;
+                        }
                     }
-                    acc[3] += f32::from(cur_data[idx + 3]);
+                    let a = u32::from(taps[0][3]) + u32::from(taps[1][3]) + u32::from(taps[2][3]) + u32::from(taps[3][3]);
+                    d[3] = ((a + 2) >> 2) as u8;
                 }
-
-                let dst = ((ny * next_w + nx) as usize) * 4;
-                if is_srgb {
-                    next_data[dst] = linear_to_srgb_u8(acc[0] * 0.25);
-                    next_data[dst + 1] = linear_to_srgb_u8(acc[1] * 0.25);
-                    next_data[dst + 2] = linear_to_srgb_u8(acc[2] * 0.25);
-                } else {
-                    next_data[dst] = (acc[0] * 0.25).round().clamp(0.0, 255.0) as u8;
-                    next_data[dst + 1] = (acc[1] * 0.25).round().clamp(0.0, 255.0) as u8;
-                    next_data[dst + 2] = (acc[2] * 0.25).round().clamp(0.0, 255.0) as u8;
-                }
-                next_data[dst + 3] = (acc[3] * 0.25).round().clamp(0.0, 255.0) as u8;
             }
-        }
-
-        chain.push((next_w, next_h, next_data.clone()));
-        cur_w = next_w;
-        cur_h = next_h;
-        cur_data = next_data;
+            (nw, nh, out)
+        };
+        chain.push((cur_w, cur_h, next));
     }
 
     chain
+}
+
+fn srgb_decode_lut() -> &'static [f32; 256] {
+    static LUT: std::sync::OnceLock<[f32; 256]> = std::sync::OnceLock::new();
+    LUT.get_or_init(|| {
+        let mut t = [0f32; 256];
+        for (i, v) in t.iter_mut().enumerate() {
+            *v = srgb_u8_to_linear(i as u8);
+        }
+        t
+    })
+}
+
+/// linear (16384 steps) to sRGB byte.
+fn srgb_encode_lut() -> &'static [u8; 16384] {
+    static LUT: std::sync::OnceLock<Box<[u8; 16384]>> = std::sync::OnceLock::new();
+    LUT.get_or_init(|| {
+        let mut t = Box::new([0u8; 16384]);
+        for (i, v) in t.iter_mut().enumerate() {
+            *v = linear_to_srgb_u8(i as f32 / 16383.0);
+        }
+        t
+    })
 }
 
 fn extract_asset_stem_lower(path_hint: &str) -> String {

@@ -486,6 +486,7 @@ impl UnifiedBridge {
             rgba,
             srgb,
             generation: 1,
+            compressed: None,
         });
         handle
     }
