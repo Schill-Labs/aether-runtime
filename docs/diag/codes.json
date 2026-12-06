@@ -909,6 +909,206 @@
       "reserved": false,
       "severity": "error",
       "summary": "The asset id or path is not in the graph."
+    },
+    {
+      "area": "SND",
+      "code": "AE-SND-0001",
+      "docs": "docs/diag/codes.json#AE-SND-0001",
+      "fix_auto": false,
+      "fix_kind": "fix_soundbank_json",
+      "reserved": false,
+      "severity": "error",
+      "summary": "The sound bank, mix bus, or adaptive music JSON could not be parsed."
+    },
+    {
+      "area": "SND",
+      "code": "AE-SND-0002",
+      "docs": "docs/diag/codes.json#AE-SND-0002",
+      "fix_auto": false,
+      "fix_kind": "upgrade_soundbank_schema",
+      "reserved": false,
+      "severity": "error",
+      "summary": "The sound bank schema version is not supported by this loader."
+    },
+    {
+      "area": "SND",
+      "code": "AE-SND-0003",
+      "docs": "docs/diag/codes.json#AE-SND-0003",
+      "fix_auto": false,
+      "fix_kind": "restore_bank_dependency",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A declared sound bank dependency is missing or below the required version."
+    },
+    {
+      "area": "SND",
+      "code": "AE-SND-0004",
+      "docs": "docs/diag/codes.json#AE-SND-0004",
+      "fix_auto": false,
+      "fix_kind": "break_bank_cycle",
+      "reserved": false,
+      "severity": "error",
+      "summary": "Sound bank dependencies form a cycle."
+    },
+    {
+      "area": "SND",
+      "code": "AE-SND-0005",
+      "docs": "docs/diag/codes.json#AE-SND-0005",
+      "fix_auto": false,
+      "fix_kind": "deduplicate_audio_id",
+      "reserved": false,
+      "severity": "error",
+      "summary": "Two audio entries in the same namespace share an id."
+    },
+    {
+      "area": "SND",
+      "code": "AE-SND-0101",
+      "docs": "docs/diag/codes.json#AE-SND-0101",
+      "fix_auto": false,
+      "fix_kind": "restore_audio_file",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A referenced audio file is missing or its relative path is invalid."
+    },
+    {
+      "area": "SND",
+      "code": "AE-SND-0102",
+      "docs": "docs/diag/codes.json#AE-SND-0102",
+      "fix_auto": true,
+      "fix_kind": "clamp_loop_points",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A sound's loop points are inverted or exceed the asset frame count."
+    },
+    {
+      "area": "SND",
+      "code": "AE-SND-0103",
+      "docs": "docs/diag/codes.json#AE-SND-0103",
+      "fix_auto": false,
+      "fix_kind": "break_container_cycle",
+      "reserved": false,
+      "severity": "error",
+      "summary": "Audio container child references form a cycle."
+    },
+    {
+      "area": "SND",
+      "code": "AE-SND-0104",
+      "docs": "docs/diag/codes.json#AE-SND-0104",
+      "fix_auto": false,
+      "fix_kind": "restore_audio_ref",
+      "reserved": false,
+      "severity": "error",
+      "summary": "An audio event, container, sound, snapshot, or music item references an unknown id."
+    },
+    {
+      "area": "SND",
+      "code": "AE-SND-0105",
+      "docs": "docs/diag/codes.json#AE-SND-0105",
+      "fix_auto": true,
+      "fix_kind": "repair_audio_range",
+      "reserved": false,
+      "severity": "error",
+      "summary": "An audio gain, pitch, distance, spread, weight, or timing range is non-finite or invalid."
+    },
+    {
+      "area": "SND",
+      "code": "AE-SND-0106",
+      "docs": "docs/diag/codes.json#AE-SND-0106",
+      "fix_auto": false,
+      "fix_kind": "populate_container",
+      "reserved": false,
+      "severity": "warning",
+      "summary": "An audio container has no playable children or no positive-weight variations."
+    },
+    {
+      "area": "SND",
+      "code": "AE-SND-0107",
+      "docs": "docs/diag/codes.json#AE-SND-0107",
+      "fix_auto": false,
+      "fix_kind": "adjust_voice_limit",
+      "reserved": false,
+      "severity": "warning",
+      "summary": "A configured voice limit is zero or exceeds the studio voice budget."
+    },
+    {
+      "area": "SND",
+      "code": "AE-SND-0201",
+      "docs": "docs/diag/codes.json#AE-SND-0201",
+      "fix_auto": false,
+      "fix_kind": "break_bus_cycle",
+      "reserved": false,
+      "severity": "error",
+      "summary": "Mix bus hierarchy or auxiliary sends form a routing cycle."
+    },
+    {
+      "area": "SND",
+      "code": "AE-SND-0202",
+      "docs": "docs/diag/codes.json#AE-SND-0202",
+      "fix_auto": false,
+      "fix_kind": "add_master_bus",
+      "reserved": false,
+      "severity": "error",
+      "summary": "Mix bus graph has no root master bus or contains a bus whose parent is missing."
+    },
+    {
+      "area": "SND",
+      "code": "AE-SND-0203",
+      "docs": "docs/diag/codes.json#AE-SND-0203",
+      "fix_auto": false,
+      "fix_kind": "repair_duck_rule",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A sidechain ducking rule references an unknown bus, self-ducks, or has invalid envelope timings."
+    },
+    {
+      "area": "SND",
+      "code": "AE-SND-0301",
+      "docs": "docs/diag/codes.json#AE-SND-0301",
+      "fix_auto": false,
+      "fix_kind": "normalize_bus_loudness",
+      "reserved": false,
+      "severity": "warning",
+      "summary": "Measured integrated loudness (LUFS) is outside the configured target tolerance."
+    },
+    {
+      "area": "SND",
+      "code": "AE-SND-0302",
+      "docs": "docs/diag/codes.json#AE-SND-0302",
+      "fix_auto": false,
+      "fix_kind": "limit_true_peak",
+      "reserved": false,
+      "severity": "error",
+      "summary": "Measured true peak (dBTP) exceeds the platform ceiling."
+    },
+    {
+      "area": "SND",
+      "code": "AE-SND-0303",
+      "docs": "docs/diag/codes.json#AE-SND-0303",
+      "fix_auto": false,
+      "fix_kind": "compress_dynamic_range",
+      "reserved": false,
+      "severity": "warning",
+      "summary": "Measured loudness range (LRA) exceeds the dynamic range budget."
+    },
+    {
+      "area": "SND",
+      "code": "AE-SND-0401",
+      "docs": "docs/diag/codes.json#AE-SND-0401",
+      "fix_auto": false,
+      "fix_kind": "repair_music_timing",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A music segment or quantization rule has invalid BPM, time signature, bar count, or cue positions."
+    },
+    {
+      "area": "SND",
+      "code": "AE-SND-0402",
+      "docs": "docs/diag/codes.json#AE-SND-0402",
+      "fix_auto": true,
+      "fix_kind": "repair_rtpc_curve",
+      "reserved": false,
+      "severity": "error",
+      "summary": "An RTPC, attenuation, or stem volume curve is empty, non-finite, or not monotonically ordered."
     }
   ],
   "schema": "aether.diag.catalog.v1"
