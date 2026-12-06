@@ -721,6 +721,86 @@
       "summary": "A rig has vertices with zero skin weights."
     },
     {
+      "area": "REF",
+      "code": "AE-REF-0002",
+      "docs": "docs/diag/codes.json#AE-REF-0002",
+      "fix_auto": false,
+      "fix_kind": "review_unused",
+      "reserved": false,
+      "severity": "warning",
+      "summary": "An asset has no dependents."
+    },
+    {
+      "area": "REF",
+      "code": "AE-REF-0003",
+      "docs": "docs/diag/codes.json#AE-REF-0003",
+      "fix_auto": false,
+      "fix_kind": "inspect_message",
+      "reserved": false,
+      "severity": "error",
+      "summary": "Asset dependencies form a cycle."
+    },
+    {
+      "area": "REF",
+      "code": "AE-REF-0004",
+      "docs": "docs/diag/codes.json#AE-REF-0004",
+      "fix_auto": false,
+      "fix_kind": "inspect_message",
+      "reserved": false,
+      "severity": "error",
+      "summary": "Two sidecars share one asset id."
+    },
+    {
+      "area": "REF",
+      "code": "AE-REF-0005",
+      "docs": "docs/diag/codes.json#AE-REF-0005",
+      "fix_auto": false,
+      "fix_kind": "restore_reference",
+      "reserved": false,
+      "severity": "warning",
+      "summary": "A path reference was not given a guid because it does not resolve."
+    },
+    {
+      "area": "REF",
+      "code": "AE-REF-0006",
+      "docs": "docs/diag/codes.json#AE-REF-0006",
+      "fix_auto": false,
+      "fix_kind": "check_path",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A move was rolled back after a write failed."
+    },
+    {
+      "area": "REF",
+      "code": "AE-REF-0007",
+      "docs": "docs/diag/codes.json#AE-REF-0007",
+      "fix_auto": false,
+      "fix_kind": "check_path",
+      "reserved": false,
+      "severity": "warning",
+      "summary": "A content-library entry has no .aether.meta UUID."
+    },
+    {
+      "area": "REF",
+      "code": "AE-REF-0008",
+      "docs": "docs/diag/codes.json#AE-REF-0008",
+      "fix_auto": false,
+      "fix_kind": "inspect_message",
+      "reserved": false,
+      "severity": "warning",
+      "summary": "A scene, material, or sidecar could not be parsed."
+    },
+    {
+      "area": "REF",
+      "code": "AE-REF-0009",
+      "docs": "docs/diag/codes.json#AE-REF-0009",
+      "fix_auto": false,
+      "fix_kind": "check_path",
+      "reserved": false,
+      "severity": "error",
+      "summary": "The asset id or path is not in the graph."
+    },
+    {
       "area": "NPC",
       "code": "AE-NPC-0001",
       "docs": "docs/diag/codes.json#AE-NPC-0001",

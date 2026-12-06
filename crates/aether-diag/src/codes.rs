@@ -262,13 +262,27 @@ codes! {
     (NPC_INVALID_PERCEPTION_CONFIG, "AE-NPC-0301", Severity::Error, "A perception sensor configuration has invalid angles, ranges, or thresholds.", Some("fix_perception_config"), false, false),
 }
 
-/// Every registered code: the shared table, preset rows, binary FBX, game-ready, then NPC.
+// Asset graph. AE-REF-0001 stays in BASE_CODES; this block is the rest of the area.
+codes! {
+    REF_CODES;
+    (REF_ORPHAN, "AE-REF-0002", Severity::Warning, "An asset has no dependents.", Some("review_unused"), false, false),
+    (REF_CYCLE, "AE-REF-0003", Severity::Error, "Asset dependencies form a cycle.", Some("inspect_message"), false, false),
+    (REF_DUPLICATE, "AE-REF-0004", Severity::Error, "Two sidecars share one asset id.", Some("inspect_message"), false, false),
+    (REF_UNRESOLVED, "AE-REF-0005", Severity::Warning, "A path reference was not given a guid because it does not resolve.", Some("restore_reference"), false, false),
+    (REF_ROLLBACK, "AE-REF-0006", Severity::Error, "A move was rolled back after a write failed.", Some("check_path"), false, false),
+    (REF_UNKEYED, "AE-REF-0007", Severity::Warning, "A content-library entry has no .aether.meta UUID.", Some("check_path"), false, false),
+    (REF_PARSE, "AE-REF-0008", Severity::Warning, "A scene, material, or sidecar could not be parsed.", Some("inspect_message"), false, false),
+    (REF_UNKNOWN, "AE-REF-0009", Severity::Error, "The asset id or path is not in the graph.", Some("check_path"), false, false),
+}
+
+/// Every registered code: the shared table, presets, binary FBX, game-ready, the asset graph, then NPC.
 pub fn iter_codes() -> impl Iterator<Item = &'static CodeInfo> {
     CODES
         .iter()
         .chain(IMPORT_PRESET_CODES.iter())
         .chain(FBX_BINARY_CODES.iter())
         .chain(GAMEREADY_CODES.iter())
+        .chain(REF_CODES.iter())
         .chain(NPC_CODES.iter())
 }
 
