@@ -909,6 +909,66 @@
       "reserved": false,
       "severity": "error",
       "summary": "The asset id or path is not in the graph."
+    },
+    {
+      "area": "ART",
+      "code": "AE-ART-0001",
+      "docs": "docs/diag/codes.json#AE-ART-0001",
+      "fix_auto": false,
+      "fix_kind": "reexport_image",
+      "reserved": false,
+      "severity": "error",
+      "summary": "The source image could not be read or generated."
+    },
+    {
+      "area": "ART",
+      "code": "AE-ART-0002",
+      "docs": "docs/diag/codes.json#AE-ART-0002",
+      "fix_auto": false,
+      "fix_kind": "fix_preset_json",
+      "reserved": false,
+      "severity": "error",
+      "summary": "The style profile could not be read."
+    },
+    {
+      "area": "ART",
+      "code": "AE-ART-0101",
+      "docs": "docs/diag/codes.json#AE-ART-0101",
+      "fix_auto": false,
+      "fix_kind": null,
+      "reserved": false,
+      "severity": "warning",
+      "summary": "The albedo seam error is above the tile threshold."
+    },
+    {
+      "area": "ART",
+      "code": "AE-ART-0102",
+      "docs": "docs/diag/codes.json#AE-ART-0102",
+      "fix_auto": false,
+      "fix_kind": "adjust_albedo_levels",
+      "reserved": false,
+      "severity": "warning",
+      "summary": "The albedo deviates from the style palette."
+    },
+    {
+      "area": "ART",
+      "code": "AE-ART-0103",
+      "docs": "docs/diag/codes.json#AE-ART-0103",
+      "fix_auto": true,
+      "fix_kind": "delight_albedo",
+      "reserved": false,
+      "severity": "info",
+      "summary": "Low-frequency baked lighting was removed from the albedo."
+    },
+    {
+      "area": "ART",
+      "code": "AE-ART-0201",
+      "docs": "docs/diag/codes.json#AE-ART-0201",
+      "fix_auto": false,
+      "fix_kind": "snap_metalness",
+      "reserved": false,
+      "severity": "info",
+      "summary": "Roughness and metalness were estimated from the albedo."
     }
   ],
   "schema": "aether.diag.catalog.v1"
