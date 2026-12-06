@@ -497,7 +497,7 @@ mod tests {
             assert_eq!(parts.next(), Some("AE"));
             assert!(matches!(
                 parts.next(),
-                Some("IMP" | "VAL" | "COOK" | "GEN" | "REF" | "ABL")
+                Some("IMP" | "VAL" | "COOK" | "GEN" | "REF" | "LVL" | "ABL")
             ));
             let number = parts.next().unwrap();
             assert_eq!(number.len(), 4);

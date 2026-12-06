@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "aether.level-brief.v1",
+  "title": "Aether level brief",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "id", "goal", "tier", "class_mix", "blockout", "win"],
+  "properties": {
+    "schema": {"const": "aether.level-brief.v1"},
+    "id": {"type": "string", "pattern": "^[a-z0-9_]+$"},
+    "goal": {"type": "string", "minLength": 8, "maxLength": 280},
+    "tier": {
+      "type": "string",
+      "enum": [
+        "pc_dx12_ultra",
+        "pc_vulkan_ultra",
+        "pc_min_spec",
+        "mac_apple_silicon",
+        "xbox_series_x",
+        "xbox_series_s",
+        "playstation5",
+        "playstation5_pro",
+        "switch_docked",
+        "switch_handheld",
+        "switch2_docked",
+        "switch2_handheld",
+        "pcvr_openxr_ultra",
+        "meta_quest_3",
+        "playstation_vr2",
+        "apple_vision_pro"
+      ]
+    },
+    "pillars": {"type": "array", "maxItems": 5, "items": {"type": "string", "maxLength": 120}},
+    "class_mix": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "prop": {"type": "integer", "minimum": 0},
+        "hero": {"type": "integer", "minimum": 0},
+        "character": {"type": "integer", "minimum": 0},
+        "foliage": {"type": "integer", "minimum": 0},
+        "ui": {"type": "integer", "minimum": 0},
+        "default": {"type": "integer", "minimum": 0}
+      }
+    },
+    "blockout": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["metres", "up_axis", "player_start"],
+      "properties": {
+        "metres": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {"type": "number", "exclusiveMinimum": 0, "maximum": 500}
+        },
+        "up_axis": {"const": "Y"},
+        "player_start": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {"type": "number"}
+        }
+      }
+    },
+    "win": {"type": "string", "minLength": 1},
+    "fail": {"type": "string"},
+    "refs": {"type": "array", "items": {"type": "string"}}
+  }
+}
