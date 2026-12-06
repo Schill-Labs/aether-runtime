@@ -10,6 +10,7 @@ members = [
   "crates/aether-editor",
   "crates/aether-agent",
   "crates/aether-render",
+  "crates/aether-matgraph",
   "crates/aether-host",
   "crates/aether-player",
   "crates/aether-studio",

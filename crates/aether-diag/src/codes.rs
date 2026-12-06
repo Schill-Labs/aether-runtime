@@ -27,7 +27,7 @@ pub struct CodeInfo {
 }
 
 impl CodeInfo {
-    /// `IMP`, `VAL`, `COOK`, `GEN`, `REF`, or `LVL`.
+    /// `IMP`, `VAL`, `COOK`, `GEN`, `REF`, `LVL`, or `MG`.
     pub fn area(self) -> &'static str {
         match self.code.split('-').nth(1) {
             Some("IMP") => "IMP",
@@ -36,6 +36,7 @@ impl CodeInfo {
             Some("GEN") => "GEN",
             Some("REF") => "REF",
             Some("LVL") => "LVL",
+            Some("MG") => "MG",
             _ => "UNK",
         }
     }
@@ -279,6 +280,18 @@ pub fn iter_codes() -> impl Iterator<Item = &'static CodeInfo> {
         .chain(GAMEREADY_CODES.iter())
         .chain(LEVEL_CODES.iter())
         .chain(REF_CODES.iter())
+        .chain(MATGRAPH_CODES.iter())
+}
+
+codes! {
+    MATGRAPH_CODES;
+    (MG_REFERENCE, "AE-MG-0001", Severity::Error, "A node, function, argument, or material declaration does not resolve.", None, false, false),
+    (MG_CYCLE, "AE-MG-0002", Severity::Error, "A material graph or function call graph contains a cycle.", None, false, false),
+    (MG_TYPE, "AE-MG-0003", Severity::Error, "A material pin or function signature has an incompatible type or arity.", None, false, false),
+    (MG_VALUE, "AE-MG-0004", Severity::Error, "A material graph contains an invalid name, value, or swizzle.", None, false, false),
+    (MG_OVERRIDE, "AE-MG-0005", Severity::Error, "A material instance override has an unknown name, an invalid value, or an incompatible type.", None, false, false),
+    (MG_LIMIT, "AE-MG-0006", Severity::Error, "A material permutation exceeds the compiler or binding budget.", None, false, false),
+    (MG_PERMUTATION, "AE-MG-0007", Severity::Error, "A material instance requires a different static specialization.", None, false, false),
 }
 
 /// Look up `code`.

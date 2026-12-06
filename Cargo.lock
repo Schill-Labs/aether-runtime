@@ -195,6 +195,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "aether-matgraph"
+version = "0.1.0"
+dependencies = [
+ "aether-diag",
+ "naga",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "aether-pak"
 version = "0.1.0"
 dependencies = [
