@@ -909,6 +909,146 @@
       "reserved": false,
       "severity": "error",
       "summary": "The asset id or path is not in the graph."
+    },
+    {
+      "area": "TER",
+      "code": "AE-TER-0001",
+      "docs": "docs/diag/codes.json#AE-TER-0001",
+      "fix_auto": false,
+      "fix_kind": "fix_terrain_json",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A terrain or scatter JSON document could not be parsed."
+    },
+    {
+      "area": "TER",
+      "code": "AE-TER-0002",
+      "docs": "docs/diag/codes.json#AE-TER-0002",
+      "fix_auto": false,
+      "fix_kind": "fix_terrain_json",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A terrain or scatter document has an unsupported schema identifier."
+    },
+    {
+      "area": "TER",
+      "code": "AE-TER-0101",
+      "docs": "docs/diag/codes.json#AE-TER-0101",
+      "fix_auto": false,
+      "fix_kind": "resize_heightmap",
+      "reserved": false,
+      "severity": "error",
+      "summary": "Terrain heightmap or tile resolution is invalid."
+    },
+    {
+      "area": "TER",
+      "code": "AE-TER-0102",
+      "docs": "docs/diag/codes.json#AE-TER-0102",
+      "fix_auto": false,
+      "fix_kind": "fix_terrain_config",
+      "reserved": false,
+      "severity": "error",
+      "summary": "Terrain elevation range, tile size, or world origin is non-finite or invalid."
+    },
+    {
+      "area": "TER",
+      "code": "AE-TER-0103",
+      "docs": "docs/diag/codes.json#AE-TER-0103",
+      "fix_auto": false,
+      "fix_kind": "reexport_heightmap",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A raw16 or png16 heightmap payload could not be decoded."
+    },
+    {
+      "area": "TER",
+      "code": "AE-TER-0201",
+      "docs": "docs/diag/codes.json#AE-TER-0201",
+      "fix_auto": false,
+      "fix_kind": "fix_layer_rule",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A terrain splat layer rule has an invalid name, range, falloff, or blend parameter."
+    },
+    {
+      "area": "TER",
+      "code": "AE-TER-0202",
+      "docs": "docs/diag/codes.json#AE-TER-0202",
+      "fix_auto": false,
+      "fix_kind": "trim_terrain_layers",
+      "reserved": false,
+      "severity": "error",
+      "summary": "Terrain splat layer count is empty or exceeds the supported channel limit."
+    },
+    {
+      "area": "TER",
+      "code": "AE-TER-0301",
+      "docs": "docs/diag/codes.json#AE-TER-0301",
+      "fix_auto": false,
+      "fix_kind": "fix_scatter_rule",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A scatter species rule has invalid density, slope, altitude, spacing, or transform bounds."
+    },
+    {
+      "area": "TER",
+      "code": "AE-TER-0302",
+      "docs": "docs/diag/codes.json#AE-TER-0302",
+      "fix_auto": false,
+      "fix_kind": "rename_species",
+      "reserved": false,
+      "severity": "error",
+      "summary": "Two scatter species rules share the same species identifier."
+    },
+    {
+      "area": "TER",
+      "code": "AE-TER-0303",
+      "docs": "docs/diag/codes.json#AE-TER-0303",
+      "fix_auto": false,
+      "fix_kind": "fix_scatter_lod",
+      "reserved": false,
+      "severity": "error",
+      "summary": "Scatter LOD or impostor distances are non-finite, negative, or non-monotonic."
+    },
+    {
+      "area": "TER",
+      "code": "AE-TER-0304",
+      "docs": "docs/diag/codes.json#AE-TER-0304",
+      "fix_auto": false,
+      "fix_kind": "fix_wind_params",
+      "reserved": false,
+      "severity": "error",
+      "summary": "Species wind parameters are non-finite or outside physical bounds."
+    },
+    {
+      "area": "TER",
+      "code": "AE-TER-0305",
+      "docs": "docs/diag/codes.json#AE-TER-0305",
+      "fix_auto": false,
+      "fix_kind": "fix_exclusion_mask",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A scatter exclusion mask has invalid geometry, radius, or weight threshold."
+    },
+    {
+      "area": "TER",
+      "code": "AE-TER-0401",
+      "docs": "docs/diag/codes.json#AE-TER-0401",
+      "fix_auto": false,
+      "fix_kind": "reduce_scatter_density",
+      "reserved": false,
+      "severity": "warning",
+      "summary": "Requested scatter density exceeds the physical packing limit for its minimum spacing."
+    },
+    {
+      "area": "TER",
+      "code": "AE-TER-0402",
+      "docs": "docs/diag/codes.json#AE-TER-0402",
+      "fix_auto": false,
+      "fix_kind": "fix_scatter_rule",
+      "reserved": false,
+      "severity": "warning",
+      "summary": "A scatter rule references a terrain material layer index not present in the splat rules."
     }
   ],
   "schema": "aether.diag.catalog.v1"
