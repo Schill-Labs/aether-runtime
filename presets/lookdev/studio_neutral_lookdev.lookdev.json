@@ -1,0 +1,252 @@
+{
+  "schema": "aether.lookdev.preset.v1",
+  "version": 1,
+  "id": "studio_neutral_lookdev",
+  "name": "Studio Rig — Neutral 5600 K 3-Point Calibration",
+  "category": "look_dev_calibration",
+  "description": "Unbiased 5600 K 3-point softbox rig (4:1 key/fill ratio) with Khronos PBR Neutral and zero creative grading for asset sign-off.",
+  "tags": [
+    "studio",
+    "three_point",
+    "calibration",
+    "neutral"
+  ],
+  "target_platform_tier": "pc_min_spec",
+  "sun_sky": null,
+  "lights": [
+    {
+      "name": "key_softbox_5600k",
+      "role": "key",
+      "kind": "area_rect",
+      "position_m": [
+        2.4,
+        2.8,
+        2.6
+      ],
+      "direction": [
+        -0.57,
+        -0.43,
+        -0.7
+      ],
+      "intensity": {
+        "unit": "nits",
+        "value": 4800.0
+      },
+      "kelvin": 5600.0,
+      "color_tint": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "radius_m": 16.0,
+      "area_size_m": [
+        1.2,
+        1.2
+      ],
+      "inner_cone_deg": 0.0,
+      "outer_cone_deg": 0.0,
+      "cast_shadows": true
+    },
+    {
+      "name": "fill_softbox_6000k",
+      "role": "fill",
+      "kind": "area_rect",
+      "position_m": [
+        -2.8,
+        1.8,
+        2.2
+      ],
+      "direction": [
+        0.76,
+        -0.22,
+        -0.61
+      ],
+      "intensity": {
+        "unit": "nits",
+        "value": 1150.0
+      },
+      "kelvin": 6000.0,
+      "color_tint": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "radius_m": 16.0,
+      "area_size_m": [
+        1.8,
+        1.4
+      ],
+      "inner_cone_deg": 0.0,
+      "outer_cone_deg": 0.0,
+      "cast_shadows": false
+    },
+    {
+      "name": "rim_spot_5800k",
+      "role": "rim",
+      "kind": "spot",
+      "position_m": [
+        -1.2,
+        2.6,
+        -2.8
+      ],
+      "direction": [
+        0.35,
+        -0.46,
+        0.81
+      ],
+      "intensity": {
+        "unit": "lumens",
+        "value": 4200.0
+      },
+      "kelvin": 5800.0,
+      "color_tint": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "radius_m": 16.0,
+      "area_size_m": [
+        0.5,
+        0.5
+      ],
+      "inner_cone_deg": 24.0,
+      "outer_cone_deg": 42.0,
+      "cast_shadows": true
+    }
+  ],
+  "hdri": null,
+  "exposure": {
+    "mode": "manual_ev100",
+    "manual_ev100": 8.0,
+    "camera": {
+      "aperture_fstop": 4.0,
+      "shutter_speed_s": 0.016666666666666666,
+      "iso": 100.0
+    },
+    "compensation_ev": 0.0,
+    "histogram": {
+      "min_ev100": -4.0,
+      "max_ev100": 16.0,
+      "low_percentile": 0.15,
+      "high_percentile": 0.9,
+      "histogram_bins": 64,
+      "min_log2_luminance": -10.0,
+      "max_log2_luminance": 18.0,
+      "adapt_speed_up_stops_per_s": 3.0,
+      "adapt_speed_down_stops_per_s": 1.5,
+      "calibration_k": 12.5,
+      "metering_mode": "center_weighted"
+    },
+    "pre_exposure_enabled": true
+  },
+  "tonemap": {
+    "operator": "khronos_pbr_neutral",
+    "agx_punch": 1.0,
+    "hable": {
+      "shoulder_strength_a": 0.15,
+      "linear_strength_b": 0.5,
+      "linear_angle_c": 0.1,
+      "toe_strength_d": 0.2,
+      "toe_numerator_e": 0.02,
+      "toe_denominator_f": 0.3,
+      "linear_white_w": 11.2,
+      "exposure_bias": 2.0
+    }
+  },
+  "color_management": {
+    "working_space": "linear_srgb",
+    "output_space": "srgb",
+    "transfer_function": "srgb",
+    "paper_white_nits": 100.0,
+    "peak_luminance_nits": 100.0,
+    "min_luminance_nits": 0.05
+  },
+  "post_process": {
+    "bloom": {
+      "enabled": false,
+      "intensity": 0.0,
+      "threshold_linear": 1.0,
+      "soft_knee": 0.5,
+      "scatter": 0.5,
+      "anamorphic_intensity": 0.0,
+      "mip_count": 5
+    },
+    "vignette": {
+      "enabled": false,
+      "intensity": 0.0,
+      "smoothness": 0.5,
+      "roundness": 1.0
+    },
+    "film_grain": {
+      "enabled": false,
+      "intensity": 0.0,
+      "midtone_bias": 0.6,
+      "size_px": 1.0
+    },
+    "color_grading": {
+      "temperature_offset": 0.0,
+      "tint_offset": 0.0,
+      "saturation": 1.0,
+      "contrast": 1.0,
+      "shadows_lift": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "midtones_gamma": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "highlights_gain": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "lut": {
+        "enabled": false,
+        "asset_path": null,
+        "size": 0,
+        "domain": "log_hdr",
+        "intensity": 0.0
+      }
+    },
+    "depth_of_field": {
+      "enabled": false,
+      "focus_distance_m": 6.0,
+      "aperture_fstop": 4.0,
+      "focal_length_mm": 50.0,
+      "sensor_height_mm": 24.0,
+      "max_bokeh_radius_px": 10.0
+    },
+    "motion_blur": {
+      "enabled": false,
+      "shutter_angle_deg": 180.0,
+      "strength": 0.0,
+      "max_radius_px": 18.0
+    },
+    "ambient_occlusion": {
+      "mode": "none",
+      "radius_m": 0.85,
+      "intensity": 0.0,
+      "falloff_power": 2.0,
+      "multi_bounce_color": true
+    },
+    "fog": {
+      "mode": "none",
+      "density": 0.0,
+      "height_falloff": 0.08,
+      "start_distance_m": 3.5,
+      "max_opacity": 0.92,
+      "scattering_color": [
+        0.68,
+        0.76,
+        0.86
+      ],
+      "anisotropy_g": 0.65,
+      "godray_strength": 0.0
+    },
+    "clarity_strength": 0.0,
+    "chromatic_dispersion": 0.0
+  }
+}

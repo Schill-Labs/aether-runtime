@@ -4,6 +4,7 @@ members = [
   "crates/aether-core",
   "crates/aether-diag",
   "crates/aether-design",
+  "crates/aether-lookdev",
   "crates/aether-validate",
   "crates/aether-assetgraph",
   "crates/aether-assetkit",

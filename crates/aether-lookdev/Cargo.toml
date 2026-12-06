@@ -1,0 +1,12 @@
+[package]
+name = "aether-lookdev"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Physically based photometric lighting standards, tonemap/exposure reference maths, look-dev presets, calibration stage, and AE-LKD validation (CPU-only, zero GPU requirement)"
+
+[dependencies]
+aether-diag = { path = "../aether-diag" }
+serde.workspace = true
+serde_json.workspace = true

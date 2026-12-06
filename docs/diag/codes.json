@@ -909,6 +909,136 @@
       "reserved": false,
       "severity": "error",
       "summary": "The asset id or path is not in the graph."
+    },
+    {
+      "area": "LKD",
+      "code": "AE-LKD-0001",
+      "docs": "docs/diag/codes.json#AE-LKD-0001",
+      "fix_auto": false,
+      "fix_kind": "fix_lookdev_json",
+      "reserved": false,
+      "severity": "error",
+      "summary": "The look-dev preset JSON could not be parsed."
+    },
+    {
+      "area": "LKD",
+      "code": "AE-LKD-0002",
+      "docs": "docs/diag/codes.json#AE-LKD-0002",
+      "fix_auto": false,
+      "fix_kind": "upgrade_lookdev_schema",
+      "reserved": false,
+      "severity": "error",
+      "summary": "The look-dev preset schema version is not supported."
+    },
+    {
+      "area": "LKD",
+      "code": "AE-LKD-0101",
+      "docs": "docs/diag/codes.json#AE-LKD-0101",
+      "fix_auto": false,
+      "fix_kind": "sanitize_lookdev_numbers",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A lighting, exposure, or post-process parameter is NaN or infinite."
+    },
+    {
+      "area": "LKD",
+      "code": "AE-LKD-0102",
+      "docs": "docs/diag/codes.json#AE-LKD-0102",
+      "fix_auto": true,
+      "fix_kind": "clamp_photometric_unit",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A photometric lighting or camera unit (lux, nits, lumens, candelas, Kelvin, EV100, f-stop, shutter, ISO) is outside physical or supported bounds."
+    },
+    {
+      "area": "LKD",
+      "code": "AE-LKD-0103",
+      "docs": "docs/diag/codes.json#AE-LKD-0103",
+      "fix_auto": true,
+      "fix_kind": "clamp_post_param",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A post-process parameter (bloom, vignette, grain, colour grading, LUT, DoF, motion blur, AO, or fog) is outside valid bounds."
+    },
+    {
+      "area": "LKD",
+      "code": "AE-LKD-0104",
+      "docs": "docs/diag/codes.json#AE-LKD-0104",
+      "fix_auto": false,
+      "fix_kind": "fix_color_management",
+      "reserved": false,
+      "severity": "error",
+      "summary": "Display colour management settings are inconsistent with the output colour space or luminance headroom."
+    },
+    {
+      "area": "LKD",
+      "code": "AE-LKD-0201",
+      "docs": "docs/diag/codes.json#AE-LKD-0201",
+      "fix_auto": true,
+      "fix_kind": "recalibrate_exposure",
+      "reserved": false,
+      "severity": "error",
+      "summary": "Camera exposure (manual EV100 or auto-exposure range) is inconsistent with the scene light intensities."
+    },
+    {
+      "area": "LKD",
+      "code": "AE-LKD-0202",
+      "docs": "docs/diag/codes.json#AE-LKD-0202",
+      "fix_auto": false,
+      "fix_kind": "lower_exposure_or_lights",
+      "reserved": false,
+      "severity": "warning",
+      "summary": "CPU look-dev probe estimates clipped highlights on diffuse white reference targets."
+    },
+    {
+      "area": "LKD",
+      "code": "AE-LKD-0203",
+      "docs": "docs/diag/codes.json#AE-LKD-0203",
+      "fix_auto": false,
+      "fix_kind": "raise_exposure_or_fill",
+      "reserved": false,
+      "severity": "warning",
+      "summary": "CPU look-dev probe estimates crushed shadows on dark diffuse reference targets."
+    },
+    {
+      "area": "LKD",
+      "code": "AE-LKD-0204",
+      "docs": "docs/diag/codes.json#AE-LKD-0204",
+      "fix_auto": true,
+      "fix_kind": "repair_exposure_bounds",
+      "reserved": false,
+      "severity": "error",
+      "summary": "Auto-exposure EV bounds, histogram percentiles, or adaptation speeds are inverted or non-positive."
+    },
+    {
+      "area": "LKD",
+      "code": "AE-LKD-0301",
+      "docs": "docs/diag/codes.json#AE-LKD-0301",
+      "fix_auto": false,
+      "fix_kind": "trim_light_rig",
+      "reserved": false,
+      "severity": "warning",
+      "summary": "Lighting rig count exceeds the target platform tier or renderer local-light budget."
+    },
+    {
+      "area": "LKD",
+      "code": "AE-LKD-0302",
+      "docs": "docs/diag/codes.json#AE-LKD-0302",
+      "fix_auto": false,
+      "fix_kind": "fix_hdri_descriptor",
+      "reserved": false,
+      "severity": "error",
+      "summary": "HDRI environment descriptor has an invalid path, projection resolution, or luminance calibration."
+    },
+    {
+      "area": "LKD",
+      "code": "AE-LKD-0401",
+      "docs": "docs/diag/codes.json#AE-LKD-0401",
+      "fix_auto": false,
+      "fix_kind": "restore_lookdev_stage",
+      "reserved": false,
+      "severity": "error",
+      "summary": "Look-dev calibration stage is missing required reference geometry, material cards, or turntable camera."
     }
   ],
   "schema": "aether.diag.catalog.v1"

@@ -1,0 +1,173 @@
+{
+  "schema": "aether.lookdev.preset.v1",
+  "version": 1,
+  "id": "tod_noon",
+  "name": "Time of Day — Clear Solar Noon",
+  "category": "time_of_day",
+  "description": "High 68 deg clear sky solar noon (105,000 lux direct sun + 22,000 lux sky) calibrated to Sunny 16 physical camera.",
+  "tags": [
+    "time_of_day",
+    "exterior",
+    "noon",
+    "sunny16"
+  ],
+  "target_platform_tier": "pc_min_spec",
+  "sun_sky": {
+    "sun_elevation_deg": 68.0,
+    "sun_azimuth_deg": 175.0,
+    "sun_illuminance_lux": 105000.0,
+    "sun_kelvin": 5700.0,
+    "sun_angular_radius_deg": 0.268,
+    "sky_illuminance_lux": 22000.0,
+    "sky_kelvin": 10000.0,
+    "sky_zenith_nits": 4500.0,
+    "rayleigh_scale": 1.0,
+    "mie_scattering_scale": 0.85,
+    "mie_anisotropy_g": 0.78,
+    "ozone_scale": 1.0,
+    "cloud_coverage": 0.18,
+    "cloud_density": 0.65,
+    "ground_albedo": [
+      0.28,
+      0.27,
+      0.24
+    ],
+    "night_star_intensity": 0.0
+  },
+  "lights": [],
+  "hdri": null,
+  "exposure": {
+    "mode": "manual_physical_camera",
+    "manual_ev100": 15.0,
+    "camera": {
+      "aperture_fstop": 16.0,
+      "shutter_speed_s": 0.008,
+      "iso": 100.0
+    },
+    "compensation_ev": 0.0,
+    "histogram": {
+      "min_ev100": -4.0,
+      "max_ev100": 16.0,
+      "low_percentile": 0.15,
+      "high_percentile": 0.9,
+      "histogram_bins": 64,
+      "min_log2_luminance": -10.0,
+      "max_log2_luminance": 18.0,
+      "adapt_speed_up_stops_per_s": 3.0,
+      "adapt_speed_down_stops_per_s": 1.5,
+      "calibration_k": 12.5,
+      "metering_mode": "center_weighted"
+    },
+    "pre_exposure_enabled": true
+  },
+  "tonemap": {
+    "operator": "agx",
+    "agx_punch": 1.1,
+    "hable": {
+      "shoulder_strength_a": 0.15,
+      "linear_strength_b": 0.5,
+      "linear_angle_c": 0.1,
+      "toe_strength_d": 0.2,
+      "toe_numerator_e": 0.02,
+      "toe_denominator_f": 0.3,
+      "linear_white_w": 11.2,
+      "exposure_bias": 2.0
+    }
+  },
+  "color_management": {
+    "working_space": "linear_srgb",
+    "output_space": "srgb",
+    "transfer_function": "srgb",
+    "paper_white_nits": 100.0,
+    "peak_luminance_nits": 100.0,
+    "min_luminance_nits": 0.05
+  },
+  "post_process": {
+    "bloom": {
+      "enabled": true,
+      "intensity": 0.18,
+      "threshold_linear": 1.15,
+      "soft_knee": 0.5,
+      "scatter": 0.6,
+      "anamorphic_intensity": 0.0,
+      "mip_count": 5
+    },
+    "vignette": {
+      "enabled": false,
+      "intensity": 0.0,
+      "smoothness": 0.5,
+      "roundness": 1.0
+    },
+    "film_grain": {
+      "enabled": false,
+      "intensity": 0.0,
+      "midtone_bias": 0.6,
+      "size_px": 1.0
+    },
+    "color_grading": {
+      "temperature_offset": 0.0,
+      "tint_offset": 0.0,
+      "saturation": 1.0,
+      "contrast": 1.0,
+      "shadows_lift": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "midtones_gamma": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "highlights_gain": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "lut": {
+        "enabled": false,
+        "asset_path": null,
+        "size": 0,
+        "domain": "log_hdr",
+        "intensity": 0.0
+      }
+    },
+    "depth_of_field": {
+      "enabled": false,
+      "focus_distance_m": 6.0,
+      "aperture_fstop": 4.0,
+      "focal_length_mm": 50.0,
+      "sensor_height_mm": 24.0,
+      "max_bokeh_radius_px": 10.0
+    },
+    "motion_blur": {
+      "enabled": false,
+      "shutter_angle_deg": 180.0,
+      "strength": 0.0,
+      "max_radius_px": 18.0
+    },
+    "ambient_occlusion": {
+      "mode": "gtao",
+      "radius_m": 0.8,
+      "intensity": 1.0,
+      "falloff_power": 2.0,
+      "multi_bounce_color": true
+    },
+    "fog": {
+      "mode": "none",
+      "density": 0.0,
+      "height_falloff": 0.08,
+      "start_distance_m": 3.5,
+      "max_opacity": 0.92,
+      "scattering_color": [
+        0.68,
+        0.76,
+        0.86
+      ],
+      "anisotropy_g": 0.65,
+      "godray_strength": 0.0
+    },
+    "clarity_strength": 0.14,
+    "chromatic_dispersion": 0.0
+  }
+}
