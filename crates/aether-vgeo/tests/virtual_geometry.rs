@@ -472,3 +472,210 @@ fn hierarchical_culling_and_hzb_remain_conservative() {
     let near = View::new(near_clip, [11, 7], Eye::Orthographic(Vec3::Z), 0.0).unwrap();
     assert!(!h.select(&near, hzb).clusters.is_empty());
 }
+
+fn surface(dag: &ClusterDag, ids: impl Iterator<Item = ClusterId>) -> Vec<[glam::DVec3; 3]> {
+    ids.flat_map(|id| {
+        let mesh = dag.cluster_mesh(id).unwrap();
+        mesh.triangles.iter().map(|tri| {
+            tri.map(|v| dag.positions()[mesh.vertex_ids[usize::from(v)] as usize].as_dvec3())
+        })
+    })
+    .collect()
+}
+
+fn distance_to_face(p: glam::DVec3, [a, b, c]: [glam::DVec3; 3]) -> f64 {
+    let n = (b - a).cross(c - a).normalize();
+    let height = n.dot(p - a);
+    let q = p - height * n;
+    let edges = [(a, b), (b, c), (c, a)];
+    if edges
+        .iter()
+        .all(|&(u, v)| (v - u).cross(q - u).dot(n) >= 0.0)
+    {
+        return height.abs();
+    }
+    edges
+        .into_iter()
+        .map(|(u, v)| {
+            let edge = v - u;
+            let t = (q - u).dot(edge) / edge.length_squared();
+            p.distance(u + t.clamp(0.0, 1.0) * edge)
+        })
+        .fold(f64::INFINITY, f64::min)
+}
+
+#[test]
+fn simplified_curved_patches_obey_their_error_bound_in_both_directions() {
+    let (mut positions, indices) = grid(10);
+    for p in &mut positions {
+        p.z = (p.x * p.x + p.y * p.y + p.x * p.y) / 30.0;
+    }
+    let dag = ClusterDag::build(
+        Mesh {
+            positions: &positions,
+            indices: &indices,
+            materials: None,
+        },
+        BuildSettings {
+            max_vertices: 20,
+            max_triangles: 26,
+            max_error: 3.0,
+            ..BuildSettings::default()
+        },
+    )
+    .unwrap();
+    let h = dag.hierarchy();
+    let mut checked = 0;
+    for group in h.groups().iter().filter(|g| !g.children.is_empty()) {
+        let mut pending = group.children.clone();
+        let mut leaf_ids = Vec::new();
+        while let Some(id) = pending.pop() {
+            let child = h.group(id).unwrap();
+            if child.children.is_empty() {
+                leaf_ids.extend(child.cluster_ids());
+            } else {
+                pending.extend(child.children.iter().copied());
+            }
+        }
+        let fine = surface(&dag, leaf_ids.into_iter());
+        let coarse = surface(&dag, group.cluster_ids());
+        assert!(coarse.len() < fine.len());
+        assert!(group.error <= 3.0);
+        for (from, to) in [(&fine, &coarse), (&coarse, &fine)] {
+            for triangle in from {
+                let [a, b, c] = *triangle;
+                for p in [a, b, c, (a + b + c) / 3.0, a * 0.2 + b * 0.3 + c * 0.5] {
+                    let nearest = to
+                        .iter()
+                        .map(|&face| distance_to_face(p, face))
+                        .fold(f64::INFINITY, f64::min);
+                    assert!(
+                        nearest <= group.error + 1e-10,
+                        "{nearest} exceeded {}",
+                        group.error
+                    );
+                }
+            }
+        }
+        checked += 1;
+    }
+    assert!(checked > 2, "fixture must simplify several patches");
+}
+
+#[test]
+fn authored_seams_materials_and_open_boundaries_survive_coarsening() {
+    let side = 12;
+    let (mut positions, mut indices) = grid(side);
+    let mut seam = BTreeMap::new();
+    for y in 0..=side {
+        let id = y * (side + 1) + side / 2;
+        seam.insert(id, positions.len() as u32);
+        positions.push(positions[id as usize]);
+    }
+    let right = |face: &[u32; 3]| face.iter().any(|v| v % (side + 1) > side / 2);
+    let mut materials = Vec::new();
+    for triangle in indices.as_chunks_mut::<3>().0 {
+        let is_right = right(triangle);
+        materials.push(u32::from(is_right));
+        if is_right {
+            for id in triangle {
+                if let Some(&duplicate) = seam.get(id) {
+                    *id = duplicate;
+                }
+            }
+        }
+    }
+    let dag = ClusterDag::build(
+        Mesh {
+            positions: &positions,
+            indices: &indices,
+            materials: Some(&materials),
+        },
+        BuildSettings {
+            max_vertices: 18,
+            max_triangles: 24,
+            ..BuildSettings::default()
+        },
+    )
+    .unwrap();
+    let h = dag.hierarchy();
+    let mut edges = BTreeSet::new();
+    let mut count = 0;
+    for &root in h.roots() {
+        for id in h.group(root).unwrap().cluster_ids() {
+            let material = h.cluster(id).unwrap().material;
+            let mesh = dag.cluster_mesh(id).unwrap();
+            count += mesh.triangles.len();
+            for face in &mesh.triangles {
+                let [a, b, c] = face.map(|v| mesh.vertex_ids[usize::from(v)]);
+                assert!([a, b, c].iter().all(|&id| {
+                    if material == 0 {
+                        positions[id as usize].x <= 6.0
+                    } else {
+                        positions[id as usize].x >= 6.0
+                    }
+                }));
+                for (a, b) in [(a, b), (b, c), (c, a)] {
+                    edges.insert((material, a.min(b), a.max(b)));
+                }
+            }
+        }
+    }
+    assert!(count < indices.len() / 3);
+    for y in 0..side {
+        let a = y * (side + 1) + side / 2;
+        let b = a + side + 1;
+        assert!(edges.contains(&(0, a, b)));
+        assert!(edges.contains(&(1, seam[&a], seam[&b])));
+        let left = y * (side + 1);
+        assert!(edges.contains(&(0, left, left + side + 1)));
+        let right = left + side;
+        assert!(edges.contains(&(1, right, right + side + 1)));
+    }
+}
+
+#[test]
+fn nonmanifold_fans_and_irreducible_meshes_keep_their_faces() {
+    let positions = [Vec3::ZERO, Vec3::X, Vec3::Y, Vec3::Z, Vec3::NEG_Y];
+    let indices = [0, 1, 2, 1, 0, 3, 0, 1, 4];
+    let mesh = Mesh {
+        positions: &positions,
+        indices: &indices,
+        materials: None,
+    };
+    let dag = ClusterDag::build(mesh, BuildSettings::default()).unwrap();
+    assert!(dag
+        .hierarchy()
+        .groups()
+        .iter()
+        .all(|g| g.children.is_empty()));
+    let repeated = [0, 1, 2, 2, 0, 1];
+    assert_eq!(
+        ClusterDag::build(
+            Mesh {
+                indices: &repeated,
+                ..mesh
+            },
+            BuildSettings::default()
+        )
+        .unwrap_err()
+        .info
+        .code,
+        "AE-VG-0001"
+    );
+    let positions = [Vec3::ZERO, Vec3::X, Vec3::NAN];
+    assert_eq!(
+        ClusterDag::build(
+            Mesh {
+                positions: &positions,
+                indices: &[0, 1, 2],
+                ..mesh
+            },
+            BuildSettings::default()
+        )
+        .unwrap_err()
+        .info
+        .code,
+        "AE-VG-0001"
+    );
+}
