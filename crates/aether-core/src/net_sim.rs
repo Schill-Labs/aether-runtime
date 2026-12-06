@@ -110,6 +110,94 @@ impl NetConditionProfile {
         }
     }
 
+    /// Congested mobile link: 60 ms each way, +/- 25 ms jitter, 3% loss, 1% reorder.
+    pub const fn mobile(seed: u64) -> Self {
+        Self {
+            one_way_latency_ms: 60.0,
+            jitter_ms: 25.0,
+            loss_rate: 0.03,
+            duplicate_rate: 0.0,
+            reorder_rate: 0.01,
+            seed,
+        }
+    }
+
+    /// Hostile link: 120 ms each way, +/- 40 ms jitter, 15% loss, 2% duplicate, 10% reorder.
+    pub const fn harsh(seed: u64) -> Self {
+        Self {
+            one_way_latency_ms: 120.0,
+            jitter_ms: 40.0,
+            loss_rate: 0.15,
+            duplicate_rate: 0.02,
+            reorder_rate: 0.10,
+            seed,
+        }
+    }
+
+    /// Parse a `--net-profile` / console spec. Returns `Ok(None)` for `off`.
+    ///
+    /// Accepts a preset (`lan`, `wan`, `mobile`, `harsh`) optionally followed by overrides, or a
+    /// bare override list: `wan`, `lag=80,jitter=15,loss=3,dup=0.5,reorder=2,seed=9`,
+    /// `harsh,loss=25`. `lag` is the one-way delay in ms added to every datagram this process
+    /// sends (so round-trip lag is `lag` when only the client emulates, `2*lag` when both do);
+    /// `loss`, `dup` and `reorder` are percentages.
+    pub fn parse(spec: &str) -> Result<Option<Self>, String> {
+        let spec = spec.trim();
+        if spec.is_empty() || spec.eq_ignore_ascii_case("off") || spec.eq_ignore_ascii_case("none")
+        {
+            return Ok(None);
+        }
+        let mut profile = Self::perfect();
+        for (i, part) in spec.split(',').enumerate() {
+            let part = part.trim();
+            if let Some((k, v)) = part.split_once('=') {
+                let val: f32 = v
+                    .trim()
+                    .parse()
+                    .map_err(|_| format!("net profile: '{v}' is not a number (in '{part}')"))?;
+                if !val.is_finite() || val < 0.0 {
+                    return Err(format!("net profile: '{part}' must be a non-negative number"));
+                }
+                match k.trim().to_ascii_lowercase().as_str() {
+                    "lag" | "latency" | "delay" => profile.one_way_latency_ms = val.min(5_000.0),
+                    "jitter" => profile.jitter_ms = val.min(5_000.0),
+                    "loss" => profile.loss_rate = (val / 100.0).min(0.95),
+                    "dup" | "duplicate" => profile.duplicate_rate = (val / 100.0).min(1.0),
+                    "reorder" => profile.reorder_rate = (val / 100.0).min(1.0),
+                    "seed" => profile.seed = val as u64,
+                    other => return Err(format!("net profile: unknown key '{other}'")),
+                }
+            } else if i == 0 {
+                profile = match part.to_ascii_lowercase().as_str() {
+                    "lan" => Self::lan(1),
+                    "wan" => Self::wan_150ms_5pct(1),
+                    "mobile" => Self::mobile(1),
+                    "harsh" => Self::harsh(1),
+                    other => {
+                        return Err(format!(
+                            "net profile: unknown preset '{other}' (use off, lan, wan, mobile, harsh or key=value list)"
+                        ))
+                    }
+                };
+            } else {
+                return Err(format!("net profile: '{part}' is not key=value"));
+            }
+        }
+        Ok(Some(profile))
+    }
+
+    /// Human-readable one-liner (status bars, logs).
+    pub fn describe(&self) -> String {
+        format!(
+            "lag {:.0} ms, jitter {:.0} ms, loss {:.1}%, dup {:.1}%, reorder {:.1}%",
+            self.one_way_latency_ms,
+            self.jitter_ms,
+            self.loss_rate * 100.0,
+            self.duplicate_rate * 100.0,
+            self.reorder_rate * 100.0
+        )
+    }
+
     /// 150 ms RTT (75 ms each way), +/- 10 ms jitter, 5% packet loss, 2% reorder, 0.5% duplicate.
     pub const fn wan_150ms_5pct(seed: u64) -> Self {
         Self {
@@ -330,6 +418,8 @@ pub struct SimulatedUdpSocket {
     queue: BinaryHeap<Reverse<DelayedPacket>>,
     next_seq: u64,
     meter: BandwidthMeter,
+    /// Reference instant and manually advanced offset; `None` follows the wall clock.
+    virtual_clock: Option<(Instant, Duration)>,
 }
 
 impl std::fmt::Debug for SimulatedUdpSocket {
@@ -353,7 +443,28 @@ impl SimulatedUdpSocket {
             queue: BinaryHeap::new(),
             next_seq: 1,
             meter: BandwidthMeter::new(),
+            virtual_clock: None,
         })
+    }
+
+    /// Replace the wall clock with a manually advanced one so delivery times are exact and tests
+    /// never depend on how fast the machine runs.
+    pub fn use_virtual_clock(&mut self) {
+        self.virtual_clock = Some((Instant::now(), Duration::ZERO));
+    }
+
+    pub fn advance_virtual_clock(&mut self, by: Duration) {
+        if let Some((_, off)) = self.virtual_clock.as_mut() {
+            *off += by;
+        }
+        self.flush_ready();
+    }
+
+    fn now(&self) -> Instant {
+        match self.virtual_clock {
+            Some((base, off)) => base + off,
+            None => Instant::now(),
+        }
     }
 
     pub fn profile(&self) -> NetConditionProfile {
@@ -387,7 +498,7 @@ impl SimulatedUdpSocket {
     }
 
     fn flush_ready(&mut self) {
-        let now = Instant::now();
+        let now = self.now();
         while let Some(Reverse(front)) = self.queue.peek() {
             if front.deliver_at > now {
                 break;
@@ -421,7 +532,7 @@ impl PacketSocket for SimulatedUdpSocket {
             let seq = self.next_seq;
             self.next_seq = self.next_seq.wrapping_add(1);
             self.queue.push(Reverse(DelayedPacket {
-                deliver_at: Instant::now() + delay,
+                deliver_at: self.now() + delay,
                 seq,
                 to,
                 data: buf.to_vec(),
@@ -434,7 +545,7 @@ impl PacketSocket for SimulatedUdpSocket {
             let seq = self.next_seq;
             self.next_seq = self.next_seq.wrapping_add(1);
             self.queue.push(Reverse(DelayedPacket {
-                deliver_at: Instant::now() + dup_delay,
+                deliver_at: self.now() + dup_delay,
                 seq,
                 to,
                 data: buf.to_vec(),
@@ -485,7 +596,7 @@ pub const IDLE_PEER_TIMEOUT: Duration = Duration::from_secs(60);
 /// Real non-blocking UDP implementation of [`EtasTransport`] mapping `SocketAddr <-> PeerId`.
 #[derive(Debug)]
 pub struct UdpTransport {
-    socket: RealUdpSocket,
+    socket: UdpSocketKind,
     local_id: PeerId,
     next_peer_id: u64,
     addr_to_peer: HashMap<SocketAddr, PeerId>,
@@ -497,9 +608,76 @@ pub struct UdpTransport {
     recv_buf: Vec<u8>,
 }
 
+/// Socket behind a [`UdpTransport`]: the OS socket, optionally wrapped in the network emulator.
+#[derive(Debug)]
+pub enum UdpSocketKind {
+    Real(RealUdpSocket),
+    Emulated(Box<SimulatedUdpSocket>),
+}
+
+impl PacketSocket for UdpSocketKind {
+    fn local_addr(&self) -> Result<SocketAddr, std::io::Error> {
+        match self {
+            Self::Real(s) => s.local_addr(),
+            Self::Emulated(s) => s.local_addr(),
+        }
+    }
+    fn send_to(&mut self, buf: &[u8], to: SocketAddr) -> Result<usize, std::io::Error> {
+        match self {
+            Self::Real(s) => s.send_to(buf, to),
+            Self::Emulated(s) => s.send_to(buf, to),
+        }
+    }
+    fn recv_from(&mut self, buf: &mut [u8]) -> Result<(usize, SocketAddr), std::io::Error> {
+        match self {
+            Self::Real(s) => s.recv_from(buf),
+            Self::Emulated(s) => s.recv_from(buf),
+        }
+    }
+    fn pump(&mut self) {
+        match self {
+            Self::Real(s) => s.pump(),
+            Self::Emulated(s) => s.pump(),
+        }
+    }
+    fn bandwidth_snapshot(&self) -> BandwidthStats {
+        match self {
+            Self::Real(s) => s.bandwidth_snapshot(),
+            Self::Emulated(s) => s.bandwidth_snapshot(),
+        }
+    }
+}
+
+static DEFAULT_NET_PROFILE: std::sync::Mutex<Option<NetConditionProfile>> =
+    std::sync::Mutex::new(None);
+
+/// Process-wide emulation profile applied by `UdpTransport::bind`. The player sets it from
+/// `--net-profile` before any session starts so every transport the runtime opens is emulated.
+pub fn set_default_net_profile(profile: Option<NetConditionProfile>) {
+    *DEFAULT_NET_PROFILE.lock().unwrap_or_else(|e| e.into_inner()) = profile;
+}
+
+pub fn default_net_profile() -> Option<NetConditionProfile> {
+    *DEFAULT_NET_PROFILE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 impl UdpTransport {
     pub fn bind(addr: SocketAddr) -> Result<Self, std::io::Error> {
-        let socket = RealUdpSocket::bind(addr)?;
+        Self::bind_with_profile(addr, default_net_profile())
+    }
+
+    /// Bind a transport whose outgoing datagrams pass through the network emulator when
+    /// `profile` is set (lag, jitter, loss, duplication, reordering). The player's
+    /// `--net-profile` flag and the editor's multiplayer PIE both come through here, so the
+    /// shipped runtime is exercised exactly as it would be on a bad link.
+    pub fn bind_with_profile(
+        addr: SocketAddr,
+        profile: Option<NetConditionProfile>,
+    ) -> Result<Self, std::io::Error> {
+        let socket = match profile {
+            Some(p) => UdpSocketKind::Emulated(Box::new(SimulatedUdpSocket::bind(addr, p)?)),
+            None => UdpSocketKind::Real(RealUdpSocket::bind(addr)?),
+        };
         Ok(Self {
             socket,
             local_id: PeerId(0),
@@ -516,6 +694,26 @@ impl UdpTransport {
 
     pub fn local_addr(&self) -> Result<SocketAddr, std::io::Error> {
         self.socket.local_addr()
+    }
+
+    /// The emulation profile in effect, if any.
+    pub fn net_profile(&self) -> Option<NetConditionProfile> {
+        match &self.socket {
+            UdpSocketKind::Real(_) => None,
+            UdpSocketKind::Emulated(s) => Some(s.profile()),
+        }
+    }
+
+    /// Change the emulation profile on a transport created with one. Returns false when this
+    /// transport was bound without emulation.
+    pub fn set_net_profile(&mut self, profile: NetConditionProfile) -> bool {
+        match &mut self.socket {
+            UdpSocketKind::Real(_) => false,
+            UdpSocketKind::Emulated(s) => {
+                s.set_profile(profile);
+                true
+            }
+        }
     }
 
     /// Number of currently tracked remote UDP peers (verified + unverified).
@@ -1129,5 +1327,77 @@ mod tests {
         a.open_peer(b.local_peer_id()).unwrap();
         let evs = b.poll_events();
         assert_eq!(evs, vec![EtasTransportEvent::PeerConnected(a.local_peer_id())]);
+    }
+    #[test]
+    fn net_profile_specs_parse_presets_and_overrides() {
+        assert_eq!(NetConditionProfile::parse("off").unwrap(), None);
+        assert_eq!(NetConditionProfile::parse("").unwrap(), None);
+        let wan = NetConditionProfile::parse("wan").unwrap().unwrap();
+        assert!((wan.one_way_latency_ms - 75.0).abs() < 1e-3 && (wan.loss_rate - 0.05).abs() < 1e-6);
+        let custom = NetConditionProfile::parse("lag=80,jitter=15,loss=3,dup=0.5,reorder=2,seed=9")
+            .unwrap()
+            .unwrap();
+        assert_eq!(custom.one_way_latency_ms, 80.0);
+        assert_eq!(custom.jitter_ms, 15.0);
+        assert!((custom.loss_rate - 0.03).abs() < 1e-6);
+        assert!((custom.duplicate_rate - 0.005).abs() < 1e-6);
+        assert!((custom.reorder_rate - 0.02).abs() < 1e-6);
+        assert_eq!(custom.seed, 9);
+        let tweaked = NetConditionProfile::parse("harsh,loss=25").unwrap().unwrap();
+        assert!((tweaked.loss_rate - 0.25).abs() < 1e-6);
+        assert_eq!(tweaked.one_way_latency_ms, 120.0);
+        assert!(NetConditionProfile::parse("warp").is_err());
+        assert!(NetConditionProfile::parse("lag=-3").is_err());
+        assert!(NetConditionProfile::parse("lag=x").is_err());
+        assert!(NetConditionProfile::parse("wan,bogus=1").is_err());
+        assert!(!custom.describe().is_empty());
+    }
+
+    #[test]
+    fn virtual_clock_delivers_exactly_at_the_configured_delay() {
+        let profile = NetConditionProfile::parse("lag=50,seed=3").unwrap().unwrap();
+        let mut sender = SimulatedUdpSocket::bind(loopback_ephemeral(), profile).unwrap();
+        sender.use_virtual_clock();
+        let receiver = RealUdpSocket::bind(loopback_ephemeral()).unwrap();
+        let dst = receiver.local_addr().unwrap();
+        sender.send_to(b"tick", dst).unwrap();
+        assert_eq!(sender.queued_len(), 1);
+        sender.advance_virtual_clock(Duration::from_millis(49));
+        assert_eq!(sender.queued_len(), 1, "must still be in flight at 49 ms");
+        sender.advance_virtual_clock(Duration::from_millis(2));
+        assert_eq!(sender.queued_len(), 0, "released once the 50 ms delay has elapsed");
+    }
+
+    #[test]
+    fn emulated_loss_is_reproducible_for_a_seed() {
+        let run = |seed: u64| {
+            let profile = NetConditionProfile {
+                loss_rate: 0.3,
+                seed,
+                ..NetConditionProfile::perfect()
+            };
+            let mut s = SimulatedUdpSocket::bind(loopback_ephemeral(), profile).unwrap();
+            let r = RealUdpSocket::bind(loopback_ephemeral()).unwrap();
+            let dst = r.local_addr().unwrap();
+            for _ in 0..1000 {
+                s.send_to(&[1, 2, 3], dst).unwrap();
+            }
+            s.bandwidth_snapshot().packets_dropped_sim
+        };
+        let a = run(77);
+        assert_eq!(a, run(77), "same seed, same drops");
+        assert!((250..=350).contains(&a), "about 30% of 1000 dropped, got {a}");
+    }
+
+    #[test]
+    fn udp_transport_bound_with_a_profile_reports_and_changes_it() {
+        let p = NetConditionProfile::parse("lan").unwrap();
+        let mut t = UdpTransport::bind_with_profile(loopback_ephemeral(), p).unwrap();
+        assert_eq!(t.net_profile(), p);
+        assert!(t.set_net_profile(NetConditionProfile::harsh(2)));
+        assert_eq!(t.net_profile().unwrap().loss_rate, 0.15);
+        let mut plain = UdpTransport::bind(loopback_ephemeral()).unwrap();
+        assert!(plain.net_profile().is_none());
+        assert!(!plain.set_net_profile(NetConditionProfile::lan(1)));
     }
 }

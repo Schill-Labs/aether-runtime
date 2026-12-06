@@ -175,6 +175,11 @@ mod native_loader {
             Err(format!("missing plugin symbol '{}'", name.to_string_lossy()))
         }
     }
+
+    // Error paths `drop` the library before deleting the shadow file; match the Windows loader.
+    impl Drop for NativeLibrary {
+        fn drop(&mut self) {}
+    }
 }
 
 static SHADOW_GEN: AtomicU64 = AtomicU64::new(1);

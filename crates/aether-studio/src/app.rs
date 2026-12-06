@@ -24,7 +24,7 @@ use crate::terrain_tools::TerrainToolsPanel;
 use crate::ui::{PanelId, Rect, StudioLayout, UiBuilder, UiInputState};
 use crate::ui_renderer::UiIcon;
 use crate::viewport::{
-    window_to_output_pixel, SwapchainNegotiationReport, TearOffKind, ViewportCamera,
+    window_to_output_pixel, SwapchainNegotiationReport, ViewportCamera,
     ViewportManager,
 };
 use crate::cinema_audio_panel::CinemaAudioPanel;
@@ -35,12 +35,14 @@ use crate::win32_shell::{MouseButton, Win32Window, WindowEvent};
 use crate::world_vfx_panel::WorldVfxPanel;
 use aether_core::world_doc::EntityId;
 use aether_host::{AppConfig, HostCore};
-use crate::command_palette::CommandPalette;
+use crate::chrome::ChromeState;
+use crate::console::ConsoleState;
+use crate::command_palette::{Choice, CommandPalette};
 use crate::content_browser::ContentBrowser;
 use crate::details_panel::DetailsPanel;
 use crate::shipped_view::ShippedView;
 use aether_core::world_doc::WeatherState;
-use aether_render::{GizmoMode, GraphicsPreset, HdrEnvironment, Renderer};
+use aether_render::{GraphicsPreset, HdrEnvironment, Renderer};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -127,14 +129,22 @@ pub struct StudioApp {
     pub ai_assistant: AiAssistantPanelState,
     pub input_bridge: InputBridge,
     pub current_scene_path: Option<PathBuf>,
-    pub left_ratio: f32,
-    pub right_ratio: f32,
-    pub bottom_ratio: f32,
+    /// Which drawers are open, and focus mode.
+    pub chrome: ChromeState,
+    pub(crate) chrome_saved: ChromeState,
+    pub console: ConsoleState,
+    pub(crate) last_logged_status: String,
+    /// Where `chrome` is saved when it changes.
+    pub layout_path: Option<PathBuf>,
     pub status_message: String,
     pub shipped_view: ShippedView,
     pub details: DetailsPanel,
     pub palette: CommandPalette,
     pub content: ContentBrowser,
+    /// Show the welcome screen and hints (a real session with a saved layout).
+    pub onboarding: bool,
+    /// Which first-run hint is showing.
+    pub hint_step: usize,
     /// Start of a box selection drag, window pixels.
     pub box_select: Option<[f32; 2]>,
     pub(crate) discard_armed: Option<(&'static str, u64)>,
@@ -269,8 +279,9 @@ impl StudioApp {
             seed_starter_scene(&mut host);
         }
         outliner.sync_from_host(&host);
+        let layout_path = config.layout_path.clone();
 
-        Ok(Self {
+        let mut app = Self {
             config,
             host,
             viewport,
@@ -303,14 +314,18 @@ impl StudioApp {
             },
             input_bridge: InputBridge::new(),
             current_scene_path: None,
-            left_ratio: 0.19,
-            right_ratio: 0.22,
-            bottom_ratio: 0.23,
+            chrome: ChromeState::default(),
+            chrome_saved: ChromeState::default(),
+            console: ConsoleState::default(),
+            last_logged_status: String::new(),
+            layout_path: None,
             status_message: "Studio ready".to_string(),
             shipped_view: ShippedView::new(),
             details: DetailsPanel::default(),
             palette: CommandPalette::default(),
-            content: ContentBrowser::default(),
+            content: ContentBrowser::new(),
+            onboarding: false,
+            hint_step: 0,
             box_select: None,
             discard_armed: None,
             session_weather: None,
@@ -327,7 +342,11 @@ impl StudioApp {
             rmb_orbiting: false,
             mmb_panning: false,
             should_quit: false,
-        })
+        };
+        app.onboarding = layout_path.is_some();
+        app.layout_path = layout_path;
+        app.load_layout();
+        Ok(app)
     }
 
     pub fn register_subsystem(&mut self, subsystem: Box<dyn EditorSubsystem>) {
@@ -493,13 +512,7 @@ impl StudioApp {
     }
 
     pub fn layout_for(&self, width: u32, height: u32) -> StudioLayout {
-        StudioLayout::compute(
-            width,
-            height,
-            self.left_ratio,
-            self.right_ratio,
-            self.bottom_ratio,
-        )
+        self.chrome.compute(width, height)
     }
 
     pub fn mark_camera_dirty(&mut self) {
@@ -849,7 +862,7 @@ impl StudioApp {
     }
 
     /// Whether no button drawn so far this frame touches `rect`.
-    fn is_free(&self, rect: Rect) -> bool {
+    pub(crate) fn is_free(&self, rect: Rect) -> bool {
         !self
             .ui
             .hit_regions
@@ -881,15 +894,14 @@ impl StudioApp {
             self.ui
                 .label(r.x + 6.0, r.y + 3.0, self.ui.palette.text_primary, &drag.name);
         }
-        if self.active_tab == StudioTab::SceneViewport && !self.pie.active {
+        if self.active_tab == StudioTab::SceneViewport && !self.pie.active && !self.chrome.focus {
             // The viewport's own clip again: tool panels may have changed it.
             self.ui.draw.set_clip(Some(layout.viewport.clip_u32()));
             let right = layout.viewport.right() - 6.0;
             let y = layout.viewport.y + 4.0;
             let space = format!("{:?}(X)", self.gizmo.space);
             // On a narrow viewport the play controls need the room; the keys still work.
-            let space_rect = Rect::new(right - 190.0, y, 80.0, 20.0);
-            let palette_rect = Rect::new(right - 104.0, y, 104.0, 20.0);
+            let space_rect = Rect::new(right - 80.0, y, 80.0, 20.0);
             if self.is_free(space_rect)
                 && self.ui.button(
                     PanelId::Viewport,
@@ -901,22 +913,16 @@ impl StudioApp {
             {
                 self.toggle_space();
             }
-            if self.is_free(palette_rect)
-                && self.ui.button(
-                    PanelId::Viewport,
-                    "vp.palette",
-                    palette_rect,
-                    "Commands ^P",
-                    self.palette.open,
-                )
-            {
-                self.palette.show();
-            }
+            self.render_selection_card(layout);
         }
+        self.render_focus_hint(layout);
         if self.palette.open && !self.pie.active {
-            self.ui.input = input;
+            self.ui.input = input.clone();
             self.ui.draw.set_clip(None);
-            if let Some((name, args)) = self.palette.render(&mut self.ui, layout.viewport) {
+            let chosen = self.palette.render(&mut self.ui, layout.viewport);
+            if let Some(Choice::Ui(action)) = chosen {
+                self.run_ui_action(action);
+            } else if let Some(Choice::Host(name, args)) = chosen {
                 match self.run_command(name, args) {
                     Ok(out) => {
                         self.palette.close();
@@ -932,6 +938,7 @@ impl StudioApp {
             }
             self.text_input_focused |= self.palette.open;
         }
+        self.render_onboarding(layout, input);
         self.record_panel_edits();
     }
 
@@ -952,7 +959,9 @@ impl StudioApp {
         if !layout.viewport.contains(mx, my) {
             return Ok(None);
         }
-        if self.palette.open || self.ui.hit_test(mx, my).is_some() || self.ui.draw.covers(mx, my) {
+        if self.palette.open
+            || self.welcome_open()
+            || self.ui.hit_test(mx, my).is_some() || self.ui.draw.covers(mx, my) {
             return Ok(None);
         }
         self.push_selection();
@@ -1014,7 +1023,12 @@ impl StudioApp {
         }
         self.handle_shortcuts(&effective_input);
         self.fly_camera(&effective_input, dt_sec);
-        if self.content.active
+        if self.chrome.console_tab
+            && effective_input.wheel_delta != 0.0
+            && layout.asset_browser.contains(mouse[0], mouse[1])
+        {
+            self.console.wheel(effective_input.wheel_delta);
+        } else if self.content.active
             && effective_input.wheel_delta != 0.0
             && layout.asset_browser.contains(mouse[0], mouse[1])
         {
@@ -1026,7 +1040,7 @@ impl StudioApp {
         // The command palette is modal: nothing under it may see the pointer or the typing.
         let unmasked = effective_input.clone();
         let mut effective_input = effective_input;
-        if self.palette.open {
+        if self.palette.open || self.welcome_open() {
             effective_input.mouse_x = -1.0;
             effective_input.mouse_y = -1.0;
             effective_input.left_down = false;
@@ -1038,7 +1052,9 @@ impl StudioApp {
             effective_input.backspace = false;
             effective_input.enter = false;
         }
+        self.chrome.focus_hint = (self.chrome.focus_hint - dt_sec).max(0.0);
         self.ui.begin_frame(effective_input.clone());
+        self.ui.hide_viewport_border = self.chrome.focus;
         self.ui.set_screen_size(width, height);
         self.text_input_focused = false;
         if let Some(pipe_msg) = self.ship_porter.pipeline.poll_completion() {
@@ -1046,272 +1062,40 @@ impl StudioApp {
             self.status_message = pipe_msg;
         }
 
-        // 1. Top Toolbar
-        let tb = self.ui.panel_frame(PanelId::Toolbar, layout.toolbar, None);
-        let mut tx = tb.x + 2.0;
-        let th = (tb.h - 2.0).clamp(1.0, tb.h);
-        let buttons = [
-            ("tb.open", "Open", false),
-            ("tb.save", "Save", false),
-            ("tb.import", "Import", false),
-            ("tb.undo", "Undo", false),
-            ("tb.redo", "Redo", false),
-            (
-                "tb.move",
-                "Move(W)",
-                !self.pie.active && self.gizmo.mode == GizmoMode::Translate,
-            ),
-            (
-                "tb.rot",
-                "Rot(E)",
-                !self.pie.active && self.gizmo.mode == GizmoMode::Rotate,
-            ),
-            (
-                "tb.scale",
-                "Scale(R)",
-                !self.pie.active && self.gizmo.mode == GizmoMode::Scale,
-            ),
-            ("tb.snap", "Snap", !self.pie.active && self.gizmo.snap_enabled),
-            ("tb.tearoff", "TearOff", !self.viewport.tear_offs.is_empty()),
-        ];
-        for (id, label, active) in buttons {
-            let bw = (label.len() as f32 * 8.5 + 16.0).clamp(56.0, 96.0);
-            if tx + bw > tb.right() {
-                break;
-            }
-            if self
-                .ui
-                .button(PanelId::Toolbar, id, Rect::new(tx, tb.y + 1.0, bw, th), label, active)
-            {
-                match id {
-                    "tb.tearoff" => {
-                        let mon_count = enumerate_monitors().len();
-                        let target_mon = if mon_count > 1 { 1 } else { 0 };
-                        let _ = self.viewport.spawn_tear_off(
-                            TearOffKind::SecondaryViewport,
-                            target_mon,
-                            800,
-                            540,
-                            self.config.present_mode,
-                            true,
-                        );
-                    }
-                    _ if self.pie.active => {
-                        self.status_message = "Editor actions disabled during PIE".to_string();
-                    }
-                    "tb.open" => {
-                        if self.confirm_discard("Open") {
-                            let _ = self.open_aether_dialog();
-                        }
-                    }
-                    "tb.save" => {
-                        let _ = self.save_aether_dialog();
-                    }
-                    "tb.import" => {
-                        let _ = self.import_asset_dialog();
-                    }
-                    "tb.undo" => {
-                        let _ = self.undo();
-                    }
-                    "tb.redo" => {
-                        let _ = self.redo();
-                    }
-                    "tb.move" => self.gizmo.set_mode(GizmoMode::Translate),
-                    "tb.rot" => self.gizmo.set_mode(GizmoMode::Rotate),
-                    "tb.scale" => self.gizmo.set_mode(GizmoMode::Scale),
-                    "tb.snap" => {
-                        self.gizmo.toggle_snap();
-                    }
-                    _ => {}
-                }
-            }
-            tx += bw + 4.0;
-        }
-
-        // StudioTab buttons on right side of toolbar
-        for tab in StudioTab::ALL {
-            let tw = 82.0;
-            if tx + tw > tb.right() {
-                break;
-            }
-            if self.ui.button(
-                PanelId::Toolbar,
-                &format!("tb.tab.{tab:?}"),
-                Rect::new(tx, tb.y + 1.0, tw, th),
-                tab.title(),
-                self.active_tab == tab,
-            ) {
-                self.active_tab = tab;
-            }
-            tx += tw + 3.0;
-        }
-
-        // Graphics preset quick-toggles (only shown when toolbar has horizontal headroom)
-        let preview = !self.viewport.shipped_look;
-        let preset_btns = [
-            ("tb.preset.game", "Game", !preview),
-            (
-                "tb.preset.ultra",
-                "Ultra",
-                preview && self.viewport.graphics_preset == GraphicsPreset::UltraCinema,
-            ),
-            (
-                "tb.preset.pt",
-                "PT",
-                preview && self.viewport.graphics_preset == GraphicsPreset::PathTracer,
-            ),
-            ("tb.preset.sky", "Sky", self.viewport.atmosphere_enabled),
-        ];
-        for (id, label, active) in preset_btns {
-            let pw = 54.0;
-            if tx + pw > tb.right() {
-                break;
-            }
-            if self
-                .ui
-                .button(PanelId::Toolbar, id, Rect::new(tx, tb.y + 1.0, pw, th), label, active)
-            {
-                match id {
-                    "tb.preset.game" => {
-                        match self.viewport.return_to_shipped(&self.config) {
-                            Ok(()) => {
-                                self.shipped_view.renderer_changed();
-                                self.status_message =
-                                    "Viewport: the image the game ships".to_string();
-                            }
-                            Err(e) => self.status_message = e,
-                        }
-                    }
-                    "tb.preset.ultra" => {
-                        self.viewport
-                            .apply_graphics_preset(GraphicsPreset::UltraCinema, self.viewport.atmosphere_enabled);
-                        self.status_message = "Preview: Ultra preset (not what the game ships)".to_string();
-                    }
-                    "tb.preset.pt" => {
-                        self.viewport
-                            .apply_graphics_preset(GraphicsPreset::PathTracer, self.viewport.atmosphere_enabled);
-                        self.status_message = "Preview: path tracer preset (not what the game ships)".to_string();
-                    }
-                    "tb.preset.sky" => {
-                        let next_sky = !self.viewport.atmosphere_enabled;
-                        self.viewport
-                            .apply_graphics_preset(self.viewport.graphics_preset, next_sky);
-                        self.status_message = format!(
-                            "Bruneton Physical Sky: {}",
-                            if next_sky { "ON" } else { "OFF" }
-                        );
-                    }
-                    _ => {}
-                }
-            }
-            tx += pw + 3.0;
-        }
-
-        // Secondary workstation tool buttons (Mat / Anim / Terr / Ship / Cine) — only when toolbar has room
-        let tool_btns = [
-            ("tb.tool.mat", "Mat", self.workspace_tool == WorkspaceTool::MaterialGraph),
-            ("tb.tool.anim", "Anim", self.workspace_tool == WorkspaceTool::AnimSequencer),
-            ("tb.tool.terr", "Terr", self.workspace_tool == WorkspaceTool::TerrainFoliage),
-            ("tb.tool.ship", "Ship", self.workspace_tool == WorkspaceTool::ShipAndPorter),
-            ("tb.tool.world", "World", self.workspace_tool == WorkspaceTool::WorldVfx),
-            ("tb.tool.phys", "Phys", self.workspace_tool == WorkspaceTool::PhysicsChars),
-            ("tb.tool.cinemaaudio", "Cine+", self.workspace_tool == WorkspaceTool::CinemaAudio),
-            ("tb.tool.vault", "Vault", self.workspace_tool == WorkspaceTool::VaultExport),
-            ("tb.tool.cine", "Cine", self.show_cine_popover),
-        ];
-        for (id, label, active) in tool_btns {
-            let pw = 48.0;
-            if tx + pw > tb.right() {
-                break;
-            }
-            if self
-                .ui
-                .button(PanelId::Toolbar, id, Rect::new(tx, tb.y + 1.0, pw, th), label, active)
-            {
-                match id {
-                    "tb.tool.mat" => {
-                        self.workspace_tool = if self.workspace_tool == WorkspaceTool::MaterialGraph {
-                            WorkspaceTool::None
-                        } else {
-                            WorkspaceTool::MaterialGraph
-                        };
-                    }
-                    "tb.tool.anim" => {
-                        self.workspace_tool = if self.workspace_tool == WorkspaceTool::AnimSequencer {
-                            WorkspaceTool::None
-                        } else {
-                            WorkspaceTool::AnimSequencer
-                        };
-                    }
-                    "tb.tool.terr" => {
-                        self.workspace_tool = if self.workspace_tool == WorkspaceTool::TerrainFoliage {
-                            WorkspaceTool::None
-                        } else {
-                            WorkspaceTool::TerrainFoliage
-                        };
-                    }
-                    "tb.tool.ship" => {
-                        self.workspace_tool = if self.workspace_tool == WorkspaceTool::ShipAndPorter {
-                            WorkspaceTool::None
-                        } else {
-                            WorkspaceTool::ShipAndPorter
-                        };
-                    }
-                    "tb.tool.world" => {
-                        self.workspace_tool = if self.workspace_tool == WorkspaceTool::WorldVfx {
-                            WorkspaceTool::None
-                        } else {
-                            WorkspaceTool::WorldVfx
-                        };
-                    }
-                    "tb.tool.phys" => {
-                        self.workspace_tool = if self.workspace_tool == WorkspaceTool::PhysicsChars {
-                            WorkspaceTool::None
-                        } else {
-                            WorkspaceTool::PhysicsChars
-                        };
-                    }
-                    "tb.tool.cinemaaudio" => {
-                        self.workspace_tool = if self.workspace_tool == WorkspaceTool::CinemaAudio {
-                            WorkspaceTool::None
-                        } else {
-                            WorkspaceTool::CinemaAudio
-                        };
-                    }
-                    "tb.tool.vault" => {
-                        self.workspace_tool = if self.workspace_tool == WorkspaceTool::VaultExport {
-                            WorkspaceTool::None
-                        } else {
-                            WorkspaceTool::VaultExport
-                        };
-                    }
-                    "tb.tool.cine" => {
-                        self.show_cine_popover = !self.show_cine_popover;
-                    }
-                    _ => {}
-                }
-            }
-            tx += pw + 3.0;
-        }
+        // 1. Top toolbar (slim) and, at the bottom, the strip of panel and tool toggles
+        self.render_toolbar(&layout);
+        self.render_strip(&layout);
 
         // Mouse-draggable splitter adjustments when dragging near panel borders
         if effective_input.left_down && !self.pie.active && width > 480 {
             let mx = effective_input.mouse_x;
             let my = effective_input.mouse_y;
-            if (mx - layout.outliner.right()).abs() <= 6.0 && my >= layout.viewport.y && my <= layout.viewport.bottom() {
-                self.left_ratio = (mx / width as f32).clamp(0.14, 0.28);
-            } else if (mx - layout.inspector.x).abs() <= 6.0 && my >= layout.viewport.y && my <= layout.viewport.bottom() {
-                self.right_ratio = ((width as f32 - mx) / width as f32).clamp(0.16, 0.30);
+            let in_rows = my >= layout.viewport.y && my <= layout.viewport.bottom();
+            if self.chrome.outliner_open && (mx - layout.outliner.right()).abs() <= 6.0 && in_rows {
+                self.chrome.left_w = mx.clamp(160.0, width as f32 * 0.30);
+            } else if self.chrome.inspector_open && (mx - layout.inspector.x).abs() <= 6.0 && in_rows {
+                self.chrome.right_w = (width as f32 - mx).clamp(180.0, width as f32 * 0.30);
+            } else if self.chrome.content_open
+                && (my - layout.asset_browser.y).abs() <= 6.0
+                && mx >= layout.viewport.x
+                && mx <= layout.viewport.right()
+            {
+                let room = layout.status_bar.y - my;
+                self.chrome.bottom_h = room.clamp(80.0, height as f32 * 0.45);
             }
         }
 
         // 2. Left: Scene Outliner (locked during active PIE so UndoStack & scene are never polluted)
-        self.outliner.render_panel_with_lock(
-            &mut self.ui,
-            &mut self.host,
-            layout.outliner,
-            self.pie.active,
-        );
+        if layout.hidden.contains(&PanelId::Outliner) {
+            self.outliner.sync_from_host(&self.host);
+        } else {
+            self.outliner.render_panel_with_lock(
+                &mut self.ui,
+                &mut self.host,
+                layout.outliner,
+                self.pie.active,
+            );
+        }
         for (name, args) in std::mem::take(&mut self.outliner.requests) {
             self.command(name, args);
         }
@@ -1321,11 +1105,7 @@ impl StudioApp {
             .ui
             .panel_frame(PanelId::Viewport, layout.viewport, None);
         if self.active_tab == StudioTab::SceneViewport && !self.pie.active {
-            self.ui.draw.push_icon(
-                [layout.viewport.x + 8.0, layout.viewport.y + 6.0, 14.0, 14.0],
-                self.ui.palette.accent_cyan,
-                UiIcon::Sun,
-            );
+            if !self.chrome.focus {
             let overlay = format!(
                 "{} | {} | Mode: {:?} | Snap: {} | {:.1} ms",
                 self.config.backend.label(),
@@ -1334,12 +1114,30 @@ impl StudioApp {
                 if self.gizmo.snap_enabled { "ON" } else { "OFF" },
                 self.last_frame_ms
             );
+            // A dark pill behind the readout keeps it legible over a bright scene.
+            let overlay_w = crate::ui_renderer::UiDrawList::measure_text_width(
+                &overlay,
+                self.ui.ui_scale * 0.9,
+            );
+            self.ui.draw.push_rect(
+                [layout.viewport.x + 4.0, layout.viewport.y + 4.0, overlay_w + 34.0, 18.0],
+                [0.06, 0.06, 0.07, 0.62],
+                [0.0, 0.0, 0.0, 0.0],
+                0.0,
+                8.0,
+            );
+            self.ui.draw.push_icon(
+                [layout.viewport.x + 10.0, layout.viewport.y + 7.0, 14.0, 14.0],
+                self.ui.palette.accent_cyan,
+                UiIcon::Sun,
+            );
             self.ui.label(
-                layout.viewport.x + 26.0,
-                layout.viewport.y + 6.0,
+                layout.viewport.x + 28.0,
+                layout.viewport.y + 7.0,
                 self.ui.palette.text_primary,
                 &overlay,
             );
+            }
             self.anim_sequencer.tick(dt_sec);
             let tool_bounds = Rect::new(
                 layout.viewport.x + 6.0,
@@ -1554,10 +1352,11 @@ impl StudioApp {
                 text_input_focused: &mut self.text_input_focused,
                 pie_command: &mut requested_pie_cmd,
             };
+            let hide_scene_overlays = self.chrome.focus && self.active_tab == StudioTab::SceneViewport;
             let mut rendered_by_sub = false;
             for sub in &mut self.subsystems {
                 sub.update(&mut ctx, dt_sec);
-                if sub.tab() == self.active_tab {
+                if sub.tab() == self.active_tab && !hide_scene_overlays {
                     sub.render_panel(&mut self.ui, &mut ctx, layout.viewport);
                     rendered_by_sub = true;
                 }
@@ -1616,14 +1415,21 @@ impl StudioApp {
 
         // 4. Right: details of the selection (read only during active PIE)
         self.push_selection();
-        let details_command = self.details.render(
-            &mut self.ui,
-            &self.host.unified().scene,
-            &self.outliner.selection,
-            self.outliner.primary_selection,
-            layout.inspector,
-            self.pie.active,
-        );
+        let details_command = if layout.hidden.contains(&PanelId::Inspector) {
+            if self.details.is_typing() {
+                self.details.cancel();
+            }
+            None
+        } else {
+            self.details.render(
+                &mut self.ui,
+                &self.host.unified().scene,
+                &self.outliner.selection,
+                self.outliner.primary_selection,
+                layout.inspector,
+                self.pie.active,
+            )
+        };
         self.text_input_focused |= self.details.is_typing();
         if let Some(run) = details_command {
             if let Err(e) = self.run_command(run.name, run.args) {
@@ -1633,7 +1439,14 @@ impl StudioApp {
         }
 
         // 5. Bottom: project content, or the workspace file list (read only during PIE)
-        if self.content.active {
+        if layout.hidden.contains(&PanelId::AssetBrowser) {
+            // Closed: nothing to draw.
+        } else if self.chrome.console_tab {
+            if let Some(line) = self.console.render(&mut self.ui, layout.asset_browser) {
+                self.run_console_line(&line);
+            }
+            self.text_input_focused |= self.console.focus != crate::console::ConsoleFocus::None;
+        } else if self.content.active {
             let action = self.content.render(
                 &mut self.ui,
                 self.host.unified(),
@@ -1670,7 +1483,7 @@ impl StudioApp {
                 }
             }
             let tab = Rect::new(
-                layout.asset_browser.right() - 82.0,
+                layout.asset_browser.right() - 108.0,
                 layout.asset_browser.y + 2.0,
                 76.0,
                 18.0,
@@ -1688,26 +1501,24 @@ impl StudioApp {
 
         self.render_overlays(&layout, mouse, unmasked);
 
-        // 6. Status Bar
-        let sb = self
-            .ui
-            .panel_frame(PanelId::StatusBar, layout.status_bar, None);
-        let tier_label = self.host.license().effective_tier().display_name();
-        let status_line = format!(
-            "Aether Studio | {} | {} | {} | Entities: {} | Undo: {}/{} | {}",
-            tier_label,
-            self.viewport.look_label(),
-            self.status_message,
-            self.host.unified().scene.len(),
-            self.host.unified().editor.history.undo_len(),
-            self.host.unified().editor.history.redo_len(),
-            self.viewport
-                .negotiation
-                .as_ref()
-                .map_or("Offscreen", |n| n.negotiated_present_mode.as_str())
-        );
-        self.ui
-            .label(sb.x + 4.0, sb.y + 1.0, self.ui.palette.text_muted, &status_line);
+        if effective_input.left_clicked {
+            // A click anywhere but on a text box takes the keyboard back from it.
+            let clicked = self.ui.clicked_id.clone().unwrap_or_default();
+            if clicked != "outliner.search" {
+                self.outliner.filter_focus = false;
+            }
+            if clicked != "details.search" {
+                self.details.filter_focus = false;
+            }
+            if clicked != "console.input" && clicked != "console.search" {
+                self.console.focus = crate::console::ConsoleFocus::None;
+            }
+        }
+        self.text_input_focused |= self.outliner.filter_focus;
+        self.render_drawer_close_buttons(&layout);
+        self.mirror_status_to_log();
+        self.ui.draw_tooltip();
+        self.persist_layout();
         self.ui.draw.set_clip(None);
 
         layout
@@ -1892,6 +1703,10 @@ impl StudioApp {
 
     /// Interactive Win32 + DX12/Vulkan swapchain desktop event loop.
     pub fn run_interactive(&mut self) -> Result<SwapchainNegotiationReport, String> {
+        if self.layout_path.is_none() {
+            self.layout_path = ChromeState::default_path();
+            self.load_layout();
+        }
         if self.config.graphics_preset.requires_rt() {
             self.config.ray_traced_shadows = true;
         }
@@ -1902,6 +1717,7 @@ impl StudioApp {
             .clone();
         self.force_resync = true;
         self.sync_gpu()?;
+        aether_render::startup::mark("scene_synced");
 
         let min_frame_dur = Duration::from_secs_f64(1.0 / self.config.fps_cap.max(1) as f64);
         let mut last_tick = Instant::now();
@@ -2689,23 +2505,30 @@ fn run_headless_ui_test_inner(mut config: StudioConfig) -> Result<HeadlessUiTest
     let mut total_hit_regions_checked = 0usize;
 
     let all_resolutions = [[320, 240], [1280, 720], [1920, 1080], [3840, 2160]];
-    for &[rw, rh] in &all_resolutions {
-        for &tab in &StudioTab::ALL {
-            app.active_tab = tab;
-            let layout =
-                app.build_ui_and_handle_input(rw, rh, UiInputState::default(), 1.0 / 60.0);
-            if let Err(e) = layout
-                .validate()
-                .and_then(|_| app.ui.validate_hit_regions_for_layout(&layout))
-                .and_then(|_| app.ui.validate_hit_regions())
-            {
-                drop(app);
-                let _ = std::fs::remove_dir_all(&tmp_dir);
-                return Err(e);
+    // The default layout (every drawer closed) and the one with every drawer open.
+    for open_all in [false, true] {
+        for d in crate::chrome::Drawer::ALL {
+            app.chrome.set_open(d, open_all);
+        }
+        for &[rw, rh] in &all_resolutions {
+            for &tab in &StudioTab::ALL {
+                app.active_tab = tab;
+                let layout =
+                    app.build_ui_and_handle_input(rw, rh, UiInputState::default(), 1.0 / 60.0);
+                if let Err(e) = layout
+                    .validate()
+                    .and_then(|_| app.ui.validate_hit_regions_for_layout(&layout))
+                    .and_then(|_| app.ui.validate_hit_regions())
+                {
+                    drop(app);
+                    let _ = std::fs::remove_dir_all(&tmp_dir);
+                    return Err(e);
+                }
+                total_hit_regions_checked += app.ui.hit_regions.len();
             }
-            total_hit_regions_checked += app.ui.hit_regions.len();
         }
     }
+    app.chrome.reset();
     app.active_tab = StudioTab::SceneViewport;
     let resolutions = [[1280, 720], [1920, 1080], [3840, 2160]];
 
@@ -2814,6 +2637,7 @@ fn run_capture_png_inner(mut config: StudioConfig) -> Result<PathBuf, String> {
     app.viewport.open_offscreen(&app.config)?;
     app.force_resync = true;
     app.sync_gpu()?;
+    aether_render::startup::mark("scene_synced");
 
     let (w, h) = app.viewport.current_size;
     let _ = app.build_ui_and_handle_input(w, h, UiInputState::default(), 1.0 / 60.0);
@@ -2827,6 +2651,11 @@ fn run_capture_png_inner(mut config: StudioConfig) -> Result<PathBuf, String> {
             .ok_or_else(|| "offscreen renderer unavailable for --capture-png".to_string())?;
         for _ in 0..6 {
             r.frame();
+        }
+        if aether_render::startup::enabled() {
+            if let Some(m) = r.pipeline_metrics() {
+                println!("{}", m.to_json());
+            }
         }
         pollster::block_on(r.capture_rgba()).map_err(|e| format!("capture_rgba failed: {e}"))?
     };

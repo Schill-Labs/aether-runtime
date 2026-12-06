@@ -1,0 +1,13 @@
+{
+  "channel_convention": "gltf",
+  "collision": "convex",
+  "compress": "bc7",
+  "flip_green": false,
+  "lods": [1.0, 0.5, 0.25, 0.125],
+  "preset": "hero",
+  "scale": 1,
+  "srgb": null,
+  "tex_max_px": 4096,
+  "up_axis": "Y",
+  "uv2": true
+}

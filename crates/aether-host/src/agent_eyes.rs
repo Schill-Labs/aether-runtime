@@ -2869,6 +2869,9 @@ pub(crate) fn compare_image_cmd(args: &Value) -> Result<Value, String> {
     let mut sq_sum = 0.0f64;
     let mut max_abs = 0u8;
     let mut changed_px = 0u64;
+    // Visual-gate thresholds share this walk: mean CIE76 ΔE and the 99th-percentile channel diff.
+    let mut delta_e_sum = 0.0f64;
+    let mut diff_hist = [0u32; 256];
 
     for i in 0..px {
         let o = i * 4;
@@ -2896,6 +2899,8 @@ pub(crate) fn compare_image_cmd(args: &Value) -> Result<Value, String> {
         if px_max > 2 {
             changed_px += 1;
         }
+        delta_e_sum += delta_e76(srgb8_to_lab(ar, ag, ab), srgb8_to_lab(br, bg, bb));
+        diff_hist[usize::from(px_max)] += 1;
     }
 
     let total_channels = (px * 3).max(1) as f64;
@@ -2909,6 +2914,8 @@ pub(crate) fn compare_image_cmd(args: &Value) -> Result<Value, String> {
     };
     let ssim = ssim_region(&luma_a, &luma_b, w, 0, 0, w, h);
     let changed_pixel_pct = (changed_px as f64 / px.max(1) as f64) * 100.0;
+    let mean_delta_e = delta_e_sum / px.max(1) as f64;
+    let p99_abs_diff = percentile_from_hist(&diff_hist, px, 0.99);
 
     // Difference heat map PNG (scaled so 64/255 mean channel diff saturates hot).
     let mut heatmap_rgba = vec![0u8; px * 4];
@@ -3026,6 +3033,8 @@ pub(crate) fn compare_image_cmd(args: &Value) -> Result<Value, String> {
         "rmse": round4(rmse),
         "max_abs_diff": max_abs,
         "changed_pixel_pct": round4(changed_pixel_pct),
+        "mean_delta_e": round4(mean_delta_e),
+        "p99_abs_diff": p99_abs_diff,
         "width": cw,
         "height": ch,
         "captured_path": relative_display_path(&cap_path),
@@ -3035,6 +3044,58 @@ pub(crate) fn compare_image_cmd(args: &Value) -> Result<Value, String> {
         "top_regions": top_regions,
         "elapsed_ms": round3(elapsed_ms),
     }))
+}
+
+fn srgb8_to_lab(r: f64, g: f64, b: f64) -> [f64; 3] {
+    fn lin(c: f64) -> f64 {
+        let u = c / 255.0;
+        if u <= 0.04045 {
+            u / 12.92
+        } else {
+            ((u + 0.055) / 1.055).powf(2.4)
+        }
+    }
+    let (r, g, b) = (lin(r), lin(g), lin(b));
+    let x = r * 0.4124564 + g * 0.3575761 + b * 0.1804375;
+    let y = r * 0.2126729 + g * 0.7151522 + b * 0.0721750;
+    let z = r * 0.0193339 + g * 0.1191920 + b * 0.9503041;
+    fn f(t: f64) -> f64 {
+        const DELTA: f64 = 6.0 / 29.0;
+        if t > DELTA * DELTA * DELTA {
+            t.cbrt()
+        } else {
+            t / (3.0 * DELTA * DELTA) + 4.0 / 29.0
+        }
+    }
+    const XN: f64 = 0.95047;
+    const YN: f64 = 1.0;
+    const ZN: f64 = 1.08883;
+    let fx = f(x / XN);
+    let fy = f(y / YN);
+    let fz = f(z / ZN);
+    [116.0 * fy - 16.0, 500.0 * (fx - fy), 200.0 * (fy - fz)]
+}
+
+fn delta_e76(a: [f64; 3], b: [f64; 3]) -> f64 {
+    let dl = a[0] - b[0];
+    let da = a[1] - b[1];
+    let db = a[2] - b[2];
+    (dl * dl + da * da + db * db).sqrt()
+}
+
+fn percentile_from_hist(hist: &[u32; 256], n: usize, p: f64) -> u8 {
+    if n == 0 {
+        return 0;
+    }
+    let need = ((n as f64) * p).ceil().max(1.0) as u64;
+    let mut acc = 0u64;
+    for (v, &c) in hist.iter().enumerate() {
+        acc += u64::from(c);
+        if acc >= need {
+            return v as u8;
+        }
+    }
+    255
 }
 
 fn round3(v: f64) -> f64 {

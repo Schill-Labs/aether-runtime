@@ -170,6 +170,16 @@ pub struct StudioConfig {
     pub smoke_test: bool,
     pub headless_ui_test: bool,
     pub headless_cli: Box<HeadlessCliOptions>,
+    /// Where the panel layout is kept between sessions. `None` keeps it in the user's
+    /// application data folder, or nowhere when `offline`.
+    #[serde(default)]
+    pub layout_path: Option<PathBuf>,
+    /// Drawers to open at start: `outliner`, `inspector`, `content`, or `all`.
+    #[serde(default)]
+    pub open_panels: Vec<String>,
+    /// Start in focus mode (no panels, only the viewport).
+    #[serde(default)]
+    pub focus_mode: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -213,6 +223,9 @@ impl Default for StudioConfig {
             smoke_test: false,
             headless_ui_test: false,
             headless_cli: Box::default(),
+            layout_path: None,
+            open_panels: Vec::new(),
+            focus_mode: false,
         }
     }
 }
@@ -238,6 +251,7 @@ impl StudioConfig {
                 "--dx12" => cfg.backend = BackendPreference::Dx12,
                 "--vulkan" => cfg.backend = BackendPreference::Vulkan,
                 "--offline" => cfg.offline = true,
+                "--startup-timing" => aether_render::startup::enable(),
                 "--ray-shadows" => {
                     cfg.ray_traced_shadows = true;
                     cfg.preview_preset = true;
@@ -342,6 +356,17 @@ impl StudioConfig {
                         .ok_or("--blueprint-roundtrip requires a script path")?;
                     cfg.headless_cli.blueprint_roundtrip_path = Some(PathBuf::from(raw));
                 }
+                "--layout-file" => {
+                    i += 1;
+                    let raw = args.get(i).ok_or("--layout-file requires a file path")?;
+                    cfg.layout_path = Some(PathBuf::from(raw));
+                }
+                "--open-panel" => {
+                    i += 1;
+                    let raw = args.get(i).ok_or("--open-panel requires a panel name")?;
+                    cfg.open_panels.push(raw.to_ascii_lowercase());
+                }
+                "--focus-mode" => cfg.focus_mode = true,
                 "--workspace" => {
                     i += 1;
                     let raw = args.get(i).ok_or("--workspace requires a directory path")?;
@@ -422,6 +447,10 @@ impl StudioConfig {
             "  --ultra                      Enable Ultra Cinema preset (HW RT GI/Refl + Sky + CinemaPost)\n",
             "  --preset <name>              ultra | pathtrace | high_rt | balanced | perf\n",
             "  --capture-png <path>         Render high-res Ultra Cinema Studio frame to PNG and exit\n",
+            "  --layout-file <path>         Keep the panel layout in this file\n",
+            "  --open-panel <name>          Start with outliner, inspector, content or all open\n",
+            "  --focus-mode                 Start with all panels hidden (F11 toggles)\n",
+            "  --startup-timing             Print one JSON line of startup milestones (or AETHER_STARTUP_TIMING=1)\n",
             "  --smoke-test                 Run offscreen GPU & UnifiedScene smoke check\n",
             "  --headless-ui-test           Run deterministic UI layout & panel check\n",
             "  -h, --help                   Show this help text\n",
@@ -432,6 +461,13 @@ impl StudioConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cli_accepts_startup_timing_flag() {
+        let cfg = StudioConfig::parse_args(&["--startup-timing".to_string()]).expect("parse");
+        assert!(aether_render::startup::enabled());
+        assert_eq!(cfg.mode, CliMode::Interactive);
+    }
 
     #[test]
     fn cli_parses_all_studio_flags_and_rejects_bad_values() {

@@ -5,8 +5,15 @@ use crate::ui_renderer::{UiDrawList, UiRenderer};
 use crate::win32_shell::Win32Window;
 use aether_render::{
     preferred_instance_descriptor, AtmosphereConfig, Camera, GraphicsPreset, Renderer,
-    SurfaceRenderer,
+    SurfaceRenderer, ToneMap,
 };
+
+/// The editor's default image: filmic tone mapping instead of the renderer's Reinhard default
+/// (`aether-render/src/lib.rs:685`), which compresses mid-tones into a flat, washed-out look.
+pub fn apply_editor_look(renderer: &mut Renderer) {
+    renderer.set_tone_map(ToneMap::AcesFilmic);
+    let _ = renderer.set_exposure(0.4);
+}
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
@@ -27,9 +34,9 @@ impl Default for ViewportCamera {
     fn default() -> Self {
         Self {
             target: [0.0, 0.5, 0.0],
-            yaw_rad: 0.65,
-            pitch_rad: 0.42,
-            distance: 9.0,
+            yaw_rad: 0.75,
+            pitch_rad: 0.34,
+            distance: 15.0,
             fovy_deg: 50.0,
             znear: 0.1,
             zfar: 500.0,
@@ -324,6 +331,7 @@ impl ViewportManager {
     pub fn new(backend_pref: BackendPreference) -> Self {
         let backends = backend_pref.to_wgpu_backends();
         let instance = wgpu::Instance::new(preferred_instance_descriptor(backends));
+        aether_render::startup::mark("instance_created");
         Self {
             instance,
             backends,
@@ -377,6 +385,7 @@ impl ViewportManager {
             None,
             drop_queue,
         )?;
+        aether_render::startup::mark("window_created");
         let client_size = window.client_size();
         let w = client_size.0.max(1);
         let h = client_size.1.max(1);
@@ -397,6 +406,7 @@ impl ViewportManager {
         ))
         .map_err(|e| format!("SurfaceRenderer::open_pbr_taa_with_present_mode failed: {e}"))?;
 
+        apply_editor_look(sr.renderer_mut());
         let atmo_on = !self.shipped_look && !matches!(preset, GraphicsPreset::Performance);
         if !self.shipped_look {
             sr.set_atmosphere_config(AtmosphereConfig {
@@ -473,6 +483,7 @@ impl ViewportManager {
             },
         ))
         .ok();
+        aether_render::startup::mark("adapter_ready");
 
         self.shipped_look = !cfg.preview_preset;
         let rt_shadows = !self.shipped_look && cfg.ray_traced_shadows;
@@ -513,6 +524,7 @@ impl ViewportManager {
         if let Some((dev, queue)) = renderer.device_queue() {
             self.ui_renderer = Some(UiRenderer::new(dev, queue, wgpu::TextureFormat::Rgba8UnormSrgb));
         }
+        apply_editor_look(&mut renderer);
         self.offscreen_renderer = Some(renderer);
         self.current_size = (cfg.width, cfg.height);
         Ok(())
@@ -556,6 +568,7 @@ impl ViewportManager {
             self.primary_present_mode_pref.into(),
         ))
         .map_err(|e| format!("SurfaceRenderer resize reopen failed: {e}"))?;
+        apply_editor_look(sr.renderer_mut());
         if !self.shipped_look {
             sr.set_atmosphere_config(AtmosphereConfig {
                 enabled: self.atmosphere_enabled,

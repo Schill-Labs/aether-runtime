@@ -1,0 +1,18 @@
+[package]
+name = "aether-assetgraph"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Asset dependency graph and GUID scene references"
+
+[[bin]]
+name = "aether-assetgraph"
+path = "src/main.rs"
+
+[dependencies]
+aether-core.workspace = true
+aether-diag = { path = "../aether-diag" }
+aether-validate = { path = "../aether-validate" }
+serde.workspace = true
+serde_json.workspace = true

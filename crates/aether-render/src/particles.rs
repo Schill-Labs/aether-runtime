@@ -2,6 +2,7 @@
 //! Supports gravity, drag, curl-like sinusoidal turbulence, color/size over life, and
 //! depth-tested additive billboard rendering directly inside the main PBR/HDR pass.
 
+use crate::pso::PsoDeviceExt;
 use bytemuck::{Pod, Zeroable};
 use glam::Vec3;
 
@@ -542,7 +543,7 @@ impl ParticleGpuPipeline {
                 format: wgpu::VertexFormat::Float32x4,
             },
         ];
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let pipeline = device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
             label: Some("aether-particles-pipeline"),
             layout: Some(&layout),
             vertex: wgpu::VertexState {
@@ -605,7 +606,7 @@ impl ParticleGpuPipeline {
                 format: wgpu::VertexFormat::Float32x4,
             },
         ];
-        let streak_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let streak_pipeline = device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
             label: Some("aether-particle-streaks-pipeline"),
             layout: Some(&layout),
             vertex: wgpu::VertexState {

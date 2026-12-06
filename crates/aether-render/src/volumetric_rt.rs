@@ -9,6 +9,7 @@
 //!
 //! Zero GPU/VRAM overhead when `VolumetricRtConfig::enabled == false`.
 
+use crate::pso::PsoDeviceExt;
 use crate::temporal::HDR_FORMAT;
 use bytemuck::{bytes_of, Pod, Zeroable};
 use glam::Mat4;
@@ -514,7 +515,7 @@ impl VolumetricRtPass {
             bind_group_layouts: &[Some(frame_bgl), Some(&march_bgl), Some(ray_shadows_bgl)],
             immediate_size: 0,
         });
-        let march_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let march_pipeline = device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
             label: Some("aether-vol-rt-march-pipe"),
             layout: Some(&march_pl),
             vertex: wgpu::VertexState {
@@ -545,7 +546,7 @@ impl VolumetricRtPass {
             bind_group_layouts: &[Some(&comp_bgl)],
             immediate_size: 0,
         });
-        let comp_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let comp_pipeline = device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
             label: Some("aether-vol-rt-comp-pipe"),
             layout: Some(&comp_pl),
             vertex: wgpu::VertexState {

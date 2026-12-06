@@ -3,6 +3,7 @@ use aether_studio::{
 };
 
 fn main() {
+    aether_render::startup::init(false);
     let builder = std::thread::Builder::new()
         .name("aether-studio-main".to_string())
         .stack_size(8 * 1024 * 1024);

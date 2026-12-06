@@ -3,6 +3,7 @@
 //! Keeps `scene_runtime.rs` untouched (owned by `ag/oneworld`).
 
 use crate::cli::CliConfig;
+use aether_core::bench_support::{sample_gpu_contention, FrameStats};
 use aether_core::forest::{
     ExclusionKind, ExclusionZone, ForestDeltaStore, TreeSpeciesDef, TreeStage,
 };
@@ -745,7 +746,9 @@ pub struct OpenWorldRuntime {
     pub fly_mode: bool,
     pub sim_time_s: f64,
     walk_accum_s: f32,
+    #[cfg_attr(not(windows), allow(dead_code))]
     pub active_render_origin: WorldPos,
+    #[cfg_attr(not(windows), allow(dead_code))]
     pending_build: Option<PendingFrameBuild>,
     pub render_cfg: OpenWorldRenderConfig,
 }
@@ -934,6 +937,7 @@ impl OpenWorldRuntime {
 
     /// Cut the nearest intact tree to `player_pos` within `12 m` across the player's cell and
     /// its 8 neighboring loaded cells (in memory; no writes to `world_dir`).
+    #[cfg_attr(not(windows), allow(dead_code))]
     pub fn cut_nearest_tree_in_memory(&mut self) -> Option<aether_core::forest::TreeInstanceId> {
         let p = self.player_pos;
         let center = self.streamer.manifest.terrain_config.coord_for_world(p.0[0], p.0[2]);
@@ -1308,6 +1312,10 @@ fn run_open_world_benchmark(
     let (commit, git_dirty) = git_info();
     fs::create_dir_all(ev_dir).map_err(|e| format!("create evidence dir: {e}"))?;
 
+    // Contention guard: sample GPU utilisation before this process touches the GPU.
+    let contention = sample_gpu_contention();
+    eprintln!("GPU contention guard: {}", contention.note);
+
     let instance = wgpu::Instance::new(preferred_instance_descriptor(backends));
     let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
         power_preference: wgpu::PowerPreference::HighPerformance,
@@ -1501,13 +1509,18 @@ fn run_open_world_benchmark(
         cfg.height,
     )?;
 
-    // Fly diagonally across the (3,5) -> (4,5) -> (4,4) cell corner at ~90 m/s (< 100 m/s)
-    // over 240 timed frames (~360 m total). Every timed frame measures the ENTIRE frame:
-    // streamer.update + incremental rebuild slice + GPU buffer/uniform update + renderer.frame() + renderer.wait_gpu().
-    const FLY_FRAMES: u32 = 240;
+    // Fixed-path traversal: the camera ping-pongs along one diagonal segment through the dense
+    // forest (about 1.4 km per leg, 90 m/s), so every run visits the same cells in the same
+    // order. `WARMUP_FRAMES` run first at the path start and are not recorded; the next
+    // `FLY_FRAMES` (>= 3,600) are timed. Every timed frame measures the ENTIRE frame:
+    // streamer.update + incremental rebuild slice + GPU buffer/uniform update + renderer.frame()
+    // + renderer.wait_gpu().
+    const WARMUP_FRAMES: u32 = 180;
+    const FLY_FRAMES: u32 = 3_600;
+    const LEG_FRAMES: u32 = 900;
     const STEP_DX: f64 = 1.06;
-    const STEP_DY: f64 = 0.04;
     const STEP_DZ: f64 = -1.06;
+    const CAMERA_HEIGHT_ABOVE_GROUND_M: f64 = 28.0;
     let mut frame_times_ms = Vec::with_capacity(FLY_FRAMES as usize);
     let mut max_stream_integrate_ms = 0.0f64;
     let mut active_origin = fly_start;
@@ -1517,16 +1530,28 @@ fn run_open_world_benchmark(
     let mut incremental_swaps = 0u32;
     let mut cells_streamed_in = 0usize;
     let mut cells_unloaded = 0usize;
-    let mut fly_end = fly_start;
+    let mut cam_y = fly_start.0[1];
+    let mut prev_cam = fly_start;
+    let mut path_length_m = 0.0f64;
 
-    for i in 0..FLY_FRAMES {
+    for step in 0..(WARMUP_FRAMES + FLY_FRAMES) {
         let t0 = Instant::now();
-        let cam_fly = WorldPos::new(
-            fly_start.0[0] + f64::from(i) * STEP_DX,
-            fly_start.0[1] + f64::from(i) * STEP_DY,
-            fly_start.0[2] + f64::from(i) * STEP_DZ,
-        );
-        fly_end = cam_fly;
+        let path_i = step.saturating_sub(WARMUP_FRAMES);
+        let leg_pos = path_i % (2 * LEG_FRAMES);
+        let u = f64::from(if leg_pos <= LEG_FRAMES {
+            leg_pos
+        } else {
+            2 * LEG_FRAMES - leg_pos
+        });
+        let cam_x = fly_start.0[0] + u * STEP_DX;
+        let cam_z = fly_start.0[2] + u * STEP_DZ;
+        // Follow the terrain at a fixed height (at most 1 m of vertical change per frame).
+        let target_y = rt
+            .loaded_height_at(cam_x, cam_z)
+            .map_or(cam_y, |g| f64::from(g) + CAMERA_HEIGHT_ABOVE_GROUND_M);
+        cam_y += (target_y - cam_y).clamp(-1.0, 1.0);
+        let cam_fly = WorldPos::new(cam_x, cam_y, cam_z);
+        let i = step;
         let st = rt
             .streamer
             .update(&[cam_fly], Some(&rt.deltas), f64::from(i) / 60.0);
@@ -1578,37 +1603,30 @@ fn run_open_world_benchmark(
         );
         renderer.frame();
         renderer.wait_gpu();
-        frame_times_ms.push(t0.elapsed().as_secs_f64() * 1000.0);
+        if step >= WARMUP_FRAMES {
+            frame_times_ms.push(t0.elapsed().as_secs_f64() * 1000.0);
+            path_length_m += prev_cam.horizontal_distance_m(cam_fly);
+        }
+        prev_cam = cam_fly;
     }
 
-    let flight_distance_m = fly_start.horizontal_distance_m(fly_end);
+    let flight_distance_m = path_length_m;
     let flight_speed_mps = (STEP_DX * STEP_DX + STEP_DZ * STEP_DZ).sqrt() * 60.0;
-    if flight_speed_mps >= 100.0 {
-        return Err(format!(
-            "flight speed {flight_speed_mps:.1} m/s must stay realistic (< 100 m/s)"
-        ));
-    }
-    if cells_streamed_in < 2 {
-        return Err(format!(
-            "cell-crossing flight expected >= 2 newly streamed sectors during timed frames, got {cells_streamed_in}"
-        ));
-    }
-    if max_rebuild_latency_frames > 30 {
-        return Err(format!(
-            "incremental frame rebuild latency {max_rebuild_latency_frames} frames exceeded 30-frame bound"
-        ));
-    }
-
-    frame_times_ms.sort_by(|a, b| a.total_cmp(b));
-    let n_frames = frame_times_ms.len();
-    let mean_ms = frame_times_ms.iter().sum::<f64>() / n_frames as f64;
-    let p50_ms = frame_times_ms[n_frames / 2];
-    let p95_ms = frame_times_ms[((n_frames * 95) / 100).min(n_frames - 1)];
-    let p99_ms = frame_times_ms[((n_frames * 99) / 100).min(n_frames - 1)];
-    let max_ms = *frame_times_ms.last().unwrap_or(&0.0);
+    let flight_speed_ok = flight_speed_mps < 100.0;
+    let stats = FrameStats::from_ms(&frame_times_ms)
+        .ok_or_else(|| "no timed frames recorded".to_string())?;
+    let (mean_ms, p50_ms, p95_ms, p99_ms, max_ms) = (
+        stats.mean_ms,
+        stats.p50_ms,
+        stats.p95_ms,
+        stats.p99_ms,
+        stats.max_ms,
+    );
     let fps_from_mean = 1000.0 / mean_ms.max(1e-4);
     let fps_from_p95 = 1000.0 / p95_ms.max(1e-4);
     let meets_60fps_p95 = p95_ms <= 16.667;
+    let streaming_ok = cells_streamed_in >= 2;
+    let rebuild_latency_ok = max_rebuild_latency_frames <= 30;
 
     // ------------------------------------------------------------------------
     // Proof B2: Unobstructed River + Road Spline Capture & Projected Corridor Check
@@ -1943,6 +1961,43 @@ fn run_open_world_benchmark(
         ));
     }
 
+    let mut failures: Vec<String> = Vec::new();
+    if !flight_speed_ok {
+        failures.push(format!("flight speed {flight_speed_mps:.1} m/s must stay below 100 m/s"));
+    }
+    if !streaming_ok {
+        failures.push(format!(
+            "expected >= 2 newly streamed sectors during timed frames, got {cells_streamed_in}"
+        ));
+    }
+    if !rebuild_latency_ok {
+        failures.push(format!(
+            "incremental frame rebuild latency {max_rebuild_latency_frames} frames exceeded the 30-frame bound"
+        ));
+    }
+    if !meets_60fps_p95 {
+        failures.push(format!(
+            "p95 {p95_ms:.2} ms ({fps_from_p95:.1} fps) is slower than 60 fps"
+        ));
+    }
+    if let Some(limit) = cfg.assert_p99_ms {
+        if p99_ms > limit {
+            failures.push(format!("p99 {p99_ms:.3} ms exceeds --assert-p99-ms {limit}"));
+        }
+    }
+    if let Some(limit) = cfg.assert_hitches {
+        if stats.hitch_count > limit as usize {
+            failures.push(format!(
+                "{} hitch frames exceed --assert-hitches {limit}",
+                stats.hitch_count
+            ));
+        }
+    }
+    if contention.contended {
+        failures.push(format!("contended run: {}", contention.note));
+    }
+    let run_pass = failures.is_empty() && contention.may_record_as_passing();
+
     let hlod_max_dist_m = rt.streamer.manifest.streaming_config.hlod_max_distance_m;
     let real_args: Vec<String> = std::env::args().map(|a| sanitize_cli_arg(&a)).collect();
     let result = json!({
@@ -1950,10 +2005,20 @@ fn run_open_world_benchmark(
         "commit": commit,
         "git_dirty": git_dirty,
         "command": real_args.join(" "),
+        "pass": run_pass,
+        "failures": failures,
+        "contention": contention.to_json(),
+        "contended": contention.contended,
+        "asserted": {
+            "assert_p99_ms": cfg.assert_p99_ms,
+            "assert_hitches": cfg.assert_hitches,
+        },
+        "world_source": "generated deterministically by ensure_test_world_on_disk (seed 2026_1204), not an authored world",
         "gpu": {
             "active": true,
             "adapter": adapter_info.name,
             "backend": format!("{:?}", adapter_info.backend),
+            "device_type": format!("{:?}", adapter_info.device_type),
             "resolution": [cfg.width, cfg.height],
         },
         "world": {
@@ -1979,7 +2044,9 @@ fn run_open_world_benchmark(
             "rendered_lod0": forest_lod0_count,
             "rendered_lod1": forest_lod1_count,
             "rendered_impostors": forest_impostor_count,
-            "frames_measured": n_frames,
+            "frames_measured": stats.frames,
+            "warmup_frames": WARMUP_FRAMES,
+            "path": "fixed ping-pong diagonal, 900 frames per leg, terrain-following at 28 m",
             "gpu_synced_per_frame": true,
             "whole_frame_timed": true,
             "flight_distance_m": (flight_distance_m * 100.0).round() / 100.0,
@@ -1988,11 +2055,14 @@ fn run_open_world_benchmark(
             "cells_unloaded_during_flight": cells_unloaded,
             "incremental_gpu_swaps": incremental_swaps,
             "max_rebuild_latency_frames": max_rebuild_latency_frames,
+            "frame_time_stats": stats.to_json(),
             "mean_frame_ms": (mean_ms * 1000.0).round() / 1000.0,
             "p50_frame_ms": (p50_ms * 1000.0).round() / 1000.0,
             "p95_frame_ms": (p95_ms * 1000.0).round() / 1000.0,
             "p99_frame_ms": (p99_ms * 1000.0).round() / 1000.0,
+            "p99_9_frame_ms": (stats.p999_ms * 1000.0).round() / 1000.0,
             "max_frame_ms": (max_ms * 1000.0).round() / 1000.0,
+            "hitch_count": stats.hitch_count,
             "fps_from_mean": (fps_from_mean * 100.0).round() / 100.0,
             "fps_from_p95": (fps_from_p95 * 100.0).round() / 100.0,
             "meets_60fps_p95": meets_60fps_p95,
@@ -2037,21 +2107,27 @@ fn run_open_world_benchmark(
         }
     });
 
+    // A contended run is never recorded under the normal evidence name.
+    let result_name = if contention.contended {
+        "result.contended.json"
+    } else {
+        "result.json"
+    };
     fs::write(
-        ev_dir.join("result.json"),
+        ev_dir.join(result_name),
         serde_json::to_string_pretty(&result).map_err(|e| e.to_string())?,
     )
     .map_err(|e| format!("write result.json: {e}"))?;
 
     println!(
-        "aether-player open-world benchmark: mean={:.2} ms ({:.1} fps), p95={:.2} ms ({:.1} fps), p99={:.2} ms, max={:.2} ms, speed={:.1} m/s, streamed_in={}, rebuild_lat={}f, pylon_7km_in_box_px={}, stump_diff_px={}, canopy_diff_px={}",
-        mean_ms, fps_from_mean, p95_ms, fps_from_p95, p99_ms, max_ms, flight_speed_mps, cells_streamed_in, max_rebuild_latency_frames, pylon_in_box_diff_px, stump_on_vs_off_diff_px, canopy_diff_in_box_px
+        "aether-player open-world benchmark: frames={} p50={:.2} ms p99.9={:.2} ms hitches={} contended={} | mean={:.2} ms ({:.1} fps), p95={:.2} ms ({:.1} fps), p99={:.2} ms, max={:.2} ms, speed={:.1} m/s, streamed_in={}, rebuild_lat={}f, pylon_7km_in_box_px={}, stump_diff_px={}, canopy_diff_px={}",
+        stats.frames, p50_ms, stats.p999_ms, stats.hitch_count, contention.contended, mean_ms, fps_from_mean, p95_ms, fps_from_p95, p99_ms, max_ms, flight_speed_mps, cells_streamed_in, max_rebuild_latency_frames, pylon_in_box_diff_px, stump_on_vs_off_diff_px, canopy_diff_in_box_px
     );
 
-    if !meets_60fps_p95 {
+    if !run_pass {
         return Err(format!(
-            "1080p cell-crossing forest flyover p95 {:.2} ms ({:.1} fps) < 60.0 fps",
-            p95_ms, fps_from_p95
+            "open-world benchmark failed: {}",
+            failures.join("; ")
         ));
     }
     Ok(())

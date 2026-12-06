@@ -5,6 +5,7 @@
 //! - Fixed 16 KiB (`4096 * u32`) `atomicCompareExchangeWeak` GPU feedback hash table + readback.
 //! - Strict LRU page cache enforcing `resident_vram_bytes <= VTexBudgetConfig.max_vram_bytes` on every frame.
 
+use crate::pso::PsoDeviceExt;
 use crate::{
     asset_cook::{
         compress_rgb_f32_to_bc6h_ufloat, decode_bc6h_ufloat, decode_bc7_mode6,
@@ -1390,7 +1391,7 @@ impl VTexGpu {
         };
 
         let pipe = self.pipelines.entry(target_fmt).or_insert_with(|| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
                 label: Some("aether-vtex-pipe"),
                 layout: Some(&self.pl),
                 vertex: wgpu::VertexState {

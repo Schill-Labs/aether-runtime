@@ -1,0 +1,18 @@
+[package]
+name = "aether-design"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Level brief to a playable greybox scene, with metric checks"
+
+[dependencies]
+aether-core = { path = "../aether-core" }
+aether-diag = { path = "../aether-diag" }
+glam.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[[bin]]
+name = "aether-design"
+path = "src/bin/aether-design.rs"

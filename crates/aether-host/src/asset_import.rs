@@ -446,12 +446,17 @@ pub fn import_asset(path: &Path, options: &ImportOptions) -> Result<ImportedScen
     if path.is_dir() {
         return import_pack_directory(path, options).map(|(_, scene)| scene);
     }
+    let prepared = import_presets::bind_stored(path, options)?;
+    if let Some(message) = prepared.error_message() {
+        return Err(message);
+    }
+    let options = &prepared.options;
     let ext = path
         .extension()
         .and_then(|e| e.to_str())
         .map(str::to_ascii_lowercase)
         .unwrap_or_default();
-    match ext.as_str() {
+    let mut scene = match ext.as_str() {
         "gltf" | "glb" => load_gltf_or_glb(path, options),
         "obj" => load_obj_with_mtl(path, options),
         "fbx" => {
@@ -464,7 +469,11 @@ pub fn import_asset(path: &Path, options: &ImportOptions) -> Result<ImportedScen
                 })
                 .unwrap_or(false);
             if is_binary_fbx {
-                transcode_via_blender(path, "fbx", options)
+                match fbx_binary::load(path, options) {
+                    Ok(scene) => Ok(scene),
+                    Err(fbx_binary::LoadError::Unsupported) => transcode_via_blender(path, "fbx", options),
+                    Err(fbx_binary::LoadError::Failed(message)) => Err(message),
+                }
             } else {
                 load_fbx_ascii(path, options)
             }
@@ -505,8 +514,17 @@ pub fn import_asset(path: &Path, options: &ImportOptions) -> Result<ImportedScen
             "unsupported extension '.{ext}' for {}; supported legal exports: .gltf, .glb, .obj, .fbx, .usd/.usda/.usdc, .stl, .ply, .map, .ldtk, .tmj, .tmx, .wav, .flac, .ogg, .opus (or pass a pack directory)",
             path.display()
         )),
-    }
+    }?;
+    import_presets::apply_up_axis(&mut scene, prepared.up_axis);
+    Ok(scene)
 }
+
+// Typed diagnostics live in `diag`. `import_asset` stays a string Result so existing callers do not change.
+mod diag;
+mod fbx_binary;
+pub use diag::{classify_import_error, import_asset_diag, Diagnostic, Report, Severity};
+mod import_presets;
+pub use import_presets::{reimport_asset, reimport_asset_with, ImportRequest, ReimportResult};
 
 pub fn import_pack_directory(
     root: &Path,
@@ -584,6 +602,11 @@ pub fn import_pack_directory(
         base_path = Some(textures[0].clone());
     }
 
+    let prepared = import_presets::bind_stored(root, options)?;
+    if let Some(message) = prepared.error_message() {
+        return Err(message);
+    }
+    let options = &prepared.options;
     let mut to_decode = Vec::new();
     let mut slot_map = [None, None, None, None];
     for (slot_idx, candidate) in [base_path, mr_path, emissive_path, normal_path]
@@ -623,7 +646,7 @@ pub fn import_pack_directory(
     let conversions_applied = apply_channel_conventions(&mut images, &[part.clone()], options);
     normalize_or_scale_parts(&mut [&mut part], options);
     let (bounds_min, bounds_max, total_vertices, total_triangles) = compute_scene_stats(&[part.clone()]);
-    let scene = ImportedScene {
+    let mut scene = ImportedScene {
         source_path: root.display().to_string(),
         format: "pbr_texture_pack".into(),
         convention: options.convention,
@@ -639,6 +662,7 @@ pub fn import_pack_directory(
         morph_target_count: 0,
         morph_target_names: Vec::new(),
     };
+    import_presets::apply_up_axis(&mut scene, prepared.up_axis);
     let report = json!({
         "ok": true,
         "pack_root": root.display().to_string(),

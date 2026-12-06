@@ -12,6 +12,7 @@
     "build": "tsc && vite build",
     "preview": "vite preview --host 0.0.0.0 --port 3847",
     "bench:soa": "node scripts/bench-soa.mjs",
+    "bench:gate": "node scripts/bench-gate.mjs",
     "bench:soa:native": "cargo bench -p aether-core --bench soa_step",
     "bench:wasm": "node scripts/bench-wasm.mjs",
     "bench:navmesh": "node scripts/bench-navmesh.mjs",
