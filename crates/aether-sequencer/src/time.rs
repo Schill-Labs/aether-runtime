@@ -57,6 +57,14 @@ impl Rate {
         self.numerator != 0 && self.denominator != 0
     }
 
+    pub(crate) fn is_frame_rate(self) -> bool {
+        self.is_positive() && i128::from(self.numerator) <= self.frame_ticks_numerator()
+    }
+
+    pub(crate) fn frame_ticks_numerator(self) -> i128 {
+        i128::from(TICKS_PER_SECOND) * i128::from(self.denominator)
+    }
+
     pub(crate) fn as_f64(self) -> f64 {
         f64::from(self.numerator) / f64::from(self.denominator)
     }

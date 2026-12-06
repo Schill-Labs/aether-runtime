@@ -115,11 +115,14 @@ impl Curve {
         };
         let parameter = if left.interpolation == Interpolation::WeightedBezier {
             // The authored time controls are monotone by construction.
-            let time_controls = [0.0, weights[0], 1.0 - weights[1], 1.0];
+            let first = weights[0];
+            let second = (1.0 - weights[1]).max(first);
             let (mut low, mut high) = (0.0, 1.0);
             for _ in 0..52 {
                 let mid = (low + high) * 0.5;
-                if bezier(time_controls, mid) < fraction {
+                let rest = 1.0 - mid;
+                let time = mid * (mid * mid + 3.0 * rest * (rest * first + mid * second));
+                if time < fraction {
                     low = mid;
                 } else {
                     high = mid;

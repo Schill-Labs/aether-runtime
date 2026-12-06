@@ -356,6 +356,7 @@ impl<'a> Timeline<'a> {
                     let end = sections.partition_point(|section| section.range.start < range.end);
                     for (offset, section) in sections[start..end].iter().enumerate() {
                         let overlap = range.intersection(section.range);
+                        // Ceil gives the preimage of this parent interval under floor projection.
                         let child_bound = |tick| {
                             section.source_start
                                 + section.rate.scale_ceil(tick - section.range.start) as Tick

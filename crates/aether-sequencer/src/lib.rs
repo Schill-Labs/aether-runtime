@@ -3,12 +3,14 @@
 mod curve;
 mod model;
 mod playback;
+mod production;
 mod time;
 mod timeline;
 
 pub use curve::{Curve, CurveKey, Interpolation, Tangent};
 pub use model::*;
 pub use playback::{Playback, PlaybackStep};
+pub use production::{RenderFormat, RenderMovieJob, RenderPlan, Take};
 pub use time::{Rate, Tick, TimeRange, TICKS_PER_SECOND};
 pub use timeline::*;
 
