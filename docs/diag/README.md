@@ -15,7 +15,7 @@ A diagnostic:
 
 | field | meaning |
 |---|---|
-| `code` | Stable id `AE-<AREA>-<NNNN>`. Areas: `IMP`, `VAL`, `COOK`, `GEN`, `REF`, `LVL`. |
+| `code` | Stable id `AE-<AREA>-<NNNN>`. Areas: `IMP`, `VAL`, `COOK`, `GEN`, `REF`, `LVL`, `VFX`. |
 | `severity` | `error`, `warning`, or `info`. It must match the catalog. |
 | `message` | One line, for a person. |
 | `asset` | Path or asset id the caller passed. Not canonicalized. |

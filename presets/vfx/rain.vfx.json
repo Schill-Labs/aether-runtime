@@ -1,0 +1,326 @@
+{
+  "schema": "aether.vfx.v1",
+  "version": 1,
+  "upgrade_path": {
+    "authored_version": 1,
+    "min_reader_version": 1,
+    "migrations_applied": []
+  },
+  "id": "rain",
+  "name": "Rain & Ground Splashes",
+  "category": "weather",
+  "tags": [
+    "weather",
+    "rain",
+    "collision",
+    "sub_emitter",
+    "looping"
+  ],
+  "content_flags": {
+    "gore": false,
+    "toggleable": false,
+    "flashing_lights": false
+  },
+  "seed": 2919301132,
+  "determinism": {
+    "mode": "fixed_timestep",
+    "dt_sec": 0.016666668
+  },
+  "duration_sec": 3.0,
+  "looping": true,
+  "warmup_sec": 1.0,
+  "space": "world",
+  "bounds": {
+    "kind": "fixed",
+    "min": [
+      -16.0,
+      0.0,
+      -16.0
+    ],
+    "max": [
+      16.0,
+      14.0,
+      16.0
+    ]
+  },
+  "lod": {
+    "max_particles_total": 4096,
+    "culling": {
+      "max_distance_m": 90.0,
+      "frustum_cull": true,
+      "occlusion_cull": true,
+      "offscreen_behavior": "pause"
+    },
+    "levels": [
+      {
+        "max_distance_m": 27.000002,
+        "hysteresis_m": 2.7,
+        "spawn_rate_scale": 1.0,
+        "max_particles_scale": 1.0,
+        "disable_sub_emitters": false,
+        "disable_collision": false,
+        "force_sprite_fallback": false
+      },
+      {
+        "max_distance_m": 58.499996,
+        "hysteresis_m": 4.5,
+        "spawn_rate_scale": 0.55,
+        "max_particles_scale": 0.6,
+        "disable_sub_emitters": false,
+        "disable_collision": true,
+        "force_sprite_fallback": false
+      },
+      {
+        "max_distance_m": 90.0,
+        "hysteresis_m": 5.4,
+        "spawn_rate_scale": 0.25,
+        "max_particles_scale": 0.3,
+        "disable_sub_emitters": true,
+        "disable_collision": true,
+        "force_sprite_fallback": true
+      }
+    ]
+  },
+  "budget_estimate": {
+    "peak_particles": 2372,
+    "estimated_overdraw_layers": 0.25,
+    "gpu_memory_bytes": 248576,
+    "draw_calls": 2,
+    "target_tier": "console"
+  },
+  "emitters": [
+    {
+      "id": "rain_streaks",
+      "enabled": true,
+      "seed_offset": 901,
+      "sim_target": "gpu_compute",
+      "max_particles": 3072,
+      "space": "world",
+      "origin": [
+        0.0,
+        12.0,
+        0.0
+      ],
+      "lifetime": {
+        "min": 0.85,
+        "max": 1.25
+      },
+      "shape": {
+        "kind": "box",
+        "half_extents": [
+          14.0,
+          0.6,
+          14.0
+        ],
+        "surface_only": false
+      },
+      "stages": {
+        "spawn": [
+          {
+            "type": "rate",
+            "rate_per_sec": 2200.0
+          }
+        ],
+        "init": [
+          {
+            "type": "initial_velocity",
+            "mode": "range",
+            "min": [
+              1.0,
+              -13.5,
+              0.3
+            ],
+            "max": [
+              1.8,
+              -11.0,
+              0.8
+            ]
+          },
+          {
+            "type": "initial_size",
+            "min": 0.008,
+            "max": 0.015
+          }
+        ],
+        "update": [
+          {
+            "type": "gravity",
+            "acceleration": [
+              0.0,
+              -9.81,
+              0.0
+            ]
+          },
+          {
+            "type": "wind",
+            "velocity": [
+              1.6,
+              0.0,
+              0.5
+            ],
+            "gust_strength": 0.4,
+            "gust_frequency": 0.35
+          },
+          {
+            "type": "depth_buffer_collision",
+            "thickness_m": 0.35,
+            "restitution": 0.05,
+            "friction": 0.9,
+            "kill_on_hit": true,
+            "fallback_floor_y": 0.0,
+            "emit_event": "rain_impact"
+          },
+          {
+            "type": "color_over_life",
+            "gradient": {
+              "keys": [
+                {
+                  "t": 0.0,
+                  "rgba": [
+                    0.78,
+                    0.88,
+                    1.0,
+                    0.55
+                  ]
+                },
+                {
+                  "t": 0.9,
+                  "rgba": [
+                    0.72,
+                    0.84,
+                    0.98,
+                    0.45
+                  ]
+                },
+                {
+                  "t": 1.0,
+                  "rgba": [
+                    0.65,
+                    0.78,
+                    0.95,
+                    0.0
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "render": [
+          {
+            "type": "sprite",
+            "blend_mode": "additive",
+            "alignment": {
+              "mode": "velocity_aligned"
+            },
+            "stretch_scale": 3.4,
+            "lit": false,
+            "sort_mode": "none"
+          }
+        ]
+      }
+    },
+    {
+      "id": "splash_rings",
+      "enabled": true,
+      "seed_offset": 907,
+      "sim_target": "gpu_compute",
+      "max_particles": 768,
+      "space": "world",
+      "origin": [
+        0.0,
+        0.02,
+        0.0
+      ],
+      "lifetime": {
+        "min": 0.18,
+        "max": 0.34
+      },
+      "shape": {
+        "kind": "point"
+      },
+      "stages": {
+        "spawn": [
+          {
+            "type": "on_event",
+            "event_name": "rain_impact",
+            "count": 1,
+            "inherit_position": true,
+            "inherit_velocity_scale": 0.0
+          }
+        ],
+        "init": [
+          {
+            "type": "initial_size",
+            "min": 0.03,
+            "max": 0.06
+          }
+        ],
+        "update": [
+          {
+            "type": "size_over_life",
+            "curve": {
+              "keys": [
+                {
+                  "t": 0.0,
+                  "value": 0.4
+                },
+                {
+                  "t": 1.0,
+                  "value": 2.8
+                }
+              ],
+              "interpolation": "linear"
+            }
+          },
+          {
+            "type": "color_over_life",
+            "gradient": {
+              "keys": [
+                {
+                  "t": 0.0,
+                  "rgba": [
+                    0.82,
+                    0.9,
+                    1.0,
+                    0.55
+                  ]
+                },
+                {
+                  "t": 1.0,
+                  "rgba": [
+                    0.7,
+                    0.82,
+                    0.95,
+                    0.0
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "render": [
+          {
+            "type": "sprite",
+            "texture": "textures/vfx/water_ripple.ktx2",
+            "blend_mode": "alpha",
+            "alignment": {
+              "mode": "axis_locked",
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ]
+            },
+            "stretch_scale": 0.0,
+            "soft_particles": {
+              "fade_distance_m": 0.12,
+              "contrast": 1.2
+            },
+            "lit": false,
+            "sort_mode": "none"
+          }
+        ]
+      }
+    }
+  ]
+}

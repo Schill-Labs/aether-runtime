@@ -1,0 +1,489 @@
+{
+  "schema": "aether.vfx.v1",
+  "version": 1,
+  "upgrade_path": {
+    "authored_version": 1,
+    "min_reader_version": 1,
+    "migrations_applied": []
+  },
+  "id": "lightning",
+  "name": "Lightning Bolt Strike",
+  "category": "magic",
+  "tags": [
+    "lightning",
+    "electric",
+    "ribbon",
+    "weather",
+    "one_shot"
+  ],
+  "content_flags": {
+    "gore": false,
+    "toggleable": false,
+    "flashing_lights": true
+  },
+  "seed": 2919301142,
+  "determinism": {
+    "mode": "fixed_timestep",
+    "dt_sec": 0.016666668
+  },
+  "duration_sec": 0.55,
+  "looping": false,
+  "warmup_sec": 0.0,
+  "space": "world",
+  "bounds": {
+    "kind": "fixed",
+    "min": [
+      -2.5,
+      0.0,
+      -2.5
+    ],
+    "max": [
+      2.5,
+      12.0,
+      2.5
+    ]
+  },
+  "lod": {
+    "max_particles_total": 220,
+    "culling": {
+      "max_distance_m": 220.0,
+      "frustum_cull": true,
+      "occlusion_cull": true,
+      "offscreen_behavior": "pause"
+    },
+    "levels": [
+      {
+        "max_distance_m": 66.0,
+        "hysteresis_m": 6.6,
+        "spawn_rate_scale": 1.0,
+        "max_particles_scale": 1.0,
+        "disable_sub_emitters": false,
+        "disable_collision": false,
+        "force_sprite_fallback": false
+      },
+      {
+        "max_distance_m": 143.0,
+        "hysteresis_m": 11.0,
+        "spawn_rate_scale": 0.55,
+        "max_particles_scale": 0.6,
+        "disable_sub_emitters": false,
+        "disable_collision": true,
+        "force_sprite_fallback": false
+      },
+      {
+        "max_distance_m": 220.0,
+        "hysteresis_m": 13.2,
+        "spawn_rate_scale": 0.25,
+        "max_particles_scale": 0.3,
+        "disable_sub_emitters": true,
+        "disable_collision": true,
+        "force_sprite_fallback": true
+      }
+    ]
+  },
+  "budget_estimate": {
+    "peak_particles": 155,
+    "estimated_overdraw_layers": 1.23,
+    "gpu_memory_bytes": 23808,
+    "draw_calls": 3,
+    "target_tier": "mobile"
+  },
+  "emitters": [
+    {
+      "id": "main_bolt",
+      "enabled": true,
+      "seed_offset": 1901,
+      "sim_target": "gpu_compute",
+      "max_particles": 24,
+      "space": "world",
+      "origin": [
+        0.0,
+        10.0,
+        0.0
+      ],
+      "lifetime": {
+        "min": 0.2,
+        "max": 0.35
+      },
+      "shape": {
+        "kind": "point"
+      },
+      "stages": {
+        "spawn": [
+          {
+            "type": "burst",
+            "time_sec": 0.0,
+            "count": 8,
+            "count_max": 12,
+            "cycles": 2,
+            "interval_sec": 0.09,
+            "probability": 1.0
+          }
+        ],
+        "init": [
+          {
+            "type": "initial_velocity",
+            "mode": "cone",
+            "direction": [
+              0.0,
+              -1.0,
+              0.0
+            ],
+            "angle_deg": 10.0,
+            "speed_min": 38.0,
+            "speed_max": 52.0
+          },
+          {
+            "type": "initial_size",
+            "min": 0.06,
+            "max": 0.11
+          }
+        ],
+        "update": [
+          {
+            "type": "curl_noise",
+            "strength": 38.0,
+            "frequency": 1.6,
+            "scroll_speed": 6.0,
+            "octaves": 2
+          },
+          {
+            "type": "plane_collision",
+            "point": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "normal": [
+              0.0,
+              1.0,
+              0.0
+            ],
+            "restitution": 0.0,
+            "friction": 1.0,
+            "kill_on_hit": true,
+            "emit_event": "bolt_strike"
+          },
+          {
+            "type": "alpha_over_life",
+            "curve": {
+              "keys": [
+                {
+                  "t": 0.0,
+                  "value": 1.0
+                },
+                {
+                  "t": 0.25,
+                  "value": 0.35
+                },
+                {
+                  "t": 0.5,
+                  "value": 1.0
+                },
+                {
+                  "t": 0.8,
+                  "value": 0.25
+                },
+                {
+                  "t": 1.0,
+                  "value": 0.0
+                }
+              ],
+              "interpolation": "linear"
+            }
+          },
+          {
+            "type": "color_over_life",
+            "gradient": {
+              "keys": [
+                {
+                  "t": 0.0,
+                  "rgba": [
+                    14.0,
+                    18.0,
+                    24.0,
+                    1.0
+                  ]
+                },
+                {
+                  "t": 0.6,
+                  "rgba": [
+                    6.0,
+                    11.0,
+                    20.0,
+                    0.9
+                  ]
+                },
+                {
+                  "t": 1.0,
+                  "rgba": [
+                    2.0,
+                    4.0,
+                    10.0,
+                    0.0
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "render": [
+          {
+            "type": "ribbon",
+            "texture": "textures/vfx/lightning_arc.ktx2",
+            "blend_mode": "additive",
+            "width": 0.14,
+            "width_over_trail": {
+              "keys": [
+                {
+                  "t": 0.0,
+                  "value": 1.0
+                },
+                {
+                  "t": 1.0,
+                  "value": 0.25
+                }
+              ],
+              "interpolation": "linear"
+            },
+            "max_segments": 20,
+            "min_segment_distance": 0.15,
+            "uv_tiling": 3.0,
+            "tessellation": 1,
+            "face_camera": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "strike_sparks",
+      "enabled": true,
+      "seed_offset": 1907,
+      "sim_target": "gpu_compute",
+      "max_particles": 140,
+      "space": "world",
+      "origin": [
+        0.0,
+        0.1,
+        0.0
+      ],
+      "lifetime": {
+        "min": 0.18,
+        "max": 0.45
+      },
+      "shape": {
+        "kind": "sphere",
+        "radius": 0.15,
+        "surface_only": false
+      },
+      "stages": {
+        "spawn": [
+          {
+            "type": "burst",
+            "time_sec": 0.02,
+            "count": 48,
+            "count_max": 64,
+            "cycles": 1,
+            "interval_sec": 0.0,
+            "probability": 1.0
+          },
+          {
+            "type": "on_event",
+            "event_name": "bolt_strike",
+            "count": 6,
+            "inherit_position": true,
+            "inherit_velocity_scale": 0.05
+          }
+        ],
+        "init": [
+          {
+            "type": "initial_velocity",
+            "mode": "cone",
+            "direction": [
+              0.0,
+              1.0,
+              0.0
+            ],
+            "angle_deg": 65.0,
+            "speed_min": 4.0,
+            "speed_max": 11.0
+          },
+          {
+            "type": "initial_size",
+            "min": 0.01,
+            "max": 0.022
+          }
+        ],
+        "update": [
+          {
+            "type": "gravity",
+            "acceleration": [
+              0.0,
+              -9.81,
+              0.0
+            ]
+          },
+          {
+            "type": "drag",
+            "coefficient": 1.5
+          },
+          {
+            "type": "color_over_life",
+            "gradient": {
+              "keys": [
+                {
+                  "t": 0.0,
+                  "rgba": [
+                    10.0,
+                    15.0,
+                    22.0,
+                    1.0
+                  ]
+                },
+                {
+                  "t": 1.0,
+                  "rgba": [
+                    2.0,
+                    4.0,
+                    9.0,
+                    0.0
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "render": [
+          {
+            "type": "sprite",
+            "blend_mode": "additive",
+            "alignment": {
+              "mode": "velocity_aligned"
+            },
+            "stretch_scale": 2.6,
+            "lit": false,
+            "sort_mode": "none"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ozone_smoke",
+      "enabled": true,
+      "seed_offset": 1913,
+      "sim_target": "gpu_compute",
+      "max_particles": 24,
+      "space": "world",
+      "origin": [
+        0.0,
+        0.2,
+        0.0
+      ],
+      "lifetime": {
+        "min": 0.35,
+        "max": 0.55
+      },
+      "shape": {
+        "kind": "sphere",
+        "radius": 0.25,
+        "surface_only": false
+      },
+      "stages": {
+        "spawn": [
+          {
+            "type": "burst",
+            "time_sec": 0.04,
+            "count": 10,
+            "count_max": 14,
+            "cycles": 1,
+            "interval_sec": 0.0,
+            "probability": 1.0
+          }
+        ],
+        "init": [
+          {
+            "type": "initial_velocity",
+            "mode": "range",
+            "min": [
+              -0.6,
+              0.6,
+              -0.6
+            ],
+            "max": [
+              0.6,
+              1.6,
+              0.6
+            ]
+          },
+          {
+            "type": "initial_size",
+            "min": 0.25,
+            "max": 0.45
+          }
+        ],
+        "update": [
+          {
+            "type": "drag",
+            "coefficient": 2.5
+          },
+          {
+            "type": "color_over_life",
+            "gradient": {
+              "keys": [
+                {
+                  "t": 0.0,
+                  "rgba": [
+                    0.55,
+                    0.65,
+                    0.85,
+                    0.45
+                  ]
+                },
+                {
+                  "t": 1.0,
+                  "rgba": [
+                    0.3,
+                    0.34,
+                    0.42,
+                    0.0
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "render": [
+          {
+            "type": "sprite",
+            "texture": "textures/vfx/smoke_puff_4x4.ktx2",
+            "blend_mode": "alpha",
+            "alignment": {
+              "mode": "camera_facing"
+            },
+            "stretch_scale": 0.0,
+            "soft_particles": {
+              "fade_distance_m": 0.4,
+              "contrast": 1.2
+            },
+            "flipbook": {
+              "cols": 4,
+              "rows": 4,
+              "fps": 24.0,
+              "loop_mode": "lifetime_mapped",
+              "frame_blending": true,
+              "random_start_frame": true
+            },
+            "lit": true,
+            "sort_mode": "back_to_front"
+          },
+          {
+            "type": "point_light",
+            "color_scale": 14.0,
+            "radius": 18.0,
+            "max_lights": 1
+          }
+        ]
+      }
+    }
+  ]
+}

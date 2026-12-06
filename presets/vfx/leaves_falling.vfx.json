@@ -1,0 +1,363 @@
+{
+  "schema": "aether.vfx.v1",
+  "version": 1,
+  "upgrade_path": {
+    "authored_version": 1,
+    "min_reader_version": 1,
+    "migrations_applied": []
+  },
+  "id": "leaves_falling",
+  "name": "Autumn Leaves Falling",
+  "category": "nature",
+  "tags": [
+    "nature",
+    "foliage",
+    "leaves",
+    "mesh",
+    "looping"
+  ],
+  "content_flags": {
+    "gore": false,
+    "toggleable": false,
+    "flashing_lights": false
+  },
+  "seed": 2919301146,
+  "determinism": {
+    "mode": "fixed_timestep",
+    "dt_sec": 0.016666668
+  },
+  "duration_sec": 6.0,
+  "looping": true,
+  "warmup_sec": 2.5,
+  "space": "world",
+  "bounds": {
+    "kind": "fixed",
+    "min": [
+      -7.0,
+      0.0,
+      -7.0
+    ],
+    "max": [
+      7.0,
+      7.5,
+      7.0
+    ]
+  },
+  "lod": {
+    "max_particles_total": 180,
+    "culling": {
+      "max_distance_m": 85.0,
+      "frustum_cull": true,
+      "occlusion_cull": true,
+      "offscreen_behavior": "pause"
+    },
+    "levels": [
+      {
+        "max_distance_m": 25.500002,
+        "hysteresis_m": 2.55,
+        "spawn_rate_scale": 1.0,
+        "max_particles_scale": 1.0,
+        "disable_sub_emitters": false,
+        "disable_collision": false,
+        "force_sprite_fallback": false
+      },
+      {
+        "max_distance_m": 55.249996,
+        "hysteresis_m": 4.25,
+        "spawn_rate_scale": 0.55,
+        "max_particles_scale": 0.6,
+        "disable_sub_emitters": false,
+        "disable_collision": true,
+        "force_sprite_fallback": false
+      },
+      {
+        "max_distance_m": 85.0,
+        "hysteresis_m": 5.1,
+        "spawn_rate_scale": 0.25,
+        "max_particles_scale": 0.3,
+        "disable_sub_emitters": true,
+        "disable_collision": true,
+        "force_sprite_fallback": true
+      }
+    ]
+  },
+  "budget_estimate": {
+    "peak_particles": 138,
+    "estimated_overdraw_layers": 0.25,
+    "gpu_memory_bytes": 12544,
+    "draw_calls": 2,
+    "target_tier": "mobile"
+  },
+  "emitters": [
+    {
+      "id": "autumn_leaves",
+      "enabled": true,
+      "seed_offset": 2301,
+      "sim_target": "gpu_compute",
+      "max_particles": 120,
+      "space": "world",
+      "origin": [
+        0.0,
+        5.5,
+        0.0
+      ],
+      "lifetime": {
+        "min": 4.0,
+        "max": 7.5
+      },
+      "shape": {
+        "kind": "box",
+        "half_extents": [
+          4.5,
+          0.8,
+          4.5
+        ],
+        "surface_only": false
+      },
+      "stages": {
+        "spawn": [
+          {
+            "type": "rate",
+            "rate_per_sec": 18.0
+          }
+        ],
+        "init": [
+          {
+            "type": "initial_velocity",
+            "mode": "range",
+            "min": [
+              -0.3,
+              -0.9,
+              -0.3
+            ],
+            "max": [
+              0.4,
+              -0.4,
+              0.3
+            ]
+          },
+          {
+            "type": "initial_size",
+            "min": 0.05,
+            "max": 0.11,
+            "non_uniform_scale": [
+              1.0,
+              0.2,
+              1.3
+            ]
+          },
+          {
+            "type": "initial_rotation",
+            "angle_min_deg": 0.0,
+            "angle_max_deg": 360.0,
+            "angular_velocity_min_deg": -110.0,
+            "angular_velocity_max_deg": 110.0
+          },
+          {
+            "type": "initial_color",
+            "rgba": [
+              0.76,
+              0.32,
+              0.08,
+              1.0
+            ],
+            "rgba_max": [
+              0.92,
+              0.62,
+              0.14,
+              1.0
+            ]
+          }
+        ],
+        "update": [
+          {
+            "type": "gravity",
+            "acceleration": [
+              0.0,
+              -1.2,
+              0.0
+            ]
+          },
+          {
+            "type": "drag",
+            "coefficient": 1.8
+          },
+          {
+            "type": "wind",
+            "velocity": [
+              1.1,
+              0.0,
+              0.4
+            ],
+            "gust_strength": 0.75,
+            "gust_frequency": 0.25
+          },
+          {
+            "type": "curl_noise",
+            "strength": 2.2,
+            "frequency": 0.9,
+            "scroll_speed": 0.45,
+            "octaves": 2
+          },
+          {
+            "type": "plane_collision",
+            "point": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "normal": [
+              0.0,
+              1.0,
+              0.0
+            ],
+            "restitution": 0.05,
+            "friction": 0.95,
+            "kill_on_hit": false
+          },
+          {
+            "type": "alpha_over_life",
+            "curve": {
+              "keys": [
+                {
+                  "t": 0.0,
+                  "value": 0.0
+                },
+                {
+                  "t": 0.1,
+                  "value": 1.0
+                },
+                {
+                  "t": 0.85,
+                  "value": 1.0
+                },
+                {
+                  "t": 1.0,
+                  "value": 0.0
+                }
+              ],
+              "interpolation": "linear"
+            }
+          }
+        ],
+        "render": [
+          {
+            "type": "mesh",
+            "mesh_asset": "meshes/vfx/leaf_card.glb",
+            "material_asset": "materials/vfx/autumn_leaf.mat.json",
+            "texture": "textures/vfx/autumn_leaf_albedo.ktx2",
+            "blend_mode": "alpha",
+            "cast_shadows": true,
+            "orient_to_velocity": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "canopy_pollen",
+      "enabled": true,
+      "seed_offset": 2309,
+      "sim_target": "gpu_compute",
+      "max_particles": 48,
+      "space": "world",
+      "origin": [
+        0.0,
+        3.0,
+        0.0
+      ],
+      "lifetime": {
+        "min": 3.5,
+        "max": 6.0
+      },
+      "shape": {
+        "kind": "box",
+        "half_extents": [
+          4.2,
+          1.8,
+          4.2
+        ],
+        "surface_only": false
+      },
+      "stages": {
+        "spawn": [
+          {
+            "type": "rate",
+            "rate_per_sec": 9.0
+          }
+        ],
+        "init": [
+          {
+            "type": "initial_size",
+            "min": 0.008,
+            "max": 0.016
+          }
+        ],
+        "update": [
+          {
+            "type": "wind",
+            "velocity": [
+              0.35,
+              0.0,
+              0.15
+            ],
+            "gust_strength": 0.3,
+            "gust_frequency": 0.2
+          },
+          {
+            "type": "curl_noise",
+            "strength": 0.35,
+            "frequency": 0.8,
+            "scroll_speed": 0.2,
+            "octaves": 1
+          },
+          {
+            "type": "color_over_life",
+            "gradient": {
+              "keys": [
+                {
+                  "t": 0.0,
+                  "rgba": [
+                    1.5,
+                    1.3,
+                    0.7,
+                    0.0
+                  ]
+                },
+                {
+                  "t": 0.4,
+                  "rgba": [
+                    1.8,
+                    1.5,
+                    0.8,
+                    0.5
+                  ]
+                },
+                {
+                  "t": 1.0,
+                  "rgba": [
+                    1.2,
+                    1.0,
+                    0.5,
+                    0.0
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "render": [
+          {
+            "type": "sprite",
+            "blend_mode": "additive",
+            "alignment": {
+              "mode": "camera_facing"
+            },
+            "stretch_scale": 0.0,
+            "lit": false,
+            "sort_mode": "none"
+          }
+        ]
+      }
+    }
+  ]
+}
