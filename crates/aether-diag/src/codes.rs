@@ -27,7 +27,7 @@ pub struct CodeInfo {
 }
 
 impl CodeInfo {
-    /// `IMP`, `VAL`, `COOK`, `GEN`, or `REF`.
+    /// `IMP`, `VAL`, `COOK`, `GEN`, `REF`, or `HUD`.
     pub fn area(self) -> &'static str {
         match self.code.split('-').nth(1) {
             Some("IMP") => "IMP",
@@ -35,6 +35,7 @@ impl CodeInfo {
             Some("COOK") => "COOK",
             Some("GEN") => "GEN",
             Some("REF") => "REF",
+            Some("HUD") => "HUD",
             _ => "UNK",
         }
     }
@@ -253,7 +254,27 @@ codes! {
     (REF_UNKNOWN, "AE-REF-0009", Severity::Error, "The asset id or path is not in the graph.", Some("check_path"), false, false),
 }
 
-/// Every registered code: the shared table, presets, binary FBX, game-ready, then the asset graph.
+// In-game UI/HUD kit (aether-hud). Own contiguous block so AE-HUD stays isolated.
+codes! {
+    HUD_CODES;
+    (HUD_PARSE, "AE-HUD-0001", Severity::Error, "The HUD layout or theme JSON could not be parsed.", Some("fix_hud_json"), false, false),
+    (HUD_UNSUPPORTED_VERSION, "AE-HUD-0002", Severity::Error, "The HUD document schema version is unsupported by this runtime.", Some("upgrade_hud_schema"), false, false),
+    (HUD_DUPLICATE_ID, "AE-HUD-0003", Severity::Error, "Two or more widgets in a HUD document share the same id.", Some("dedupe_hud_ids"), false, false),
+    (HUD_INVALID_STYLE_REF, "AE-HUD-0004", Severity::Warning, "A widget references a style class or theme token that is not defined.", Some("define_hud_style"), false, false),
+    (HUD_MISSING_BINDING, "AE-HUD-0101", Severity::Error, "A widget data binding path is missing from the data store.", Some("bind_hud_path"), false, false),
+    (HUD_BINDING_TYPE_MISMATCH, "AE-HUD-0102", Severity::Warning, "A widget data binding resolved to an incompatible value type.", Some("fix_hud_binding_type"), false, false),
+    (HUD_MISSING_LOC_KEY, "AE-HUD-0103", Severity::Warning, "A widget localisation key is missing from the active locale table.", Some("add_hud_loc_key"), false, false),
+    (HUD_SAFE_AREA_VIOLATION, "AE-HUD-0201", Severity::Warning, "A safe-area widget extends outside the viewport safe area.", Some("clamp_to_safe_area"), true, false),
+    (HUD_OVERLAP, "AE-HUD-0202", Severity::Warning, "Sibling interactive or critical widgets overlap inside the HUD layout.", Some("separate_hud_widgets"), false, false),
+    (HUD_NON_FINITE_LAYOUT, "AE-HUD-0203", Severity::Error, "A widget layout property contains NaN, infinite, or invalid negative dimensions.", Some("sanitize_hud_layout"), true, false),
+    (HUD_WCAG_CONTRAST, "AE-HUD-0301", Severity::Warning, "A widget foreground and background color pair fails WCAG 2.1 contrast requirements.", Some("adjust_hud_contrast"), true, false),
+    (HUD_TINY_TOUCH_TARGET, "AE-HUD-0302", Severity::Warning, "An interactive widget hit target is smaller than the minimum touch target size.", Some("enlarge_touch_target"), true, false),
+    (HUD_BROKEN_NAV_TARGET, "AE-HUD-0401", Severity::Error, "An explicit directional focus neighbor points to an unknown or non-focusable widget.", Some("fix_hud_nav_target"), false, false),
+    (HUD_UNREACHABLE_FOCUS, "AE-HUD-0402", Severity::Warning, "A focusable widget cannot be reached via directional gamepad navigation from the focus root.", Some("connect_hud_focus"), false, false),
+    (HUD_BAD_NINE_SLICE, "AE-HUD-0501", Severity::Error, "A 9-slice sprite has non-positive texture dimensions or borders exceeding the texture bounds.", Some("fix_hud_nine_slice"), false, false),
+}
+
+/// Every registered code: the shared table, presets, binary FBX, game-ready, asset graph, then HUD.
 pub fn iter_codes() -> impl Iterator<Item = &'static CodeInfo> {
     CODES
         .iter()
@@ -261,6 +282,7 @@ pub fn iter_codes() -> impl Iterator<Item = &'static CodeInfo> {
         .chain(FBX_BINARY_CODES.iter())
         .chain(GAMEREADY_CODES.iter())
         .chain(REF_CODES.iter())
+        .chain(HUD_CODES.iter())
 }
 
 /// Look up `code`.

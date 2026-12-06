@@ -799,6 +799,156 @@
       "reserved": false,
       "severity": "error",
       "summary": "The asset id or path is not in the graph."
+    },
+    {
+      "area": "HUD",
+      "code": "AE-HUD-0001",
+      "docs": "docs/diag/codes.json#AE-HUD-0001",
+      "fix_auto": false,
+      "fix_kind": "fix_hud_json",
+      "reserved": false,
+      "severity": "error",
+      "summary": "The HUD layout or theme JSON could not be parsed."
+    },
+    {
+      "area": "HUD",
+      "code": "AE-HUD-0002",
+      "docs": "docs/diag/codes.json#AE-HUD-0002",
+      "fix_auto": false,
+      "fix_kind": "upgrade_hud_schema",
+      "reserved": false,
+      "severity": "error",
+      "summary": "The HUD document schema version is unsupported by this runtime."
+    },
+    {
+      "area": "HUD",
+      "code": "AE-HUD-0003",
+      "docs": "docs/diag/codes.json#AE-HUD-0003",
+      "fix_auto": false,
+      "fix_kind": "dedupe_hud_ids",
+      "reserved": false,
+      "severity": "error",
+      "summary": "Two or more widgets in a HUD document share the same id."
+    },
+    {
+      "area": "HUD",
+      "code": "AE-HUD-0004",
+      "docs": "docs/diag/codes.json#AE-HUD-0004",
+      "fix_auto": false,
+      "fix_kind": "define_hud_style",
+      "reserved": false,
+      "severity": "warning",
+      "summary": "A widget references a style class or theme token that is not defined."
+    },
+    {
+      "area": "HUD",
+      "code": "AE-HUD-0101",
+      "docs": "docs/diag/codes.json#AE-HUD-0101",
+      "fix_auto": false,
+      "fix_kind": "bind_hud_path",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A widget data binding path is missing from the data store."
+    },
+    {
+      "area": "HUD",
+      "code": "AE-HUD-0102",
+      "docs": "docs/diag/codes.json#AE-HUD-0102",
+      "fix_auto": false,
+      "fix_kind": "fix_hud_binding_type",
+      "reserved": false,
+      "severity": "warning",
+      "summary": "A widget data binding resolved to an incompatible value type."
+    },
+    {
+      "area": "HUD",
+      "code": "AE-HUD-0103",
+      "docs": "docs/diag/codes.json#AE-HUD-0103",
+      "fix_auto": false,
+      "fix_kind": "add_hud_loc_key",
+      "reserved": false,
+      "severity": "warning",
+      "summary": "A widget localisation key is missing from the active locale table."
+    },
+    {
+      "area": "HUD",
+      "code": "AE-HUD-0201",
+      "docs": "docs/diag/codes.json#AE-HUD-0201",
+      "fix_auto": true,
+      "fix_kind": "clamp_to_safe_area",
+      "reserved": false,
+      "severity": "warning",
+      "summary": "A safe-area widget extends outside the viewport safe area."
+    },
+    {
+      "area": "HUD",
+      "code": "AE-HUD-0202",
+      "docs": "docs/diag/codes.json#AE-HUD-0202",
+      "fix_auto": false,
+      "fix_kind": "separate_hud_widgets",
+      "reserved": false,
+      "severity": "warning",
+      "summary": "Sibling interactive or critical widgets overlap inside the HUD layout."
+    },
+    {
+      "area": "HUD",
+      "code": "AE-HUD-0203",
+      "docs": "docs/diag/codes.json#AE-HUD-0203",
+      "fix_auto": true,
+      "fix_kind": "sanitize_hud_layout",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A widget layout property contains NaN, infinite, or invalid negative dimensions."
+    },
+    {
+      "area": "HUD",
+      "code": "AE-HUD-0301",
+      "docs": "docs/diag/codes.json#AE-HUD-0301",
+      "fix_auto": true,
+      "fix_kind": "adjust_hud_contrast",
+      "reserved": false,
+      "severity": "warning",
+      "summary": "A widget foreground and background color pair fails WCAG 2.1 contrast requirements."
+    },
+    {
+      "area": "HUD",
+      "code": "AE-HUD-0302",
+      "docs": "docs/diag/codes.json#AE-HUD-0302",
+      "fix_auto": true,
+      "fix_kind": "enlarge_touch_target",
+      "reserved": false,
+      "severity": "warning",
+      "summary": "An interactive widget hit target is smaller than the minimum touch target size."
+    },
+    {
+      "area": "HUD",
+      "code": "AE-HUD-0401",
+      "docs": "docs/diag/codes.json#AE-HUD-0401",
+      "fix_auto": false,
+      "fix_kind": "fix_hud_nav_target",
+      "reserved": false,
+      "severity": "error",
+      "summary": "An explicit directional focus neighbor points to an unknown or non-focusable widget."
+    },
+    {
+      "area": "HUD",
+      "code": "AE-HUD-0402",
+      "docs": "docs/diag/codes.json#AE-HUD-0402",
+      "fix_auto": false,
+      "fix_kind": "connect_hud_focus",
+      "reserved": false,
+      "severity": "warning",
+      "summary": "A focusable widget cannot be reached via directional gamepad navigation from the focus root."
+    },
+    {
+      "area": "HUD",
+      "code": "AE-HUD-0501",
+      "docs": "docs/diag/codes.json#AE-HUD-0501",
+      "fix_auto": false,
+      "fix_kind": "fix_hud_nine_slice",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A 9-slice sprite has non-positive texture dimensions or borders exceeding the texture bounds."
     }
   ],
   "schema": "aether.diag.catalog.v1"
