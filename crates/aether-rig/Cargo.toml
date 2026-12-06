@@ -1,0 +1,13 @@
+[package]
+name = "aether-rig"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "AAA humanoid skeleton standard, multi-DCC auto-mapping, pose normalization, animation retargeting, and aether-diag rig validation"
+
+[dependencies]
+aether-diag = { path = "../aether-diag" }
+glam = { workspace = true, features = ["serde"] }
+serde.workspace = true
+serde_json.workspace = true

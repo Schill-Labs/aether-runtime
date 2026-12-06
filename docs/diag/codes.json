@@ -799,6 +799,206 @@
       "reserved": false,
       "severity": "error",
       "summary": "The asset id or path is not in the graph."
+    },
+    {
+      "area": "RIG",
+      "code": "AE-RIG-0001",
+      "docs": "docs/diag/codes.json#AE-RIG-0001",
+      "fix_auto": false,
+      "fix_kind": "inspect_rig",
+      "reserved": false,
+      "severity": "error",
+      "summary": "Skeleton has no joints."
+    },
+    {
+      "area": "RIG",
+      "code": "AE-RIG-0002",
+      "docs": "docs/diag/codes.json#AE-RIG-0002",
+      "fix_auto": false,
+      "fix_kind": "rename_bone",
+      "reserved": false,
+      "severity": "warning",
+      "summary": "Two or more joints share the same bone name."
+    },
+    {
+      "area": "RIG",
+      "code": "AE-RIG-0003",
+      "docs": "docs/diag/codes.json#AE-RIG-0003",
+      "fix_auto": false,
+      "fix_kind": "repair_hierarchy",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A joint references an out-of-range parent index or itself."
+    },
+    {
+      "area": "RIG",
+      "code": "AE-RIG-0004",
+      "docs": "docs/diag/codes.json#AE-RIG-0004",
+      "fix_auto": false,
+      "fix_kind": "repair_hierarchy",
+      "reserved": false,
+      "severity": "error",
+      "summary": "Skeleton parent links contain a cycle."
+    },
+    {
+      "area": "RIG",
+      "code": "AE-RIG-0005",
+      "docs": "docs/diag/codes.json#AE-RIG-0005",
+      "fix_auto": false,
+      "fix_kind": "map_humanoid_bone",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A required canonical humanoid bone is not mapped."
+    },
+    {
+      "area": "RIG",
+      "code": "AE-RIG-0006",
+      "docs": "docs/diag/codes.json#AE-RIG-0006",
+      "fix_auto": false,
+      "fix_kind": "repair_hierarchy",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A mapped humanoid bone violates canonical ancestor/descendant hierarchy."
+    },
+    {
+      "area": "RIG",
+      "code": "AE-RIG-0007",
+      "docs": "docs/diag/codes.json#AE-RIG-0007",
+      "fix_auto": false,
+      "fix_kind": "map_humanoid_bone",
+      "reserved": false,
+      "severity": "error",
+      "summary": "Two canonical humanoid bones map to the same skeleton joint."
+    },
+    {
+      "area": "RIG",
+      "code": "AE-RIG-0008",
+      "docs": "docs/diag/codes.json#AE-RIG-0008",
+      "fix_auto": true,
+      "fix_kind": "sanitize_rest_pose",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A joint rest transform contains NaN or infinite components."
+    },
+    {
+      "area": "RIG",
+      "code": "AE-RIG-0009",
+      "docs": "docs/diag/codes.json#AE-RIG-0009",
+      "fix_auto": true,
+      "fix_kind": "normalize_bone_scale",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A joint rest scale has a near-zero axis component."
+    },
+    {
+      "area": "RIG",
+      "code": "AE-RIG-0010",
+      "docs": "docs/diag/codes.json#AE-RIG-0010",
+      "fix_auto": false,
+      "fix_kind": "freeze_bone_scale",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A joint rest scale is negative or mirrored (negative determinant)."
+    },
+    {
+      "area": "RIG",
+      "code": "AE-RIG-0011",
+      "docs": "docs/diag/codes.json#AE-RIG-0011",
+      "fix_auto": true,
+      "fix_kind": "normalize_bone_scale",
+      "reserved": false,
+      "severity": "warning",
+      "summary": "A joint rest scale is non-uniform, which can shear child rotations and skinning."
+    },
+    {
+      "area": "RIG",
+      "code": "AE-RIG-0012",
+      "docs": "docs/diag/codes.json#AE-RIG-0012",
+      "fix_auto": true,
+      "fix_kind": "sanitize_rest_pose",
+      "reserved": false,
+      "severity": "warning",
+      "summary": "A joint rest rotation quaternion is not unit length."
+    },
+    {
+      "area": "RIG",
+      "code": "AE-RIG-0013",
+      "docs": "docs/diag/codes.json#AE-RIG-0013",
+      "fix_auto": false,
+      "fix_kind": "normalize_rest_pose",
+      "reserved": false,
+      "severity": "warning",
+      "summary": "Rest pose fails humanoid anatomical sanity (vertical ordering, symmetry, or extreme bend)."
+    },
+    {
+      "area": "RIG",
+      "code": "AE-RIG-0014",
+      "docs": "docs/diag/codes.json#AE-RIG-0014",
+      "fix_auto": false,
+      "fix_kind": "review_proportions",
+      "reserved": false,
+      "severity": "warning",
+      "summary": "A bone segment length or limb proportion ratio is outside humanoid bounds."
+    },
+    {
+      "area": "RIG",
+      "code": "AE-RIG-0015",
+      "docs": "docs/diag/codes.json#AE-RIG-0015",
+      "fix_auto": false,
+      "fix_kind": "fix_joint_limits",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A joint rotational limit has invalid bounds (min > max, non-finite, or exceeds +/-180 deg)."
+    },
+    {
+      "area": "RIG",
+      "code": "AE-RIG-0016",
+      "docs": "docs/diag/codes.json#AE-RIG-0016",
+      "fix_auto": false,
+      "fix_kind": "fix_joint_limits",
+      "reserved": false,
+      "severity": "warning",
+      "summary": "A joint rest rotation lies outside its configured joint limits."
+    },
+    {
+      "area": "RIG",
+      "code": "AE-RIG-0017",
+      "docs": "docs/diag/codes.json#AE-RIG-0017",
+      "fix_auto": false,
+      "fix_kind": "prune_rig_bones",
+      "reserved": false,
+      "severity": "warning",
+      "summary": "Skeleton joint count exceeds the character bone budget."
+    },
+    {
+      "area": "RIG",
+      "code": "AE-RIG-0018",
+      "docs": "docs/diag/codes.json#AE-RIG-0018",
+      "fix_auto": false,
+      "fix_kind": "review_bone_map",
+      "reserved": false,
+      "severity": "warning",
+      "summary": "Automatic humanoid mapping confidence is below the recommended threshold."
+    },
+    {
+      "area": "RIG",
+      "code": "AE-RIG-0019",
+      "docs": "docs/diag/codes.json#AE-RIG-0019",
+      "fix_auto": false,
+      "fix_kind": "migrate_rig_profile",
+      "reserved": false,
+      "severity": "error",
+      "summary": "Rig profile JSON schema version is unsupported or invalid."
+    },
+    {
+      "area": "RIG",
+      "code": "AE-RIG-0020",
+      "docs": "docs/diag/codes.json#AE-RIG-0020",
+      "fix_auto": false,
+      "fix_kind": "fix_twist_config",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A twist bone configuration references invalid joints, non-unit axis, or out-of-range weight."
     }
   ],
   "schema": "aether.diag.catalog.v1"

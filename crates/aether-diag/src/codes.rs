@@ -27,7 +27,7 @@ pub struct CodeInfo {
 }
 
 impl CodeInfo {
-    /// `IMP`, `VAL`, `COOK`, `GEN`, or `REF`.
+    /// `IMP`, `VAL`, `COOK`, `GEN`, `REF`, or `RIG`.
     pub fn area(self) -> &'static str {
         match self.code.split('-').nth(1) {
             Some("IMP") => "IMP",
@@ -35,6 +35,7 @@ impl CodeInfo {
             Some("COOK") => "COOK",
             Some("GEN") => "GEN",
             Some("REF") => "REF",
+            Some("RIG") => "RIG",
             _ => "UNK",
         }
     }
@@ -253,7 +254,32 @@ codes! {
     (REF_UNKNOWN, "AE-REF-0009", Severity::Error, "The asset id or path is not in the graph.", Some("check_path"), false, false),
 }
 
-/// Every registered code: the shared table, presets, binary FBX, game-ready, then the asset graph.
+// Humanoid rig standard, mapping, and validation (`aether-rig`).
+codes! {
+    RIG_CODES;
+    (RIG_EMPTY_SKELETON, "AE-RIG-0001", Severity::Error, "Skeleton has no joints.", Some("inspect_rig"), false, false),
+    (RIG_DUPLICATE_BONE_NAME, "AE-RIG-0002", Severity::Warning, "Two or more joints share the same bone name.", Some("rename_bone"), false, false),
+    (RIG_INVALID_PARENT, "AE-RIG-0003", Severity::Error, "A joint references an out-of-range parent index or itself.", Some("repair_hierarchy"), false, false),
+    (RIG_CYCLE, "AE-RIG-0004", Severity::Error, "Skeleton parent links contain a cycle.", Some("repair_hierarchy"), false, false),
+    (RIG_MISSING_REQUIRED_BONE, "AE-RIG-0005", Severity::Error, "A required canonical humanoid bone is not mapped.", Some("map_humanoid_bone"), false, false),
+    (RIG_BAD_HIERARCHY, "AE-RIG-0006", Severity::Error, "A mapped humanoid bone violates canonical ancestor/descendant hierarchy.", Some("repair_hierarchy"), false, false),
+    (RIG_DUPLICATE_MAPPING, "AE-RIG-0007", Severity::Error, "Two canonical humanoid bones map to the same skeleton joint.", Some("map_humanoid_bone"), false, false),
+    (RIG_NON_FINITE_TRANSFORM, "AE-RIG-0008", Severity::Error, "A joint rest transform contains NaN or infinite components.", Some("sanitize_rest_pose"), true, false),
+    (RIG_ZERO_SCALE, "AE-RIG-0009", Severity::Error, "A joint rest scale has a near-zero axis component.", Some("normalize_bone_scale"), true, false),
+    (RIG_MIRRORED_SCALE, "AE-RIG-0010", Severity::Error, "A joint rest scale is negative or mirrored (negative determinant).", Some("freeze_bone_scale"), false, false),
+    (RIG_NON_UNIFORM_SCALE, "AE-RIG-0011", Severity::Warning, "A joint rest scale is non-uniform, which can shear child rotations and skinning.", Some("normalize_bone_scale"), true, false),
+    (RIG_UNNORMALIZED_ROTATION, "AE-RIG-0012", Severity::Warning, "A joint rest rotation quaternion is not unit length.", Some("sanitize_rest_pose"), true, false),
+    (RIG_REST_POSE_INSANE, "AE-RIG-0013", Severity::Warning, "Rest pose fails humanoid anatomical sanity (vertical ordering, symmetry, or extreme bend).", Some("normalize_rest_pose"), false, false),
+    (RIG_BONE_LENGTH_RATIO, "AE-RIG-0014", Severity::Warning, "A bone segment length or limb proportion ratio is outside humanoid bounds.", Some("review_proportions"), false, false),
+    (RIG_INVALID_JOINT_LIMIT, "AE-RIG-0015", Severity::Error, "A joint rotational limit has invalid bounds (min > max, non-finite, or exceeds +/-180 deg).", Some("fix_joint_limits"), false, false),
+    (RIG_REST_OUTSIDE_LIMIT, "AE-RIG-0016", Severity::Warning, "A joint rest rotation lies outside its configured joint limits.", Some("fix_joint_limits"), false, false),
+    (RIG_EXCESSIVE_BONES, "AE-RIG-0017", Severity::Warning, "Skeleton joint count exceeds the character bone budget.", Some("prune_rig_bones"), false, false),
+    (RIG_LOW_MAPPING_CONFIDENCE, "AE-RIG-0018", Severity::Warning, "Automatic humanoid mapping confidence is below the recommended threshold.", Some("review_bone_map"), false, false),
+    (RIG_PROFILE_SCHEMA, "AE-RIG-0019", Severity::Error, "Rig profile JSON schema version is unsupported or invalid.", Some("migrate_rig_profile"), false, false),
+    (RIG_INVALID_TWIST_CONFIG, "AE-RIG-0020", Severity::Error, "A twist bone configuration references invalid joints, non-unit axis, or out-of-range weight.", Some("fix_twist_config"), false, false),
+}
+
+/// Every registered code: the shared table, presets, binary FBX, game-ready, asset graph, then rig.
 pub fn iter_codes() -> impl Iterator<Item = &'static CodeInfo> {
     CODES
         .iter()
@@ -261,6 +287,7 @@ pub fn iter_codes() -> impl Iterator<Item = &'static CodeInfo> {
         .chain(FBX_BINARY_CODES.iter())
         .chain(GAMEREADY_CODES.iter())
         .chain(REF_CODES.iter())
+        .chain(RIG_CODES.iter())
 }
 
 /// Look up `code`.
