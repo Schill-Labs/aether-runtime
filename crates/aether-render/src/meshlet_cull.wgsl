@@ -140,9 +140,15 @@ fn is_hiz_occluded(vp: mat4x4<f32>, world_center: vec3<f32>, world_radius: f32) 
     let mip = min(u32(ceil(log2(max(max_dim, 1.0)))), max_mip);
 
     let mip_dims = vec2<i32>(textureDimensions(hiz_tex, i32(mip)));
-    let mip_max = max(mip_dims - vec2<i32>(1, 1), vec2<i32>(0, 0));
-    let p0 = clamp(vec2<i32>(c_min * vec2<f32>(mip_dims)), vec2<i32>(0, 0), mip_max);
-    let p1 = clamp(vec2<i32>(c_max * vec2<f32>(mip_dims)), vec2<i32>(0, 0), mip_max);
+    let mip_max = mip_dims - vec2<i32>(1);
+    // Reduction pairs base pixels in power-of-two tiles and folds any remainder into the last tile.
+    let uv_to_tile = cull.hiz_params.yz / f32(1u << mip);
+    let p0 = min(vec2<i32>(c_min * uv_to_tile), mip_max);
+    let p1 = min(vec2<i32>(c_max * uv_to_tile), mip_max);
+    // A capped pyramid may have no mip where four taps cover the whole footprint.
+    if any(p1 - p0 > vec2<i32>(1)) {
+        return false;
+    }
 
     let z00 = textureLoad(hiz_tex, vec2<i32>(p0.x, p0.y), i32(mip)).r;
     let z10 = textureLoad(hiz_tex, vec2<i32>(p1.x, p0.y), i32(mip)).r;
