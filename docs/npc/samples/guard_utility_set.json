@@ -1,0 +1,118 @@
+{
+  "schema": "aether.npc.utility.v1",
+  "name": "guard_tactical_utility",
+  "policy": {
+    "mode": "highest_score"
+  },
+  "use_compensation": true,
+  "commitment_override_margin": 0.35,
+  "actions": [
+    {
+      "id": "sprint_pursue",
+      "weight": 1.0,
+      "inertia_bonus": 0.12,
+      "min_commitment_secs": 0.5,
+      "cooldown_secs": 0.0,
+      "considerations": [
+        {
+          "name": "target_visible",
+          "input_key": "perception.target_visible",
+          "min": 0.0,
+          "max": 1.0,
+          "curve": {
+            "kind": "linear",
+            "slope": 1.0,
+            "intercept": 0.0
+          }
+        },
+        {
+          "name": "stamina_reserve",
+          "input_key": "guard.stamina",
+          "min": 0.0,
+          "max": 100.0,
+          "curve": {
+            "kind": "logistic",
+            "steepness": 10.0,
+            "midpoint": 0.3
+          }
+        },
+        {
+          "name": "pursuit_distance",
+          "input_key": "perception.target_distance",
+          "min": 0.0,
+          "max": 30.0,
+          "curve": {
+            "kind": "piecewise_linear",
+            "points": [
+              [0.0, 0.2],
+              [0.15, 0.95],
+              [0.6, 0.85],
+              [1.0, 0.4]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "cautious_advance",
+      "weight": 0.9,
+      "inertia_bonus": 0.1,
+      "min_commitment_secs": 0.5,
+      "cooldown_secs": 0.0,
+      "considerations": [
+        {
+          "name": "has_target",
+          "input_key": "perception.has_target",
+          "min": 0.0,
+          "max": 1.0,
+          "curve": {
+            "kind": "linear",
+            "slope": 1.0,
+            "intercept": 0.0
+          }
+        },
+        {
+          "name": "health_caution",
+          "input_key": "guard.health",
+          "min": 0.0,
+          "max": 100.0,
+          "curve": {
+            "kind": "quadratic",
+            "exponent": 0.6
+          }
+        }
+      ]
+    },
+    {
+      "id": "take_cover_regroup",
+      "weight": 1.15,
+      "inertia_bonus": 0.15,
+      "min_commitment_secs": 1.0,
+      "cooldown_secs": 3.0,
+      "considerations": [
+        {
+          "name": "low_health",
+          "input_key": "guard.health",
+          "min": 0.0,
+          "max": 100.0,
+          "invert": true,
+          "curve": {
+            "kind": "quadratic",
+            "exponent": 2.0
+          }
+        },
+        {
+          "name": "under_threat",
+          "input_key": "perception.awareness",
+          "min": 0.0,
+          "max": 1.0,
+          "curve": {
+            "kind": "linear",
+            "slope": 1.0,
+            "intercept": 0.0
+          }
+        }
+      ]
+    }
+  ]
+}

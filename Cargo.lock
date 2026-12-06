@@ -195,6 +195,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "aether-npc"
+version = "0.1.0"
+dependencies = [
+ "aether-diag",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "aether-pak"
 version = "0.1.0"
 dependencies = [

@@ -1,0 +1,171 @@
+{
+  "schema": "aether.npc.bt.v1",
+  "name": "stealth_guard",
+  "blackboard": [
+    {
+      "key": "perception.awareness_level",
+      "type": "string",
+      "default": { "type": "string", "value": "unaware" }
+    },
+    {
+      "key": "perception.awareness",
+      "type": "float",
+      "default": { "type": "float", "value": 0.0 }
+    },
+    {
+      "key": "perception.has_target",
+      "type": "bool",
+      "default": { "type": "bool", "value": false }
+    },
+    {
+      "key": "perception.target_visible",
+      "type": "bool",
+      "default": { "type": "bool", "value": false }
+    },
+    {
+      "key": "perception.target_entity",
+      "type": "entity"
+    },
+    {
+      "key": "perception.last_known_pos",
+      "type": "vec3"
+    },
+    {
+      "key": "perception.target_distance",
+      "type": "float",
+      "default": { "type": "float", "value": 999.0 }
+    },
+    {
+      "key": "perception.heard_sound",
+      "type": "bool",
+      "default": { "type": "bool", "value": false }
+    },
+    {
+      "key": "perception.took_damage",
+      "type": "bool",
+      "default": { "type": "bool", "value": false }
+    },
+    {
+      "key": "perception.touched",
+      "type": "bool",
+      "default": { "type": "bool", "value": false }
+    },
+    {
+      "key": "guard.health",
+      "type": "float",
+      "default": { "type": "float", "value": 100.0 }
+    },
+    {
+      "key": "guard.stamina",
+      "type": "float",
+      "default": { "type": "float", "value": 100.0 }
+    },
+    {
+      "key": "guard.tactic",
+      "type": "string",
+      "default": { "type": "string", "value": "pursue" }
+    }
+  ],
+  "root": {
+    "type": "selector",
+    "name": "GuardRoot",
+    "children": [
+      {
+        "type": "blackboard_guard",
+        "name": "AlertedGuard",
+        "condition": {
+          "op": "eq",
+          "key": "perception.awareness_level",
+          "value": { "type": "string", "value": "alerted" }
+        },
+        "abort": "both",
+        "child": {
+          "type": "sequence",
+          "name": "AlertedChaseSequence",
+          "children": [
+            {
+              "type": "action",
+              "name": "SelectChaseTactic",
+              "action": "select_chase_tactic"
+            },
+            {
+              "type": "parallel",
+              "name": "ChaseAndCallout",
+              "policy": { "mode": "require_one" },
+              "children": [
+                {
+                  "type": "action",
+                  "name": "ChaseTarget",
+                  "action": "chase_target",
+                  "params": { "speed_mps": 4.5, "catch_distance": 1.2 }
+                },
+                {
+                  "type": "cooldown",
+                  "name": "AlertCalloutCooldown",
+                  "duration_secs": 4.0,
+                  "trigger": "on_success",
+                  "child": {
+                    "type": "action",
+                    "name": "RaiseAlertCallout",
+                    "action": "callout",
+                    "params": { "message": "contact" }
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "type": "blackboard_guard",
+        "name": "SuspiciousGuard",
+        "condition": {
+          "op": "eq",
+          "key": "perception.awareness_level",
+          "value": { "type": "string", "value": "suspicious" }
+        },
+        "abort": "both",
+        "child": {
+          "type": "timeout",
+          "name": "InvestigateTimeout",
+          "duration_secs": 12.0,
+          "child": {
+            "type": "sequence",
+            "name": "InvestigateSequence",
+            "children": [
+              {
+                "type": "action",
+                "name": "MoveToLastKnown",
+                "action": "investigate_lkp",
+                "params": { "speed_mps": 2.4, "arrival_radius": 0.6 }
+              },
+              {
+                "type": "action",
+                "name": "ScanArea",
+                "action": "scan_area",
+                "params": { "duration_secs": 1.5 }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "type": "sequence",
+        "name": "PatrolSequence",
+        "children": [
+          {
+            "type": "action",
+            "name": "PatrolWaypoint",
+            "action": "patrol_waypoint",
+            "params": { "speed_mps": 1.8, "arrival_radius": 0.4 }
+          },
+          {
+            "type": "wait",
+            "name": "PauseAtWaypoint",
+            "duration_secs": 0.4
+          }
+        ]
+      }
+    ]
+  }
+}

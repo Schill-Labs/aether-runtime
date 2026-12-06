@@ -17,6 +17,7 @@ members = [
   "crates/aether-pak",
   "crates/aether-crash",
   "crates/aether-server",
+  "crates/aether-npc",
   "platforms/apple/macos/metal/bridge",
 ]
 

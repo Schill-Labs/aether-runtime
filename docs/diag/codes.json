@@ -909,6 +909,166 @@
       "reserved": false,
       "severity": "error",
       "summary": "The asset id or path is not in the graph."
+    },
+    {
+      "area": "NPC",
+      "code": "AE-NPC-0001",
+      "docs": "docs/diag/codes.json#AE-NPC-0001",
+      "fix_auto": false,
+      "fix_kind": "fix_npc_json",
+      "reserved": false,
+      "severity": "error",
+      "summary": "NPC behavior, utility, or perception JSON could not be parsed."
+    },
+    {
+      "area": "NPC",
+      "code": "AE-NPC-0002",
+      "docs": "docs/diag/codes.json#AE-NPC-0002",
+      "fix_auto": false,
+      "fix_kind": "set_npc_schema",
+      "reserved": false,
+      "severity": "error",
+      "summary": "The NPC asset schema version is missing or unsupported."
+    },
+    {
+      "area": "NPC",
+      "code": "AE-NPC-0101",
+      "docs": "docs/diag/codes.json#AE-NPC-0101",
+      "fix_auto": false,
+      "fix_kind": "add_bt_children",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A behavior tree composite node has no children."
+    },
+    {
+      "area": "NPC",
+      "code": "AE-NPC-0102",
+      "docs": "docs/diag/codes.json#AE-NPC-0102",
+      "fix_auto": false,
+      "fix_kind": "fix_parallel_threshold",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A parallel node threshold is zero or exceeds its child count."
+    },
+    {
+      "area": "NPC",
+      "code": "AE-NPC-0103",
+      "docs": "docs/diag/codes.json#AE-NPC-0103",
+      "fix_auto": false,
+      "fix_kind": "fix_npc_duration",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A cooldown, timeout, or wait duration is non-finite or not positive."
+    },
+    {
+      "area": "NPC",
+      "code": "AE-NPC-0104",
+      "docs": "docs/diag/codes.json#AE-NPC-0104",
+      "fix_auto": false,
+      "fix_kind": "fix_repeat_count",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A repeater node has a repeat count of zero."
+    },
+    {
+      "area": "NPC",
+      "code": "AE-NPC-0105",
+      "docs": "docs/diag/codes.json#AE-NPC-0105",
+      "fix_auto": false,
+      "fix_kind": "set_npc_identifier",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A blackboard key or action identifier is empty."
+    },
+    {
+      "area": "NPC",
+      "code": "AE-NPC-0106",
+      "docs": "docs/diag/codes.json#AE-NPC-0106",
+      "fix_auto": false,
+      "fix_kind": "register_npc_action",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A behavior tree references an action or condition not registered in the registry."
+    },
+    {
+      "area": "NPC",
+      "code": "AE-NPC-0107",
+      "docs": "docs/diag/codes.json#AE-NPC-0107",
+      "fix_auto": false,
+      "fix_kind": "fix_blackboard_type",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A blackboard condition or default value does not match the key's declared type."
+    },
+    {
+      "area": "NPC",
+      "code": "AE-NPC-0108",
+      "docs": "docs/diag/codes.json#AE-NPC-0108",
+      "fix_auto": false,
+      "fix_kind": "rename_bt_node",
+      "reserved": false,
+      "severity": "warning",
+      "summary": "Two behavior tree nodes share the same explicit name."
+    },
+    {
+      "area": "NPC",
+      "code": "AE-NPC-0201",
+      "docs": "docs/diag/codes.json#AE-NPC-0201",
+      "fix_auto": false,
+      "fix_kind": "rename_utility_action",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A utility action set defines duplicate action ids."
+    },
+    {
+      "area": "NPC",
+      "code": "AE-NPC-0202",
+      "docs": "docs/diag/codes.json#AE-NPC-0202",
+      "fix_auto": false,
+      "fix_kind": "fix_utility_weight",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A utility action weight, inertia, commitment, or temperature is invalid."
+    },
+    {
+      "area": "NPC",
+      "code": "AE-NPC-0203",
+      "docs": "docs/diag/codes.json#AE-NPC-0203",
+      "fix_auto": false,
+      "fix_kind": "fix_consideration_range",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A utility consideration min/max range is non-finite or min >= max."
+    },
+    {
+      "area": "NPC",
+      "code": "AE-NPC-0204",
+      "docs": "docs/diag/codes.json#AE-NPC-0204",
+      "fix_auto": false,
+      "fix_kind": "fix_response_curve",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A utility response curve has non-finite parameters or unsorted piecewise points."
+    },
+    {
+      "area": "NPC",
+      "code": "AE-NPC-0205",
+      "docs": "docs/diag/codes.json#AE-NPC-0205",
+      "fix_auto": false,
+      "fix_kind": "add_utility_action",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A utility action set has no actions."
+    },
+    {
+      "area": "NPC",
+      "code": "AE-NPC-0301",
+      "docs": "docs/diag/codes.json#AE-NPC-0301",
+      "fix_auto": false,
+      "fix_kind": "fix_perception_config",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A perception sensor configuration has invalid angles, ranges, or thresholds."
     }
   ],
   "schema": "aether.diag.catalog.v1"
