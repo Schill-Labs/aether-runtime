@@ -34,7 +34,9 @@ jobs:
           $cold = & $cook --input ci-synth --output ci-cook --cache-dir ci-ddc | ConvertFrom-Json
           $warm = & $cook --input ci-synth --output ci-cook --cache-dir ci-ddc | ConvertFrom-Json
           Write-Host "cold: $($cold.throughput.mb_per_s) MB/s, warm: $($warm.timings_ms.total) ms"
-          if ($warm.cache.assets_cooked -ne 0) { throw "warm run re-cooked $($warm.cache.assets_cooked) assets" }
+          # A fully warm run short-circuits and reports no assets_cooked field at all (warm_skip), so absent means 0.
+          $recooked = if ($warm.warm_skip) { 0 } else { [int]$warm.cache.assets_cooked }
+          if ($recooked -ne 0) { throw "warm run re-cooked $recooked assets" }
           & $cook verify ci-cook/cooked.apak
 
       - name: Package a dedicated server and smoke-run it

@@ -51,6 +51,12 @@ pub struct VisualCase {
     pub compares_to: Option<String>,
     #[serde(default)]
     pub note: String,
+    /// The golden for this case has not been blessed yet. A missing golden is then reported as
+    /// `pending_golden` and does not fail the gate. Remove the flag when the golden is committed;
+    /// a pending case that already has a golden is a failure (`pending_but_golden_exists`), so
+    /// the flag cannot silently outlive the bless.
+    #[serde(default)]
+    pub pending: bool,
 }
 
 fn expect_pass() -> String {
@@ -89,6 +95,9 @@ pub struct ShotReport {
     pub heatmap_path: Option<String>,
     pub metrics: Option<DiffMetrics>,
     pub blessed: bool,
+    /// What to do about the failure, in words an agent can act on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hint: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -353,6 +362,7 @@ fn run_shot(
         heatmap_path: None,
         metrics: None,
         blessed: false,
+        hint: None,
     };
     if opt.bless && case.expect == "fail" {
         return ShotReport {
@@ -410,8 +420,25 @@ fn run_shot(
         return shot;
     }
 
+    if case.pending && golden_abs.is_file() {
+        shot.reason = Some("pending_but_golden_exists".into());
+        shot.hint = Some(format!(
+            "case '{}' is marked pending in {CASES_REL} but {} exists; remove \"pending\" from the case",
+            case.id, shot.golden
+        ));
+        return shot;
+    }
     if !golden_abs.is_file() {
+        if case.pending {
+            shot.passed = true;
+            shot.reason = Some("pending_golden".into());
+            return shot;
+        }
         shot.reason = Some("missing_golden".into());
+        shot.hint = Some(format!(
+            "no golden at {}. Bless it on the real GPU (see docs/pipeline/VISUAL_GATE.md: set {ENV_GPU}=1, {ENV_BACKEND}=<backend>, {ENV_BLESS}=1 and run `cargo test -p aether-host --test visual_regression -- --ignored visual_gate_gpu --test-threads=1`), review the PNG, commit it; or mark case '{}' \"pending\": true in {CASES_REL} until then",
+            shot.golden, case.id
+        ));
         return shot;
     }
     let heatmap_rel = format!(

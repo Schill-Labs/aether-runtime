@@ -15,6 +15,18 @@
     "tool_runtime.ping_p50_ms": 0.0007,
     "tool_runtime.verify_loop_p50_ms": 0.0247,
     "host_dispatch.observe_p50_ms": 0.008,
-    "host_dispatch.world_hash_p50_ms": 0.005
+    "host_dispatch.world_hash_p50_ms": 0.005,
+    "cook.warm_assets_cooked": 0,
+    "cook.recook_assets_cooked": 1,
+    "cook.assets": 20,
+    "validate.diagnostics": 16,
+    "cook.cold_mb_per_s": 100.94614338831151,
+    "cook.one_asset_recook_ms": 386.3779,
+    "validate.wall_ms": 15.8307
+  },
+  "ceilings": {
+    "cook.cold_mb_per_s": 10.0946,
+    "cook.one_asset_recook_ms": 3863.78,
+    "validate.wall_ms": 500
   }
 }

@@ -1,0 +1,327 @@
+name: CI gates
+
+# Required checks: strict clippy, the whole workspace test suite, the asset gate, the visual gate and the
+# performance gate, on Windows and Linux. Each gate writes evidence/ci/<gate>.json (schema aether.ci.gate.v1)
+# and uploads it as an artifact. See docs/pipeline/CI_GATES.md. No secrets are used.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-gates-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+  # .cargo/config.toml asks for target-cpu=native; hosted runners differ between runs, so pin a portable baseline.
+  RUSTFLAGS: '-C target-cpu=x86-64-v2'
+
+jobs:
+  clippy:
+    name: clippy (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.99.1'
+          components: clippy
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install Linux system packages (ALSA, X11, Vulkan headers)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y libasound2-dev pkg-config libx11-dev libxcb1-dev libvulkan-dev
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: ${{ runner.os }}-cargo-clippy-${{ hashFiles('**/Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-clippy-
+      - name: Strict clippy over the whole workspace
+        shell: bash
+        run: node scripts/ci/cargo-gate.mjs --gate clippy -- cargo clippy --workspace --all-targets --locked -- -D warnings
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ci-evidence-clippy-${{ matrix.os }}
+          path: evidence/ci/*.json
+          if-no-files-found: warn
+
+  tests:
+    name: tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.99.1'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install Linux system packages (ALSA, X11, Vulkan headers, lavapipe software ICD)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y libasound2-dev pkg-config libx11-dev libxcb1-dev libvulkan-dev mesa-vulkan-drivers
+          test -f /usr/share/vulkan/icd.d/lvp_icd.json
+          echo "VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json" >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: ${{ runner.os }}-cargo-tests-${{ hashFiles('**/Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-tests-
+      # aether-host and aether-render tests can deadlock when run in parallel, so they get their own
+      # single-threaded step. Everything else runs with the default thread count.
+      - name: Workspace tests (all crates except aether-host and aether-render)
+        shell: bash
+        run: >-
+          node scripts/ci/cargo-gate.mjs --gate tests-workspace --
+          cargo test --workspace --exclude aether-host --exclude aether-render --locked --no-fail-fast
+          -- --skip dedicated_server_four_clients_150ms_5pct_loss
+      - name: aether-host and aether-render tests (single-threaded)
+        shell: bash
+        run: >-
+          node scripts/ci/cargo-gate.mjs --gate tests-host-render --
+          cargo test -p aether-host -p aether-render --locked --no-fail-fast
+          -- --test-threads=1
+      # Quarantine: this network-loss test is timing sensitive on loaded runners. It is not skipped: it
+      # runs here with up to 3 attempts, and a pass-on-retry is recorded in the evidence notes.
+      - name: Quarantined flaky test (retried, never skipped)
+        shell: bash
+        run: >-
+          node scripts/ci/cargo-gate.mjs --gate tests-flaky-net --retries 3 --
+          cargo test -p aether-core --locked --test net_integration dedicated_server_four_clients_150ms_5pct_loss
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ci-evidence-tests-${{ matrix.os }}
+          path: evidence/ci/*.json
+          if-no-files-found: warn
+
+  asset-gate:
+    name: asset gate (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.99.1'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install Linux system packages (ALSA, X11, Vulkan headers)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y libasound2-dev pkg-config libx11-dev libxcb1-dev libvulkan-dev
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: ${{ runner.os }}-cargo-asset-${{ hashFiles('**/Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-asset-
+      - name: Build aether-asset, aether-cook and aether-server
+        run: cargo build --locked -p aether-assetkit -p aether-host -p aether-server --bin aether-asset --bin aether-cook --bin aether-server
+      - name: Asset gate (sample must validate clean, broken fixture must fail, sample must cook and boot)
+        shell: bash
+        run: node scripts/ci/asset-gate.mjs --bin-dir target/debug --cook
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ci-evidence-asset-${{ matrix.os }}
+          path: evidence/ci/*.json
+          if-no-files-found: warn
+
+  visual-gate:
+    name: visual gate, software profile (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            backend: dx12
+          - os: ubuntu-latest
+            backend: vulkan
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.99.1'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install Linux system packages (ALSA, X11, Vulkan headers, lavapipe software ICD)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y libasound2-dev pkg-config libx11-dev libxcb1-dev libvulkan-dev mesa-vulkan-drivers
+          test -f /usr/share/vulkan/icd.d/lvp_icd.json
+          echo "VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json" >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: ${{ runner.os }}-cargo-visual-${{ hashFiles('**/Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-visual-
+      - name: Visual gate logic (missing golden fails, pending cases are explicit, drift detection)
+        shell: bash
+        run: node scripts/ci/visual-gate.mjs --logic
+      # Renders on the runner's software adapter (WARP on Windows, lavapipe on Linux) and diffs against the
+      # committed golden with the loose `software` profile. Cases marked "pending" in tests/visual/cases.json
+      # have no golden yet and only prove the render path runs.
+      - name: Visual gate render (software tolerance profile)
+        shell: bash
+        env:
+          AETHER_GPU_BACKEND: ${{ matrix.backend }}
+        run: node scripts/ci/visual-gate.mjs --render software
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ci-evidence-visual-${{ matrix.os }}
+          path: |
+            evidence/ci/*.json
+            evidence/agent/eyes/visual/**
+          if-no-files-found: warn
+
+  # Real-GPU visual gate. Skipped (not failed) unless the repository variable AETHER_GPU_RUNNER is 'true',
+  # which should only be set once a runner with the labels self-hosted, windows, gpu is registered.
+  visual-gate-gpu:
+    name: visual gate, real GPU (dx12)
+    if: ${{ vars.AETHER_GPU_RUNNER == 'true' }}
+    runs-on: [self-hosted, windows, gpu]
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.99.1'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      # Runs: cargo test -p aether-host --test visual_regression -- --ignored visual_gate_gpu --test-threads=1
+      # with AETHER_GPU=1 AETHER_GPU_BACKEND=dx12 and the tight gpu profile.
+      - name: Visual gate on the GPU (tight profile)
+        shell: bash
+        env:
+          AETHER_GPU_BACKEND: dx12
+        run: node scripts/ci/visual-gate.mjs --render gpu
+      - name: Upload diff heatmaps and report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-gate-gpu-diffs
+          path: |
+            evidence/ci/*.json
+            evidence/agent/eyes/visual/**
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ci-evidence-visual-gpu
+          path: evidence/ci/*.json
+          if-no-files-found: warn
+
+  bench-gate:
+    name: perf gate (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.99.1'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install Linux system packages (ALSA, X11, Vulkan headers)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y libasound2-dev pkg-config libx11-dev libxcb1-dev libvulkan-dev
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: ${{ runner.os }}-cargo-bench-${{ hashFiles('**/Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-bench-
+      - name: Gate logic self-test (tolerance, ceilings, tightened baseline must fail)
+        shell: bash
+        run: node scripts/bench-gate.mjs --selftest
+      - name: Build release aether-cook and aether-asset (cook and validate metrics)
+        run: cargo build --release --locked -p aether-host -p aether-assetkit --bin aether-cook --bin aether-asset
+      # End-to-end self-test: a tightened baseline value must make the real gate exit 1. Runs before the
+      # real gate so that evidence/ci/bench.json ends up holding the real result.
+      - name: Gate self-test (tightened baseline must fail)
+        shell: bash
+        run: |
+          if node scripts/bench-gate.mjs --deterministic-only --no-cook --tighten soa_step.checks; then
+            echo "bench gate passed with a tightened baseline: the gate is broken"
+            exit 1
+          fi
+      # Deterministic metrics (counts, sizes, warm/recook asset counts) use the 10% tolerance on every
+      # machine. Wall-clock cook and validate metrics are checked against 10x ceilings here, and against
+      # the 10% tolerance only on the machine named in the baseline (AETHER_BENCH_MACHINE).
+      - name: Perf gate
+        shell: bash
+        run: node scripts/bench-gate.mjs --deterministic-only
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ci-evidence-bench-${{ matrix.os }}
+          path: evidence/ci/*.json
+          if-no-files-found: warn

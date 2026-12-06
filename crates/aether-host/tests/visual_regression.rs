@@ -55,6 +55,8 @@ fn small(mut cases: CasesFile) -> CasesFile {
     for case in &mut cases.cases {
         case.width = 64;
         case.height = 36;
+        // These tests stand in for a blessed repo: a missing golden must fail unless a test says otherwise.
+        case.pending = false;
     }
     cases
 }
@@ -150,6 +152,72 @@ fn missing_golden_is_a_failure() {
     let hero = shot(&report, "greybox_hero");
     assert!(!hero.passed);
     assert_eq!(hero.reason.as_deref(), Some("missing_golden"));
+}
+
+#[test]
+fn missing_golden_failure_carries_bless_instructions() {
+    let scratch = Scratch::new();
+    let mut cases = small(cases_file());
+    cases.cases.retain(|c| c.expect == "pass");
+    let report = run(&scratch, &cases, "gpu", false, &|case| {
+        paint(case.width, case.height, |_, _| [128, 128, 128, 255])
+    });
+    let hint = shot(&report, "greybox_hero").hint.clone().unwrap_or_default();
+    assert!(hint.contains("AETHER_VISUAL_BLESS"), "{hint}");
+    assert!(hint.contains("visual_gate_gpu"), "{hint}");
+    assert!(hint.contains("pending"), "{hint}");
+}
+
+#[test]
+fn pending_case_without_golden_is_reported_but_does_not_fail() {
+    let scratch = Scratch::new();
+    let mut cases = small(cases_file());
+    for case in &mut cases.cases {
+        case.pending = true;
+    }
+    let report = run(&scratch, &cases, "gpu", false, &|case| {
+        paint(case.width, case.height, |_, _| [128, 128, 128, 255])
+    });
+    assert!(report.ok, "{report:?}");
+    for id in ["greybox_hero", "greybox_hero_roughness"] {
+        assert_eq!(shot(&report, id).reason.as_deref(), Some("pending_golden"));
+    }
+}
+
+#[test]
+fn pending_flag_cannot_outlive_the_golden() {
+    let scratch = Scratch::new();
+    let mut cases = small(cases_file());
+    let flat = |case: &VisualCase| paint(case.width, case.height, |_, _| [128, 128, 128, 255]);
+    assert!(run(&scratch, &cases, "gpu", true, &flat).ok);
+    for case in &mut cases.cases {
+        case.pending = true;
+    }
+    let report = run(&scratch, &cases, "gpu", false, &flat);
+    assert!(!report.ok);
+    assert_eq!(
+        shot(&report, "greybox_hero").reason.as_deref(),
+        Some("pending_but_golden_exists")
+    );
+}
+
+/// Keeps cases.json honest: a case is pending exactly while its golden is not committed.
+#[test]
+fn committed_pending_flags_match_committed_goldens() {
+    let root = visual_gate::project_root().unwrap();
+    for case in cases_file().cases {
+        let reference = case.compares_to.as_deref().unwrap_or(case.id.as_str());
+        let golden = root.join(GOLDEN_REL).join(format!("{reference}.png"));
+        assert_eq!(
+            case.pending,
+            !golden.is_file(),
+            "case '{}': pending={} but golden {} {}",
+            case.id,
+            case.pending,
+            golden.display(),
+            if golden.is_file() { "exists" } else { "is missing" }
+        );
+    }
 }
 
 #[test]
@@ -338,40 +406,47 @@ fn visual_gate_gpu() {
         return;
     }
 
+    // The software profile is for a CPU/WARP/lavapipe adapter that cannot hit the tight band. Its
+    // roughness negative control is not asserted (the loose band may legitimately absorb it); the
+    // hero frame must still be stable across passes and inside the software band.
+    let strict = profile == "gpu";
+    let mut checked = cases.clone();
+    if !strict {
+        checked.cases.retain(|c| c.expect == "pass");
+    }
     let mut previous = None;
     for _ in 0..3 {
         let report = run_gate(
             &root,
-            &cases,
-            &gate_opts("gpu", false, &golden_dir, evidence),
+            &checked,
+            &gate_opts(&profile, false, &golden_dir, evidence),
             &mut capture,
         )
         .unwrap();
         assert!(report.ok, "{report:?}");
         let hero = shot(&report, "greybox_hero");
-        let rough = shot(&report, "greybox_hero_roughness");
-        assert!(
-            rough.passed,
-            "roughness +0.3 must fail the gpu profile: {rough:?}"
-        );
-        assert!(!rough.failed_metrics.is_empty());
+        if hero.reason.as_deref() == Some("pending_golden") {
+            // Not blessed yet: the frame rendered and was captured, there is nothing to diff.
+            eprintln!("visual_gate_gpu: golden pending; render path ran, no diff made");
+            previous = Some(report);
+            continue;
+        }
+        if strict {
+            let rough = shot(&report, "greybox_hero_roughness");
+            assert!(
+                rough.passed,
+                "roughness +0.3 must fail the gpu profile: {rough:?}"
+            );
+            assert!(!rough.failed_metrics.is_empty());
+        }
         if let Some(prev) = &previous {
             assert_eq!(shot(prev, "greybox_hero").metrics, hero.metrics);
-            assert_eq!(shot(prev, "greybox_hero_roughness").metrics, rough.metrics);
+            if strict {
+                let rough = shot(&report, "greybox_hero_roughness");
+                assert_eq!(shot(prev, "greybox_hero_roughness").metrics, rough.metrics);
+            }
         }
         previous = Some(report);
-    }
-    if profile != "gpu" {
-        let mut hero_only = cases.clone();
-        hero_only.cases.retain(|c| c.expect == "pass");
-        let soft = run_gate(
-            &root,
-            &hero_only,
-            &gate_opts(&profile, false, &golden_dir, evidence),
-            &mut capture,
-        )
-        .unwrap();
-        assert!(soft.ok, "profile {profile} rejected the hero: {soft:?}");
     }
 }
 
