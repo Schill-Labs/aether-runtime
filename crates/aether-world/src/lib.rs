@@ -2,6 +2,7 @@
 
 pub mod actor;
 pub mod grid;
+pub mod hlod;
 pub mod instance;
 pub mod stream;
 

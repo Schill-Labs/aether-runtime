@@ -69,6 +69,8 @@ pub struct ThreadedIo {
 }
 
 impl ThreadedIo {
+    /// The loader must limit its output allocation to the advertised chunk size.
+    /// The partition bounds accepted work and completion buffers for this transport.
     pub fn new(
         workers: usize,
         queue_depth: usize,
