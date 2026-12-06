@@ -27,7 +27,7 @@ pub struct CodeInfo {
 }
 
 impl CodeInfo {
-    /// `IMP`, `VAL`, `COOK`, `GEN`, `REF`, or `VFX`.
+    /// `IMP`, `VAL`, `COOK`, `GEN`, `REF`, `LVL`, or `VFX`.
     pub fn area(self) -> &'static str {
         match self.code.split('-').nth(1) {
             Some("IMP") => "IMP",
@@ -35,6 +35,7 @@ impl CodeInfo {
             Some("COOK") => "COOK",
             Some("GEN") => "GEN",
             Some("REF") => "REF",
+            Some("LVL") => "LVL",
             Some("VFX") => "VFX",
             _ => "UNK",
         }
@@ -232,6 +233,22 @@ codes! {
     (GEN_ZERO_WEIGHT, "AE-GEN-0603", Severity::Warning, "A rig has vertices with zero skin weights.", Some("paint_weights"), false, false),
 }
 
+// Level greybox. Own block so AE-LVL stays out of the asset-pipeline tables.
+codes! {
+    LEVEL_CODES;
+    (LVL_PARSE, "AE-LVL-0001", Severity::Error, "The level brief failed schema or field checks.", Some("inspect_message"), false, false),
+    (LVL_OBJECTIVE, "AE-LVL-0002", Severity::Error, "An objective is not reachable from the player spawn.", Some("connect_space"), false, false),
+    (LVL_UNREACHABLE, "AE-LVL-0003", Severity::Error, "A space is not reachable from the player spawn.", Some("connect_space"), false, false),
+    (LVL_TIME, "AE-LVL-0004", Severity::Error, "The critical path time is outside the traverse target.", Some("adjust_critical_path"), false, false),
+    (LVL_DOOR, "AE-LVL-0005", Severity::Error, "A doorway is tighter than the player capsule.", Some("widen_doorway"), false, false),
+    (LVL_CORRIDOR, "AE-LVL-0006", Severity::Error, "A corridor or choke is tighter than the player capsule.", Some("widen_corridor"), false, false),
+    (LVL_CEILING, "AE-LVL-0007", Severity::Error, "A ceiling is lower than the player can stand or crouch.", Some("raise_ceiling"), false, false),
+    (LVL_COVER, "AE-LVL-0008", Severity::Warning, "Cover pieces are closer or farther apart than the spacing band.", Some("space_cover"), false, false),
+    (LVL_SIGHT, "AE-LVL-0009", Severity::Warning, "A space sightline is longer than the brief allows.", Some("break_sightline"), false, false),
+    (LVL_SPAWN, "AE-LVL-0010", Severity::Error, "A spawn has line of sight to another spawn.", Some("block_spawn_sightline"), false, false),
+    (LVL_PACING, "AE-LVL-0011", Severity::Warning, "Encounter intensity jumps between adjacent beats.", Some("ease_pacing"), false, false),
+}
+
 // Native binary FBX (7.1–7.7). Own block so these rows stay out of BASE_CODES.
 codes! {
     FBX_BINARY_CODES;
@@ -274,13 +291,14 @@ codes! {
     (VFX_EMPTY_SYSTEM, "AE-VFX-0401", Severity::Error, "A VFX system has no emitters or contains duplicate emitter ids.", Some("add_vfx_emitter"), false, false),
 }
 
-/// Every registered code: the shared table, presets, binary FBX, game-ready, the asset graph, then VFX.
+/// Every registered code: the shared table, presets, binary FBX, game-ready, level greybox, the asset graph, then VFX.
 pub fn iter_codes() -> impl Iterator<Item = &'static CodeInfo> {
     CODES
         .iter()
         .chain(IMPORT_PRESET_CODES.iter())
         .chain(FBX_BINARY_CODES.iter())
         .chain(GAMEREADY_CODES.iter())
+        .chain(LEVEL_CODES.iter())
         .chain(REF_CODES.iter())
         .chain(VFX_CODES.iter())
 }
