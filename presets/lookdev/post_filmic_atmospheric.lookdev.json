@@ -1,0 +1,152 @@
+{
+  "schema": "aether.lookdev.preset.v1",
+  "version": 1,
+  "id": "post_filmic_atmospheric",
+  "name": "Post Stack — Filmic Hable Atmospheric (Display P3)",
+  "category": "post_process_stack",
+  "description": "Uncharted 2 / Hable filmic stack targeting Display P3 SDR with volumetric froxel fog, crepuscular god-rays, and split warm-cool grading.",
+  "tags": [
+    "post_process",
+    "filmic",
+    "display_p3",
+    "atmospheric"
+  ],
+  "target_platform_tier": "pc_min_spec",
+  "sun_sky": null,
+  "lights": [],
+  "hdri": null,
+  "exposure": {
+    "mode": "auto_histogram",
+    "manual_ev100": 11.0,
+    "camera": {
+      "aperture_fstop": 4.0,
+      "shutter_speed_s": 0.016666666666666666,
+      "iso": 100.0
+    },
+    "compensation_ev": 0.0,
+    "histogram": {
+      "min_ev100": -3.0,
+      "max_ev100": 16.0,
+      "low_percentile": 0.15,
+      "high_percentile": 0.9,
+      "histogram_bins": 64,
+      "min_log2_luminance": -10.0,
+      "max_log2_luminance": 18.0,
+      "adapt_speed_up_stops_per_s": 3.0,
+      "adapt_speed_down_stops_per_s": 1.5,
+      "calibration_k": 12.5,
+      "metering_mode": "center_weighted"
+    },
+    "pre_exposure_enabled": true
+  },
+  "tonemap": {
+    "operator": "filmic_hable",
+    "agx_punch": 1.0,
+    "hable": {
+      "shoulder_strength_a": 0.15,
+      "linear_strength_b": 0.5,
+      "linear_angle_c": 0.1,
+      "toe_strength_d": 0.2,
+      "toe_numerator_e": 0.02,
+      "toe_denominator_f": 0.3,
+      "linear_white_w": 11.2,
+      "exposure_bias": 2.0
+    }
+  },
+  "color_management": {
+    "working_space": "linear_srgb",
+    "output_space": "display_p3_srgb",
+    "transfer_function": "srgb",
+    "paper_white_nits": 100.0,
+    "peak_luminance_nits": 100.0,
+    "min_luminance_nits": 0.02
+  },
+  "post_process": {
+    "bloom": {
+      "enabled": true,
+      "intensity": 0.22,
+      "threshold_linear": 1.05,
+      "soft_knee": 0.52,
+      "scatter": 0.66,
+      "anamorphic_intensity": 0.04,
+      "mip_count": 5
+    },
+    "vignette": {
+      "enabled": true,
+      "intensity": 0.16,
+      "smoothness": 0.55,
+      "roundness": 1.0
+    },
+    "film_grain": {
+      "enabled": true,
+      "intensity": 0.01,
+      "midtone_bias": 0.62,
+      "size_px": 1.0
+    },
+    "color_grading": {
+      "temperature_offset": 0.04,
+      "tint_offset": -0.02,
+      "saturation": 1.05,
+      "contrast": 1.06,
+      "shadows_lift": [
+        0.95,
+        0.98,
+        1.04
+      ],
+      "midtones_gamma": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "highlights_gain": [
+        1.04,
+        1.01,
+        0.96
+      ],
+      "lut": {
+        "enabled": false,
+        "asset_path": null,
+        "size": 0,
+        "domain": "log_hdr",
+        "intensity": 0.0
+      }
+    },
+    "depth_of_field": {
+      "enabled": false,
+      "focus_distance_m": 6.0,
+      "aperture_fstop": 4.0,
+      "focal_length_mm": 50.0,
+      "sensor_height_mm": 24.0,
+      "max_bokeh_radius_px": 10.0
+    },
+    "motion_blur": {
+      "enabled": true,
+      "shutter_angle_deg": 180.0,
+      "strength": 0.55,
+      "max_radius_px": 18.0
+    },
+    "ambient_occlusion": {
+      "mode": "gtao",
+      "radius_m": 0.95,
+      "intensity": 1.05,
+      "falloff_power": 2.0,
+      "multi_bounce_color": true
+    },
+    "fog": {
+      "mode": "volumetric_froxel",
+      "density": 0.007,
+      "height_falloff": 0.08,
+      "start_distance_m": 6.0,
+      "max_opacity": 0.88,
+      "scattering_color": [
+        0.64,
+        0.72,
+        0.82
+      ],
+      "anisotropy_g": 0.74,
+      "godray_strength": 0.65
+    },
+    "clarity_strength": 0.12,
+    "chromatic_dispersion": 0.0008
+  }
+}

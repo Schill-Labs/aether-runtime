@@ -1,0 +1,152 @@
+{
+  "schema": "aether.lookdev.preset.v1",
+  "version": 1,
+  "id": "post_cinematic_agx",
+  "name": "Post Stack — AAA Cinematic AgX",
+  "category": "post_process_stack",
+  "description": "Full optical cinema stack aligned with aether-render cinema_post: AgX Punchy, 5-mip Karis bloom, anamorphic glare, 50 mm f/2.8 DoF, 180 deg motion blur, 33^3 Log LUT, and RTAO.",
+  "tags": [
+    "post_process",
+    "cinematic",
+    "agx",
+    "rtao"
+  ],
+  "target_platform_tier": "pc_min_spec",
+  "sun_sky": null,
+  "lights": [],
+  "hdri": null,
+  "exposure": {
+    "mode": "auto_histogram",
+    "manual_ev100": 10.0,
+    "camera": {
+      "aperture_fstop": 4.0,
+      "shutter_speed_s": 0.016666666666666666,
+      "iso": 100.0
+    },
+    "compensation_ev": 0.0,
+    "histogram": {
+      "min_ev100": -4.0,
+      "max_ev100": 16.0,
+      "low_percentile": 0.15,
+      "high_percentile": 0.9,
+      "histogram_bins": 64,
+      "min_log2_luminance": -10.0,
+      "max_log2_luminance": 18.0,
+      "adapt_speed_up_stops_per_s": 3.0,
+      "adapt_speed_down_stops_per_s": 1.5,
+      "calibration_k": 12.5,
+      "metering_mode": "center_weighted"
+    },
+    "pre_exposure_enabled": true
+  },
+  "tonemap": {
+    "operator": "agx",
+    "agx_punch": 1.12,
+    "hable": {
+      "shoulder_strength_a": 0.15,
+      "linear_strength_b": 0.5,
+      "linear_angle_c": 0.1,
+      "toe_strength_d": 0.2,
+      "toe_numerator_e": 0.02,
+      "toe_denominator_f": 0.3,
+      "linear_white_w": 11.2,
+      "exposure_bias": 2.0
+    }
+  },
+  "color_management": {
+    "working_space": "linear_srgb",
+    "output_space": "srgb",
+    "transfer_function": "srgb",
+    "paper_white_nits": 100.0,
+    "peak_luminance_nits": 100.0,
+    "min_luminance_nits": 0.05
+  },
+  "post_process": {
+    "bloom": {
+      "enabled": true,
+      "intensity": 0.26,
+      "threshold_linear": 1.05,
+      "soft_knee": 0.5,
+      "scatter": 0.68,
+      "anamorphic_intensity": 0.14,
+      "mip_count": 5
+    },
+    "vignette": {
+      "enabled": true,
+      "intensity": 0.2,
+      "smoothness": 0.55,
+      "roundness": 1.0
+    },
+    "film_grain": {
+      "enabled": true,
+      "intensity": 0.008,
+      "midtone_bias": 0.6,
+      "size_px": 1.0
+    },
+    "color_grading": {
+      "temperature_offset": 0.02,
+      "tint_offset": 0.0,
+      "saturation": 1.02,
+      "contrast": 1.04,
+      "shadows_lift": [
+        0.99,
+        1.0,
+        1.01
+      ],
+      "midtones_gamma": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "highlights_gain": [
+        1.01,
+        1.0,
+        0.99
+      ],
+      "lut": {
+        "enabled": true,
+        "asset_path": "assets/luts/aether_cinema_agx_33.cube",
+        "size": 33,
+        "domain": "log_hdr",
+        "intensity": 0.85
+      }
+    },
+    "depth_of_field": {
+      "enabled": true,
+      "focus_distance_m": 6.0,
+      "aperture_fstop": 2.8,
+      "focal_length_mm": 50.0,
+      "sensor_height_mm": 24.0,
+      "max_bokeh_radius_px": 10.0
+    },
+    "motion_blur": {
+      "enabled": true,
+      "shutter_angle_deg": 180.0,
+      "strength": 0.65,
+      "max_radius_px": 18.0
+    },
+    "ambient_occlusion": {
+      "mode": "rtao",
+      "radius_m": 0.85,
+      "intensity": 1.15,
+      "falloff_power": 2.0,
+      "multi_bounce_color": true
+    },
+    "fog": {
+      "mode": "none",
+      "density": 0.0,
+      "height_falloff": 0.08,
+      "start_distance_m": 3.5,
+      "max_opacity": 0.92,
+      "scattering_color": [
+        0.68,
+        0.76,
+        0.86
+      ],
+      "anisotropy_g": 0.65,
+      "godray_strength": 0.0
+    },
+    "clarity_strength": 0.2,
+    "chromatic_dispersion": 0.0014
+  }
+}

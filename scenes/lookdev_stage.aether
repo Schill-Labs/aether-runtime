@@ -1,0 +1,2257 @@
+aether_scene v1 "LookDevCalibrationStage" next_entity_id=59 next_material_id=45 active_camera=1
+weather {
+  preset = "clear"
+  time_of_day_hour = 12.0
+  latitude_deg = 45.0
+  day_of_year = 172
+  cloud_coverage = 0.0
+  cloud_density = 0.0
+  fog_density = 0.0
+  fog_height_falloff = 0.08
+  fog_color = [0.5, 0.5, 0.5]
+  rain_intensity = 0.0
+  snow_intensity = 0.0
+  wind_direction_xz = [1.0, 0.0]
+  wind_speed = 0.0
+  gust_strength = 0.0
+  surface_wetness = 0.0
+  puddle_level = 0.0
+  snow_coverage = 0.0
+  temperature_c = 20.0
+  humidity = 0.4
+}
+material 1 "lookdev_cyclorama_grey18" {
+  preset = "lookdev_cyclorama_grey18"
+  shader_model = StandardPbr
+  base_color = [0.18000, 0.18000, 0.18000, 1.000]
+  metallic = 0.0000
+  roughness = 0.8800
+  emissive = [0.0, 0.0, 0.0]
+  ior = 1.5
+  sss_color = [0.0000, 0.0000, 0.0000]
+  sss_strength = 0.0000
+  sss_wrap = 0.35
+  clearcoat = 0.0000
+  clearcoat_roughness = 0.0800
+  hair_strength = 0.0
+  hair_primary_shift = 0.0
+  hair_secondary_shift = 0.0
+  hair_scatter = 0.0
+  sheen_strength = 0.0
+  water_strength = 0.0
+  water_wave_scale = 1.0
+  water_wave_speed = 1.0
+  water_absorption = 0.35
+  detail_bump = 0.0
+  alpha_cutoff = 0.5
+  double_sided = false
+  alpha_blend = false
+}
+material 2 "lookdev_chrome_sphere" {
+  preset = "lookdev_chrome_sphere"
+  shader_model = StandardPbr
+  base_color = [0.97000, 0.97000, 0.97000, 1.000]
+  metallic = 1.0000
+  roughness = 0.0400
+  emissive = [0.0, 0.0, 0.0]
+  ior = 1.5
+  sss_color = [0.0000, 0.0000, 0.0000]
+  sss_strength = 0.0000
+  sss_wrap = 0.35
+  clearcoat = 0.0000
+  clearcoat_roughness = 0.0800
+  hair_strength = 0.0
+  hair_primary_shift = 0.0
+  hair_secondary_shift = 0.0
+  hair_scatter = 0.0
+  sheen_strength = 0.0
+  water_strength = 0.0
+  water_wave_scale = 1.0
+  water_wave_speed = 1.0
+  water_absorption = 0.35
+  detail_bump = 0.0
+  alpha_cutoff = 0.5
+  double_sided = false
+  alpha_blend = false
+}
+material 3 "lookdev_grey18_sphere" {
+  preset = "lookdev_grey18_sphere"
+  shader_model = StandardPbr
+  base_color = [0.18000, 0.18000, 0.18000, 1.000]
+  metallic = 0.0000
+  roughness = 0.9200
+  emissive = [0.0, 0.0, 0.0]
+  ior = 1.5
+  sss_color = [0.0000, 0.0000, 0.0000]
+  sss_strength = 0.0000
+  sss_wrap = 0.35
+  clearcoat = 0.0000
+  clearcoat_roughness = 0.0800
+  hair_strength = 0.0
+  hair_primary_shift = 0.0
+  hair_secondary_shift = 0.0
+  hair_scatter = 0.0
+  sheen_strength = 0.0
+  water_strength = 0.0
+  water_wave_scale = 1.0
+  water_wave_speed = 1.0
+  water_absorption = 0.35
+  detail_bump = 0.0
+  alpha_cutoff = 0.5
+  double_sided = false
+  alpha_blend = false
+}
+material 4 "lookdev_diffuse_white90" {
+  preset = "lookdev_diffuse_white90"
+  shader_model = StandardPbr
+  base_color = [0.90000, 0.90000, 0.90000, 1.000]
+  metallic = 0.0000
+  roughness = 0.9500
+  emissive = [0.0, 0.0, 0.0]
+  ior = 1.5
+  sss_color = [0.0000, 0.0000, 0.0000]
+  sss_strength = 0.0000
+  sss_wrap = 0.35
+  clearcoat = 0.0000
+  clearcoat_roughness = 0.0800
+  hair_strength = 0.0
+  hair_primary_shift = 0.0
+  hair_secondary_shift = 0.0
+  hair_scatter = 0.0
+  sheen_strength = 0.0
+  water_strength = 0.0
+  water_wave_scale = 1.0
+  water_wave_speed = 1.0
+  water_absorption = 0.35
+  detail_bump = 0.0
+  alpha_cutoff = 0.5
+  double_sided = false
+  alpha_blend = false
+}
+material 5 "lookdev_matte_black03" {
+  preset = "lookdev_matte_black03"
+  shader_model = StandardPbr
+  base_color = [0.03100, 0.03100, 0.03100, 1.000]
+  metallic = 0.0000
+  roughness = 0.9500
+  emissive = [0.0, 0.0, 0.0]
+  ior = 1.5
+  sss_color = [0.0000, 0.0000, 0.0000]
+  sss_strength = 0.0000
+  sss_wrap = 0.35
+  clearcoat = 0.0000
+  clearcoat_roughness = 0.0800
+  hair_strength = 0.0
+  hair_primary_shift = 0.0
+  hair_secondary_shift = 0.0
+  hair_scatter = 0.0
+  sheen_strength = 0.0
+  water_strength = 0.0
+  water_wave_scale = 1.0
+  water_wave_speed = 1.0
+  water_absorption = 0.35
+  detail_bump = 0.0
+  alpha_cutoff = 0.5
+  double_sided = false
+  alpha_blend = false
+}
+material 6 "lookdev_mannequin_clay" {
+  preset = "lookdev_mannequin_clay"
+  shader_model = StandardPbr
+  base_color = [0.24000, 0.24000, 0.24000, 1.000]
+  metallic = 0.0000
+  roughness = 0.6200
+  emissive = [0.0, 0.0, 0.0]
+  ior = 1.5
+  sss_color = [0.0000, 0.0000, 0.0000]
+  sss_strength = 0.0000
+  sss_wrap = 0.35
+  clearcoat = 0.0000
+  clearcoat_roughness = 0.0800
+  hair_strength = 0.0
+  hair_primary_shift = 0.0
+  hair_secondary_shift = 0.0
+  hair_scatter = 0.0
+  sheen_strength = 0.0
+  water_strength = 0.0
+  water_wave_scale = 1.0
+  water_wave_speed = 1.0
+  water_absorption = 0.35
+  detail_bump = 0.0
+  alpha_cutoff = 0.5
+  double_sided = false
+  alpha_blend = false
+}
+material 7 "lookdev_mannequin_visor" {
+  preset = "lookdev_mannequin_visor"
+  shader_model = StandardPbr
+  base_color = [0.06000, 0.07000, 0.08000, 1.000]
+  metallic = 0.0000
+  roughness = 0.1200
+  emissive = [0.0, 0.0, 0.0]
+  ior = 1.5
+  sss_color = [0.0000, 0.0000, 0.0000]
+  sss_strength = 0.0000
+  sss_wrap = 0.35
+  clearcoat = 0.0000
+  clearcoat_roughness = 0.0800
+  hair_strength = 0.0
+  hair_primary_shift = 0.0
+  hair_secondary_shift = 0.0
+  hair_scatter = 0.0
+  sheen_strength = 0.0
+  water_strength = 0.0
+  water_wave_scale = 1.0
+  water_wave_speed = 1.0
+  water_absorption = 0.35
+  detail_bump = 0.0
+  alpha_cutoff = 0.5
+  double_sided = false
+  alpha_blend = false
+}
+material 8 "lookdev_card_conductor_gold" {
+  preset = "lookdev_card_conductor_gold"
+  shader_model = StandardPbr
+  base_color = [0.94400, 0.77600, 0.37300, 1.000]
+  metallic = 1.0000
+  roughness = 0.1800
+  emissive = [0.0, 0.0, 0.0]
+  ior = 1.5
+  sss_color = [0.0000, 0.0000, 0.0000]
+  sss_strength = 0.0000
+  sss_wrap = 0.35
+  clearcoat = 0.0000
+  clearcoat_roughness = 0.0800
+  hair_strength = 0.0
+  hair_primary_shift = 0.0
+  hair_secondary_shift = 0.0
+  hair_scatter = 0.0
+  sheen_strength = 0.0
+  water_strength = 0.0
+  water_wave_scale = 1.0
+  water_wave_speed = 1.0
+  water_absorption = 0.35
+  detail_bump = 0.0
+  alpha_cutoff = 0.5
+  double_sided = false
+  alpha_blend = false
+}
+material 9 "lookdev_card_subsurface_skin" {
+  preset = "lookdev_card_subsurface_skin"
+  shader_model = SubsurfaceSkin
+  base_color = [0.52000, 0.31000, 0.23000, 1.000]
+  metallic = 0.0000
+  roughness = 0.4400
+  emissive = [0.0, 0.0, 0.0]
+  ior = 1.5
+  sss_color = [0.8500, 0.2800, 0.1600]
+  sss_strength = 0.6500
+  sss_wrap = 0.35
+  clearcoat = 0.0000
+  clearcoat_roughness = 0.0800
+  hair_strength = 0.0
+  hair_primary_shift = 0.0
+  hair_secondary_shift = 0.0
+  hair_scatter = 0.0
+  sheen_strength = 0.0
+  water_strength = 0.0
+  water_wave_scale = 1.0
+  water_wave_speed = 1.0
+  water_absorption = 0.35
+  detail_bump = 0.0
+  alpha_cutoff = 0.5
+  double_sided = false
+  alpha_blend = false
+}
+material 10 "lookdev_card_clearcoat_paint" {
+  preset = "lookdev_card_clearcoat_paint"
+  shader_model = Clearcoat
+  base_color = [0.62000, 0.06000, 0.05000, 1.000]
+  metallic = 0.1500
+  roughness = 0.3800
+  emissive = [0.0, 0.0, 0.0]
+  ior = 1.5
+  sss_color = [0.0000, 0.0000, 0.0000]
+  sss_strength = 0.0000
+  sss_wrap = 0.35
+  clearcoat = 1.0000
+  clearcoat_roughness = 0.0500
+  hair_strength = 0.0
+  hair_primary_shift = 0.0
+  hair_secondary_shift = 0.0
+  hair_scatter = 0.0
+  sheen_strength = 0.0
+  water_strength = 0.0
+  water_wave_scale = 1.0
+  water_wave_speed = 1.0
+  water_absorption = 0.35
+  detail_bump = 0.0
+  alpha_cutoff = 0.5
+  double_sided = false
+  alpha_blend = false
+}
+material 11 "lookdev_ramp_dielectric_r10" {
+  preset = "lookdev_ramp_dielectric_r10"
+  shader_model = StandardPbr
+  base_color = [0.18000, 0.18000, 0.18000, 1.000]
+  metallic = 0.0000
+  roughness = 0.1000
+  emissive = [0.0, 0.0, 0.0]
+  ior = 1.5
+  sss_color = [0.0000, 0.0000, 0.0000]
+  sss_strength = 0.0000
+  sss_wrap = 0.35
+  clearcoat = 0.0000
+  clearcoat_roughness = 0.0800
+  hair_strength = 0.0
+  hair_primary_shift = 0.0
+  hair_secondary_shift = 0.0
+  hair_scatter = 0.0
+  sheen_strength = 0.0
+  water_strength = 0.0
+  water_wave_scale = 1.0
+  water_wave_speed = 1.0
+  water_absorption = 0.35
+  detail_bump = 0.0
+  alpha_cutoff = 0.5
+  double_sided = false
+  alpha_blend = false
+}
+material 12 "lookdev_ramp_metal_r10" {
+  preset = "lookdev_ramp_metal_r10"
+  shader_model = StandardPbr
+  base_color = [0.86000, 0.87000, 0.89000, 1.000]
+  metallic = 1.0000
+  roughness = 0.1000
+  emissive = [0.0, 0.0, 0.0]
+  ior = 1.5
+  sss_color = [0.0000, 0.0000, 0.0000]
+  sss_strength = 0.0000
+  sss_wrap = 0.35
+  clearcoat = 0.0000
+  clearcoat_roughness = 0.0800
+  hair_strength = 0.0
+  hair_primary_shift = 0.0
+  hair_secondary_shift = 0.0
+  hair_scatter = 0.0
+  sheen_strength = 0.0
+  water_strength = 0.0
+  water_wave_scale = 1.0
+  water_wave_speed = 1.0
+  water_absorption = 0.35
+  detail_bump = 0.0
+  alpha_cutoff = 0.5
+  double_sided = false
+  alpha_blend = false
+}
+material 13 "lookdev_ramp_dielectric_r30" {
+  preset = "lookdev_ramp_dielectric_r30"
+  shader_model = StandardPbr
+  base_color = [0.18000, 0.18000, 0.18000, 1.000]
+  metallic = 0.0000
+  roughness = 0.3000
+  emissive = [0.0, 0.0, 0.0]
+  ior = 1.5
+  sss_color = [0.0000, 0.0000, 0.0000]
+  sss_strength = 0.0000
+  sss_wrap = 0.35
+  clearcoat = 0.0000
+  clearcoat_roughness = 0.0800
+  hair_strength = 0.0
+  hair_primary_shift = 0.0
+  hair_secondary_shift = 0.0
+  hair_scatter = 0.0
+  sheen_strength = 0.0
+  water_strength = 0.0
+  water_wave_scale = 1.0
+  water_wave_speed = 1.0
+  water_absorption = 0.35
+  detail_bump = 0.0
+  alpha_cutoff = 0.5
+  double_sided = false
+  alpha_blend = false
+}
+material 14 "lookdev_ramp_metal_r30" {
+  preset = "lookdev_ramp_metal_r30"
+  shader_model = StandardPbr
+  base_color = [0.86000, 0.87000, 0.89000, 1.000]
+  metallic = 1.0000
+  roughness = 0.3000
+  emissive = [0.0, 0.0, 0.0]
+  ior = 1.5
+  sss_color = [0.0000, 0.0000, 0.0000]
+  sss_strength = 0.0000
+  sss_wrap = 0.35
+  clearcoat = 0.0000
+  clearcoat_roughness = 0.0800
+  hair_strength = 0.0
+  hair_primary_shift = 0.0
+  hair_secondary_shift = 0.0
+  hair_scatter = 0.0
+  sheen_strength = 0.0
+  water_strength = 0.0
+  water_wave_scale = 1.0
+  water_wave_speed = 1.0
+  water_absorption = 0.35
+  detail_bump = 0.0
+  alpha_cutoff = 0.5
+  double_sided = false
+  alpha_blend = false
+}
+material 15 "lookdev_ramp_dielectric_r50" {
+  preset = "lookdev_ramp_dielectric_r50"
+  shader_model = StandardPbr
+  base_color = [0.18000, 0.18000, 0.18000, 1.000]
+  metallic = 0.0000
+  roughness = 0.5000
+  emissive = [0.0, 0.0, 0.0]
+  ior = 1.5
+  sss_color = [0.0000, 0.0000, 0.0000]
+  sss_strength = 0.0000
+  sss_wrap = 0.35
+  clearcoat = 0.0000
+  clearcoat_roughness = 0.0800
+  hair_strength = 0.0
+  hair_primary_shift = 0.0
+  hair_secondary_shift = 0.0
+  hair_scatter = 0.0
+  sheen_strength = 0.0
+  water_strength = 0.0
+  water_wave_scale = 1.0
+  water_wave_speed = 1.0
+  water_absorption = 0.35
+  detail_bump = 0.0
+  alpha_cutoff = 0.5
+  double_sided = false
+  alpha_blend = false
+}
+material 16 "lookdev_ramp_metal_r50" {
+  preset = "lookdev_ramp_metal_r50"
+  shader_model = StandardPbr
+  base_color = [0.86000, 0.87000, 0.89000, 1.000]
+  metallic = 1.0000
+  roughness = 0.5000
+  emissive = [0.0, 0.0, 0.0]
+  ior = 1.5
+  sss_color = [0.0000, 0.0000, 0.0000]
+  sss_strength = 0.0000
+  sss_wrap = 0.35
+  clearcoat = 0.0000
+  clearcoat_roughness = 0.0800
+  hair_strength = 0.0
+  hair_primary_shift = 0.0
+  hair_secondary_shift = 0.0
+  hair_scatter = 0.0
+  sheen_strength = 0.0
+  water_strength = 0.0
+  water_wave_scale = 1.0
+  water_wave_speed = 1.0
+  water_absorption = 0.35
+  detail_bump = 0.0
+  alpha_cutoff = 0.5
+  double_sided = false
+  alpha_blend = false
+}
+material 17 "lookdev_ramp_dielectric_r70" {
+  preset = "lookdev_ramp_dielectric_r70"
+  shader_model = StandardPbr
+  base_color = [0.18000, 0.18000, 0.18000, 1.000]
+  metallic = 0.0000
+  roughness = 0.7000
+  emissive = [0.0, 0.0, 0.0]
+  ior = 1.5
+  sss_color = [0.0000, 0.0000, 0.0000]
+  sss_strength = 0.0000
+  sss_wrap = 0.35
+  clearcoat = 0.0000
+  clearcoat_roughness = 0.0800
+  hair_strength = 0.0
+  hair_primary_shift = 0.0
+  hair_secondary_shift = 0.0
+  hair_scatter = 0.0
+  sheen_strength = 0.0
+  water_strength = 0.0
+  water_wave_scale = 1.0
+  water_wave_speed = 1.0
+  water_absorption = 0.35
+  detail_bump = 0.0
+  alpha_cutoff = 0.5
+  double_sided = false
+  alpha_blend = false
+}
+material 18 "lookdev_ramp_metal_r70" {
+  preset = "lookdev_ramp_metal_r70"
+  shader_model = StandardPbr
+  base_color = [0.86000, 0.87000, 0.89000, 1.000]
+  metallic = 1.0000
+  roughness = 0.7000
+  emissive = [0.0, 0.0, 0.0]
+  ior = 1.5
+  sss_color = [0.0000, 0.0000, 0.0000]
+  sss_strength = 0.0000
+  sss_wrap = 0.35
+  clearcoat = 0.0000
+  clearcoat_roughness = 0.0800
+  hair_strength = 0.0
+  hair_primary_shift = 0.0
+  hair_secondary_shift = 0.0
+  hair_scatter = 0.0
+  sheen_strength = 0.0
+  water_strength = 0.0
+  water_wave_scale = 1.0
+  water_wave_speed = 1.0
+  water_absorption = 0.35
+  detail_bump = 0.0
+  alpha_cutoff = 0.5
+  double_sided = false
+  alpha_blend = false
+}
+material 19 "lookdev_ramp_dielectric_r90" {
+  preset = "lookdev_ramp_dielectric_r90"
+  shader_model = StandardPbr
+  base_color = [0.18000, 0.18000, 0.18000, 1.000]
+  metallic = 0.0000
+  roughness = 0.9000
+  emissive = [0.0, 0.0, 0.0]
+  ior = 1.5
+  sss_color = [0.0000, 0.0000, 0.0000]
+  sss_strength = 0.0000
+  sss_wrap = 0.35
+  clearcoat = 0.0000
+  clearcoat_roughness = 0.0800
+  hair_strength = 0.0
+  hair_primary_shift = 0.0
+  hair_secondary_shift = 0.0
+  hair_scatter = 0.0
+  sheen_strength = 0.0
+  water_strength = 0.0
+  water_wave_scale = 1.0
+  water_wave_speed = 1.0
+  water_absorption = 0.35
+  detail_bump = 0.0
+  alpha_cutoff = 0.5
+  double_sided = false
+  alpha_blend = false
+}
+material 20 "lookdev_ramp_metal_r90" {
+  preset = "lookdev_ramp_metal_r90"
+  shader_model = StandardPbr
+  base_color = [0.86000, 0.87000, 0.89000, 1.000]
+  metallic = 1.0000
+  roughness = 0.9000
+  emissive = [0.0, 0.0, 0.0]
+  ior = 1.5
+  sss_color = [0.0000, 0.0000, 0.0000]
+  sss_strength = 0.0000
+  sss_wrap = 0.35
+  clearcoat = 0.0000
+  clearcoat_roughness = 0.0800
+  hair_strength = 0.0
+  hair_primary_shift = 0.0
+  hair_secondary_shift = 0.0
+  hair_scatter = 0.0
+  sheen_strength = 0.0
+  water_strength = 0.0
+  water_wave_scale = 1.0
+  water_wave_speed = 1.0
+  water_absorption = 0.35
+  detail_bump = 0.0
+  alpha_cutoff = 0.5
+  double_sided = false
+  alpha_blend = false
+}
+material 21 "macbeth_01_dark_skin" {
+  preset = "macbeth_01_dark_skin"
+  shader_model = StandardPbr
+  base_color = [0.17144, 0.08438, 0.05781, 1.000]
+  metallic = 0.0000
+  roughness = 0.9200
+  emissive = [0.0, 0.0, 0.0]
+  ior = 1.5
+  sss_color = [0.0000, 0.0000, 0.0000]
+  sss_strength = 0.0000
+  sss_wrap = 0.35
+  clearcoat = 0.0000
+  clearcoat_roughness = 0.0800
+  hair_strength = 0.0
+  hair_primary_shift = 0.0
+  hair_secondary_shift = 0.0
+  hair_scatter = 0.0
+  sheen_strength = 0.0
+  water_strength = 0.0
+  water_wave_scale = 1.0
+  water_wave_speed = 1.0
+  water_absorption = 0.35
+  detail_bump = 0.0
+  alpha_cutoff = 0.5
+  double_sided = false
+  alpha_blend = false
+}
+material 22 "macbeth_02_light_skin" {
+  preset = "macbeth_02_light_skin"
+  shader_model = StandardPbr
+  base_color = [0.53948, 0.30499, 0.22323, 1.000]
+  metallic = 0.0000
+  roughness = 0.9200
+  emissive = [0.0, 0.0, 0.0]
+  ior = 1.5
+  sss_color = [0.0000, 0.0000, 0.0000]
+  sss_strength = 0.0000
+  sss_wrap = 0.35
+  clearcoat = 0.0000
+  clearcoat_roughness = 0.0800
+  hair_strength = 0.0
+  hair_primary_shift = 0.0
+  hair_secondary_shift = 0.0
+  hair_scatter = 0.0
+  sheen_strength = 0.0
+  water_strength = 0.0
+  water_wave_scale = 1.0
+  water_wave_speed = 1.0
+  water_absorption = 0.35
+  detail_bump = 0.0
+  alpha_cutoff = 0.5
+  double_sided = false
+  alpha_blend = false
+}
+material 23 "macbeth_03_blue_sky" {
+  preset = "macbeth_03_blue_sky"
+  shader_model = StandardPbr
+  base_color = [0.12214, 0.19462, 0.33716, 1.000]
+  metallic = 0.0000
+  roughness = 0.9200
+  emissive = [0.0, 0.0, 0.0]
+  ior = 1.5
+  sss_color = [0.0000, 0.0000, 0.0000]
+  sss_strength = 0.0000
+  sss_wrap = 0.35
+  clearcoat = 0.0000
+  clearcoat_roughness = 0.0800
+  hair_strength = 0.0
+  hair_primary_shift = 0.0
+  hair_secondary_shift = 0.0
+  hair_scatter = 0.0
+  sheen_strength = 0.0
+  water_strength = 0.0
+  water_wave_scale = 1.0
+  water_wave_speed = 1.0
+  water_absorption = 0.35
+  detail_bump = 0.0
+  alpha_cutoff = 0.5
+  double_sided = false
+  alpha_blend = false
+}
+material 24 "macbeth_04_foliage" {
+  preset = "macbeth_04_foliage"
+  shader_model = StandardPbr
+  base_color = [0.09531, 0.14996, 0.05613, 1.000]
+  metallic = 0.0000
+  roughness = 0.9200
+  emissive = [0.0, 0.0, 0.0]
+  ior = 1.5
+  sss_color = [0.0000, 0.0000, 0.0000]
+  sss_strength = 0.0000
+  sss_wrap = 0.35
+  clearcoat = 0.0000
+  clearcoat_roughness = 0.0800
+  hair_strength = 0.0
+  hair_primary_shift = 0.0
+  hair_secondary_shift = 0.0
+  hair_scatter = 0.0
+  sheen_strength = 0.0
+  water_strength = 0.0
+  water_wave_scale = 1.0
+  water_wave_speed = 1.0
+  water_absorption = 0.35
+  detail_bump = 0.0
+  alpha_cutoff = 0.5
+  double_sided = false
+  alpha_blend = false
+}
+material 25 "macbeth_05_blue_flower" {
+  preset = "macbeth_05_blue_flower"
+  shader_model = StandardPbr
+  base_color = [0.23455, 0.21586, 0.43966, 1.000]
+  metallic = 0.0000
+  roughness = 0.9200
+  emissive = [0.0, 0.0, 0.0]
+  ior = 1.5
+  sss_color = [0.0000, 0.0000, 0.0000]
+  sss_strength = 0.0000
+  sss_wrap = 0.35
+  clearcoat = 0.0000
+  clearcoat_roughness = 0.0800
+  hair_strength = 0.0
+  hair_primary_shift = 0.0
+  hair_secondary_shift = 0.0
+  hair_scatter = 0.0
+  sheen_strength = 0.0
+  water_strength = 0.0
+  water_wave_scale = 1.0
+  water_wave_speed = 1.0
+  water_absorption = 0.35
+  detail_bump = 0.0
+  alpha_cutoff = 0.5
+  double_sided = false
+  alpha_blend = false
+}
+material 26 "macbeth_06_bluish_green" {
+  preset = "macbeth_06_bluish_green"
+  shader_model = StandardPbr
+  base_color = [0.13563, 0.50888, 0.40198, 1.000]
+  metallic = 0.0000
+  roughness = 0.9200
+  emissive = [0.0, 0.0, 0.0]
+  ior = 1.5
+  sss_color = [0.0000, 0.0000, 0.0000]
+  sss_strength = 0.0000
+  sss_wrap = 0.35
+  clearcoat = 0.0000
+  clearcoat_roughness = 0.0800
+  hair_strength = 0.0
+  hair_primary_shift = 0.0
+  hair_secondary_shift = 0.0
+  hair_scatter = 0.0
+  sheen_strength = 0.0
+  water_strength = 0.0
+  water_wave_scale = 1.0
+  water_wave_speed = 1.0
+  water_absorption = 0.35
+  detail_bump = 0.0
+  alpha_cutoff = 0.5
+  double_sided = false
+  alpha_blend = false
+}
+material 27 "macbeth_07_orange" {
+  preset = "macbeth_07_orange"
+  shader_model = StandardPbr
+  base_color = [0.67244, 0.20864, 0.02519, 1.000]
+  metallic = 0.0000
+  roughness = 0.9200
+  emissive = [0.0, 0.0, 0.0]
+  ior = 1.5
+  sss_color = [0.0000, 0.0000, 0.0000]
+  sss_strength = 0.0000
+  sss_wrap = 0.35
+  clearcoat = 0.0000
+  clearcoat_roughness = 0.0800
+  hair_strength = 0.0
+  hair_primary_shift = 0.0
+  hair_secondary_shift = 0.0
+  hair_scatter = 0.0
+  sheen_strength = 0.0
+  water_strength = 0.0
+  water_wave_scale = 1.0
+  water_wave_speed = 1.0
+  water_absorption = 0.35
+  detail_bump = 0.0
+  alpha_cutoff = 0.5
+  double_sided = false
+  alpha_blend = false
+}
+material 28 "macbeth_08_purplish_blue" {
+  preset = "macbeth_08_purplish_blue"
+  shader_model = StandardPbr
+  base_color = [0.08022, 0.10462, 0.38133, 1.000]
+  metallic = 0.0000
+  roughness = 0.9200
+  emissive = [0.0, 0.0, 0.0]
+  ior = 1.5
+  sss_color = [0.0000, 0.0000, 0.0000]
+  sss_strength = 0.0000
+  sss_wrap = 0.35
+  clearcoat = 0.0000
+  clearcoat_roughness = 0.0800
+  hair_strength = 0.0
+  hair_primary_shift = 0.0
+  hair_secondary_shift = 0.0
+  hair_scatter = 0.0
+  sheen_strength = 0.0
+  water_strength = 0.0
+  water_wave_scale = 1.0
+  water_wave_speed = 1.0
+  water_absorption = 0.35
+  detail_bump = 0.0
+  alpha_cutoff = 0.5
+  double_sided = false
+  alpha_blend = false
+}
+material 29 "macbeth_09_moderate_red" {
+  preset = "macbeth_09_moderate_red"
+  shader_model = StandardPbr
+  base_color = [0.53328, 0.10224, 0.12477, 1.000]
+  metallic = 0.0000
+  roughness = 0.9200
+  emissive = [0.0, 0.0, 0.0]
+  ior = 1.5
+  sss_color = [0.0000, 0.0000, 0.0000]
+  sss_strength = 0.0000
+  sss_wrap = 0.35
+  clearcoat = 0.0000
+  clearcoat_roughness = 0.0800
+  hair_strength = 0.0
+  hair_primary_shift = 0.0
+  hair_secondary_shift = 0.0
+  hair_scatter = 0.0
+  sheen_strength = 0.0
+  water_strength = 0.0
+  water_wave_scale = 1.0
+  water_wave_speed = 1.0
+  water_absorption = 0.35
+  detail_bump = 0.0
+  alpha_cutoff = 0.5
+  double_sided = false
+  alpha_blend = false
+}
+material 30 "macbeth_10_purple" {
+  preset = "macbeth_10_purple"
+  shader_model = StandardPbr
+  base_color = [0.11193, 0.04519, 0.14996, 1.000]
+  metallic = 0.0000
+  roughness = 0.9200
+  emissive = [0.0, 0.0, 0.0]
+  ior = 1.5
+  sss_color = [0.0000, 0.0000, 0.0000]
+  sss_strength = 0.0000
+  sss_wrap = 0.35
+  clearcoat = 0.0000
+  clearcoat_roughness = 0.0800
+  hair_strength = 0.0
+  hair_primary_shift = 0.0
+  hair_secondary_shift = 0.0
+  hair_scatter = 0.0
+  sheen_strength = 0.0
+  water_strength = 0.0
+  water_wave_scale = 1.0
+  water_wave_speed = 1.0
+  water_absorption = 0.35
+  detail_bump = 0.0
+  alpha_cutoff = 0.5
+  double_sided = false
+  alpha_blend = false
+}
+material 31 "macbeth_11_yellow_green" {
+  preset = "macbeth_11_yellow_green"
+  shader_model = StandardPbr
+  base_color = [0.33716, 0.50289, 0.05127, 1.000]
+  metallic = 0.0000
+  roughness = 0.9200
+  emissive = [0.0, 0.0, 0.0]
+  ior = 1.5
+  sss_color = [0.0000, 0.0000, 0.0000]
+  sss_strength = 0.0000
+  sss_wrap = 0.35
+  clearcoat = 0.0000
+  clearcoat_roughness = 0.0800
+  hair_strength = 0.0
+  hair_primary_shift = 0.0
+  hair_secondary_shift = 0.0
+  hair_scatter = 0.0
+  sheen_strength = 0.0
+  water_strength = 0.0
+  water_wave_scale = 1.0
+  water_wave_speed = 1.0
+  water_absorption = 0.35
+  detail_bump = 0.0
+  alpha_cutoff = 0.5
+  double_sided = false
+  alpha_blend = false
+}
+material 32 "macbeth_12_orange_yellow" {
+  preset = "macbeth_12_orange_yellow"
+  shader_model = StandardPbr
+  base_color = [0.74540, 0.36625, 0.02732, 1.000]
+  metallic = 0.0000
+  roughness = 0.9200
+  emissive = [0.0, 0.0, 0.0]
+  ior = 1.5
+  sss_color = [0.0000, 0.0000, 0.0000]
+  sss_strength = 0.0000
+  sss_wrap = 0.35
+  clearcoat = 0.0000
+  clearcoat_roughness = 0.0800
+  hair_strength = 0.0
+  hair_primary_shift = 0.0
+  hair_secondary_shift = 0.0
+  hair_scatter = 0.0
+  sheen_strength = 0.0
+  water_strength = 0.0
+  water_wave_scale = 1.0
+  water_wave_speed = 1.0
+  water_absorption = 0.35
+  detail_bump = 0.0
+  alpha_cutoff = 0.5
+  double_sided = false
+  alpha_blend = false
+}
+material 33 "macbeth_13_blue" {
+  preset = "macbeth_13_blue"
+  shader_model = StandardPbr
+  base_color = [0.03955, 0.04667, 0.30499, 1.000]
+  metallic = 0.0000
+  roughness = 0.9200
+  emissive = [0.0, 0.0, 0.0]
+  ior = 1.5
+  sss_color = [0.0000, 0.0000, 0.0000]
+  sss_strength = 0.0000
+  sss_wrap = 0.35
+  clearcoat = 0.0000
+  clearcoat_roughness = 0.0800
+  hair_strength = 0.0
+  hair_primary_shift = 0.0
+  hair_secondary_shift = 0.0
+  hair_scatter = 0.0
+  sheen_strength = 0.0
+  water_strength = 0.0
+  water_wave_scale = 1.0
+  water_wave_speed = 1.0
+  water_absorption = 0.35
+  detail_bump = 0.0
+  alpha_cutoff = 0.5
+  double_sided = false
+  alpha_blend = false
+}
+material 34 "macbeth_14_green" {
+  preset = "macbeth_14_green"
+  shader_model = StandardPbr
+  base_color = [0.06125, 0.29614, 0.06663, 1.000]
+  metallic = 0.0000
+  roughness = 0.9200
+  emissive = [0.0, 0.0, 0.0]
+  ior = 1.5
+  sss_color = [0.0000, 0.0000, 0.0000]
+  sss_strength = 0.0000
+  sss_wrap = 0.35
+  clearcoat = 0.0000
+  clearcoat_roughness = 0.0800
+  hair_strength = 0.0
+  hair_primary_shift = 0.0
+  hair_secondary_shift = 0.0
+  hair_scatter = 0.0
+  sheen_strength = 0.0
+  water_strength = 0.0
+  water_wave_scale = 1.0
+  water_wave_speed = 1.0
+  water_absorption = 0.35
+  detail_bump = 0.0
+  alpha_cutoff = 0.5
+  double_sided = false
+  alpha_blend = false
+}
+material 35 "macbeth_15_red" {
+  preset = "macbeth_15_red"
+  shader_model = StandardPbr
+  base_color = [0.42869, 0.03689, 0.04519, 1.000]
+  metallic = 0.0000
+  roughness = 0.9200
+  emissive = [0.0, 0.0, 0.0]
+  ior = 1.5
+  sss_color = [0.0000, 0.0000, 0.0000]
+  sss_strength = 0.0000
+  sss_wrap = 0.35
+  clearcoat = 0.0000
+  clearcoat_roughness = 0.0800
+  hair_strength = 0.0
+  hair_primary_shift = 0.0
+  hair_secondary_shift = 0.0
+  hair_scatter = 0.0
+  sheen_strength = 0.0
+  water_strength = 0.0
+  water_wave_scale = 1.0
+  water_wave_speed = 1.0
+  water_absorption = 0.35
+  detail_bump = 0.0
+  alpha_cutoff = 0.5
+  double_sided = false
+  alpha_blend = false
+}
+material 36 "macbeth_16_yellow" {
+  preset = "macbeth_16_yellow"
+  shader_model = StandardPbr
+  base_color = [0.79910, 0.57112, 0.01370, 1.000]
+  metallic = 0.0000
+  roughness = 0.9200
+  emissive = [0.0, 0.0, 0.0]
+  ior = 1.5
+  sss_color = [0.0000, 0.0000, 0.0000]
+  sss_strength = 0.0000
+  sss_wrap = 0.35
+  clearcoat = 0.0000
+  clearcoat_roughness = 0.0800
+  hair_strength = 0.0
+  hair_primary_shift = 0.0
+  hair_secondary_shift = 0.0
+  hair_scatter = 0.0
+  sheen_strength = 0.0
+  water_strength = 0.0
+  water_wave_scale = 1.0
+  water_wave_speed = 1.0
+  water_absorption = 0.35
+  detail_bump = 0.0
+  alpha_cutoff = 0.5
+  double_sided = false
+  alpha_blend = false
+}
+material 37 "macbeth_17_magenta" {
+  preset = "macbeth_17_magenta"
+  shader_model = StandardPbr
+  base_color = [0.49693, 0.09306, 0.30054, 1.000]
+  metallic = 0.0000
+  roughness = 0.9200
+  emissive = [0.0, 0.0, 0.0]
+  ior = 1.5
+  sss_color = [0.0000, 0.0000, 0.0000]
+  sss_strength = 0.0000
+  sss_wrap = 0.35
+  clearcoat = 0.0000
+  clearcoat_roughness = 0.0800
+  hair_strength = 0.0
+  hair_primary_shift = 0.0
+  hair_secondary_shift = 0.0
+  hair_scatter = 0.0
+  sheen_strength = 0.0
+  water_strength = 0.0
+  water_wave_scale = 1.0
+  water_wave_speed = 1.0
+  water_absorption = 0.35
+  detail_bump = 0.0
+  alpha_cutoff = 0.5
+  double_sided = false
+  alpha_blend = false
+}
+material 38 "macbeth_18_cyan" {
+  preset = "macbeth_18_cyan"
+  shader_model = StandardPbr
+  base_color = [0.00243, 0.23455, 0.35640, 1.000]
+  metallic = 0.0000
+  roughness = 0.9200
+  emissive = [0.0, 0.0, 0.0]
+  ior = 1.5
+  sss_color = [0.0000, 0.0000, 0.0000]
+  sss_strength = 0.0000
+  sss_wrap = 0.35
+  clearcoat = 0.0000
+  clearcoat_roughness = 0.0800
+  hair_strength = 0.0
+  hair_primary_shift = 0.0
+  hair_secondary_shift = 0.0
+  hair_scatter = 0.0
+  sheen_strength = 0.0
+  water_strength = 0.0
+  water_wave_scale = 1.0
+  water_wave_speed = 1.0
+  water_absorption = 0.35
+  detail_bump = 0.0
+  alpha_cutoff = 0.5
+  double_sided = false
+  alpha_blend = false
+}
+material 39 "macbeth_19_white_9_5_05_d" {
+  preset = "macbeth_19_white_9_5_05_d"
+  shader_model = StandardPbr
+  base_color = [0.89627, 0.89627, 0.88792, 1.000]
+  metallic = 0.0000
+  roughness = 0.9200
+  emissive = [0.0, 0.0, 0.0]
+  ior = 1.5
+  sss_color = [0.0000, 0.0000, 0.0000]
+  sss_strength = 0.0000
+  sss_wrap = 0.35
+  clearcoat = 0.0000
+  clearcoat_roughness = 0.0800
+  hair_strength = 0.0
+  hair_primary_shift = 0.0
+  hair_secondary_shift = 0.0
+  hair_scatter = 0.0
+  sheen_strength = 0.0
+  water_strength = 0.0
+  water_wave_scale = 1.0
+  water_wave_speed = 1.0
+  water_absorption = 0.35
+  detail_bump = 0.0
+  alpha_cutoff = 0.5
+  double_sided = false
+  alpha_blend = false
+}
+material 40 "macbeth_20_neutral_8_23_d" {
+  preset = "macbeth_20_neutral_8_23_d"
+  shader_model = StandardPbr
+  base_color = [0.57758, 0.57758, 0.57758, 1.000]
+  metallic = 0.0000
+  roughness = 0.9200
+  emissive = [0.0, 0.0, 0.0]
+  ior = 1.5
+  sss_color = [0.0000, 0.0000, 0.0000]
+  sss_strength = 0.0000
+  sss_wrap = 0.35
+  clearcoat = 0.0000
+  clearcoat_roughness = 0.0800
+  hair_strength = 0.0
+  hair_primary_shift = 0.0
+  hair_secondary_shift = 0.0
+  hair_scatter = 0.0
+  sheen_strength = 0.0
+  water_strength = 0.0
+  water_wave_scale = 1.0
+  water_wave_speed = 1.0
+  water_absorption = 0.35
+  detail_bump = 0.0
+  alpha_cutoff = 0.5
+  double_sided = false
+  alpha_blend = false
+}
+material 41 "macbeth_21_neutral_6_5_44_d" {
+  preset = "macbeth_21_neutral_6_5_44_d"
+  shader_model = StandardPbr
+  base_color = [0.35153, 0.35153, 0.35153, 1.000]
+  metallic = 0.0000
+  roughness = 0.9200
+  emissive = [0.0, 0.0, 0.0]
+  ior = 1.5
+  sss_color = [0.0000, 0.0000, 0.0000]
+  sss_strength = 0.0000
+  sss_wrap = 0.35
+  clearcoat = 0.0000
+  clearcoat_roughness = 0.0800
+  hair_strength = 0.0
+  hair_primary_shift = 0.0
+  hair_secondary_shift = 0.0
+  hair_scatter = 0.0
+  sheen_strength = 0.0
+  water_strength = 0.0
+  water_wave_scale = 1.0
+  water_wave_speed = 1.0
+  water_absorption = 0.35
+  detail_bump = 0.0
+  alpha_cutoff = 0.5
+  double_sided = false
+  alpha_blend = false
+}
+material 42 "macbeth_22_neutral_5_70_d" {
+  preset = "macbeth_22_neutral_5_70_d"
+  shader_model = StandardPbr
+  base_color = [0.19462, 0.19462, 0.19120, 1.000]
+  metallic = 0.0000
+  roughness = 0.9200
+  emissive = [0.0, 0.0, 0.0]
+  ior = 1.5
+  sss_color = [0.0000, 0.0000, 0.0000]
+  sss_strength = 0.0000
+  sss_wrap = 0.35
+  clearcoat = 0.0000
+  clearcoat_roughness = 0.0800
+  hair_strength = 0.0
+  hair_primary_shift = 0.0
+  hair_secondary_shift = 0.0
+  hair_scatter = 0.0
+  sheen_strength = 0.0
+  water_strength = 0.0
+  water_wave_scale = 1.0
+  water_wave_speed = 1.0
+  water_absorption = 0.35
+  detail_bump = 0.0
+  alpha_cutoff = 0.5
+  double_sided = false
+  alpha_blend = false
+}
+material 43 "macbeth_23_neutral_3_5_1_05_d" {
+  preset = "macbeth_23_neutral_3_5_1_05_d"
+  shader_model = StandardPbr
+  base_color = [0.09084, 0.09084, 0.09084, 1.000]
+  metallic = 0.0000
+  roughness = 0.9200
+  emissive = [0.0, 0.0, 0.0]
+  ior = 1.5
+  sss_color = [0.0000, 0.0000, 0.0000]
+  sss_strength = 0.0000
+  sss_wrap = 0.35
+  clearcoat = 0.0000
+  clearcoat_roughness = 0.0800
+  hair_strength = 0.0
+  hair_primary_shift = 0.0
+  hair_secondary_shift = 0.0
+  hair_scatter = 0.0
+  sheen_strength = 0.0
+  water_strength = 0.0
+  water_wave_scale = 1.0
+  water_wave_speed = 1.0
+  water_absorption = 0.35
+  detail_bump = 0.0
+  alpha_cutoff = 0.5
+  double_sided = false
+  alpha_blend = false
+}
+material 44 "macbeth_24_black_2_1_5_d" {
+  preset = "macbeth_24_black_2_1_5_d"
+  shader_model = StandardPbr
+  base_color = [0.03434, 0.03434, 0.03434, 1.000]
+  metallic = 0.0000
+  roughness = 0.9200
+  emissive = [0.0, 0.0, 0.0]
+  ior = 1.5
+  sss_color = [0.0000, 0.0000, 0.0000]
+  sss_strength = 0.0000
+  sss_wrap = 0.35
+  clearcoat = 0.0000
+  clearcoat_roughness = 0.0800
+  hair_strength = 0.0
+  hair_primary_shift = 0.0
+  hair_secondary_shift = 0.0
+  hair_scatter = 0.0
+  sheen_strength = 0.0
+  water_strength = 0.0
+  water_wave_scale = 1.0
+  water_wave_speed = 1.0
+  water_absorption = 0.35
+  detail_bump = 0.0
+  alpha_cutoff = 0.5
+  double_sided = false
+  alpha_blend = false
+}
+entity 1 "TurntableCamera" {
+  parent = none
+  visible = true
+  t = [1.7750, 1.5500, 3.8065]
+  r = [-0.057807, 0.216060, 0.012815, 0.974583]
+  s = [1.0, 1.0, 1.0]
+  tags = ["lookdev", "turntable_camera"]
+  camera {
+    fov_deg = 40.00
+    znear = 0.100
+    zfar = 150.0
+    aperture = 0.0
+    focus_distance = 4.20
+    exposure = 1.0
+    is_primary = true
+  }
+  script {
+    script_id = "lookdev_turntable_orbit"
+    enabled = true
+    var "angular_speed_deg_s" = 18.00
+    var "height_m" = 1.550
+    var "radius_m" = 4.200
+    var "start_azimuth_deg" = 25.00
+    var "target_x_m" = 0.000
+    var "target_y_m" = 1.050
+    var "target_z_m" = 0.000
+  }
+}
+entity 2 "KeyLight_5600K" {
+  parent = none
+  visible = true
+  t = [2.4000, 2.8000, 2.6000]
+  r = [-0.217125, 0.354107, 0.084892, 0.905681]
+  s = [1.0, 1.0, 1.0]
+  tags = ["lookdev", "key_light"]
+  light {
+    kind = Area
+    color = [1.0000, 0.9600, 0.9100]
+    intensity = 3.200
+    radius = 16.00
+    inner_cone_deg = 0.00
+    outer_cone_deg = 0.00
+    cast_shadows = true
+    temperature_kelvin = 5600.0
+    area_extent = [1.200, 1.200]
+  }
+}
+entity 3 "FillLight_6500K" {
+  parent = none
+  visible = true
+  t = [-2.8000, 1.8000, 2.2000]
+  r = [-0.099178, -0.434472, -0.048204, 0.893910]
+  s = [1.0, 1.0, 1.0]
+  tags = ["lookdev", "fill_light"]
+  light {
+    kind = Area
+    color = [0.9700, 0.9900, 1.0000]
+    intensity = 1.100
+    radius = 16.00
+    inner_cone_deg = 0.00
+    outer_cone_deg = 0.00
+    cast_shadows = false
+    temperature_kelvin = 6500.0
+    area_extent = [1.800, 1.400]
+  }
+}
+entity 4 "RimLight_6000K" {
+  parent = none
+  visible = true
+  t = [-1.2000, 2.6000, -2.8000]
+  r = [0.048148, 0.951078, 0.234572, -0.195216]
+  s = [1.0, 1.0, 1.0]
+  tags = ["lookdev", "rim_light"]
+  light {
+    kind = Spot
+    color = [1.0000, 0.9800, 0.9500]
+    intensity = 2.000
+    radius = 16.00
+    inner_cone_deg = 24.00
+    outer_cone_deg = 42.00
+    cast_shadows = true
+    temperature_kelvin = 6000.0
+    area_extent = [0.600, 0.600]
+  }
+}
+entity 5 "GroundCyclorama" {
+  parent = none
+  visible = true
+  t = [0.0000, -0.1000, 0.0000]
+  r = [0.0, 0.0, 0.0, 1.0]
+  s = [24.0000, 0.2000, 24.0000]
+  tags = ["lookdev", "ground"]
+  material = 1
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0.0
+    cast_shadows = false
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 6 "StagePlinth" {
+  parent = none
+  visible = true
+  t = [0.0000, 0.0600, 0.0000]
+  r = [0.0, 0.0, 0.0, 1.0]
+  s = [3.8000, 0.1200, 2.2000]
+  tags = ["lookdev", "plinth"]
+  material = 5
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0.0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 7 "Sphere_Chrome" {
+  parent = none
+  visible = true
+  t = [-1.3500, 1.3500, 0.4500]
+  r = [0.0, 0.0, 0.0, 1.0]
+  s = [0.3400, 0.3400, 0.3400]
+  tags = ["lookdev", "calibration_sphere", "chrome"]
+  material = 2
+  mesh {
+    asset_path = "primitive:sphere"
+    submesh_index = 0
+    lod_bias = 0.0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 8 "Sphere_Grey18" {
+  parent = none
+  visible = true
+  t = [-0.9000, 1.3500, 0.4500]
+  r = [0.0, 0.0, 0.0, 1.0]
+  s = [0.3400, 0.3400, 0.3400]
+  tags = ["lookdev", "calibration_sphere", "grey18"]
+  material = 3
+  mesh {
+    asset_path = "primitive:sphere"
+    submesh_index = 0
+    lod_bias = 0.0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 9 "Sphere_DiffuseWhite" {
+  parent = none
+  visible = true
+  t = [-1.3500, 0.9000, 0.4500]
+  r = [0.0, 0.0, 0.0, 1.0]
+  s = [0.3400, 0.3400, 0.3400]
+  tags = ["lookdev", "calibration_sphere", "diffuse_white"]
+  material = 4
+  mesh {
+    asset_path = "primitive:sphere"
+    submesh_index = 0
+    lod_bias = 0.0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 10 "Sphere_MatteBlack" {
+  parent = none
+  visible = true
+  t = [-0.9000, 0.9000, 0.4500]
+  r = [0.0, 0.0, 0.0, 1.0]
+  s = [0.3400, 0.3400, 0.3400]
+  tags = ["lookdev", "calibration_sphere", "matte_black"]
+  material = 5
+  mesh {
+    asset_path = "primitive:sphere"
+    submesh_index = 0
+    lod_bias = 0.0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 11 "Ramp_Dielectric_R10" {
+  parent = none
+  visible = true
+  t = [-0.8000, 0.3000, 0.8500]
+  r = [0.0, 0.0, 0.0, 1.0]
+  s = [0.2000, 0.2000, 0.2000]
+  tags = ["lookdev", "pbr_ramp", "dielectric"]
+  material = 11
+  mesh {
+    asset_path = "primitive:sphere"
+    submesh_index = 0
+    lod_bias = 0.0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 12 "Ramp_Metal_R10" {
+  parent = none
+  visible = true
+  t = [-0.8000, 0.5600, 0.8500]
+  r = [0.0, 0.0, 0.0, 1.0]
+  s = [0.2000, 0.2000, 0.2000]
+  tags = ["lookdev", "pbr_ramp", "metal"]
+  material = 12
+  mesh {
+    asset_path = "primitive:sphere"
+    submesh_index = 0
+    lod_bias = 0.0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 13 "Ramp_Dielectric_R30" {
+  parent = none
+  visible = true
+  t = [-0.4000, 0.3000, 0.8500]
+  r = [0.0, 0.0, 0.0, 1.0]
+  s = [0.2000, 0.2000, 0.2000]
+  tags = ["lookdev", "pbr_ramp", "dielectric"]
+  material = 13
+  mesh {
+    asset_path = "primitive:sphere"
+    submesh_index = 0
+    lod_bias = 0.0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 14 "Ramp_Metal_R30" {
+  parent = none
+  visible = true
+  t = [-0.4000, 0.5600, 0.8500]
+  r = [0.0, 0.0, 0.0, 1.0]
+  s = [0.2000, 0.2000, 0.2000]
+  tags = ["lookdev", "pbr_ramp", "metal"]
+  material = 14
+  mesh {
+    asset_path = "primitive:sphere"
+    submesh_index = 0
+    lod_bias = 0.0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 15 "Ramp_Dielectric_R50" {
+  parent = none
+  visible = true
+  t = [0.0000, 0.3000, 0.8500]
+  r = [0.0, 0.0, 0.0, 1.0]
+  s = [0.2000, 0.2000, 0.2000]
+  tags = ["lookdev", "pbr_ramp", "dielectric"]
+  material = 15
+  mesh {
+    asset_path = "primitive:sphere"
+    submesh_index = 0
+    lod_bias = 0.0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 16 "Ramp_Metal_R50" {
+  parent = none
+  visible = true
+  t = [0.0000, 0.5600, 0.8500]
+  r = [0.0, 0.0, 0.0, 1.0]
+  s = [0.2000, 0.2000, 0.2000]
+  tags = ["lookdev", "pbr_ramp", "metal"]
+  material = 16
+  mesh {
+    asset_path = "primitive:sphere"
+    submesh_index = 0
+    lod_bias = 0.0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 17 "Ramp_Dielectric_R70" {
+  parent = none
+  visible = true
+  t = [0.4000, 0.3000, 0.8500]
+  r = [0.0, 0.0, 0.0, 1.0]
+  s = [0.2000, 0.2000, 0.2000]
+  tags = ["lookdev", "pbr_ramp", "dielectric"]
+  material = 17
+  mesh {
+    asset_path = "primitive:sphere"
+    submesh_index = 0
+    lod_bias = 0.0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 18 "Ramp_Metal_R70" {
+  parent = none
+  visible = true
+  t = [0.4000, 0.5600, 0.8500]
+  r = [0.0, 0.0, 0.0, 1.0]
+  s = [0.2000, 0.2000, 0.2000]
+  tags = ["lookdev", "pbr_ramp", "metal"]
+  material = 18
+  mesh {
+    asset_path = "primitive:sphere"
+    submesh_index = 0
+    lod_bias = 0.0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 19 "Ramp_Dielectric_R90" {
+  parent = none
+  visible = true
+  t = [0.8000, 0.3000, 0.8500]
+  r = [0.0, 0.0, 0.0, 1.0]
+  s = [0.2000, 0.2000, 0.2000]
+  tags = ["lookdev", "pbr_ramp", "dielectric"]
+  material = 19
+  mesh {
+    asset_path = "primitive:sphere"
+    submesh_index = 0
+    lod_bias = 0.0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 20 "Ramp_Metal_R90" {
+  parent = none
+  visible = true
+  t = [0.8000, 0.5600, 0.8500]
+  r = [0.0, 0.0, 0.0, 1.0]
+  s = [0.2000, 0.2000, 0.2000]
+  tags = ["lookdev", "pbr_ramp", "metal"]
+  material = 20
+  mesh {
+    asset_path = "primitive:sphere"
+    submesh_index = 0
+    lod_bias = 0.0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 21 "Card_DielectricNeutral" {
+  parent = none
+  visible = true
+  t = [1.0500, 1.4500, 0.3000]
+  r = [0.0, 0.0, 0.0, 1.0]
+  s = [0.3200, 0.3800, 0.0300]
+  tags = ["lookdev", "material_card"]
+  material = 3
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0.0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 22 "Card_ConductorGold" {
+  parent = none
+  visible = true
+  t = [1.4500, 1.4500, 0.3000]
+  r = [0.0, 0.0, 0.0, 1.0]
+  s = [0.3200, 0.3800, 0.0300]
+  tags = ["lookdev", "material_card"]
+  material = 8
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0.0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 23 "Card_SubsurfaceSkin" {
+  parent = none
+  visible = true
+  t = [1.0500, 1.0000, 0.3000]
+  r = [0.0, 0.0, 0.0, 1.0]
+  s = [0.3200, 0.3800, 0.0300]
+  tags = ["lookdev", "material_card"]
+  material = 9
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0.0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 24 "Card_ClearcoatPaint" {
+  parent = none
+  visible = true
+  t = [1.4500, 1.0000, 0.3000]
+  r = [0.0, 0.0, 0.0, 1.0]
+  s = [0.3200, 0.3800, 0.0300]
+  tags = ["lookdev", "material_card"]
+  material = 10
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0.0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 25 "ColorChecker_Frame" {
+  parent = none
+  visible = true
+  t = [-1.1200, 0.4400, 0.2500]
+  r = [0.0, 0.0, 0.0, 1.0]
+  s = [0.7400, 0.5200, 0.0250]
+  tags = ["lookdev", "colorchecker"]
+  material = 5
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0.0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 26 "ColorChecker_Patch_01" {
+  parent = 25
+  visible = true
+  t = [-0.2750, 0.1650, 0.0180]
+  r = [0.0, 0.0, 0.0, 1.0]
+  s = [0.0950, 0.0950, 0.0100]
+  tags = ["lookdev", "colorchecker_patch"]
+  material = 21
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0.0
+    cast_shadows = false
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 27 "ColorChecker_Patch_02" {
+  parent = 25
+  visible = true
+  t = [-0.1650, 0.1650, 0.0180]
+  r = [0.0, 0.0, 0.0, 1.0]
+  s = [0.0950, 0.0950, 0.0100]
+  tags = ["lookdev", "colorchecker_patch"]
+  material = 22
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0.0
+    cast_shadows = false
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 28 "ColorChecker_Patch_03" {
+  parent = 25
+  visible = true
+  t = [-0.0550, 0.1650, 0.0180]
+  r = [0.0, 0.0, 0.0, 1.0]
+  s = [0.0950, 0.0950, 0.0100]
+  tags = ["lookdev", "colorchecker_patch"]
+  material = 23
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0.0
+    cast_shadows = false
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 29 "ColorChecker_Patch_04" {
+  parent = 25
+  visible = true
+  t = [0.0550, 0.1650, 0.0180]
+  r = [0.0, 0.0, 0.0, 1.0]
+  s = [0.0950, 0.0950, 0.0100]
+  tags = ["lookdev", "colorchecker_patch"]
+  material = 24
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0.0
+    cast_shadows = false
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 30 "ColorChecker_Patch_05" {
+  parent = 25
+  visible = true
+  t = [0.1650, 0.1650, 0.0180]
+  r = [0.0, 0.0, 0.0, 1.0]
+  s = [0.0950, 0.0950, 0.0100]
+  tags = ["lookdev", "colorchecker_patch"]
+  material = 25
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0.0
+    cast_shadows = false
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 31 "ColorChecker_Patch_06" {
+  parent = 25
+  visible = true
+  t = [0.2750, 0.1650, 0.0180]
+  r = [0.0, 0.0, 0.0, 1.0]
+  s = [0.0950, 0.0950, 0.0100]
+  tags = ["lookdev", "colorchecker_patch"]
+  material = 26
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0.0
+    cast_shadows = false
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 32 "ColorChecker_Patch_07" {
+  parent = 25
+  visible = true
+  t = [-0.2750, 0.0550, 0.0180]
+  r = [0.0, 0.0, 0.0, 1.0]
+  s = [0.0950, 0.0950, 0.0100]
+  tags = ["lookdev", "colorchecker_patch"]
+  material = 27
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0.0
+    cast_shadows = false
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 33 "ColorChecker_Patch_08" {
+  parent = 25
+  visible = true
+  t = [-0.1650, 0.0550, 0.0180]
+  r = [0.0, 0.0, 0.0, 1.0]
+  s = [0.0950, 0.0950, 0.0100]
+  tags = ["lookdev", "colorchecker_patch"]
+  material = 28
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0.0
+    cast_shadows = false
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 34 "ColorChecker_Patch_09" {
+  parent = 25
+  visible = true
+  t = [-0.0550, 0.0550, 0.0180]
+  r = [0.0, 0.0, 0.0, 1.0]
+  s = [0.0950, 0.0950, 0.0100]
+  tags = ["lookdev", "colorchecker_patch"]
+  material = 29
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0.0
+    cast_shadows = false
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 35 "ColorChecker_Patch_10" {
+  parent = 25
+  visible = true
+  t = [0.0550, 0.0550, 0.0180]
+  r = [0.0, 0.0, 0.0, 1.0]
+  s = [0.0950, 0.0950, 0.0100]
+  tags = ["lookdev", "colorchecker_patch"]
+  material = 30
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0.0
+    cast_shadows = false
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 36 "ColorChecker_Patch_11" {
+  parent = 25
+  visible = true
+  t = [0.1650, 0.0550, 0.0180]
+  r = [0.0, 0.0, 0.0, 1.0]
+  s = [0.0950, 0.0950, 0.0100]
+  tags = ["lookdev", "colorchecker_patch"]
+  material = 31
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0.0
+    cast_shadows = false
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 37 "ColorChecker_Patch_12" {
+  parent = 25
+  visible = true
+  t = [0.2750, 0.0550, 0.0180]
+  r = [0.0, 0.0, 0.0, 1.0]
+  s = [0.0950, 0.0950, 0.0100]
+  tags = ["lookdev", "colorchecker_patch"]
+  material = 32
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0.0
+    cast_shadows = false
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 38 "ColorChecker_Patch_13" {
+  parent = 25
+  visible = true
+  t = [-0.2750, -0.0550, 0.0180]
+  r = [0.0, 0.0, 0.0, 1.0]
+  s = [0.0950, 0.0950, 0.0100]
+  tags = ["lookdev", "colorchecker_patch"]
+  material = 33
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0.0
+    cast_shadows = false
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 39 "ColorChecker_Patch_14" {
+  parent = 25
+  visible = true
+  t = [-0.1650, -0.0550, 0.0180]
+  r = [0.0, 0.0, 0.0, 1.0]
+  s = [0.0950, 0.0950, 0.0100]
+  tags = ["lookdev", "colorchecker_patch"]
+  material = 34
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0.0
+    cast_shadows = false
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 40 "ColorChecker_Patch_15" {
+  parent = 25
+  visible = true
+  t = [-0.0550, -0.0550, 0.0180]
+  r = [0.0, 0.0, 0.0, 1.0]
+  s = [0.0950, 0.0950, 0.0100]
+  tags = ["lookdev", "colorchecker_patch"]
+  material = 35
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0.0
+    cast_shadows = false
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 41 "ColorChecker_Patch_16" {
+  parent = 25
+  visible = true
+  t = [0.0550, -0.0550, 0.0180]
+  r = [0.0, 0.0, 0.0, 1.0]
+  s = [0.0950, 0.0950, 0.0100]
+  tags = ["lookdev", "colorchecker_patch"]
+  material = 36
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0.0
+    cast_shadows = false
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 42 "ColorChecker_Patch_17" {
+  parent = 25
+  visible = true
+  t = [0.1650, -0.0550, 0.0180]
+  r = [0.0, 0.0, 0.0, 1.0]
+  s = [0.0950, 0.0950, 0.0100]
+  tags = ["lookdev", "colorchecker_patch"]
+  material = 37
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0.0
+    cast_shadows = false
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 43 "ColorChecker_Patch_18" {
+  parent = 25
+  visible = true
+  t = [0.2750, -0.0550, 0.0180]
+  r = [0.0, 0.0, 0.0, 1.0]
+  s = [0.0950, 0.0950, 0.0100]
+  tags = ["lookdev", "colorchecker_patch"]
+  material = 38
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0.0
+    cast_shadows = false
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 44 "ColorChecker_Patch_19" {
+  parent = 25
+  visible = true
+  t = [-0.2750, -0.1650, 0.0180]
+  r = [0.0, 0.0, 0.0, 1.0]
+  s = [0.0950, 0.0950, 0.0100]
+  tags = ["lookdev", "colorchecker_patch"]
+  material = 39
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0.0
+    cast_shadows = false
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 45 "ColorChecker_Patch_20" {
+  parent = 25
+  visible = true
+  t = [-0.1650, -0.1650, 0.0180]
+  r = [0.0, 0.0, 0.0, 1.0]
+  s = [0.0950, 0.0950, 0.0100]
+  tags = ["lookdev", "colorchecker_patch"]
+  material = 40
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0.0
+    cast_shadows = false
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 46 "ColorChecker_Patch_21" {
+  parent = 25
+  visible = true
+  t = [-0.0550, -0.1650, 0.0180]
+  r = [0.0, 0.0, 0.0, 1.0]
+  s = [0.0950, 0.0950, 0.0100]
+  tags = ["lookdev", "colorchecker_patch"]
+  material = 41
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0.0
+    cast_shadows = false
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 47 "ColorChecker_Patch_22" {
+  parent = 25
+  visible = true
+  t = [0.0550, -0.1650, 0.0180]
+  r = [0.0, 0.0, 0.0, 1.0]
+  s = [0.0950, 0.0950, 0.0100]
+  tags = ["lookdev", "colorchecker_patch"]
+  material = 42
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0.0
+    cast_shadows = false
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 48 "ColorChecker_Patch_23" {
+  parent = 25
+  visible = true
+  t = [0.1650, -0.1650, 0.0180]
+  r = [0.0, 0.0, 0.0, 1.0]
+  s = [0.0950, 0.0950, 0.0100]
+  tags = ["lookdev", "colorchecker_patch"]
+  material = 43
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0.0
+    cast_shadows = false
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 49 "ColorChecker_Patch_24" {
+  parent = 25
+  visible = true
+  t = [0.2750, -0.1650, 0.0180]
+  r = [0.0, 0.0, 0.0, 1.0]
+  s = [0.0950, 0.0950, 0.0100]
+  tags = ["lookdev", "colorchecker_patch"]
+  material = 44
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0.0
+    cast_shadows = false
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 50 "Mannequin_Root" {
+  parent = none
+  visible = true
+  t = [0.0, 0.12, -0.10]
+  r = [0.0, 0.0, 0.0, 1.0]
+  s = [1.0, 1.0, 1.0]
+  tags = ["lookdev", "mannequin", "human_scale_180cm"]
+}
+entity 51 "Mannequin_Leg_L" {
+  parent = 50
+  visible = true
+  t = [-0.1200, 0.4400, 0.0000]
+  r = [0.0, 0.0, 0.0, 1.0]
+  s = [0.1400, 0.8800, 0.1600]
+  tags = ["lookdev", "mannequin"]
+  material = 6
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0.0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 52 "Mannequin_Leg_R" {
+  parent = 50
+  visible = true
+  t = [0.1200, 0.4400, 0.0000]
+  r = [0.0, 0.0, 0.0, 1.0]
+  s = [0.1400, 0.8800, 0.1600]
+  tags = ["lookdev", "mannequin"]
+  material = 6
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0.0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 53 "Mannequin_Pelvis" {
+  parent = 50
+  visible = true
+  t = [0.0000, 0.9400, 0.0000]
+  r = [0.0, 0.0, 0.0, 1.0]
+  s = [0.3400, 0.1600, 0.2200]
+  tags = ["lookdev", "mannequin"]
+  material = 6
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0.0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 54 "Mannequin_Torso" {
+  parent = 50
+  visible = true
+  t = [0.0000, 1.2400, 0.0000]
+  r = [0.0, 0.0, 0.0, 1.0]
+  s = [0.4000, 0.4800, 0.2400]
+  tags = ["lookdev", "mannequin"]
+  material = 6
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0.0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 55 "Mannequin_Arm_L" {
+  parent = 50
+  visible = true
+  t = [-0.2900, 1.1800, 0.0000]
+  r = [0.0, 0.0, 0.0, 1.0]
+  s = [0.1100, 0.6200, 0.1200]
+  tags = ["lookdev", "mannequin"]
+  material = 6
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0.0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 56 "Mannequin_Arm_R" {
+  parent = 50
+  visible = true
+  t = [0.2900, 1.1800, 0.0000]
+  r = [0.0, 0.0, 0.0, 1.0]
+  s = [0.1100, 0.6200, 0.1200]
+  tags = ["lookdev", "mannequin"]
+  material = 6
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0.0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 57 "Mannequin_Head" {
+  parent = 50
+  visible = true
+  t = [0.0000, 1.6600, 0.0000]
+  r = [0.0, 0.0, 0.0, 1.0]
+  s = [0.2200, 0.2600, 0.2300]
+  tags = ["lookdev", "mannequin"]
+  material = 6
+  mesh {
+    asset_path = "primitive:sphere"
+    submesh_index = 0
+    lod_bias = 0.0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
+entity 58 "Mannequin_Visor" {
+  parent = 50
+  visible = true
+  t = [0.0000, 1.6700, 0.1000]
+  r = [0.0, 0.0, 0.0, 1.0]
+  s = [0.1700, 0.0800, 0.0500]
+  tags = ["lookdev", "mannequin"]
+  material = 7
+  mesh {
+    asset_path = "primitive:cube"
+    submesh_index = 0
+    lod_bias = 0.0
+    cast_shadows = true
+    receive_shadows = true
+    bounds_min = [-0.5, -0.5, -0.5]
+    bounds_max = [0.5, 0.5, 0.5]
+  }
+}
