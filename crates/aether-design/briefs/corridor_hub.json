@@ -1,0 +1,43 @@
+{
+  "schema": "aether.levelbrief.v1",
+  "name": "corridor_hub",
+  "seed": 3,
+  "snap": 1,
+  "pillars": ["one way in", "the hub is the payoff"],
+  "player_fantasy": "a runner who punches through to the hub",
+  "metrics": {
+    "capsule_height": 1.8,
+    "capsule_radius": 0.3,
+    "jump_height": 1.2,
+    "jump_distance": 3.0,
+    "walk_speed": 4.5,
+    "sprint_speed": 7.0,
+    "step_height": 0.4,
+    "max_slope_deg": 40.0,
+    "crouch_height": 1.1
+  },
+  "spaces": [
+    { "id": "entry", "kind": "corridor", "size": [4, 3.5, 16] },
+    { "id": "hall", "kind": "corridor", "size": [4, 3.5, 12] },
+    { "id": "hub", "kind": "hub", "size": [18, 5, 18] }
+  ],
+  "connections": [
+    { "from": "entry", "to": "hall", "kind": "door" },
+    { "from": "hall", "to": "hub", "kind": "door" }
+  ],
+  "beats": [
+    { "id": "approach", "space": "entry", "intensity": 0.2, "encounter": "none" },
+    { "id": "squeeze", "space": "hall", "intensity": 0.45, "encounter": "ambush" },
+    { "id": "hold", "space": "hub", "intensity": 0.8, "encounter": "arena" }
+  ],
+  "sightlines": { "max_m": 40 },
+  "cover_density": 0.08,
+  "paths": { "critical": ["entry", "hall", "hub"], "optional": [] },
+  "landmarks": [{ "id": "obelisk", "space": "hub", "at": [0.5, 0.15] }],
+  "spawns": [
+    { "id": "player", "space": "entry", "role": "player", "at": [0.5, 0.15] },
+    { "id": "sentry", "space": "hub", "role": "enemy", "at": [0.8, 0.8] }
+  ],
+  "objectives": [{ "id": "core", "space": "hub", "at": [0.45, 0.55] }],
+  "time_to_traverse": { "critical_s": 60, "min_s": 1, "speed": "walk" }
+}
