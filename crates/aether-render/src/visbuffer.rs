@@ -100,7 +100,7 @@ pub(crate) struct VisInstanceGpu {
 }
 
 #[repr(C)]
-#[derive(Clone, Copy, Pod, Zeroable)]
+#[derive(Clone, Copy, PartialEq, Pod, Zeroable)]
 pub(crate) struct VisMaterialGpu {
     pub base_color_metallic: [f32; 4],
     pub emissive_roughness: [f32; 4],
@@ -130,7 +130,7 @@ impl Default for VisMaterialGpu {
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct VisPrepUniformsGpu {
-    params: [u32; 4], // x = group_stride, y = num_groups, z = pass_index, w = single_group_mode
+    params: [u32; 4], // x = group_stride, y = num_groups, z = pass_index, w = 0 indexed / 1 single group / 2 snapshot
 }
 
 #[repr(C)]
@@ -157,6 +157,7 @@ struct VisStandaloneFrameGpu {
     viewport: [f32; 4],
 }
 
+#[derive(PartialEq)]
 pub(crate) struct VisIndexedMaterialSource {
     pub gpu: VisMaterialGpu,
     pub base_color_view: Option<wgpu::TextureView>,
@@ -189,7 +190,7 @@ struct VisDrawMeta {
 };
 
 struct PrepUniforms {
-    params: vec4<u32>, // x = group_stride, y = num_groups, z = pass_index, w = single_group_mode
+    params: vec4<u32>, // x = group_stride, y = num_groups, z = pass_index, w = 0 indexed / 1 single group / 2 snapshot
 };
 
 @group(0) @binding(0) var<uniform> prep: PrepUniforms;
@@ -208,7 +209,7 @@ fn cs_build_vis_indirect(@builtin(global_invocation_id) gid: vec3<u32>) {
     let stride = prep.params.x;
     let num_groups = prep.params.y;
     let pass_idx = prep.params.z;
-    let single_group = prep.params.w != 0u;
+    let single_group = prep.params.w == 1u;
     if g >= num_groups || gslot >= stride {
         return;
     }
@@ -225,9 +226,14 @@ fn cs_build_vis_indirect(@builtin(global_invocation_id) gid: vec3<u32>) {
 
     let slot = (pass_idx * num_groups + g) * stride + gslot;
     let src = indirect_in[slot];
-    let inst_idx = select(src.first_instance, visible_instances[slot], single_group);
+    var inst_idx = src.first_instance;
+    if single_group {
+        inst_idx = visible_instances[slot];
+    }
     var mat_slot = 0u;
-    if inst_idx < arrayLength(&inst_mat_slots) {
+    if prep.params.w == 2u {
+        mat_slot = visible_instances[inst_idx * 4u + 2u];
+    } else if inst_idx < arrayLength(&inst_mat_slots) {
         mat_slot = inst_mat_slots[inst_idx];
     }
 
@@ -2385,7 +2391,7 @@ pub(crate) struct VisBufferPass {
     vis_instances_buf: wgpu::Buffer,
     vis_instance_cap: u32,
     inst_mat_slots_buf: wgpu::Buffer,
-    inst_mat_slots_cap: u32,
+    snapshot_materials: Vec<VisIndexedMaterialSource>,
     vis_materials_buf: wgpu::Buffer,
     vis_sampler: wgpu::Sampler,
     vis_resolve_params_buf: wgpu::Buffer,
@@ -2506,7 +2512,7 @@ impl VisBufferPass {
             vis_instances_buf,
             vis_instance_cap,
             inst_mat_slots_buf,
-            inst_mat_slots_cap,
+            snapshot_materials: Vec::new(),
             vis_materials_buf,
             vis_sampler,
             vis_resolve_params_buf,
@@ -2541,6 +2547,9 @@ impl VisBufferPass {
 
     pub fn invalidate_scene_binding(&mut self) {
         self.bound_mm_ptr = 0;
+        self.vis_prep_p1_bg = None;
+        self.vis_prep_p2_bg = None;
+        self.vis_write_bg = None;
         self.vis_resolve_data_bg = None;
     }
 
@@ -2561,6 +2570,34 @@ impl VisBufferPass {
     }
 
     pub fn sync_materials(
+        &mut self,
+        device: &wgpu::Device,
+        material_gpu: &MaterialGpu,
+        sources: &[VisIndexedMaterialSource],
+    ) {
+        self.snapshot_materials.clear();
+        self.upload_materials(device, material_gpu, sources);
+        let mat_slots: Vec<u32> = (0..sources.len().max(1) as u32).collect();
+        self.inst_mat_slots_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("aether-vis-pass-inst-mats"),
+            contents: cast_slice(&mat_slots),
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+        });
+    }
+
+    pub fn sync_snapshot_materials(
+        &mut self,
+        device: &wgpu::Device,
+        material_gpu: &MaterialGpu,
+        sources: Vec<VisIndexedMaterialSource>,
+    ) {
+        if self.snapshot_materials != sources {
+            self.upload_materials(device, material_gpu, &sources);
+            self.snapshot_materials = sources;
+        }
+    }
+
+    fn upload_materials(
         &mut self,
         device: &wgpu::Device,
         material_gpu: &MaterialGpu,
@@ -2598,17 +2635,6 @@ impl VisBufferPass {
             contents: cast_slice(&gpu_mats),
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
         });
-        let mat_slots: Vec<u32> = if sources.is_empty() {
-            vec![0]
-        } else {
-            (0..sources.len() as u32).collect()
-        };
-        self.inst_mat_slots_cap = mat_slots.len() as u32;
-        self.inst_mat_slots_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("aether-vis-pass-inst-mats"),
-            contents: cast_slice(&mat_slots),
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-        });
         self.bound_mm_ptr = 0;
         self.vis_resolve_data_bg = None;
     }
@@ -2618,12 +2644,12 @@ impl VisBufferPass {
         let num_groups = mm.groups.len().max(1) as u32;
         let total_slots = num_groups.saturating_mul(mm.group_stride).saturating_mul(2).max(1);
         if self.bound_mm_ptr == mm_ptr
-            && self.bound_total_slots == total_slots
+            && self.bound_total_slots >= total_slots
             && self.vis_resolve_data_bg.is_some()
         {
             return;
         }
-        if self.bound_total_slots != total_slots || self.vis_indirect_buf.is_none() {
+        if self.bound_total_slots < total_slots || self.vis_indirect_buf.is_none() {
             let draw_ids: Vec<u32> = (0..total_slots).collect();
             self.vis_draw_id_lut = Some(device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("aether-vis-pass-draw-id-lut"),
@@ -2651,7 +2677,12 @@ impl VisBufferPass {
             let u_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("aether-vis-pass-prep-u"),
                 contents: bytes_of(&VisPrepUniformsGpu {
-                    params: [mm.group_stride, num_groups, pass_idx, 0],
+                    params: [
+                        mm.group_stride,
+                        num_groups,
+                        pass_idx,
+                        if mm.shared_geometry { 2 } else { 0 },
+                    ],
                 }),
                 usage: wgpu::BufferUsages::UNIFORM,
             });
