@@ -118,3 +118,83 @@ fn rejects_recursive_calls_in_unreferenced_functions() {
         "AE-MG-0002"
     );
 }
+
+#[test]
+fn rejects_invalid_function_arguments_and_static_branches() {
+    let mut graph = MaterialGraph {
+        functions: [(
+            "id".into(),
+            MaterialFunction {
+                inputs: vec![ValueType::Float],
+                output_type: ValueType::Float,
+                nodes: [(0, Node::Argument(0))].into(),
+                output: 0,
+            },
+        )]
+        .into(),
+        nodes: [
+            (0, Node::Constant(Value::Vec2([0.0; 2]))),
+            (1, Node::Constant(Value::Float(1.0))),
+            (
+                2,
+                Node::Call {
+                    function: "id".into(),
+                    arguments: vec![],
+                },
+            ),
+        ]
+        .into(),
+        switches: [("enabled".into(), false)].into(),
+        ..Default::default()
+    };
+    assert_eq!(
+        graph.validate().unwrap_err().diagnostic().code,
+        "AE-MG-0003"
+    );
+    graph.nodes.insert(
+        2,
+        Node::Call {
+            function: "id".into(),
+            arguments: vec![0],
+        },
+    );
+    assert_eq!(
+        graph.validate().unwrap_err().diagnostic().code,
+        "AE-MG-0003"
+    );
+    graph.nodes.insert(
+        2,
+        Node::StaticSwitch {
+            parameter: "enabled".into(),
+            branches: [0, 1],
+        },
+    );
+    assert_eq!(
+        graph.validate().unwrap_err().diagnostic().code,
+        "AE-MG-0003"
+    );
+    graph.nodes.insert(
+        2,
+        Node::StaticSwitch {
+            parameter: "missing".into(),
+            branches: [1, 1],
+        },
+    );
+    assert_eq!(
+        graph.validate().unwrap_err().diagnostic().code,
+        "AE-MG-0001"
+    );
+    graph.nodes.remove(&2);
+    graph
+        .functions
+        .get_mut("id")
+        .unwrap()
+        .nodes
+        .insert(0, Node::Argument(1));
+    let error = graph.validate().unwrap_err();
+    assert_eq!(error.diagnostic().code, "AE-MG-0001");
+    assert_eq!(
+        error.diagnostic().span.as_deref(),
+        Some("functions.id.nodes[0]")
+    );
+}

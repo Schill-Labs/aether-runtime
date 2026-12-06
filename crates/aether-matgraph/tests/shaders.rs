@@ -602,6 +602,96 @@ fn empty_material_has_defaults_without_bindings() {
 }
 
 #[test]
+fn folded_min_and_max_use_the_left_operand_on_signed_zero_ties() {
+    let graph = MaterialGraph {
+        nodes: [
+            (0, Node::Constant(Value::Float(-0.0))),
+            (1, Node::Constant(Value::Float(0.0))),
+            (
+                2,
+                Node::Binary {
+                    op: BinaryOp::Min,
+                    inputs: [0, 1],
+                },
+            ),
+            (
+                3,
+                Node::Binary {
+                    op: BinaryOp::Max,
+                    inputs: [1, 0],
+                },
+            ),
+        ]
+        .into(),
+        outputs: [(PbrSlot::Metallic, 2), (PbrSlot::Roughness, 3)].into(),
+        ..Default::default()
+    };
+    let shader = graph.compile(&MaterialInstance::default()).unwrap();
+    validate_shader(&shader);
+    assert!(shader
+        .wgsl()
+        .contains("let v0: f32 = bitcast<f32>(0x80000000u);"));
+    assert!(shader.wgsl().contains("let v1: f32 = 0.0f;"));
+}
+
+#[test]
+fn reflected_uniform_rows_preserve_each_parameter_width() {
+    let graph = MaterialGraph {
+        parameters: [
+            ("z_color".into(), Value::Vec4([0.25, 0.5, 0.75, 1.0])),
+            ("a opacity".into(), Value::Float(0.75)),
+            ("b_normal".into(), Value::Vec3([0.0, 0.0, 1.0])),
+        ]
+        .into(),
+        nodes: [
+            (0, Node::Parameter("z_color".into())),
+            (
+                1,
+                Node::Swizzle {
+                    value: 0,
+                    components: "xyz".into(),
+                },
+            ),
+            (2, Node::Parameter("a opacity".into())),
+            (3, Node::Parameter("b_normal".into())),
+        ]
+        .into(),
+        outputs: [
+            (PbrSlot::BaseColor, 1),
+            (PbrSlot::Opacity, 2),
+            (PbrSlot::NormalTs, 3),
+        ]
+        .into(),
+        ..Default::default()
+    };
+    let instance = MaterialInstance::default();
+    let shader = graph.compile(&instance).unwrap();
+    validate_shader(&shader);
+    assert_eq!(
+        shader
+            .layout()
+            .parameters
+            .iter()
+            .map(|p| (p.name.as_str(), p.row, p.value_type))
+            .collect::<Vec<_>>(),
+        [
+            ("a opacity", 0, ValueType::Float),
+            ("b_normal", 1, ValueType::Vec3),
+            ("z_color", 2, ValueType::Vec4)
+        ]
+    );
+    assert_eq!(
+        shader.bind_instance(&instance).unwrap().uniform_rows,
+        [
+            [0.75, 0.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+            [0.25, 0.5, 0.75, 1.0],
+        ]
+    );
+    assert!(!shader.wgsl().contains("a opacity"));
+}
+
+#[test]
 fn reports_binding_budget_only_for_live_resources() {
     let mut graph = MaterialGraph::default();
     graph.nodes.insert(0, Node::Input(Input::Uv1));

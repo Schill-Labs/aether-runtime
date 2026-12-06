@@ -60,8 +60,21 @@ pub(crate) fn fold(
                     BinaryOp::Subtract => x - y,
                     BinaryOp::Multiply => x * y,
                     BinaryOp::Divide => x / y,
-                    BinaryOp::Min => x.min(y),
-                    BinaryOp::Max => x.max(y),
+                    // Select a fixed operand on ties, including +0.0 versus -0.0.
+                    BinaryOp::Min => {
+                        if x <= y {
+                            x
+                        } else {
+                            y
+                        }
+                    }
+                    BinaryOp::Max => {
+                        if x >= y {
+                            x
+                        } else {
+                            y
+                        }
+                    }
                     // Host libm can round pow differently across targets.
                     BinaryOp::Pow => return None,
                     BinaryOp::Dot | BinaryOp::Cross => unreachable!("handled above"),
