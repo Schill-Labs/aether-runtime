@@ -1,0 +1,14 @@
+[package]
+name = "aether-bots"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Deterministic headless AAA playtest bots, QA detectors, coverage heatmaps, crash capture, and CI reporting"
+
+[dependencies]
+aether-diag = { path = "../aether-diag" }
+aether-crash = { path = "../aether-crash" }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
