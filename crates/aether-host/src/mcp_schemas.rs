@@ -2031,6 +2031,9 @@ struct NativeAiOrchestrateAssetArgs {
     output_dir: Option<String>,
     #[serde(default)]
     simulate_stage_error: Option<String>,
+    /// Asset class for the game-ready gate (`prop`, `hero`, `character`). Default `prop`.
+    #[serde(default)]
+    class: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -2110,8 +2113,18 @@ impl McpDispatcher {
         tool: &str,
         args: Value,
     ) -> Result<Value, String> {
-        Self::validate_args(tool, &args)?;
-        session.call_validated(tool, args)
+        let pipeline_args = crate::pipeline_tools::is_pipeline_tool(tool).then(|| args.clone());
+        if let Err(err) = Self::validate_args(tool, &args) {
+            return match pipeline_args {
+                Some(a) => crate::pipeline_tools::wrap_result(tool, &a, Err(err)),
+                None => Err(err),
+            };
+        }
+        let result = session.call_validated(tool, args);
+        match pipeline_args {
+            Some(a) => crate::pipeline_tools::wrap_result(tool, &a, result),
+            None => result,
+        }
     }
 
     fn build() -> Self {
@@ -2903,7 +2916,7 @@ impl McpDispatcher {
         );
         push(
             "native_ai_orchestrate_asset",
-            "1-click AI asset-to-scene orchestrator with 16 GB VRAM RT guard, glTF-Validator, meshopt LODs, .aether.meta provenance, parry3d collider, and atomic rollback.",
+            "1-click AI asset-to-scene orchestrator with 16 GB VRAM RT guard, glTF-Validator, the game-ready gate (normalize, topology, auto LOD, convex collision hulls, UV2, delight, rig), project rules, .aether.meta provenance with licence restrictions, and atomic rollback. Failures carry coded diagnostics with fixes.",
             strict_schema_for::<NativeAiOrchestrateAssetArgs>(false),
         );
 
@@ -3114,6 +3127,38 @@ impl McpDispatcher {
             "ping",
             "Lightweight liveness ping returning protocol version.",
             strict_schema_for::<EmptyArgs>(true),
+        );
+
+        // PIPELINE HOOK: see pipeline_tools.rs
+        push(
+            "asset_inspect",
+            "Inspect one asset: triangles, vertices, materials, textures, LODs, bounds, import settings, derived key. Returns the same aether.asset.v1 document as `aether-asset inspect --json`.",
+            strict_schema_for::<crate::pipeline_tools::AssetInspectArgs>(false),
+        );
+        push(
+            "asset_validate",
+            "Validate a project, folder or asset against the project rules (budgets, naming, PBR, mesh hygiene, references). Returns coded diagnostics with fixes.",
+            strict_schema_for::<crate::pipeline_tools::AssetValidateArgs>(false),
+        );
+        push(
+            "asset_fix",
+            "Apply the auto fixes that validation names (drop degenerate triangles, rescale, rotate up axis, LODs, collision). dry_run shows the changes and writes nothing.",
+            strict_schema_for::<crate::pipeline_tools::AssetFixArgs>(false),
+        );
+        push(
+            "asset_plan",
+            "List what import, validate and cook would do for a project, with content hashes and the set of changed assets.",
+            strict_schema_for::<crate::pipeline_tools::AssetPlanArgs>(false),
+        );
+        push(
+            "asset_gameready",
+            "Run the game-ready gate on a mesh: normalize scale and pivot, topology report, budget LOD, convex collision hulls, lightmap UV2, baked-light check, rig check.",
+            strict_schema_for::<crate::pipeline_tools::AssetGameReadyArgs>(false),
+        );
+        push(
+            "asset_cook",
+            "Cook a folder or asset into a verified pak with the aether-cook executable. Incremental: unchanged assets come from the derived-data cache.",
+            strict_schema_for::<crate::pipeline_tools::AssetCookArgs>(false),
         );
 
         // QUEST HOOK: see quest_tools.rs

@@ -10,14 +10,14 @@ use aether_core::asset_meta::{AssetMeta, AssetRegistry};
 use aether_core::import_preset::derived_key;
 use aether_diag::codes;
 use aether_diag::{Diagnostic, Report};
-use aether_host::asset_import::{
+use crate::asset_import::{
     classify_import_error, reimport_asset_with, ImportOptions, ImportRequest,
 };
 use serde::Serialize;
 
-use crate::inspect::is_importable_mesh;
-use crate::settings;
-use crate::{code_for, ext_of, hex32, one_line, pretty, Output, UsageError, SCHEMA};
+use crate::assetkit::inspect::is_importable_mesh;
+use crate::assetkit::settings;
+use crate::assetkit::{rel_json, code_for, ext_of, hex32, one_line, pretty, Output, UsageError, SCHEMA};
 
 /// Import `src` or describe the import when `dry_run` is set.
 pub fn run(
@@ -29,7 +29,7 @@ pub fn run(
     if !src.is_file() {
         return Err(UsageError::new(format!(
             "asset path does not exist: {}",
-            src.display()
+            rel_json(src)
         )));
     }
     let doc = if dry_run {
@@ -40,7 +40,7 @@ pub fn run(
     let code = code_for(&doc.report);
     let text = format!(
         "import {} dry_run={} id={} hash={}\n",
-        src.display(),
+        rel_json(src),
         doc.dry_run,
         doc.asset_id.as_deref().unwrap_or("-"),
         doc.source_hash.as_deref().unwrap_or("-"),
@@ -84,7 +84,7 @@ fn dry(src: &Path, preset: Option<&str>) -> Result<ImportDoc, UsageError> {
         ok: !diagnostics
             .iter()
             .any(|d| d.severity == aether_diag::Severity::Error),
-        asset: src.display().to_string(),
+        asset: rel_json(src),
         dry_run: true,
         preset: preset.map(str::to_string),
         asset_id: None,
@@ -103,7 +103,7 @@ fn commit(src: &Path, preset: Option<&str>) -> Result<ImportDoc, UsageError> {
             schema: SCHEMA,
             command: "import",
             ok: false,
-            asset: src.display().to_string(),
+            asset: rel_json(src),
             dry_run: false,
             preset: preset.map(str::to_string),
             asset_id: None,
@@ -125,7 +125,7 @@ fn commit(src: &Path, preset: Option<&str>) -> Result<ImportDoc, UsageError> {
             }
             let info = classify_import_error(&err);
             let report = Report::single(
-                Diagnostic::new(&info, one_line(&err)).with_asset(src.display().to_string()),
+                Diagnostic::new(&info, one_line(&err)).with_asset(rel_json(src)),
             );
             let key = settings::resolve(src)
                 .map(|r| r.derived_key)
@@ -134,7 +134,7 @@ fn commit(src: &Path, preset: Option<&str>) -> Result<ImportDoc, UsageError> {
                 schema: SCHEMA,
                 command: "import",
                 ok: false,
-                asset: src.display().to_string(),
+                asset: rel_json(src),
                 dry_run: false,
                 preset: preset.map(str::to_string),
                 asset_id: None,
@@ -160,13 +160,13 @@ fn doc_from_meta(
         schema: SCHEMA,
         command: "import",
         ok: report.ok,
-        asset: src.display().to_string(),
+        asset: rel_json(src),
         dry_run: false,
         preset: preset.map(str::to_string),
         asset_id: Some(meta.asset_id.to_string()),
         source_hash: Some(meta.source_hash.clone()),
         derived_key: key,
-        meta: Some(AssetRegistry::sidecar_path(src).display().to_string()),
+        meta: Some(rel_json(&AssetRegistry::sidecar_path(src))),
         report,
     }
 }
@@ -177,15 +177,15 @@ fn unknown_ext(path: &Path) -> Diagnostic {
         format!(
             "unsupported extension '.{}' for {}",
             ext_of(path),
-            path.display()
+            rel_json(path)
         ),
     )
-    .with_asset(path.display().to_string())
+    .with_asset(rel_json(path))
 }
 
 fn sidecar_if_any(path: &Path) -> Option<String> {
     let sidecar = AssetRegistry::sidecar_path(path);
-    sidecar.is_file().then(|| sidecar.display().to_string())
+    sidecar.is_file().then(|| rel_json(&sidecar))
 }
 
 fn is_io(message: &str) -> bool {

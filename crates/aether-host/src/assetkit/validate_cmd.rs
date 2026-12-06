@@ -13,8 +13,8 @@ use aether_validate::{
 };
 use serde::Serialize;
 
-use crate::inspect::{fill_gltf_triangles, gltf_rels};
-use crate::{code_for, pretty, project_root, Output, UsageError, SCHEMA};
+use crate::assetkit::inspect::{fill_gltf_triangles, gltf_rels};
+use crate::assetkit::{rel_json, code_for, pretty, project_root, Output, UsageError, SCHEMA};
 
 /// Validate a project directory or one asset.
 pub fn run(
@@ -28,7 +28,7 @@ pub fn run(
         schema: SCHEMA,
         command: "validate",
         ok: report.ok,
-        project: project.display().to_string(),
+        project: rel_json(project),
         report: report.clone(),
     };
     let code = code_for(&report);
@@ -57,7 +57,7 @@ pub(crate) fn validate(
     if !project.exists() {
         return Err(UsageError::new(format!(
             "path does not exist: {}",
-            project.display()
+            rel_json(project)
         )));
     }
     let opts = ValidateOptions {
@@ -129,7 +129,7 @@ fn merge(base: Report, extra: Report) -> Report {
 }
 
 fn is_gltf(path: &Path) -> bool {
-    matches!(crate::ext_of(path).as_str(), "gltf" | "glb")
+    matches!(crate::assetkit::ext_of(path).as_str(), "gltf" | "glb")
 }
 
 /// shortcut: same git set as `aether_validate`, which keeps the helper private.

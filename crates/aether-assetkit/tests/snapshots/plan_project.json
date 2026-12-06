@@ -2,7 +2,7 @@
   "schema": "aether.asset.v1",
   "command": "plan",
   "ok": false,
-  "project": "ASSET",
+  "project": ".",
   "actions": [
     {
       "kind": "import",

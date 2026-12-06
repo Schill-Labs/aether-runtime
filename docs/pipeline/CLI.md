@@ -13,6 +13,23 @@ aether-asset gameready <asset> [--class <name>] [--apply] [--json]
 
 No arguments, or `--help`, prints this usage and exits 0.
 
+## Paths and the agent tools
+
+Every path in a `--json` document (and in its messages) is relative to the project folder, with forward slashes, on every OS. The project folder is the nearest folder holding `aether.rules.json` or `presets/import`, else the file's own folder, and prints as `.`. The same project therefore gives the same bytes on Windows, Linux and macOS, from any working directory.
+
+The code of this CLI lives in `aether_host::assetkit` (the `aether-assetkit` crate only holds the binary and re-exports it). The host's agent tools call the same functions:
+
+| tool | CLI equivalent |
+|---|---|
+| `asset_inspect {path}` | `aether-asset inspect <path> --json` |
+| `asset_validate {path?, rules?, changed_since?}` | `aether-asset validate <path> --json` |
+| `asset_fix {path, codes?, dry_run?}` | `aether-asset fix <path> --json` |
+| `asset_plan {path?, rules?}` | `aether-asset plan <path> --json` |
+| `asset_gameready {path, class?, apply?}` | `aether-asset gameready <path> --json` |
+| `asset_cook {input?, output?, target?, config?, no_cache?, force?, verify?}` | `aether-cook --input ... --output ...`, then `aether-cook verify` |
+
+A tool reply is the same `aether.asset.v1` document. An asset that fails its checks is a successful call with `"ok": false` and coded diagnostics. A call that cannot run (path outside the project, missing cooker) fails with a JSON envelope `{ok:false, code, severity, message, asset, fix, diagnostics, report}`; over HTTP `POST /aether/call` it arrives as `error` (string) plus `diagnostic` (object).
+
 ## Exit codes
 
 | code | when |
@@ -164,4 +181,4 @@ Runs the gate in [GAMEREADY.md](GAMEREADY.md). `--class` defaults to `prop` and 
 
 OBJ is read directly. Other extensions go through `import_asset`. Diagnostics describe the mesh as it arrived, so a centimetre mesh still reports `AE-GEN-0101` after a successful `--apply`. Exit 1 in that case. `stats` on the report carries `budget`, `lod_triangles`, `hulls`, `extent_m`, `humanoid_coverage`, `uv2_quality`, `uv2_shipped`, and `hash`.
 
-`--apply` rewrites an OBJ in place (other formats get `<stem>.gameready.obj`), writes `<file>.collision.json`, and writes `<file>.uv2.json` only when lightmap UVs cleared the threshold.
+`--apply` rewrites an OBJ in place (other formats get `<stem>_Gameready.obj` (a name the default naming rule accepts)), writes `<file>.collision.json`, and writes `<file>.uv2.json` only when lightmap UVs cleared the threshold.

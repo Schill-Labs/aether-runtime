@@ -334,7 +334,8 @@ fn ai_orchestrate_asset_validates_cooks_lods_stamps_provenance_and_restores_vram
         "native_ai_orchestrate_asset",
         json!({
             "source_kind": "greybox",
-            "name": "hero_arch",
+            "name": "SM_HeroArch",
+            "class": "hero",
             "greybox_shape": {
                 "kind": "arch",
                 "span": 3.0,
@@ -356,7 +357,9 @@ fn ai_orchestrate_asset_validates_cooks_lods_stamps_provenance_and_restores_vram
     assert_eq!(res["ok"], true);
     assert_eq!(res["vram_restored"], true);
     assert_eq!(res["lod_triangles"].as_array().unwrap().len(), 4);
-    assert!(res["parry_triangles"].as_u64().unwrap() > 20);
+    // Collision comes from the game-ready gate: convex hulls, never a raw trimesh.
+    assert!(res["parry_hulls"].as_u64().unwrap() >= 1 || res["parry_primitive"] == "box");
+    assert!(res["gate"]["stats"]["hulls"].as_u64().unwrap() >= 1);
     assert_eq!(res["ai_provenance"]["origin"], "hybrid");
     assert_eq!(res["ai_provenance"]["disclose_steam"], true);
 

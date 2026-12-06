@@ -345,10 +345,10 @@
       "code": "AE-COOK-0001",
       "docs": "docs/diag/codes.json#AE-COOK-0001",
       "fix_auto": false,
-      "fix_kind": null,
-      "reserved": true,
+      "fix_kind": "inspect_message",
+      "reserved": false,
       "severity": "error",
-      "summary": "Reserved for cook failures until the cook path adopts aether-diag."
+      "summary": "The cook run failed. The message carries the cooker's own error."
     },
     {
       "area": "REF",
@@ -799,6 +799,136 @@
       "reserved": false,
       "severity": "error",
       "summary": "The asset id or path is not in the graph."
+    },
+    {
+      "area": "IMP",
+      "code": "AE-IMP-0007",
+      "docs": "docs/diag/codes.json#AE-IMP-0007",
+      "fix_auto": false,
+      "fix_kind": "use_project_relative_path",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A tool path is absolute or leaves the project folder. Use a project-relative path."
+    },
+    {
+      "area": "COOK",
+      "code": "AE-COOK-0002",
+      "docs": "docs/diag/codes.json#AE-COOK-0002",
+      "fix_auto": false,
+      "fix_kind": "check_path",
+      "reserved": false,
+      "severity": "error",
+      "summary": "The cook input folder or file does not exist."
+    },
+    {
+      "area": "COOK",
+      "code": "AE-COOK-0003",
+      "docs": "docs/diag/codes.json#AE-COOK-0003",
+      "fix_auto": false,
+      "fix_kind": "build_cook",
+      "reserved": false,
+      "severity": "error",
+      "summary": "The aether-cook executable was not found next to the host."
+    },
+    {
+      "area": "COOK",
+      "code": "AE-COOK-0004",
+      "docs": "docs/diag/codes.json#AE-COOK-0004",
+      "fix_auto": false,
+      "fix_kind": "pick_cook_target",
+      "reserved": false,
+      "severity": "error",
+      "summary": "The cook target or cook option is unknown or not supported."
+    },
+    {
+      "area": "COOK",
+      "code": "AE-COOK-0006",
+      "docs": "docs/diag/codes.json#AE-COOK-0006",
+      "fix_auto": true,
+      "fix_kind": "recook_clean",
+      "reserved": false,
+      "severity": "error",
+      "summary": "The cooked pak failed verification."
+    },
+    {
+      "area": "COOK",
+      "code": "AE-COOK-0007",
+      "docs": "docs/diag/codes.json#AE-COOK-0007",
+      "fix_auto": false,
+      "fix_kind": "inspect_message",
+      "reserved": false,
+      "severity": "error",
+      "summary": "Packaging the cooked output failed."
+    },
+    {
+      "area": "GEN",
+      "code": "AE-GEN-0001",
+      "docs": "docs/diag/codes.json#AE-GEN-0001",
+      "fix_auto": false,
+      "fix_kind": "fix_tool_args",
+      "reserved": false,
+      "severity": "error",
+      "summary": "The orchestrator source is unsupported or its required argument is missing."
+    },
+    {
+      "area": "GEN",
+      "code": "AE-GEN-0002",
+      "docs": "docs/diag/codes.json#AE-GEN-0002",
+      "fix_auto": false,
+      "fix_kind": "check_provider",
+      "reserved": false,
+      "severity": "error",
+      "summary": "The asset generation provider failed or returned no file."
+    },
+    {
+      "area": "GEN",
+      "code": "AE-GEN-0003",
+      "docs": "docs/diag/codes.json#AE-GEN-0003",
+      "fix_auto": false,
+      "fix_kind": "inspect_message",
+      "reserved": false,
+      "severity": "error",
+      "summary": "An orchestrator stage failed and the scene was rolled back."
+    },
+    {
+      "area": "GEN",
+      "code": "AE-GEN-0004",
+      "docs": "docs/diag/codes.json#AE-GEN-0004",
+      "fix_auto": false,
+      "fix_kind": "apply_gameready_fixes",
+      "reserved": false,
+      "severity": "error",
+      "summary": "The game-ready gate or the project rules rejected the asset. Apply the listed fixes and run again."
+    },
+    {
+      "area": "GEN",
+      "code": "AE-GEN-0701",
+      "docs": "docs/diag/codes.json#AE-GEN-0701",
+      "fix_auto": false,
+      "fix_kind": "replace_asset",
+      "reserved": false,
+      "severity": "warning",
+      "summary": "The asset came from a generator whose licence forbids commercial use. Do not ship it."
+    },
+    {
+      "area": "GEN",
+      "code": "AE-GEN-0005",
+      "docs": "docs/diag/codes.json#AE-GEN-0005",
+      "fix_auto": false,
+      "fix_kind": "fix_tool_args",
+      "reserved": false,
+      "severity": "error",
+      "summary": "The tool arguments were rejected before the tool ran."
+    },
+    {
+      "area": "GEN",
+      "code": "AE-GEN-0006",
+      "docs": "docs/diag/codes.json#AE-GEN-0006",
+      "fix_auto": false,
+      "fix_kind": "inspect_message",
+      "reserved": false,
+      "severity": "error",
+      "summary": "A pipeline tool failed with a message that has no finer code yet."
     }
   ],
   "schema": "aether.diag.catalog.v1"
