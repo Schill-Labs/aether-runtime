@@ -15,7 +15,7 @@ A diagnostic:
 
 | field | meaning |
 |---|---|
-| `code` | Stable id `AE-<AREA>-<NNNN>`. Areas: `IMP`, `VAL`, `COOK`, `GEN`, `REF`. |
+| `code` | Stable id `AE-<AREA>-<NNNN>`. Areas: `IMP`, `VAL`, `COOK`, `GEN`, `REF`, `LVL`. |
 | `severity` | `error`, `warning`, or `info`. It must match the catalog. |
 | `message` | One line, for a person. |
 | `asset` | Path or asset id the caller passed. Not canonicalized. |
@@ -42,7 +42,7 @@ Reserved rows (C2, C4, C5, cook) are already in the table so later packages do n
 | `AE-GEN-0201` | C5 degenerate triangles. Emitted by the game-ready gate. |
 | `AE-GEN-0410` | C5 lightmap UV below the ship threshold. Emitted by the game-ready gate. |
 
-`AE-VAL-0201` and `AE-REF-0001` are in use by `aether-validate`. Native FBX uses `AE-IMP-0610` through `AE-IMP-0613`. The asset graph emits `AE-REF-0002` through `AE-REF-0009`. Free ranges for new rows: other `AE-VAL-*`, `AE-COOK-*` except `0001`, `AE-GEN-*` except `0201` and `0410`, `AE-REF-*` except `0001`–`0009`, and unused `AE-IMP-*` numbers except `0610`–`0613`.
+`AE-VAL-0201` and `AE-REF-0001` are in use by `aether-validate`. Native FBX uses `AE-IMP-0610` through `AE-IMP-0613`. The asset graph emits `AE-REF-0002` through `AE-REF-0009`. `AE-LVL-*` is the greybox level block emitted by `aether-design` (`docs/design/GREYBOX.md`). Free ranges for new rows: other `AE-VAL-*`, `AE-COOK-*` except `0001`, `AE-GEN-*` except `0201` and `0410`, `AE-REF-*` except `0001`–`0009`, unused `AE-IMP-*` numbers except `0610`–`0613`, and `AE-LVL-*` from `0012` up.
 
 `fix.auto: true` today includes `resize_texture`, `recompute_normals`, `drop_degenerate_tris`, `set_texture_dim_pot`, `decimate_to_budget`, `adjust_albedo_levels`, `snap_metalness`, `rescale_to_meters`, `rotate_up_axis`, and `generate_lods`. Other kinds are hints.
 

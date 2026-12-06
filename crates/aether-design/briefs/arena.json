@@ -1,0 +1,37 @@
+{
+  "schema": "aether.levelbrief.v1",
+  "name": "arena_room",
+  "seed": 7,
+  "snap": 1,
+  "pillars": ["fair fights", "readable cover"],
+  "player_fantasy": "a duelist who wins the angle",
+  "metrics": {
+    "capsule_height": 1.8,
+    "capsule_radius": 0.3,
+    "jump_height": 1.2,
+    "jump_distance": 3.0,
+    "walk_speed": 4.5,
+    "sprint_speed": 7.0,
+    "step_height": 0.4,
+    "max_slope_deg": 40.0,
+    "crouch_height": 1.1
+  },
+  "spaces": [
+    { "id": "yard", "kind": "arena", "size": [20, 4, 20] }
+  ],
+  "connections": [],
+  "beats": [
+    { "id": "hold", "space": "yard", "intensity": 0.4, "encounter": "skirmish" },
+    { "id": "push", "space": "yard", "intensity": 0.7, "encounter": "skirmish" }
+  ],
+  "sightlines": { "max_m": 40 },
+  "cover_density": 0.12,
+  "paths": { "critical": ["yard"], "optional": [] },
+  "landmarks": [{ "id": "spire", "space": "yard", "at": [0.5, 0.12] }],
+  "spawns": [
+    { "id": "player", "space": "yard", "role": "player", "at": [0.18, 0.5] },
+    { "id": "raider", "space": "yard", "role": "enemy", "at": [0.82, 0.5] }
+  ],
+  "objectives": [{ "id": "cache", "space": "yard", "at": [0.5, 0.55] }],
+  "time_to_traverse": { "critical_s": 30, "min_s": 1, "speed": "walk" }
+}
